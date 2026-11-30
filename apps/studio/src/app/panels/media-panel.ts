@@ -1,36 +1,42 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  computed,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { AssetsService } from '../core/assets.service.ts';
-import { badgeOf } from '../editors/review.model.ts';
-import type { Asset, Category, Tag } from '../core/generated/mam.types.ts';
-import { CategoriesService } from '../core/categories.service.ts';
+import type { Asset, Category } from '../core/generated/mam.types.ts';
 import { categoryLabel, visibleRows } from '../core/category-tree.ts';
+import {
+  ASSET_STATES,
+  FACETS,
+  MEDIA_TYPES,
+  MediaBrowserStore,
+  type Facet,
+} from '../core/media-browser.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
-import { WebSocketService } from '../core/websocket.service.ts';
+
+/** How many values a facet shows before "Show all". */
+export const FACET_PREVIEW = 8;
+
+/** The results tab the panel drives — one per workbench, found again rather than opened twice. */
+export const MEDIA_RESULTS_TAB = { type: 'media', resourceId: 'results', icon: '▦' } as const;
+
+export interface FacetValue {
+  value: string;
+  label: string;
+  count?: number;
+  selected: boolean;
+}
 
 /**
- * The Media panel (EP-20.1) — recent, search, tag filters and the **browse tree**, against real
- * MAM data.
+ * The Media panel — the side bar of the Media page: every way to narrow the channel's media, and
+ * nothing else. The RESULTS are an editor tab (`editors/media-results.ts`), opened when the panel
+ * opens, because a list of titles in a side bar has no room for what a reader needs to choose
+ * between them; the table has.
  *
- * The tree (#260) is MAM's category tree: expand a node to see its children, select one to list
- * that category AND everything below it (`?categoryId=&subtree=true`), newest first. It was the one
- * part of EP-20.1 not built, because there was nothing to build it from — categories were an opaque
- * id on the asset. It follows `taxonomy.updated` live, so a node another editor adds or moves
- * appears without a reload. Search is not narrowed by it: MAM's search has no category facet yet.
- *
- * "Recent" is a real newest-first read, not a client-side sort of whatever arrived: page one of an
- * ascending list is the OLDEST assets in the channel.
+ * Every facet MAM searches by is here with ALL its values — the category tree (#260), media type,
+ * lifecycle state, the six vocabularies, tags and people — not only the values that happen to be on
+ * the current page. A count beside a value is what the last search page held (MAM counts over the
+ * page only, so it never discloses what the reader may not see); browsing shows none.
  */
 @Component({
   selector: 'atlas-media-panel',
@@ -57,7 +63,9 @@ import { WebSocketService } from '../core/websocket.service.ts';
             <span>{{ locale.t('assetEditor.mediaType') }}</span>
             <select name="mediaType" (change)="newMediaType.set($any($event.target).value)">
               @for (m of mediaTypes; track m) {
-                <option [value]="m" [selected]="newMediaType() === m">{{ m }}</option>
+                <option [value]="m" [selected]="newMediaType() === m">
+                  {{ locale.t('mediaBrowser.mediaType.' + m) }}
+                </option>
               }
             </select>
           </label>
@@ -71,7 +79,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
               (input)="newFileType.set($any($event.target).value)"
             />
           </label>
-          @if (selected(); as c) {
+          @if (selectedCategory(); as c) {
             <p class="muted">{{ locale.t('mediaPanel.inCategory') }} {{ label(c) }}</p>
           }
           <p class="muted">{{ locale.t('mediaPanel.newAssetHint') }}</p>
@@ -94,122 +102,130 @@ import { WebSocketService } from '../core/websocket.service.ts';
       <input
         type="search"
         [placeholder]="locale.t('mediaPanel.searchPlaceholder')"
-        [value]="query()"
-        (input)="onQuery($any($event.target).value)"
+        [value]="browser.query()"
+        (input)="browser.setQuery($any($event.target).value)"
       />
     </label>
 
-    @if (rows().length > 0) {
-      <nav class="tree" [attr.aria-label]="locale.t('mediaPanel.categories')">
-        <button type="button" class="node all" [class.on]="!selected()" (click)="select(undefined)">
-          {{ locale.t('mediaPanel.allMedia') }}
-        </button>
-        <ul role="tree">
-          @for (row of rows(); track row.category.id) {
-            <li
-              role="treeitem"
-              [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
-              [attr.aria-selected]="selected()?.id === row.category.id"
-              [style.padding-inline-start.rem]="row.level * 0.75"
-            >
-              @if (row.hasChildren) {
-                <button
-                  type="button"
-                  class="twisty"
-                  [attr.aria-label]="
-                    locale.t(row.expanded ? 'mediaPanel.collapse' : 'mediaPanel.expand')
-                  "
-                  (click)="toggle(row.category.id)"
-                >
-                  {{ row.expanded ? '▾' : '▸' }}
-                </button>
-              } @else {
-                <span class="twisty"></span>
-              }
-              <button
-                type="button"
-                class="node"
-                [class.on]="selected()?.id === row.category.id"
-                [title]="row.category.path"
-                (click)="select(row.category)"
-              >
-                {{ label(row.category) }}
-              </button>
-            </li>
-          }
-        </ul>
-      </nav>
-    }
-
-    @if (tags().length > 0) {
-      <ul class="tags" [aria-label]="locale.t('mediaPanel.filterByTags')">
-        @for (tag of tags(); track tag.id) {
-          <li>
-            <button
-              type="button"
-              class="chip"
-              [class.on]="query() === tag.label"
-              (click)="toggleTag(tag)"
-            >
-              {{ tag.label }}
-            </button>
-          </li>
-        }
-      </ul>
-    }
-
-    <div class="mode-row">
-      <p class="mode">{{ heading() }}</p>
+    <div class="presets">
       <button
         type="button"
-        class="queue"
-        [class.on]="reviewQueue()"
-        [attr.aria-pressed]="reviewQueue()"
-        (click)="toggleQueue()"
+        class="preset"
+        [class.on]="browser.reviewQueue()"
+        [attr.aria-pressed]="browser.reviewQueue()"
+        (click)="browser.toggleReviewQueue()"
       >
         {{ locale.t('mediaPanel.needsReview') }}
       </button>
-    </div>
-
-    @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
-    } @else if (loading()) {
-      <p class="muted">{{ locale.t('mediaPanel.loading') }}</p>
-    } @else if (assets().length === 0) {
-      <!-- The two empty states are different questions, and answering both with "No results" makes
-           an empty channel look like a failed search. -->
-      <p class="muted">
-        {{ query() ? locale.t('mediaPanel.noResults') : locale.t('mediaPanel.emptyChannel') }}
-      </p>
-    } @else {
-      <ul class="items">
-        @for (asset of assets(); track asset.id) {
-          <li>
-            <button type="button" (click)="open(asset)">
-              <span class="title">{{ asset.title }}</span>
-              @if (badgeOf(asset); as b) {
-                <span class="state" [attr.data-tone]="b.tone">
-                  {{ locale.t(b.key) }}
-                  @if (b.days !== undefined) {
-                    {{ b.days }}{{ locale.t('review.days') }}
-                  }
-                </span>
-              } @else if (asset.state) {
-                <span class="state">{{ asset.state }}</span>
-              }
-            </button>
-          </li>
-        }
-      </ul>
-
-      @if (cursor()) {
-        <button type="button" class="more" (click)="loadMore()">
-          {{ locale.t('mediaPanel.loadMore') }}
+      <button type="button" class="preset results" (click)="openResults()">
+        {{ locale.t('mediaBrowser.showResults') }}
+      </button>
+      @if (browser.filtering() || browser.query()) {
+        <button type="button" class="preset clear" (click)="browser.clear()">
+          {{ locale.t('mediaBrowser.clear') }}
         </button>
       }
+    </div>
+
+    <section class="facet" [attr.aria-label]="locale.t('search.facet.category')">
+      <h3>{{ locale.t('search.facet.category') }}</h3>
+      @if (rows().length === 0) {
+        <p class="muted">{{ locale.t('mediaBrowser.noValues') }}</p>
+      } @else {
+        <nav class="tree">
+          <button
+            type="button"
+            class="node all"
+            [class.on]="!selectedCategory()"
+            (click)="browser.selectCategory(undefined)"
+          >
+            {{ locale.t('mediaPanel.allMedia') }}
+          </button>
+          <ul role="tree">
+            @for (row of rows(); track row.category.id) {
+              <li
+                role="treeitem"
+                [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
+                [attr.aria-selected]="selectedCategory()?.id === row.category.id"
+                [style.padding-inline-start.rem]="row.level * 0.75"
+              >
+                @if (row.hasChildren) {
+                  <button
+                    type="button"
+                    class="twisty"
+                    [attr.aria-label]="
+                      locale.t(row.expanded ? 'mediaPanel.collapse' : 'mediaPanel.expand')
+                    "
+                    (click)="toggleNode(row.category.id)"
+                  >
+                    {{ row.expanded ? '▾' : '▸' }}
+                  </button>
+                } @else {
+                  <span class="twisty"></span>
+                }
+                <button
+                  type="button"
+                  class="node"
+                  [class.on]="selectedCategory()?.id === row.category.id"
+                  [title]="row.category.path"
+                  (click)="chooseCategory(row.category)"
+                >
+                  {{ label(row.category) }}
+                  @if (countOf('category', row.category.id); as n) {
+                    <span class="count">{{ n }}</span>
+                  }
+                </button>
+              </li>
+            }
+          </ul>
+        </nav>
+      }
+    </section>
+
+    @for (g of groups(); track g.facet) {
+      <details class="facet" [open]="g.open">
+        <summary>
+          <h3>{{ locale.t('search.facet.' + g.facet) }}</h3>
+          @if (g.chosen > 0) {
+            <span class="chosen">{{ g.chosen }}</span>
+          }
+        </summary>
+        @if (g.values.length === 0) {
+          <p class="muted">{{ locale.t('mediaBrowser.noValues') }}</p>
+        }
+        <ul class="values">
+          @for (v of g.shown; track v.value) {
+            <li>
+              <label>
+                <input
+                  type="checkbox"
+                  [checked]="v.selected"
+                  (change)="browser.toggle(g.facet, v.value)"
+                />
+                <span class="value">{{ v.label }}</span>
+                @if (v.count !== undefined) {
+                  <span class="count">{{ v.count }}</span>
+                }
+              </label>
+            </li>
+          }
+        </ul>
+        @if (g.values.length > preview) {
+          <button type="button" class="more" (click)="toggleAll(g.facet)">
+            {{
+              expandedFacets().has(g.facet)
+                ? locale.t('mediaBrowser.showFewer')
+                : locale.t('mediaBrowser.showAll').replace('{n}', '' + g.values.length)
+            }}
+          </button>
+        }
+      </details>
     }
   `,
   styles: `
+    :host {
+      display: block;
+    }
     .panel-title {
       margin: 0 0 var(--space-2);
       font-size: 0.75rem;
@@ -226,36 +242,94 @@ import { WebSocketService } from '../core/websocket.service.ts';
       background: var(--color-bg-hover);
       border: 1px solid transparent;
       border-radius: var(--radius-md);
+      box-sizing: border-box;
     }
     .search input:focus-visible {
       border-color: var(--color-accent);
       outline: none;
     }
-    .tags {
+    .presets {
       display: flex;
       flex-wrap: wrap;
       gap: var(--space-1);
-      list-style: none;
-      margin: 0 0 var(--space-2);
-      padding: 0;
+      margin-block-end: var(--space-2);
     }
-    .chip {
+    .preset {
       padding: 0 var(--space-2);
+      color: var(--color-fg-muted);
+      background: none;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      font: inherit;
       font-size: 0.75rem;
       line-height: 1.6;
-      color: var(--color-fg-muted);
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: 999px;
       cursor: pointer;
     }
-    .chip.on {
-      color: var(--color-fg);
+    .preset.on {
+      color: var(--color-accent);
       border-color: currentColor;
     }
-    .tree {
+    .facet {
       margin-block-end: var(--space-2);
       font-size: 0.8125rem;
+    }
+    .facet h3 {
+      display: inline;
+      margin: 0;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--color-fg-muted);
+    }
+    section.facet h3 {
+      display: block;
+      margin-block-end: var(--space-1);
+    }
+    .facet summary {
+      cursor: pointer;
+      margin-block-end: var(--space-1);
+    }
+    .chosen {
+      margin-inline-start: var(--space-1);
+      padding: 0 var(--space-1);
+      font-size: 0.6875rem;
+      color: var(--color-accent);
+      border: 1px solid currentColor;
+      border-radius: 999px;
+    }
+    .values {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .values label {
+      display: flex;
+      gap: var(--space-1);
+      align-items: center;
+      padding-block: 1px;
+      cursor: pointer;
+    }
+    .value {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .count {
+      margin-inline-start: auto;
+      padding-inline-start: var(--space-1);
+      font-size: 0.6875rem;
+      color: var(--color-fg-muted);
+    }
+    .more {
+      padding: 0;
+      color: var(--color-accent);
+      background: none;
+      border: none;
+      font: inherit;
+      font-size: 0.75rem;
+      cursor: pointer;
     }
     .tree ul {
       list-style: none;
@@ -276,6 +350,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
       cursor: pointer;
     }
     .node {
+      display: flex;
       flex: 1;
       overflow: hidden;
       padding: 0 var(--space-1);
@@ -286,6 +361,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
       background: none;
       border: none;
       border-radius: var(--radius-md);
+      font: inherit;
       cursor: pointer;
     }
     .node:hover {
@@ -296,100 +372,28 @@ import { WebSocketService } from '../core/websocket.service.ts';
       font-weight: 600;
     }
     .node.all {
-      display: block;
       inline-size: 100%;
       margin-block-end: var(--space-1);
     }
-    .mode {
-      margin: 0 0 var(--space-1);
-      font-size: 0.6875rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
-    .items {
-      list-style: none;
-      margin: 0 0 var(--space-2);
-      padding: 0;
-    }
-    .items button {
-      display: flex;
-      gap: var(--space-2);
-      align-items: baseline;
-      inline-size: 100%;
-      padding: var(--space-1) var(--space-2);
-      text-align: start;
-      color: inherit;
-      background: none;
-      border: none;
-      border-radius: var(--radius-md);
-      cursor: pointer;
-    }
-    .items button:hover {
-      background: var(--color-bg-hover);
-    }
-    .title {
-      flex: 1;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .state {
-      font-size: 0.6875rem;
-      color: var(--color-fg-muted);
-    }
-    .more {
-      inline-size: 100%;
-      padding: var(--space-1);
-      margin-block-end: var(--space-4);
-      color: var(--color-fg-muted);
-      background: none;
-      border: 1px dashed var(--color-border);
-      border-radius: var(--radius-md);
-      cursor: pointer;
-    }
-    .actions {
-      display: flex;
-      gap: var(--space-2);
-      flex-wrap: wrap;
-    }
     .muted,
     .error {
+      margin: 0;
       color: var(--color-fg-muted);
-      font-size: 0.8125rem;
+      font-size: 0.75rem;
     }
     .error {
       color: var(--color-danger);
     }
-    .mode-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .new-asset {
+      margin-block-end: var(--space-2);
+      font-size: 0.8125rem;
+    }
+    .new-asset form {
+      display: grid;
       gap: var(--space-1);
     }
-    .queue {
-      padding: 0 var(--space-1);
-      color: var(--color-fg-muted);
-      background: none;
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      font: inherit;
-      font-size: 0.6875rem;
-      cursor: pointer;
-    }
-    .queue.on {
-      color: var(--color-fg-on-accent);
-      background: var(--color-accent);
-      border-color: var(--color-accent);
-    }
-    .state[data-tone='ok'] {
-      color: var(--color-success);
-    }
-    .state[data-tone='warning'] {
-      color: var(--color-warning);
-    }
-    .state[data-tone='danger'] {
-      color: var(--color-danger);
+    .new-asset label {
+      display: grid;
     }
     .visually-hidden {
       position: absolute;
@@ -401,17 +405,17 @@ import { WebSocketService } from '../core/websocket.service.ts';
   `,
 })
 export class MediaPanel {
+  protected readonly browser = inject(MediaBrowserStore);
   private readonly assetsApi = inject(AssetsService);
-  private readonly categoriesApi = inject(CategoriesService);
   private readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
   private readonly session = inject(SessionStore);
-  private readonly ws = inject(WebSocketService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly permissions = inject(PermissionService);
+
+  protected readonly preview = FACET_PREVIEW;
+  protected readonly mediaTypes = MEDIA_TYPES;
 
   // --- a new asset, metadata only (mam.yaml createAsset; asset:write) ----------------------------
-  private readonly permissions = inject(PermissionService);
-  protected readonly mediaTypes = ['video', 'audio', 'photo', 'live-event'] as const;
   /** UX only — MAM enforces `asset:write` (and that the category takes media). */
   protected readonly canCreate = computed(() => {
     this.session.policy();
@@ -424,96 +428,57 @@ export class MediaPanel {
   protected readonly newMediaType = signal<string>('video');
   protected readonly newFileType = signal('');
 
-  protected readonly assets = signal<Asset[]>([]);
-  protected readonly tags = signal<Tag[]>([]);
-  protected readonly query = signal('');
-  protected readonly loading = signal(false);
-  protected readonly error = signal<string | null>(null);
-  /** Present only while browsing; a search returns one page and no cursor. */
-  protected readonly cursor = signal<string | undefined>(undefined);
-
-  /** The channel's live category tree (#260), and what of it is open and chosen. */
-  private readonly categories = signal<Category[]>([]);
+  /** The category tree (#260): what is expanded is the panel's; what is chosen is the store's. */
   private readonly expanded = signal<ReadonlySet<string>>(new Set());
-  protected readonly selected = signal<Category | undefined>(undefined);
-  protected readonly rows = computed(() => visibleRows(this.categories(), this.expanded()));
-
-  /** The review queue (EP-24.9): what awaits a verdict — ready, or expired and due re-review. */
-  protected readonly reviewQueue = signal(false);
-
-  protected readonly heading = computed(() => {
-    if (this.query()) return this.locale.t('mediaPanel.results');
-    if (this.reviewQueue()) return this.locale.t('mediaPanel.needsReview');
-    const chosen = this.selected();
-    return chosen
-      ? `${this.locale.t('mediaPanel.inCategory')} ${this.label(chosen)}`
-      : this.locale.t('mediaPanel.recent');
+  protected readonly rows = computed(() => visibleRows(this.browser.categories(), this.expanded()));
+  protected readonly selectedCategory = computed(() => {
+    const id = this.browser.filters().category?.[0];
+    return id === undefined ? undefined : this.browser.categories().find((c) => c.id === id);
   });
 
-  /**
-   * Guards against an out-of-order response overwriting a newer one.
-   *
-   * Typing "foo" fires three searches, and they can come back in any order — without this, the
-   * results for "f" can land after the results for "foo" and the list shows the wrong thing while
-   * the box says something else. Cheaper and more reliable than cancelling in-flight requests.
-   */
-  private requestId = 0;
+  /** Facets whose whole value list is shown, past the first {@link FACET_PREVIEW}. */
+  protected readonly expandedFacets = signal<ReadonlySet<Facet>>(new Set());
+
+  /** Every facet but the tree, with ALL its values, the chosen ones and the last page's counts. */
+  protected readonly groups = computed(() =>
+    FACETS.filter((f) => f !== 'category').map((facet) => {
+      const chosen = this.browser.filters()[facet] ?? [];
+      const values: FacetValue[] = this.valuesOf(facet).map((v) => ({
+        ...v,
+        ...(this.countOf(facet, v.value) === undefined
+          ? {}
+          : { count: this.countOf(facet, v.value)! }),
+        selected: chosen.includes(v.value),
+      }));
+      // A chosen value the lists no longer hold (a deprecated term) still shows, so it can be cleared.
+      for (const value of chosen) {
+        if (!values.some((v) => v.value === value)) {
+          values.push({ value, label: this.browser.names()[value] ?? value, selected: true });
+        }
+      }
+      const all = this.expandedFacets().has(facet);
+      // Chosen values first in the preview, so one picked from "Show all" is still visible after.
+      const ordered = [...values.filter((v) => v.selected), ...values.filter((v) => !v.selected)];
+      return {
+        facet,
+        values,
+        shown: all ? values : ordered.slice(0, FACET_PREVIEW),
+        chosen: chosen.length,
+        open: chosen.length > 0 || facet === 'mediaType' || facet === 'state',
+      };
+    }),
+  );
 
   constructor() {
-    this.loadRecent();
-    // A tag list that fails is not worth an error banner: the filters simply do not appear, and
-    // everything else on the panel still works.
-    this.assetsApi.tags().subscribe({ next: (t) => this.tags.set(t), error: () => undefined });
-    // Likewise the tree: a reader without taxonomy:read simply has no tree.
-    this.loadCategories();
-
-    // Subscribe to live asset updates for this channel. The service queues the pattern if the
-    // socket is not open yet, so mounting before the connection lands is not a silent loss.
-    effect(() => {
-      const channelId = this.session.channelId();
-      if (channelId) {
-        void this.ws.subscribe(`atlas.${channelId}.asset.>`);
-        // A category added, renamed, moved or deprecated anywhere: the tree re-reads (#260).
-        void this.ws.subscribe(`atlas.${channelId}.taxonomy.>`);
-      }
-    });
-
-    // Handle incoming WebSocket events for asset updates. takeUntilDestroyed: panels are created
-    // and destroyed with the routed view, and a leaked subscription would keep refetching for a
-    // panel that no longer exists.
-    this.ws.events$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ subject, payload }) => {
-      if (subject.split('.')[2] === 'taxonomy') this.loadCategories();
-      else this.handleAssetEvent(subject, payload);
-    });
-
-    // The socket came back after a gap, or is down and this is the polling cadence (EP-09.4):
-    // either way the list may be stale, and there is no replay — refetch what is on screen.
-    this.ws.resync$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      this.onQuery(this.query());
-    });
+    this.browser.start();
+    this.openResults();
   }
 
-  protected onQuery(value: string): void {
-    this.query.set(value);
-    const trimmed = value.trim();
-    if (trimmed === '') {
-      this.loadRecent();
-      return;
-    }
-    this.run(this.requestId + 1, this.assetsApi.search(trimmed), { append: false });
-  }
-
-  protected toggleTag(tag: Tag): void {
-    // A second click on the active chip clears it, which is what a filter chip is expected to do —
-    // and searching for the tag's LABEL works because MAM indexes tag labels as search terms.
-    this.onQuery(this.query() === tag.label ? '' : (tag.label ?? ''));
-  }
-
-  protected loadMore(): void {
-    const after = this.cursor();
-    if (after === undefined) return;
-    this.run(this.requestId + 1, this.assetsApi.list({ ...this.browse(), cursor: after }), {
-      append: true,
+  /** Focus the results tab — opening it if it was closed. */
+  protected openResults(): void {
+    this.editors.open({
+      ...MEDIA_RESULTS_TAB,
+      title: this.locale.t('workbench.panels.media'),
     });
   }
 
@@ -521,7 +486,7 @@ export class MediaPanel {
     return categoryLabel(category, this.locale.locale());
   }
 
-  protected toggle(id: string): void {
+  protected toggleNode(id: string): void {
     this.expanded.update((open) => {
       const next = new Set(open);
       if (next.has(id)) next.delete(id);
@@ -530,47 +495,52 @@ export class MediaPanel {
     });
   }
 
-  /** Browse a category and everything below it — or, with none, the whole channel. */
-  protected select(category: Category | undefined): void {
-    this.selected.set(category);
-    this.query.set('');
-    this.loadRecent();
+  /** Choose a category — and everything below it; choosing the chosen one clears it. */
+  protected chooseCategory(category: Category): void {
+    this.browser.selectCategory(
+      this.selectedCategory()?.id === category.id ? undefined : category.id,
+    );
+    this.openResults();
   }
 
-  private loadCategories(): void {
-    this.categoriesApi.list().subscribe({
-      next: (all) => {
-        this.categories.set(all);
-        // A chosen category that was deprecated or moved away: keep it if it still exists.
-        const chosen = this.selected();
-        if (chosen) this.selected.set(all.find((c) => c.id === chosen.id));
-      },
-      error: () => undefined,
+  protected toggleAll(facet: Facet): void {
+    this.expandedFacets.update((open) => {
+      const next = new Set(open);
+      if (next.has(facet)) next.delete(facet);
+      else next.add(facet);
+      return next;
     });
   }
 
-  /**
-   * The list request the browse view makes: newest first, narrowed to the chosen subtree — and,
-   * with the review queue on, to what awaits a verdict.
-   */
-  private browse(): { order: 'desc'; categoryId?: string; subtree?: boolean; state?: string } {
-    const chosen = this.selected();
-    return {
-      order: 'desc',
-      ...(chosen ? { categoryId: chosen.id, subtree: true } : {}),
-      ...(this.reviewQueue() ? { state: 'ready,expired' } : {}),
-    };
+  protected countOf(facet: Facet, value: string): number | undefined {
+    return this.browser.counts()[facet]?.[value];
   }
 
-  protected toggleQueue(): void {
-    this.reviewQueue.update((on) => !on);
-    this.query.set('');
-    this.loadRecent();
-  }
-
-  /** `Approved · expires in 12d`, `Expired — re-review`… (WS-H) for a row. */
-  protected badgeOf(asset: Asset) {
-    return badgeOf(asset, new Date());
+  /** Every value a facet can take, labelled in the reader's language. */
+  private valuesOf(facet: Facet): { value: string; label: string }[] {
+    const t = (key: string) => this.locale.t(key);
+    const names = this.browser.names();
+    switch (facet) {
+      case 'mediaType':
+        return MEDIA_TYPES.map((v) => ({ value: v, label: t(`mediaBrowser.mediaType.${v}`) }));
+      case 'state':
+        return ASSET_STATES.map((v) => ({ value: v, label: t(`dashboard.state.${v}`) }));
+      case 'tag':
+        // MAM matches a tag by its folded LABEL, which is therefore the value.
+        return this.browser
+          .tags()
+          .filter((tag) => tag.label)
+          .map((tag) => ({ value: tag.label!, label: tag.label! }));
+      case 'person':
+        return this.browser.people().map((p) => ({ value: p.id, label: p.name }));
+      case 'category':
+        return [];
+      default:
+        return (this.browser.terms()[facet] ?? []).map((term) => ({
+          value: term.id,
+          label: names[term.id] ?? term.key,
+        }));
+    }
   }
 
   /** Create it in the selected category (if any), then open it to fill in. */
@@ -578,7 +548,7 @@ export class MediaPanel {
     const title = this.newTitle().trim();
     const fileType = this.newFileType().trim();
     if (!title || !fileType || this.creatingBusy()) return;
-    const category = this.selected();
+    const category = this.selectedCategory();
     this.creatingBusy.set(true);
     this.createError.set(null);
     this.assetsApi
@@ -603,104 +573,7 @@ export class MediaPanel {
       });
   }
 
-  protected open(asset: Asset): void {
+  private open(asset: Asset): void {
     this.editors.open({ type: 'asset', resourceId: asset.id, title: asset.title, icon: '▤' });
-  }
-
-  private loadRecent(): void {
-    // `order: 'desc'` is the whole reason MAM grew the option — see assets.service.ts.
-    this.run(this.requestId + 1, this.assetsApi.list(this.browse()), { append: false });
-  }
-
-  private run(
-    id: number,
-    request: ReturnType<AssetsService['list']>,
-    options: { append: boolean },
-  ): void {
-    this.requestId = id;
-    this.loading.set(true);
-    this.error.set(null);
-
-    request.subscribe({
-      next: (page) => {
-        if (id !== this.requestId) return; // a newer request has already been issued
-        this.assets.set(options.append ? [...this.assets(), ...page.items] : page.items);
-        this.cursor.set(page.nextCursor);
-        this.loading.set(false);
-      },
-      error: () => {
-        if (id !== this.requestId) return;
-        // Deliberately not the server's message. A failed read here is either a network problem or
-        // a refusal, and echoing an internal error into the sidebar tells the user nothing they can
-        // act on while risking leaking detail.
-        this.error.set('Could not load media.');
-        this.loading.set(false);
-      },
-    });
-  }
-
-  private handleAssetEvent(subject: string, payload: unknown): void {
-    // Subject format: atlas.<channelId>.asset.<action>
-    // Actions: created, updated, approved, rejected, expired, deleted, replaced, ready
-    const action = subject.split('.').pop();
-    if (!action) return;
-
-    const envelope = payload as {
-      type: string;
-      channelId: string;
-      payload: {
-        assetId: string;
-        core?: Record<string, unknown>;
-        changedFields?: string[];
-      };
-    };
-
-    const assetId = envelope.payload?.assetId;
-    if (!assetId) return;
-
-    // Only process events for our current channel
-    if (envelope.channelId !== this.session.channelId()) return;
-
-    const exists = this.assets().some((a) => a.id === assetId);
-
-    switch (action) {
-      case 'created':
-        // The created event carries only core fields, not a full record, so insert nothing
-        // blind. In the unfiltered Recent view the honest move is to refetch page one; inside a
-        // search result a new asset has no defined rank, so leave the list alone.
-        if (!exists && !this.query()) {
-          this.loadRecent();
-        }
-        break;
-
-      case 'updated':
-      case 'approved':
-      case 'rejected':
-      case 'expired':
-      case 'ready':
-        // The event carries changedFields, not new values — refetch the one record and splice it
-        // in, so a live list never shows a stale row.
-        if (exists) {
-          this.assetsApi.get(assetId).subscribe({
-            next: (asset) => {
-              this.assets.update((list) => {
-                const idx = list.findIndex((a) => a.id === assetId);
-                if (idx < 0) return list;
-                const copy = [...list];
-                copy[idx] = asset;
-                return copy;
-              });
-            },
-          });
-        }
-        break;
-
-      case 'deleted':
-      case 'replaced':
-        if (exists) {
-          this.assets.update((list) => list.filter((a) => a.id !== assetId));
-        }
-        break;
-    }
   }
 }

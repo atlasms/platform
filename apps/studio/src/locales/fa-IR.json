@@ -44,18 +44,13 @@
     }
   },
   "mediaPanel": {
-    "recent": "اخیر",
-    "results": "نتایج",
     "search": "جست‌وجو",
     "searchPlaceholder": "جست‌وجوی رسانه‌ها…",
-    "tags": "برچسب‌ها",
-    "filterByTags": "پالایش بر اساس برچسب",
     "noResults": "چیزی با این مطابقت ندارد.",
     "emptyChannel": "هنوز رسانه‌ای در این کانال نیست.",
     "loading": "در حال بارگذاری رسانه‌ها…",
     "error": "بارگذاری رسانه‌ها ممکن نشد",
     "loadMore": "بیشتر",
-    "categories": "دسته‌ها",
     "allMedia": "همهٔ رسانه‌ها",
     "expand": "باز کردن",
     "collapse": "بستن",
@@ -82,7 +77,8 @@
       "production-group": "گروه تولید",
       "tag": "برچسب",
       "state": "وضعیت",
-      "person": "شخص"
+      "person": "شخص",
+      "mediaType": "نوع رسانه"
     }
   },
   "ingest": {
@@ -1271,6 +1267,32 @@
       "categories": "دسته‌ها",
       "vocabularies": "واژگان",
       "people": "افراد"
+    }
+  },
+  "mediaBrowser": {
+    "showResults": "نمایش نتایج",
+    "clear": "پاک کردن فیلترها",
+    "noValues": "هنوز چیزی تعریف نشده",
+    "showAll": "نمایش همه ({n})",
+    "showFewer": "نمایش کمتر",
+    "shown": "{n} مورد",
+    "shownMore": "{n} مورد بارگذاری شد — موارد بیشتر در پایین",
+    "capped": "{limit} نتیجهٔ نخست — برای دیدن بقیه، فیلترها را محدودتر کنید",
+    "mediaType": {
+      "video": "ویدئو",
+      "audio": "صدا",
+      "photo": "عکس",
+      "live-event": "رویداد زنده"
+    },
+    "column": {
+      "title": "عنوان",
+      "mediaType": "نوع",
+      "state": "وضعیت",
+      "category": "دسته",
+      "genre": "ژانر",
+      "duration": "مدت",
+      "fileType": "قالب",
+      "updated": "به‌روزرسانی"
     }
   }
 }

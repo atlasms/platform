@@ -44,18 +44,13 @@
     }
   },
   "mediaPanel": {
-    "recent": "الأخيرة",
-    "results": "النتائج",
     "search": "بحث",
     "searchPlaceholder": "البحث عن أصول…",
-    "tags": "العلامات",
-    "filterByTags": "تصفية حسب العلامات",
     "noResults": "لا شيء يطابق هذا.",
     "emptyChannel": "لا توجد وسائط في هذه القناة بعد.",
     "loading": "جاري تحميل الأصول…",
     "error": "تعذر تحميل الأصول",
     "loadMore": "تحميل المزيد",
-    "categories": "الفئات",
     "allMedia": "كل الوسائط",
     "expand": "توسيع",
     "collapse": "طي",
@@ -82,7 +77,8 @@
       "production-group": "جهة الإنتاج",
       "tag": "الوسم",
       "state": "الحالة",
-      "person": "الشخص"
+      "person": "الشخص",
+      "mediaType": "نوع الوسائط"
     }
   },
   "ingest": {
@@ -1271,6 +1267,32 @@
       "categories": "الفئات",
       "vocabularies": "المفردات",
       "people": "الأشخاص"
+    }
+  },
+  "mediaBrowser": {
+    "showResults": "عرض النتائج",
+    "clear": "مسح عوامل التصفية",
+    "noValues": "لا شيء معرّف بعد",
+    "showAll": "عرض الكل ({n})",
+    "showFewer": "عرض أقل",
+    "shown": "{n} عنصر",
+    "shownMore": "تم تحميل {n} عنصر — المزيد في الأسفل",
+    "capped": "أول {limit} نتيجة — ضيّق عوامل التصفية لرؤية غيرها",
+    "mediaType": {
+      "video": "فيديو",
+      "audio": "صوت",
+      "photo": "صورة",
+      "live-event": "حدث مباشر"
+    },
+    "column": {
+      "title": "العنوان",
+      "mediaType": "النوع",
+      "state": "الحالة",
+      "category": "التصنيف",
+      "genre": "النوع الفني",
+      "duration": "المدة",
+      "fileType": "الصيغة",
+      "updated": "آخر تحديث"
     }
   }
 }

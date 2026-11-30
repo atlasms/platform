@@ -44,18 +44,13 @@
     }
   },
   "mediaPanel": {
-    "recent": "Recent",
-    "results": "Results",
     "search": "Search",
     "searchPlaceholder": "Search assets…",
-    "tags": "Tags",
-    "filterByTags": "Filter by tags",
     "noResults": "Nothing matches that.",
     "emptyChannel": "No media in this channel yet.",
     "loading": "Loading assets…",
     "error": "Could not load assets",
     "loadMore": "Load more",
-    "categories": "Categories",
     "allMedia": "All media",
     "expand": "Expand",
     "collapse": "Collapse",
@@ -82,7 +77,8 @@
       "production-group": "Production group",
       "tag": "Tag",
       "state": "State",
-      "person": "Person"
+      "person": "Person",
+      "mediaType": "Media type"
     }
   },
   "ingest": {
@@ -1271,6 +1267,32 @@
       "categories": "Categories",
       "vocabularies": "Vocabularies",
       "people": "People"
+    }
+  },
+  "mediaBrowser": {
+    "showResults": "Show results",
+    "clear": "Clear filters",
+    "noValues": "None defined yet",
+    "showAll": "Show all ({n})",
+    "showFewer": "Show fewer",
+    "shown": "{n} items",
+    "shownMore": "{n} items loaded — more below",
+    "capped": "The first {limit} matches — narrow the filters to see others",
+    "mediaType": {
+      "video": "Video",
+      "audio": "Audio",
+      "photo": "Photo",
+      "live-event": "Live event"
+    },
+    "column": {
+      "title": "Title",
+      "mediaType": "Type",
+      "state": "State",
+      "category": "Category",
+      "genre": "Genre",
+      "duration": "Duration",
+      "fileType": "Format",
+      "updated": "Updated"
     }
   }
 }
