@@ -366,7 +366,7 @@ paths:
         signs it into a URL that HSM serves, with HTTP Range, through the gateway's `/media/` route —
         one file of one asset in one channel, as one content type, until `expiresAt` (30 minutes by
         default, never more than 4 hours). The file must be online and available: a near-line or
-        offline file is a 409 (restore it first). 503 when the platform has no media-url key.
+        offline file is a 409 (restore it first), and so is a rendition HSM has placed before MAM has recorded the transcode that names its container: the type is not known yet, so retry shortly. 503 when the platform has no media-url key.
       responses:
         '200': { description: The URL, content: { application/json: { schema: { $ref: '#/components/schemas/MediaUrl' } } } }
         '404': { $ref: '#/components/responses/Error' }

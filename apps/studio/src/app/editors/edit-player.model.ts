@@ -59,10 +59,13 @@ export function frameTimecode(frame: number, fps: number): string {
 
 /**
  * The file the player plays: the editing proxy (`proxy`/`edit`, GOP 12, ADR-0011), else the
- * playback proxy. Only an online, available file can be signed (ADR-0012).
+ * playback proxy. Only what MAM will sign (ADR-0012): online, available, and of a KNOWN type — a
+ * rendition HSM placed before MAM recorded its transcode has none yet, and MAM answers it 409
+ * rather than sign it as an octet stream. Not ready yet reads as "no proxy yet", not a load error.
  */
 export function playableOf(files: readonly FileRef[]): FileRef | undefined {
-  const online = (f: FileRef) => f.storage?.tier === 'online' && f.storage?.status === 'available';
+  const online = (f: FileRef) =>
+    f.storage?.tier === 'online' && f.storage?.status === 'available' && f.fileType !== undefined;
   return (
     files.find((f) => f.kind === 'proxy' && f.variant === 'edit' && online(f)) ??
     files.find((f) => f.kind === 'proxy' && f.variant === undefined && online(f))
@@ -73,7 +76,8 @@ export function playableOf(files: readonly FileRef[]): FileRef | undefined {
 export function filmstripOf(
   files: readonly FileRef[],
 ): { cues: FileRef; sprite: FileRef } | undefined {
-  const online = (f: FileRef) => f.storage?.tier === 'online' && f.storage?.status === 'available';
+  const online = (f: FileRef) =>
+    f.storage?.tier === 'online' && f.storage?.status === 'available' && f.fileType !== undefined;
   const cues = files.find((f) => f.kind === 'vtt-filmstrip' && f.variant === 'cues' && online(f));
   const sprite = files.find(
     (f) => f.kind === 'vtt-filmstrip' && f.variant === 'sprite' && online(f),
