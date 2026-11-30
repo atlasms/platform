@@ -568,6 +568,17 @@ export interface UpdateTermInput {
   deprecated?: boolean;
 }
 
+/** An asset's extended document: field name -> value, as its field schema defines it (EP-17.2). In a PATCH, null removes a field. */
+export type ExtendedValues = Record<string, unknown>;
+
+/** What GET /assets/{id}/extended answers (EP-17.2): the values, the field definitions that govern them, and the keys no field defines any more. */
+export interface AssetExtended {
+  values: ExtendedValues;
+  fields: FieldDefinition[];
+  /** Keys whose field was renamed or removed: kept, no longer governed. */
+  orphaned: string[];
+}
+
 /** Versioned bundle of this service's reference data. See ../configuration-and-reference-data.md §5. */
 export interface ReferenceSnapshot {
   configVersion: number;

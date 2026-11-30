@@ -3,7 +3,9 @@ import { map } from 'rxjs';
 import { ApiClient } from './api-client.ts';
 import type {
   Asset,
+  AssetExtended,
   AssetInheritance,
+  ExtendedValues,
   FileRef,
   ShotList,
   ShotListItemInput,
@@ -196,6 +198,30 @@ export class AssetsService {
   }
 
   /** The channel's tag vocabulary — what the filter list offers. */
+  /** The asset's own tags (FR-TAX-1). */
+  tagsOf(id: string) {
+    return this.api.call(ops.listAssetTags, { params: { id } }).as<Tag[]>();
+  }
+
+  /** Replace the asset's tag set; a label the channel has not seen is minted. */
+  setTags(id: string, tags: string[]) {
+    return this.api.call(ops.setAssetTags, { params: { id }, body: { tags } }).as<Tag[]>();
+  }
+
+  /** The extended document, the field definitions governing it, and its orphaned keys (EP-17.2). */
+  extended(id: string) {
+    return this.api
+      .call(ops.getAssetExtended, { params: { id }, headers: { 'cache-control': 'no-cache' } })
+      .as<AssetExtended>();
+  }
+
+  /** Merge extended values — null removes one. */
+  updateExtended(id: string, patch: ExtendedValues) {
+    return this.api
+      .call(ops.updateAssetExtended, { params: { id }, body: patch })
+      .as<ExtendedValues>();
+  }
+
   /** Rebuild the channel's search index from its assets (`taxonomy:admin`; mam.yaml). */
   reindexSearch() {
     return this.api.call(ops.reindexSearch).as<{ indexed: number }>();
