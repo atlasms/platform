@@ -22,6 +22,7 @@ const file = (kind: string, variant?: string, tier = 'online', frameRate?: numbe
     kind,
     ...(variant !== undefined ? { variant } : {}),
     storage: { path: `/${kind}`, tier, status: 'available' },
+    fileType: kind === 'vtt-filmstrip' && variant === 'cues' ? 'vtt' : 'mp4',
     ...(frameRate !== undefined ? { frameRate } : {}),
   }) as FileRef;
 
@@ -75,6 +76,13 @@ describe('what plays', () => {
     expect(playableOf([file('original'), file('proxy')])?.variant).toBeUndefined();
     expect(playableOf([file('proxy', 'edit', 'near-line')])).toBeUndefined();
     expect(playableOf([file('original')])).toBeUndefined();
+  });
+
+  it('a proxy placed before its transcode was recorded has no type yet, so is not playable yet', () => {
+    // MAM refuses to sign it (409) rather than as an octet stream: "no proxy yet", not an error.
+    const { fileType: _none, ...untyped } = file('proxy', 'edit');
+    expect(playableOf([untyped as FileRef])).toBeUndefined();
+    expect(playableOf([untyped as FileRef, file('proxy')])?.variant).toBeUndefined();
   });
 
   it('a filmstrip only with both of its files', () => {

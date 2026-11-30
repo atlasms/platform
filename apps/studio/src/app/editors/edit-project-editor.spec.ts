@@ -326,7 +326,13 @@ describe('EditProjectEditor', () => {
     const online = { tier: 'online', status: 'available' };
     const t = setup(true, [
       { kind: 'original', storage: { path: '/o', ...online } },
-      { kind: 'proxy', variant: 'edit', frameRate: 25, storage: { path: '/e', ...online } },
+      {
+        kind: 'proxy',
+        variant: 'edit',
+        frameRate: 25,
+        fileType: 'mp4',
+        storage: { path: '/e', ...online },
+      },
     ] as FileRef[]);
     t.answer(
       project({
@@ -374,7 +380,13 @@ describe('EditProjectEditor', () => {
     TestBed.resetTestingModule();
     const online = { tier: 'online', status: 'available' };
     const reader = setup(false, [
-      { kind: 'proxy', variant: 'edit', frameRate: 25, storage: { path: '/e', ...online } },
+      {
+        kind: 'proxy',
+        variant: 'edit',
+        frameRate: 25,
+        fileType: 'mp4',
+        storage: { path: '/e', ...online },
+      },
     ] as FileRef[]);
     reader.answer(project());
     expect(reader.root.querySelector('video')).not.toBeNull();

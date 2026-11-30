@@ -142,6 +142,37 @@ test('no such file is a 404; a file not online is a 409 — a restore comes firs
   );
 });
 
+test('a rendition HSM placed before its transcode was recorded is a 409, then its own type', async () => {
+  // Two consumers of one stream with no order between them: `file.placed` can land first, and the
+  // row then has no container. Signing it then gave the proxy `application/octet-stream` for the
+  // URL's whole life (smoke on main). Refuse until the type is known; the caller retries.
+  const h = harness();
+  const asset = await h.service.create(h.caller(), {
+    title: 'Clip',
+    mediaType: 'video',
+    fileType: 'mxf',
+  });
+  const path = `${CH}/${asset.id}/proxy/b`;
+  await h.placed({
+    fileId: ulid(),
+    assetId: asset.id,
+    renditionKind: 'proxy',
+    variant: 'edit',
+    path,
+    tier: 'online',
+    checksum: sha,
+  } as EventPayloads['file.placed']);
+  await assert.rejects(
+    h.service.mediaUrl(h.caller(), asset.id, 'proxy', 'edit'),
+    (e: Error & { status?: number }) => e.status === 409 && /not recorded yet/.test(e.message),
+  );
+  await h.transcoded(asset.id, [
+    { kind: 'proxy', variant: 'edit', fileType: 'mp4', path, checksum: sha },
+  ] as EventPayloads['transcode.completed']['renditions']);
+  const { url } = await h.service.mediaUrl(h.caller(), asset.id, 'proxy', 'edit');
+  assert.equal(query(url).query['ct'], 'video/mp4');
+});
+
 test('the grant is the files group’s; another channel’s asset is a 404; no key is a 503', async () => {
   const h = harness();
   const asset = await h.service.create(h.caller(), {

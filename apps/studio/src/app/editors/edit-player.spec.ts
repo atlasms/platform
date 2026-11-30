@@ -13,6 +13,8 @@ const file = (kind: string, variant?: string, frameRate?: number) =>
     kind,
     ...(variant !== undefined ? { variant } : {}),
     storage: { path: `/${kind}/${variant ?? ''}`, tier: 'online', status: 'available' },
+    // As MTS records it: every rendition names its container (MAM signs nothing without one).
+    fileType: variant === 'cues' ? 'vtt' : 'mp4',
     durationSec: 4,
     ...(frameRate !== undefined ? { frameRate } : {}),
   }) as FileRef;

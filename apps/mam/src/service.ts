@@ -1292,7 +1292,8 @@ export class MamService {
    * cannot carry a bearer, so the authorization is answered HERE and signed into the URL, and HSM
    * serves it. The same grant `files` asks: `asset:read` on the asset's `files` group, in the
    * caller's channel (another channel's asset is a 404). The file must be in the mirror, online and
-   * available — a near-line or offline file is a 409: a restore comes first. The content type is
+   * available — a near-line or offline file is a 409: a restore comes first; so is a rendition whose
+   * transcode is not mirrored yet (its type is not known). The content type is
    * MAM's choice, from a fixed map (`mediaTypeOf`), and is signed with the rest.
    */
   async mediaUrl(
@@ -1316,9 +1317,18 @@ export class MamService {
         `the ${kind} file of asset ${asset.id} is ${file.storage.tier}/${file.storage.status} — restore it first`,
       );
     }
-    const contentType = mediaTypeOf(
-      file.fileType ?? (kind === 'original' ? asset.fileType : undefined),
-    );
+    // A rendition's container is MTS's word (`transcode.completed`), and HSM's `file.placed` for the
+    // same file can arrive FIRST — two consumers of one stream, no order between them. Until the
+    // type is known there is no honest content type to sign: an octet stream is not a video a
+    // player will play, and the URL would carry that for its whole life. A 409 is retried; a
+    // wrongly typed URL is not (found by smoke on main: `application/octet-stream` for the proxy).
+    const fileType = file.fileType ?? (kind === 'original' ? asset.fileType : undefined);
+    if (fileType === undefined) {
+      throw new Conflict(
+        `the ${kind} file of asset ${asset.id} is placed but its transcode is not recorded yet, so its type is unknown — try again shortly`,
+      );
+    }
+    const contentType = mediaTypeOf(fileType);
     const exp = Math.floor(this.now().getTime() / 1000) + signing.ttlSeconds;
     const url = signMediaUrl(signing.key, {
       channelId: asset.channelId,
