@@ -116,7 +116,7 @@ npm run verify
 
 This is what CI's first job runs: the lock check, formatting, the generated-types check, the
 Tier-0 enum and table-convention checks, the project graph, lint, typecheck and **every unit
-suite** (AGENTS.md §3 keeps the count), on `node:sqlite` doubles and an in-memory broker. It
+suite** ([STATUS.md](docs/roadmap/STATUS.md) keeps the counts), on `node:sqlite` doubles and an in-memory broker. It
 needs no Docker. Ten to fifteen minutes cold; Nx caches the rest.
 
 Suites that need a real adapter — Postgres, NATS, OpenSearch, ffprobe — **skip** when their
