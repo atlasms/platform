@@ -403,7 +403,20 @@ translations work is the **assets** entry that copies `src/locales` to `locales/
 ```
 
 Without it, every `t()` call silently returns its own key — which is a UI full of `mediaPanel.search`
-rather than a visible failure. A new locale is a JSON file plus an entry in the status-bar selector.
+rather than a visible failure.
+
+**Four interface languages:** English (US) `en`, English (UK) `en-GB`, Arabic `ar` and Persian
+`fa` (`LOCALES` in [`locale.service.ts`](src/app/core/locale.service.ts); `ar` and `fa` are
+right-to-left). **English is the base** that every other locale is laid over, so a key not yet
+translated reads in English rather than as the raw key. That is also why `en-GB.json` is small:
+it holds only the British wordings (programme, licences, minimise, greyscale), not a second copy.
+The fallback is for robustness, not a licence to leave translations out:
+[`locales.spec.ts`](src/app/core/locales.spec.ts) fails when `ar` or `fa` lacks an English key,
+leaves one empty, or drops a `{placeholder}`, and when `en-GB` re-words a key English does not
+have. A new key goes into `en`, `ar` and `fa` in the same change. Category and vocabulary
+**labels** are data, keyed by language (`en`, `ar`, `fa`), and the admin forms take all three; a
+regional locale reads its language's label (`en-GB` reads `en`). A new locale is a JSON file plus
+a `LOCALES` entry; both pickers (sign-in and the status bar) are generated from that list.
 
 **Keys, not literals, for anything a user reads.** The activity bar rendered a hard-coded English
 panel name while `workbench.panels.*` sat unused in both locale files, so the one navigation control

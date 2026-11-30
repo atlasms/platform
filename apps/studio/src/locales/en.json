@@ -668,6 +668,7 @@
     "keyFixed": "Permanent: the path is built from keys.",
     "labelEn": "Label (English)",
     "labelAr": "Label (Arabic)",
+    "labelFa": "Label (Persian)",
     "kind": "Kind",
     "sortOrder": "Order",
     "description": "Description",

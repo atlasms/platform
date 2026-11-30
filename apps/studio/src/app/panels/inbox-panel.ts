@@ -19,7 +19,7 @@ import type {
   Preferences,
 } from '../core/generated/notifications.types.ts';
 import { InboxService } from '../core/inbox.service.ts';
-import { LocaleService } from '../core/locale.service.ts';
+import { contentLanguage, LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -445,8 +445,12 @@ export class InboxPanel implements OnInit {
   }
 
   protected titleOf(n: Notification): string {
-    const locale = this.locale.locale() as 'en' | 'ar';
-    return n.titles?.[locale] ?? n.title ?? this.locale.t('inboxPanel.type.' + n.type);
+    const titles = n.titles as Record<string, string> | undefined;
+    return (
+      titles?.[contentLanguage(this.locale.locale())] ??
+      n.title ??
+      this.locale.t('inboxPanel.type.' + n.type)
+    );
   }
 
   protected openNotification(n: Notification): void {

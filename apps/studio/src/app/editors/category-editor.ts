@@ -46,6 +46,7 @@ const LIST_DEFAULTS: readonly ListDefault[] = ['subjectIds', 'classificationIds'
 export interface CategoryDraft {
   en: string;
   ar: string;
+  fa: string;
   kind: string;
   sortOrder: number;
   description: string;
@@ -69,6 +70,7 @@ export const draftOf = (c: Category): CategoryDraft => {
   return {
     en: labels['en'] ?? '',
     ar: labels['ar'] ?? '',
+    fa: labels['fa'] ?? '',
     kind: c.kind ?? '',
     sortOrder: c.sortOrder,
     description: c.description ?? '',
@@ -93,12 +95,14 @@ export const draftOf = (c: Category): CategoryDraft => {
 export function patchOf(before: Category, d: CategoryDraft): UpdateCategoryInput {
   const was = draftOf(before);
   const patch: UpdateCategoryInput = {};
-  if (d.en !== was.en || d.ar !== was.ar) {
+  if (d.en !== was.en || d.ar !== was.ar || d.fa !== was.fa) {
     const labels: Record<string, string> = { ...(before.labels as Record<string, string>) };
     if (d.en.trim()) labels['en'] = d.en.trim();
     else delete labels['en'];
     if (d.ar.trim()) labels['ar'] = d.ar.trim();
     else delete labels['ar'];
+    if (d.fa.trim()) labels['fa'] = d.fa.trim();
+    else delete labels['fa'];
     patch.labels = labels;
   }
   if (d.kind !== was.kind) patch.kind = d.kind.trim();
@@ -207,6 +211,10 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
             <label>
               <span>{{ locale.t('categories.labelAr') }}</span>
               <input name="ar" dir="rtl" [ngModel]="d().ar" (ngModelChange)="set('ar', $event)" />
+            </label>
+            <label>
+              <span>{{ locale.t('categories.labelFa') }}</span>
+              <input name="fa" dir="rtl" [ngModel]="d().fa" (ngModelChange)="set('fa', $event)" />
             </label>
             <label>
               <span>{{ locale.t('categories.kind') }}</span>

@@ -1,0 +1,18 @@
+{
+  "schedulePanel": {
+    "noTableFor": "No programme table for",
+    "none": "No programme tables yet.",
+    "createError": "Could not create the programme table."
+  },
+  "transfers": {
+    "minimize": "Minimise transfers"
+  },
+  "rights": {
+    "licenses": "Licences"
+  },
+  "editProject": {
+    "filterNames": {
+      "grayscale": "Greyscale"
+    }
+  }
+}

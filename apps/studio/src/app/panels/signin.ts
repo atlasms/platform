@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../core/auth.service.ts';
-import { LocaleService } from '../core/locale.service.ts';
+import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 
 /**
  * The sign-in screen: the whole viewport, no workbench around it. It is a top-level route, not a
@@ -60,8 +60,11 @@ import { LocaleService } from '../core/locale.service.ts';
         [disabled]="locale.loading()"
         aria-label="Language"
       >
-        <option value="en">English</option>
-        <option value="ar">العربية</option>
+        @for (l of locales; track l.code) {
+          <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">
+            {{ l.name }}
+          </option>
+        }
       </select>
     </form>
   `,
@@ -102,6 +105,7 @@ import { LocaleService } from '../core/locale.service.ts';
 export class SignIn {
   protected readonly auth = inject(AuthService);
   protected readonly locale = inject(LocaleService);
+  protected readonly locales = LOCALES;
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -133,6 +137,6 @@ export class SignIn {
 
   protected onLocaleChange(event: Event): void {
     const select = event.target as HTMLSelectElement;
-    if (select.value === 'en' || select.value === 'ar') void this.locale.setLocale(select.value);
+    if (isLocale(select.value)) void this.locale.setLocale(select.value);
   }
 }
