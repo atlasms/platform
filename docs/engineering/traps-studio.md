@@ -1,0 +1,52 @@
+# Traps — Studio
+
+The Angular SPA: its own toolchain, authorization in the UI, theming, RTL, i18n, tests and tokens. Each one was found the hard way; moved here from
+[AGENTS.md](../../AGENTS.md) §6, word for word. **Do not "modernise" any of them.**
+
+## Studio runs its own toolchain — don't unify it
+
+`@atlas/studio` needs TypeScript **6.0** (Angular 22) while the libs are on **5.9**, uses **vitest** not `node:test` (component tests need a DOM), and has its own `tsconfig.json` rather than extending `tsconfig.base.json`. The strictness is reproduced there explicitly. See [its README](../../apps/studio/README.md).
+
+## Studio is the only project that emits
+
+So `allowImportingTsExtensions` alone is illegal there; it also needs `rewriteRelativeImportExtensions`. And ignore patterns must be `**/dist/**`, not `dist/**`.
+
+## In Studio, lenient `can()` is CORRECT
+
+The opposite of the service rule. Studio decides what to _show_; the service enforces. `canEnforce` in the UI would hide legitimate controls whenever a check runs before the resource loads. Use `canStrict()` only for destructive actions with full context.
+
+## An undefined CSS token fails SILENTLY
+
+`var(--nope)` is invalid at computed-value time, so it falls back to the INHERITED value rather than erroring. Three Studio panels shipped reading 14 tokens `styles.scss` never declared — invisible buttons, un-red errors, and lint/typecheck/tests green throughout. Declare every token in BOTH palettes. `--color-<s>` is a foreground and `--color-<s>-bg` its tint; never fill a control with a status colour and write on it in `white`, because the palette inverts between themes.
+
+## `dir="rtl"` mirrors the whole grid
+
+Grid and flex tracks run along the INLINE axis, so RTL moves Studio's activity bar and side bar to the right of the screen. Anything measured in physical pixels must flip with it — the side-bar drag delta and its arrow keys multiply by `direction() === 'rtl' ? -1 : 1`, or the side bar shrinks when you drag it open. Prefer logical properties; `box-shadow` has no logical form and needs a `[dir='rtl']` rule.
+
+## Studio's i18n is RUNTIME, not `$localize`
+
+`LocaleService` fetches `/locales/<l>.json` and switches on a signal. Angular's `i18n` block in `angular.json` is the opposite — BUILD-time, one bundle per locale from XLIFF/ARB — so do not add one: a stale `i18n.locales.ar` pointing at the runtime map was dead config that `ng build --localize` would reject. The **assets** entry copying `src/locales` is what makes translations work, and every locale is laid over `en.json`, so a missing key reads in English — `locales.spec.ts` fails on one missing from `ar` or `fa` (a new key goes into `en-US`, `ar-AE` and `fa-IR` together; `en-GB` holds only British wordings). A code is a language-REGION tag and names its file; the region sets `Intl`'s calendar and digits.          |
+
+## Refresh the token SINGLE-FLIGHT
+
+IAM rotates refresh tokens and treats a reused one as a breach signal, revoking the whole family — every session, everywhere. Two concurrent refreshes is the NORMAL case when a token expires mid-load, so an in-flight refresh must be shared, never restarted. Same shape as MAM`s `PolicyClient`.
+
+## Studio never persists a token
+
+`localStorage`/`sessionStorage` are readable by any script on the origin, so persisting the REFRESH token gives one XSS a long-lived credential. A reload signing the user out is the deliberate, safer trade; the real fix is an httpOnly cookie from IAM and it is a server change.
+
+## Studio's specs share ONE jsdom — and one `localStorage`
+
+`@angular/build:unit-test` defaults `isolate: false` "to align with the Karma/Jasmine experience", so every spec file runs in the same environment. `EditorStore` persists the workspace to `localStorage` and restores it on construction, so a tab one spec file opens is silently already open when the next file starts — which files share a worker is scheduling, so it passed on every PR and failed on `main` (`expected 1 to be 2`). `src/test-setup.ts` clears storage before every test; a spec cannot guard against what another file left behind, so do not fix a leak like this in one spec.
+
+## A route table nothing builds a `Router` from is untested
+
+`app.routes.ts` carried `canMatch` on the `''` redirect since EP-11.2; Angular 22 refuses the pair at router construction (NG04014 — a redirect happens before any guard runs) and Studio crashed at startup while every spec stayed green, because each panel spec drives its component and the guards were tested as functions: nothing ever handed the real `routes` to `provideRouter`. `app.routes.spec.ts` now does, and navigates the three cases (signed out → `/signin`, granted → `/media`, ungranted → the catch-all). A config the framework validates at construction is only tested by constructing it.
+
+## An `effect` that calls `EditorStore.setDirty` must write `untracked`
+
+`setDirty` READS the layout signal it writes, so an `effect(() => editors.setDirty(tab, dirty()))` depends on its own write and never settles — the designer's spec hung its worker for six minutes with no error and `tests 0ms`. The other editors call `setDirty` imperatively; an effect reads its inputs, then writes inside `untracked(() => …)` (`workflow-editor.ts`). Related: jsdom has no `ResizeObserver`, which Foblex Flow constructs for every node — `test-setup.ts` stubs one.
+
+---
+
+_Back to [AGENTS.md](../../AGENTS.md)._
