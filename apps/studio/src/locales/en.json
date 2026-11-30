@@ -226,7 +226,8 @@
     "review": "Review",
     "shotlist": "Shot list",
     "versions": "Versions",
-    "edits": "Edits"
+    "edits": "Edits",
+    "history": "History"
   },
   "editor": {
     "close": "Close",
@@ -1118,5 +1119,46 @@
       "category": "set for the category",
       "user": "set by you"
     }
+  },
+  "logs": {
+    "view": {
+      "log": "Log",
+      "retention": "Retention"
+    },
+    "types": "Event types (comma-separated)",
+    "correlation": "Correlation id",
+    "actor": "Actor id",
+    "from": "From",
+    "to": "To",
+    "apply": "Show",
+    "clear": "Clear filters",
+    "none": "Nothing in the log matches — or nothing you may read.",
+    "openHistory": "Open its history",
+    "sameRequest": "Everything this request caused",
+    "indexing": "The log index is catching up. Try again in a moment."
+  },
+  "retention": {
+    "defaults": "No policy is set for this channel: the deployment's defaults are in force.",
+    "setBy": "Set by",
+    "hotDays": "Days in the search index",
+    "hotHint": "Older records are read from the system of record — slower, never gone.",
+    "coldDays": "Days kept after that (0 = forever)",
+    "coldHint": "Acted on once there is a cold tier to move records to; until then every record is kept.",
+    "legalHold": "Legal hold",
+    "legalHoldHint": "Pauses every tier move for this channel while set.",
+    "saved": "Policy saved."
+  },
+  "history": {
+    "loading": "Reading the history…",
+    "none": "No history yet — or none you may read.",
+    "service": "by the service",
+    "by": "by",
+    "correlation": "The request this change came from",
+    "field": "Field",
+    "before": "Before",
+    "after": "After",
+    "removed": "removed",
+    "forbidden": "This history is not yours to read.",
+    "loadError": "The history could not be read."
   }
 }

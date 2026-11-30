@@ -540,3 +540,15 @@ Studio is the one project that **emits**, and it ships its own toolchain:
 - **`rewriteRelativeImportExtensions`** rather than `allowImportingTsExtensions` alone — the
   `@atlas/*` libraries have no build step and their imports carry `.ts` extensions, but this
   project emits, and the bare flag is illegal when emitting.
+
+**Logs & Analytics** (Studio coverage, 2026-11-30): the panel was a "not built yet" placeholder
+behind `audit:read`, a permission nothing grants. It is now revealed by `logs:read` or
+`compliance:admin` (`LOGS_VIEWS` in [`logs-panel.ts`](src/app/panels/logs-panel.ts)) and holds:
+
+- the **Log** view: logging's permission-filtered browse, with filters and paging;
+- the **Retention** view: the channel's audit-log policy (EP-19.4);
+- the [History view](src/app/editors/history-view.ts): every revision of one entity, field by
+  field. It opens as a `history` editor tab and is also the asset editor's History section.
+
+The logging contract is in `SPECS` (`logging.types.ts`). Reports, metrics and visibility rules are
+declared there but not served yet (EP-41), so they are not offered.

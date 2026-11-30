@@ -58,6 +58,14 @@ const SPECS = [
     ops: 'notifications.operations.ts',
     title: 'Notifications',
   },
+  // The Logs & Analytics panel and every History view: the log browse, an entity's revisions,
+  // the retention policy (Studio coverage, 2026-11-30).
+  {
+    file: 'logging-analytics.yaml',
+    out: 'logging.types.ts',
+    ops: 'logging.operations.ts',
+    title: 'Logging',
+  },
 ];
 
 /**

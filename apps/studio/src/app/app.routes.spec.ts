@@ -66,6 +66,7 @@ describe('routes', () => {
       'workflows',
       'inbox',
       'admin',
+      'logs',
       '',
       '**',
     ]);

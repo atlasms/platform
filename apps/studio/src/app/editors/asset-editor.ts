@@ -37,13 +37,14 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { TranscodeJobs } from './transcode-jobs.ts';
+import { HistoryView } from './history-view.ts';
 import { AssetReview } from './asset-review.ts';
 import { AssetShotList } from './asset-shotlist.ts';
 import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
 import { FieldOrigin } from './field-origin.ts';
 
-type EditorSection = 'basic' | 'files' | 'review' | 'shotlist' | 'versions' | 'edits';
+type EditorSection = 'basic' | 'files' | 'review' | 'shotlist' | 'versions' | 'edits' | 'history';
 
 /** After a transcode completes: how often, and how many times, to look for its rows in MAM. */
 const RENDITION_WAIT_MS = 1_000;
@@ -90,7 +91,15 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
 @Component({
   selector: 'atlas-asset-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranscodeJobs, AssetReview, AssetShotList, AssetVersions, AssetEdits, FieldOrigin],
+  imports: [
+    TranscodeJobs,
+    AssetReview,
+    AssetShotList,
+    AssetVersions,
+    AssetEdits,
+    FieldOrigin,
+    HistoryView,
+  ],
   template: `
     @if (loading()) {
       <div class="state">
@@ -167,6 +176,17 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         >
           {{ locale.t('assetEditor.edits') }}
         </button>
+        @if (canReadLog()) {
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="section() === 'history'"
+            [class.active]="section() === 'history'"
+            (click)="section.set('history')"
+          >
+            {{ locale.t('assetEditor.history') }}
+          </button>
+        }
       </nav>
 
       @if (section() === 'basic' && draft(); as form) {
@@ -689,6 +709,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           [canEdit]="canEdit('core')"
           (changed)="reload({ fresh: true })"
         />
+      } @else if (section() === 'history') {
+        <!-- Every revision of this asset, field by field (studio-frontend.md §6). -->
+        <atlas-history entityType="asset" [entityId]="current.id" />
       } @else if (section() === 'edits') {
         <atlas-asset-edits [asset]="current" [canEdit]="canEdit('core')" />
       } @else if (section() === 'files') {
@@ -803,6 +826,8 @@ export class AssetEditor implements OnInit {
   });
   protected readonly draft = signal<Draft | null>(null);
   protected readonly section = signal<EditorSection>('basic');
+  /** UX only: logging enforces `logs:read` and the asset's own read rule on the history. */
+  protected readonly canReadLog = computed(() => this.permissions.can('logs:read'));
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly loadError = signal<string | null>(null);
