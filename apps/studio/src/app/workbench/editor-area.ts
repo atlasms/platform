@@ -14,6 +14,7 @@ import { CategoryEditor } from '../editors/category-editor.ts';
 import { WorkflowEditor } from '../editors/workflow-editor.ts';
 import { FieldSchemaEditor } from '../editors/field-schema-editor.ts';
 import { EditProjectEditor } from '../editors/edit-project-editor.ts';
+import { HistoryView } from '../editors/history-view.ts';
 import { Dashboard } from '../panels/dashboard.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from './editor.store.ts';
@@ -54,6 +55,7 @@ import { EditorStore } from './editor.store.ts';
     WorkflowEditor,
     FieldSchemaEditor,
     EditProjectEditor,
+    HistoryView,
   ],
   template: `
     @if (store.isEmpty()) {
@@ -251,6 +253,21 @@ import { EditorStore } from './editor.store.ts';
                         <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
                       }
                     }
+                    @case ('history') {
+                      @defer (on immediate) {
+                        <section class="history-tab">
+                          <h2>{{ tab.title }}</h2>
+                          <atlas-history
+                            [entityType]="historyOf(tab.resourceId).type"
+                            [entityId]="historyOf(tab.resourceId).id"
+                          />
+                        </section>
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
                     @case ('workflow') {
                       @defer (on immediate) {
                         <atlas-workflow-editor [workflowId]="tab.resourceId" [tabId]="tab.id" />
@@ -280,6 +297,14 @@ import { EditorStore } from './editor.store.ts';
 export class EditorArea {
   protected readonly store = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+
+  /** A history tab names `<entityType>/<entityId>`; an id may itself hold a slash. */
+  protected historyOf(resourceId: string): { type: string; id: string } {
+    const at = resourceId.indexOf('/');
+    return at < 0
+      ? { type: resourceId, id: '' }
+      : { type: resourceId.slice(0, at), id: resourceId.slice(at + 1) };
+  }
 
   /**
    * Enter or Space on a tab shows it — the keyboard's click. Only when the TAB is the target: the

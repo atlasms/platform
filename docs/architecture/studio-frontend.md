@@ -67,7 +67,7 @@ Each Activity-Bar icon opens a container; views inside are collapsible sub-panel
 | **People & Taxonomy** | People register, Categories, Subjects, Tags | Person / vocabulary editor |
 | **Feeds & Integration** | Inbound feeds, Outbound APIs, Connectors | Feed / connector editor |
 | **Admin** | Users, Groups, Roles/Rules, Transcode profiles, Categories, Vocabularies, People, **Settings** (✅ EP-33.3: every owner's Tier-3 settings GENERATED from their descriptors — what each resolves to and where from, an editor per level the owner says the caller may write, validated in the browser by the same `@atlas/reference` rules, compare-and-set save, Reset to inherited; revealed by `config:read`/`config:admin`), Field schemas (✅ EP-27.4: a schema per media type / branch as an editor tab — fields added, reordered, removed; type-dependent controls; MAM's 422 under each control; a rename warned of; revealed by `metadata:admin` since 2026-11-06), Theme — each view revealed by its own permission, the panel by any of them. An inline rule granted from a user, group or role editor can be narrowed to **category subtrees** (`scope.categoryPaths`, picked from the channel's live tree; none chosen = the whole channel) | Admin editors |
-| **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** | Report / **diff** viewer |
+| **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** — ✅ (2026-11-30) the **Log** view (`logs:read`: the channel's log newest first, filtered by event type, correlation id, actor and time, each entry opening to its payload, an audit record to its entity's history, a correlation id to everything its request caused) and **Retention** (`compliance:admin`, EP-19.4). Reports and statistics wait for EP-41 — logging does not serve them yet | Report / **diff** viewer (✅ the `history` tab) |
 
 ### 2.1 The asset editor (tabs)
 
@@ -223,6 +223,17 @@ sequenceDiagram
     U->>LOG: open History(entity)
     LOG-->>U: revision timeline + field-level diffs
 ```
+
+### 6.1 As built (2026-11-30)
+
+The History view (`history-view.ts`) reads logging's `GET /history/{entityType}/{id}`: revisions
+newest first, each with who (or the service), when, the operation and the request it came from, and
+a **field-level** table — before struck through, after inserted, a created field with only an after,
+a removed one with only a before. Values are shown whole (strings bare, the rest as JSON); a
+line-by-line diff of long text is not built yet. It opens as an editor tab (`history:<type>/<id>`)
+from any audit record in the Log view and from the retention policy, and is the asset editor's
+**History** section (shown with `logs:read`). Logging enforces `logs:read` plus the entity's own
+read rule, so an empty history is "nothing yet, or nothing you may read" — and a 403 says so.
 
 ## 7. Cross-cutting behavior
 
