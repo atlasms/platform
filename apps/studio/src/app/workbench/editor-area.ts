@@ -15,6 +15,7 @@ import { WorkflowEditor } from '../editors/workflow-editor.ts';
 import { FieldSchemaEditor } from '../editors/field-schema-editor.ts';
 import { EditProjectEditor } from '../editors/edit-project-editor.ts';
 import { HistoryView } from '../editors/history-view.ts';
+import { MediaResults } from '../editors/media-results.ts';
 import { Dashboard } from '../panels/dashboard.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from './editor.store.ts';
@@ -56,6 +57,7 @@ import { EditorStore } from './editor.store.ts';
     FieldSchemaEditor,
     EditProjectEditor,
     HistoryView,
+    MediaResults,
   ],
   template: `
     @if (store.isEmpty()) {
@@ -136,6 +138,15 @@ import { EditorStore } from './editor.store.ts';
                     @case ('asset') {
                       @defer (on immediate) {
                         <atlas-asset-editor [assetId]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
+                    @case ('media') {
+                      @defer (on immediate) {
+                        <atlas-media-results />
                       } @placeholder {
                         <p class="muted">{{ locale.t('editor.loading') }}</p>
                       } @error {
