@@ -51,6 +51,10 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
             <span>{{ locale.t('categories.labelAr') }}</span>
             <input name="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
           </label>
+          <label>
+            <span>{{ locale.t('categories.labelFa') }}</span>
+            <input name="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
+          </label>
           @if (vocabulary() === 'cast-role') {
             <!-- EP-28.5: the class belongs to the role — a director is crew wherever it appears. -->
             <label>
@@ -61,7 +65,10 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
               </select>
             </label>
           }
-          <button type="submit" [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim())">
+          <button
+            type="submit"
+            [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim() || fa.trim())"
+          >
             {{ locale.t('admin.create') }}
           </button>
         </form>
@@ -122,6 +129,12 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
                   dir="rtl"
                   [(ngModel)]="editAr"
                   [placeholder]="locale.t('categories.labelAr')"
+                />
+                <input
+                  name="fa"
+                  dir="rtl"
+                  [(ngModel)]="editFa"
+                  [placeholder]="locale.t('categories.labelFa')"
                 />
                 <button type="submit" [disabled]="busy()">{{ locale.t('admin.save') }}</button>
                 <button type="button" class="link" (click)="editing.set(null)">
@@ -206,8 +219,10 @@ export class VocabulariesView {
   protected roleClass: 'on-screen' | 'crew' = 'on-screen';
   protected en = '';
   protected ar = '';
+  protected fa = '';
   protected editEn = '';
   protected editAr = '';
+  protected editFa = '';
   protected mergeInto = '';
 
   constructor() {
@@ -257,6 +272,7 @@ export class VocabulariesView {
     const labels = t.labels as Record<string, string>;
     this.editEn = labels['en'] ?? '';
     this.editAr = labels['ar'] ?? '';
+    this.editFa = labels['fa'] ?? '';
     this.mergeInto = '';
     this.editing.set(t.id);
   }
@@ -266,7 +282,7 @@ export class VocabulariesView {
     this.write(
       this.api.create(this.vocabulary(), {
         key: this.key,
-        labels: this.labels(this.en, this.ar),
+        labels: this.labels(this.en, this.ar, this.fa),
         ...(this.vocabulary() === 'cast-role' ? { roleClass: this.roleClass } : {}),
       }),
       () => {
@@ -274,12 +290,13 @@ export class VocabulariesView {
         this.key = '';
         this.en = '';
         this.ar = '';
+        this.fa = '';
       },
     );
   }
 
   protected rename(t: VocabularyTerm): void {
-    const labels = this.labels(this.editEn, this.editAr);
+    const labels = this.labels(this.editEn, this.editAr, this.editFa);
     if (Object.keys(labels).length === 0) return;
     this.write(this.api.update(this.vocabulary(), t.id, t.version, { labels }));
   }
@@ -293,10 +310,11 @@ export class VocabulariesView {
     this.write(this.api.merge(this.vocabulary(), t.id, this.mergeInto, t.version));
   }
 
-  private labels(en: string, ar: string): Record<string, string> {
+  private labels(en: string, ar: string, fa: string): Record<string, string> {
     const labels: Record<string, string> = {};
     if (en.trim()) labels['en'] = en.trim();
     if (ar.trim()) labels['ar'] = ar.trim();
+    if (fa.trim()) labels['fa'] = fa.trim();
     return labels;
   }
 

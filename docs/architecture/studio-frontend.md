@@ -191,6 +191,11 @@ build version; shown once per user per version (a per-user "last-seen version" f
 - **RTL is a layout obligation, not just `dir`.** Grid and flex tracks follow the inline axis, so
   the whole workbench mirrors; anything measured in physical pixels (a drag delta, an arrow-key
   step, a `box-shadow` inset) must flip with it.
+- **Languages** (as built, 2026-11-30): English (US), English (UK), Arabic and Persian — `ar` and
+  `fa` right-to-left. English is the base each locale is laid over (an untranslated key reads in
+  English, never as a key), `en-GB` carries only British wordings, and a spec holds `ar`/`fa` to
+  every English key and placeholder. Content labels (categories, terms) are data keyed by language
+  — `en`, `ar`, `fa` — and a regional locale reads its language's.
 
 ## 6. History & Diff
 

@@ -31,7 +31,14 @@ export type TermField = keyof typeof TERM_FIELD_VOCABULARY;
 /** A term's label in a locale, falling back to English, then any, then the key. */
 export function termLabel(term: Pick<VocabularyTerm, 'labels' | 'key'>, locale: string): string {
   const labels = term.labels as Record<string, string>;
-  return labels[locale] ?? labels['en'] ?? Object.values(labels)[0] ?? term.key;
+  // A regional locale (en-GB) reads its language's label (en) before falling back to English.
+  return (
+    labels[locale] ??
+    labels[locale.split('-')[0]!] ??
+    labels['en'] ??
+    Object.values(labels)[0] ??
+    term.key
+  );
 }
 
 /**

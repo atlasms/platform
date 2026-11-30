@@ -13,7 +13,7 @@ import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
-import { LocaleService } from '../core/locale.service.ts';
+import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
 import { PANELS, type PanelDefinition } from './panels.ts';
@@ -146,8 +146,11 @@ const MAX_SIDE_BAR = 640;
           [disabled]="locale.loading()"
           aria-label="Language"
         >
-          <option value="en">English</option>
-          <option value="ar">العربية</option>
+          @for (l of locales; track l.code) {
+            <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">
+              {{ l.name }}
+            </option>
+          }
         </select>
       </footer>
     </div>
@@ -158,6 +161,7 @@ export class Workbench {
   protected readonly session = inject(SessionStore);
   protected readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  protected readonly locales = LOCALES;
   private readonly permissions = inject(PermissionService);
   private readonly auth = inject(AuthService);
   protected readonly ws = inject(WebSocketService);
@@ -302,7 +306,7 @@ export class Workbench {
 
   protected onLocaleChange(event: Event): void {
     const select = event.target as HTMLSelectElement;
-    if (select.value === 'en' || select.value === 'ar') {
+    if (isLocale(select.value)) {
       // `void`: the switch is already reflected by `locale.loading()` on the control, so there is
       // nothing to await here — but an unmarked floating promise reads like a forgotten one.
       void this.locale.setLocale(select.value);

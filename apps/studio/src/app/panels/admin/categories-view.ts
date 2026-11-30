@@ -51,6 +51,10 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
             <span>{{ locale.t('categories.labelAr') }}</span>
             <input name="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
           </label>
+          <label>
+            <span>{{ locale.t('categories.labelFa') }}</span>
+            <input name="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
+          </label>
           <label class="check">
             <input type="checkbox" name="mediaAddable" [(ngModel)]="mediaAddable" />
             <span>{{ locale.t('categories.mediaAddable') }}</span>
@@ -58,7 +62,10 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
           @if (createError()) {
             <p class="error" role="alert">{{ createError() }}</p>
           }
-          <button type="submit" [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim())">
+          <button
+            type="submit"
+            [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim() || fa.trim())"
+          >
             {{ locale.t('admin.create') }}
           </button>
         </form>
@@ -131,6 +138,7 @@ export class CategoriesView {
   protected key = '';
   protected en = '';
   protected ar = '';
+  protected fa = '';
   protected mediaAddable = true;
 
   constructor() {
@@ -168,6 +176,7 @@ export class CategoriesView {
     const labels: Record<string, string> = {};
     if (this.en.trim()) labels['en'] = this.en.trim();
     if (this.ar.trim()) labels['ar'] = this.ar.trim();
+    if (this.fa.trim()) labels['fa'] = this.fa.trim();
     this.busy.set(true);
     this.createError.set(null);
     this.api
@@ -184,6 +193,7 @@ export class CategoriesView {
           this.key = '';
           this.en = '';
           this.ar = '';
+          this.fa = '';
           this.load();
           this.open(created);
         },

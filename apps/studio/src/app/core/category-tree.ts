@@ -11,7 +11,14 @@ import type { Category } from './generated/mam.types.ts';
 /** A category's label in the locale, falling back to English, then any, then the key. */
 export function categoryLabel(category: Pick<Category, 'labels' | 'key'>, locale: string): string {
   const labels = category.labels as Record<string, string>;
-  return labels[locale] ?? labels['en'] ?? Object.values(labels)[0] ?? category.key;
+  // A regional locale (en-GB) reads its language's label (en) before falling back to English.
+  return (
+    labels[locale] ??
+    labels[locale.split('-')[0]!] ??
+    labels['en'] ??
+    Object.values(labels)[0] ??
+    category.key
+  );
 }
 
 export interface TreeRow {
