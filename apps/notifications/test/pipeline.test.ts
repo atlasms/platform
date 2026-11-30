@@ -17,6 +17,8 @@ import {
   sqliteInboxStore,
   type Notification,
   type ResolvedType,
+  BUILT_IN_TYPES,
+  LOCALES,
 } from '../src/index.ts';
 
 const CH = 'ch12';
@@ -81,6 +83,8 @@ test("a verdict tells the asset's creator — once, in every locale — and an a
     ],
   );
   assert.equal(n?.titles?.['ar'], 'تمت الموافقة على مادة أنشأتها');
+  // Persian, since 2026-11-30: every built-in type has a title in each of LOCALES.
+  assert.equal(n?.titles?.['fa'], 'رسانه‌ای که ساخته‌اید تأیید شد');
   const auto = event('asset.approved', {
     assetId,
     approver: 'mam',
@@ -313,4 +317,15 @@ test('an alert is ONE notification for the holders of ops:read — resolved when
   // Granted operations later: the alert is theirs now.
   grants['ana'] = ['ops:read'];
   assert.equal((await inboxOf('ana')).unreadCount, 1);
+});
+
+test('every built-in type has a title in every locale, with the same {{slots}} as English', () => {
+  const slots = (t: string) => [...t.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+  for (const type of Object.values(BUILT_IN_TYPES)) {
+    for (const locale of LOCALES) {
+      const title = type.title[locale];
+      assert.ok(title && title.trim() !== '', `${type.key} has no ${locale} title`);
+      assert.deepEqual(slots(title), slots(type.title.en), `${type.key} ${locale}`);
+    }
+  }
 });

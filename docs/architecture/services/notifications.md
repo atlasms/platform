@@ -268,6 +268,12 @@ store conformance case on sqlite and Postgres, and smoke on kind.
 
 ## 13e. As built — EP-25.5, the notification-type registry and the pipeline (decided 2026-10-18)
 
+> **Persian (2026-11-30):** `LOCALES` is `en`, `ar`, `fa` — Studio gained a Persian interface, and a
+> title is written per language. Every built-in type has a Persian title with the same `{{slots}}` as
+> English (a test holds them), `Titles` in the contract takes `fa`, and a notification raised from
+> then on carries `titles.fa`. One raised before has none; Studio falls back to `title`. Studio's
+> Admin › Notifications edits a channel's titles in all three.
+
 **The registry** (configuration §2.2, Tier 1). Code defines the TYPES — the event that raises each,
 who it goes to and what they must be able to read, and the `{{slots}}` its titles may use — so a type
 no code raises cannot be configured (`UNKNOWN_TYPE`). An operator changes, per channel, what is

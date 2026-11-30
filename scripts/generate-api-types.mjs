@@ -66,6 +66,8 @@ const SPECS = [
     ops: 'logging.operations.ts',
     title: 'Logging',
   },
+  // Admin › Storage targets and the asset editor's file locations (Studio coverage, 2026-11-30).
+  { file: 'hsm.yaml', out: 'hsm.types.ts', ops: 'hsm.operations.ts', title: 'HSM' },
 ];
 
 /**

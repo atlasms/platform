@@ -552,3 +552,13 @@ behind `audit:read`, a permission nothing grants. It is now revealed by `logs:re
 
 The logging contract is in `SPECS` (`logging.types.ts`). Reports, metrics and visibility rules are
 declared there but not served yet (EP-41), so they are not offered.
+**Admin › Notifications, Storage, Maintenance** (Studio coverage, 2026-11-30):
+
+- the **notification-type registry** (`config:admin`): each type's titles in en, ar and fa,
+  checked against the type's `{{slots}}`;
+- **HSM's storage targets** (`storage:admin`): an S3 target names its credential's Secret entry and
+  never holds the credential;
+- **rebuild the search index** (`taxonomy:admin`).
+
+`hsm.yaml` joins `SPECS`. Notifications gained Persian titles, so a notification is titled in
+every interface language.
