@@ -1,0 +1,63 @@
+name: Reference drift
+
+# EP-33.6 — the drift report: the reviewed seed (seed/reference) against a LIVE environment, so
+# "someone changed a transcode profile on prod in March" is a diff, not an archaeology exercise
+# (configuration-and-reference-data.md §6).
+#
+# The target is a repository secret, never a value in this file. This is a public repository:
+# an environment's address, and anything that signs in to it, stay secret.
+#
+#   ATLAS_DRIFT_URL                          the gateway, e.g. https://atlas.example
+#   ATLAS_DRIFT_TOKEN                        a bearer token with config:read and taxonomy:read, or
+#   ATLAS_DRIFT_USER + ATLAS_DRIFT_PASSWORD  a read-only account to sign in with
+#
+# Without them the job says so and passes: a fork, or a repository with no environment to compare
+# against, has nothing to report. The CLI needs nothing but Node (no `npm ci`), so it also runs
+# from an air-gapped bastion as is.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays, 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      fail_on_drift:
+        description: Fail the run when the environment has drifted from the seed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: seed vs live
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Drift report
+        env:
+          ATLAS_BASE_URL: ${{ secrets.ATLAS_DRIFT_URL }}
+          ATLAS_TOKEN: ${{ secrets.ATLAS_DRIFT_TOKEN }}
+          ATLAS_USER: ${{ secrets.ATLAS_DRIFT_USER }}
+          ATLAS_PASSWORD: ${{ secrets.ATLAS_DRIFT_PASSWORD }}
+          FAIL_ON_DRIFT: ${{ inputs.fail_on_drift && '--fail-on-drift' || '' }}
+        run: |
+          if [ -z "$ATLAS_BASE_URL" ]; then
+            echo "::notice::No ATLAS_DRIFT_URL secret: no environment to compare the seed against."
+            echo "No environment configured (set the ATLAS_DRIFT_URL secret)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          set +e
+          node tools/ref/src/main.ts diff seed/reference $FAIL_ON_DRIFT > drift.md
+          code=$?
+          cat drift.md >> "$GITHUB_STEP_SUMMARY"
+          cat drift.md
+          exit $code

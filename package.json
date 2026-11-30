@@ -44,12 +44,14 @@
     "bundle": "node scripts/build-bundle.mjs",
     "acceptance": "node --test infra/smoke/mvp-acceptance.test.mjs",
     "isolation": "node --test infra/smoke/isolation.test.mjs",
+    "reference": "node --test infra/smoke/reference.test.mjs",
     "reference:test": "node scripts/test-reference.mjs",
     "perf": "node infra/smoke/perf-sanity.mjs",
     "perf:search": "tsx apps/mam/perf/search-scaling.ts",
     "drill": "node scripts/restore-drill.mjs",
     "triage": "node scripts/triage-report.mjs",
-    "crash:bms": "node --test infra/smoke/bms-crash.test.mjs"
+    "crash:bms": "node --test infra/smoke/bms-crash.test.mjs",
+    "ref": "node tools/ref/src/main.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -142,6 +142,14 @@ jobs:
       - name: Performance sanity
         run: npm run perf
 
+      # EP-33.5/33.6 — the reference-data CLI as an operator runs it: export, promote, import (additive,
+      # idempotent), a signed bundle verified and an edited one refused, then the drift report of the
+      # shipped seed against this deployment, into the job summary.
+      # After the performance check, not before: it signs in as the same dev account, and its
+      # reads would spend that principal's gateway quota the performance check starts from (a 429).
+      - name: Reference data
+        run: npm run reference
+
       # EP-22.3 — ADR-0010 check 4: an instance inside a durable timer survives the Temporal server
       # and its BMS worker being force-killed together, and finishes with a gapless history. Last,
       # because it kills two pods.
