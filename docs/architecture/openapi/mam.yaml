@@ -313,8 +313,18 @@ paths:
     parameters: [{ name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }]
     # The extensible metadata is read and written on its own (EP-17.2): governed by its field
     # schema, authorized on its own, and unbounded in size — so a catalogue listing never carries it.
-    get: { operationId: getAssetExtended, tags: [assets], summary: The asset's extended values with the field definitions that govern them (scope asset:read), parameters: [{ $ref: '#/components/parameters/CacheControl' }], responses: { '200': { description: 'Extended values, fields and orphaned keys' } } }
-    patch: { operationId: updateAssetExtended, tags: [assets], summary: Merge extended values; each is validated against its field definition (scope asset:write), responses: { '200': { description: The extended values after the merge }, '4XX': { $ref: '#/components/responses/Error' } } }
+    get: { operationId: getAssetExtended, tags: [assets], summary: The asset's extended values with the field definitions that govern them (scope asset:read), parameters: [{ $ref: '#/components/parameters/CacheControl' }], responses: { '200': { description: 'Extended values, fields and orphaned keys', content: { application/json: { schema: { $ref: '#/components/schemas/AssetExtended' } } } } } }
+    # A MERGE: a field named with a value sets it, a field named with null removes it, a field not
+    # named is left as it is. Every named field is validated against its definition first (422 with
+    # details naming each), then authorized on the field groups the named fields declare.
+    patch:
+      operationId: updateAssetExtended
+      tags: [assets]
+      summary: 'Merge extended values; each is validated against its field definition (scope asset:write on the fields'' groups)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExtendedValues' } } } }
+      responses:
+        '200': { description: The extended values after the merge, content: { application/json: { schema: { $ref: '#/components/schemas/ExtendedValues' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /assets/{id}/inherited:
     parameters: [{ name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }]
     get:
@@ -1271,6 +1281,18 @@ components:
         external: { type: object, additionalProperties: { type: string } }
         roleClass: { $ref: '#/components/schemas/RoleClass' }
         deprecated: { type: boolean, description: 'true deprecates, false restores (not a merged term).' }
+    ExtendedValues:
+      type: object
+      description: 'An asset''s extended document: field name -> value, as its field schema defines it (EP-17.2). In a PATCH, null removes a field.'
+      additionalProperties: true
+    AssetExtended:
+      type: object
+      description: 'What GET /assets/{id}/extended answers (EP-17.2): the values, the field definitions that govern them, and the keys no field defines any more.'
+      required: [values, fields, orphaned]
+      properties:
+        values: { $ref: '#/components/schemas/ExtendedValues' }
+        fields: { type: array, items: { $ref: '#/components/schemas/FieldDefinition' } }
+        orphaned: { type: array, items: { type: string }, description: 'Keys whose field was renamed or removed: kept, no longer governed.' }
     ReferenceSnapshot:
       type: object
       description: Versioned bundle of this service's reference data. See ../configuration-and-reference-data.md §5.

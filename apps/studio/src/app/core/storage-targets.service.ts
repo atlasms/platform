@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiClient } from './api-client.ts';
-import type { StorageTarget, StorageTargetInput } from './generated/hsm.types.ts';
+import type { File as HsmFile, StorageTarget, StorageTargetInput } from './generated/hsm.types.ts';
 import { HsmOperations as ops } from './generated/hsm.operations.ts';
 
 /**
@@ -29,5 +29,19 @@ export class StorageTargetsService {
     return this.api
       .call(ops.updateStorageTarget, { params: { id }, query: { version }, body: input })
       .as<StorageTarget>();
+  }
+}
+
+/**
+ * Where an asset's files are, as HSM — the system of record — has it (ADR-0009): each file's
+ * target, path, tier and status, and its replicas. MAM's Files rows mirror the first part; the
+ * replicas and the target are only here. `asset:read` on the files group.
+ */
+@Injectable({ providedIn: 'root' })
+export class AssetLocationService {
+  private readonly api = inject(ApiClient);
+
+  of(assetId: string) {
+    return this.api.call(ops.getAssetLocation, { params: { id: assetId } }).as<HsmFile[]>();
   }
 }

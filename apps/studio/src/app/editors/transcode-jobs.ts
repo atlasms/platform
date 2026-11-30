@@ -14,8 +14,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Job } from '../core/generated/mts.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { ProfilesService } from '../core/profiles.service.ts';
 import { TranscodeJobsService } from '../core/transcode-jobs.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+
+/** MTS's built-in presets (EP-16.3, EP-26.3) — offered before the channel's own profiles. */
+export const BUILT_IN_PRESETS = ['proxy', 'thumbnail', 'audio-proxy', 'broadcast', 'edit-proxy'];
 
 /** States in which a job may still change — and therefore the page should keep asking. */
 const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed']);
@@ -43,6 +47,22 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
     @if (!hidden()) {
       <section class="jobs" [attr.aria-label]="locale.t('assetEditor.jobs')">
         <h4>{{ locale.t('assetEditor.jobs') }}</h4>
+        @if (canTranscode()) {
+          <div class="again">
+            <select
+              [attr.aria-label]="locale.t('assetEditor.preset')"
+              [value]="preset()"
+              (change)="preset.set($any($event.target).value)"
+            >
+              @for (p of presets(); track p) {
+                <option [value]="p" [selected]="p === preset()">{{ p }}</option>
+              }
+            </select>
+            <button type="button" class="transcode" [disabled]="enqueuing()" (click)="transcode()">
+              {{ locale.t('assetEditor.transcodeAgain') }}
+            </button>
+          </div>
+        }
         @if (error()) {
           <p class="note" role="alert">{{ error() }}</p>
         } @else if (jobs() === null) {
@@ -155,6 +175,8 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
 })
 export class TranscodeJobs {
   readonly assetId = input.required<string>();
+  /** UX only — MTS enforces `asset:write`. Offers "transcode again" when true. */
+  readonly canTranscode = input(false);
   /** How often to ask while a job is moving and the socket is down. An input so a test can drive it. */
   readonly pollMs = input(2_000);
   /** How often while the socket is live: progress arrives by itself, only STATE is polled for. */
@@ -163,6 +185,7 @@ export class TranscodeJobs {
   readonly completed = output<Job>();
 
   private readonly api = inject(TranscodeJobsService);
+  private readonly profiles = inject(ProfilesService);
   private readonly ws = inject(WebSocketService);
   private readonly session = inject(SessionStore);
   protected readonly locale = inject(LocaleService);
@@ -173,6 +196,13 @@ export class TranscodeJobs {
   protected readonly error = signal<string | null>(null);
   /** A caller without `asset:read` on files: the section is not shown, rather than shown refused. */
   protected readonly hidden = signal(false);
+  protected readonly enqueuing = signal(false);
+  /** The channel's enabled profile ids (EP-16.6) — read when offered, quietly none without config:read. */
+  private readonly profileIds = signal<readonly string[]>([]);
+  protected readonly preset = signal('proxy');
+  protected readonly presets = computed(() => [
+    ...new Set([...BUILT_IN_PRESETS, ...this.profileIds()]),
+  ]);
   /** Newest first: what just happened is what a person opened the tab to see. */
   protected readonly ordered = computed(() => [...(this.jobs() ?? [])].reverse());
 
@@ -197,6 +227,16 @@ export class TranscodeJobs {
     this.ws.events$
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(({ subject, payload }) => this.onLive(subject, payload));
+    // The channel's own presets, once, when transcoding is offered at all.
+    effect(() => {
+      if (!this.canTranscode()) return;
+      untracked(() =>
+        this.profiles.list().subscribe({
+          next: (list) => this.profileIds.set(list.filter((p) => p.enabled).map((p) => p.id)),
+          error: () => this.profileIds.set([]),
+        }),
+      );
+    });
     // A new asset (the same tab reused) starts from nothing: no stale rows, no stale timer.
     effect(() => {
       const assetId = this.assetId();
@@ -207,6 +247,25 @@ export class TranscodeJobs {
         this.hidden.set(false);
         this.load(assetId);
       });
+    });
+  }
+
+  /** Queue one more job with the chosen preset; the list picks it up, and its progress, from MTS. */
+  protected transcode(): void {
+    if (this.enqueuing()) return;
+    const assetId = this.assetId();
+    this.enqueuing.set(true);
+    this.error.set(null);
+    this.api.enqueue(assetId, [this.preset()]).subscribe({
+      next: () => {
+        this.enqueuing.set(false);
+        clearTimeout(this.timer);
+        this.load(assetId);
+      },
+      error: (err: { error?: { message?: string } }) => {
+        this.enqueuing.set(false);
+        this.error.set(err.error?.message ?? this.locale.t('assetEditor.transcodeError'));
+      },
     });
   }
 

@@ -38,13 +38,16 @@ import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { TranscodeJobs } from './transcode-jobs.ts';
 import { HistoryView } from './history-view.ts';
+import { AssetStorage } from './asset-storage.ts';
+import { AssetMetadata } from './asset-metadata.ts';
 import { AssetReview } from './asset-review.ts';
 import { AssetShotList } from './asset-shotlist.ts';
 import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
 import { FieldOrigin } from './field-origin.ts';
 
-type EditorSection = 'basic' | 'files' | 'review' | 'shotlist' | 'versions' | 'edits' | 'history';
+type EditorSection =
+  'basic' | 'metadata' | 'files' | 'review' | 'shotlist' | 'versions' | 'edits' | 'history';
 
 /** After a transcode completes: how often, and how many times, to look for its rows in MAM. */
 const RENDITION_WAIT_MS = 1_000;
@@ -99,6 +102,8 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
     AssetEdits,
     FieldOrigin,
     HistoryView,
+    AssetStorage,
+    AssetMetadata,
   ],
   template: `
     @if (loading()) {
@@ -130,6 +135,15 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           (click)="section.set('basic')"
         >
           {{ locale.t('assetEditor.basicInfo') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="section() === 'metadata'"
+          [class.active]="section() === 'metadata'"
+          (click)="section.set('metadata')"
+        >
+          {{ locale.t('assetEditor.metadata') }}
         </button>
         <button
           type="button"
@@ -709,6 +723,12 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           [canEdit]="canEdit('core')"
           (changed)="reload({ fresh: true })"
         />
+      } @else if (section() === 'metadata') {
+        <atlas-asset-metadata
+          [assetId]="current.id"
+          [canEdit]="canEditGroup"
+          (changed)="reload({ fresh: true })"
+        />
       } @else if (section() === 'history') {
         <!-- Every revision of this asset, field by field (studio-frontend.md §6). -->
         <atlas-history entityType="asset" [entityId]="current.id" />
@@ -789,7 +809,12 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             </table>
           }
           <!-- EP-16: what MTS is doing to produce these rows. -->
-          <atlas-transcode-jobs [assetId]="current.id" (completed)="renditionsProduced($event)" />
+          <atlas-transcode-jobs
+            [assetId]="current.id"
+            [canTranscode]="canEditGroup('files')"
+            (completed)="renditionsProduced($event)"
+          />
+          <atlas-asset-storage [assetId]="current.id" />
           <p class="files-note">
             {{ locale.t('assetEditor.filesNote') }}
           </p>
@@ -1159,6 +1184,9 @@ export class AssetEditor implements OnInit {
       state: asset.state,
     });
   }
+
+  /** `canEdit` for any group a field schema names — handed to the Metadata section. */
+  protected readonly canEditGroup = (group: string): boolean => this.canEdit(group as FieldGroup);
 
   protected canEdit(group: FieldGroup): boolean {
     const asset = this.asset();
