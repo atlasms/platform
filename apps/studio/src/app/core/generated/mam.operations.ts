@@ -41,7 +41,7 @@ export const MamOperations = {
   putFieldSchema: { method: 'PUT', path: '/api/v1/field-schemas', params: [] },
   /** The asset's extended values with the field definitions that govern them (scope asset:read) */
   getAssetExtended: { method: 'GET', path: '/api/v1/assets/{id}/extended', params: ['id'] },
-  /** Merge extended values; each is validated against its field definition (scope asset:write) */
+  /** Merge extended values; each is validated against its field definition (scope asset:write on the fields' groups) */
   updateAssetExtended: { method: 'PATCH', path: '/api/v1/assets/{id}/extended', params: ['id'] },
   /** What the asset inherits from its category chain, live, each value with its origin (scope asset:read; EP-28.2) */
   getAssetInherited: { method: 'GET', path: '/api/v1/assets/{id}/inherited', params: ['id'] },

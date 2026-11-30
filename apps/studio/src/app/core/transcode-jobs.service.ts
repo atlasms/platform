@@ -19,4 +19,12 @@ export class TranscodeJobsService {
   forAsset(assetId: string) {
     return this.api.call(ops.listJobs, { query: { assetId, limit: 50 } }).as<Job[]>();
   }
+
+  /**
+   * Transcode the asset again with these presets, in order (`asset:write`). Built-ins are
+   * proxy, thumbnail, audio-proxy, broadcast and edit-proxy; a channel profile is named by its id.
+   */
+  enqueue(assetId: string, presetIds: string[]) {
+    return this.api.call(ops.enqueueJob, { body: { assetId, presetIds } }).as<Job>();
+  }
 }
