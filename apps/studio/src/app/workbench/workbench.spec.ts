@@ -23,7 +23,7 @@ import { Workbench } from './workbench.ts';
 /** Translations exist for every key, so an untranslated string in the output is visible as English. */
 class FakeLocale {
   readonly dir = signal<'ltr' | 'rtl'>('ltr');
-  locale = () => (this.dir() === 'rtl' ? 'ar' : 'en');
+  locale = () => (this.dir() === 'rtl' ? 'ar-AE' : 'en-US');
   direction = () => this.dir();
   loading = () => false;
   t(key: string): string {
@@ -211,8 +211,8 @@ describe('Workbench', () => {
     it('every panel names a key both locale files actually carry', async () => {
       // The keys used to cover six of eleven panels, so five would have rendered their raw key.
       const [en, ar] = await Promise.all([
-        import('../../locales/en.json').then((m) => m.default as unknown),
-        import('../../locales/ar.json').then((m) => m.default as unknown),
+        import('../../locales/en-US.json').then((m) => m.default as unknown),
+        import('../../locales/ar-AE.json').then((m) => m.default as unknown),
       ]);
       const read = (src: unknown, key: string): unknown =>
         key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null)?.[k], src);
