@@ -1265,5 +1265,12 @@
     "confirm": "اکنون بازسازی کن — دوباره کلیک کنید",
     "reindexing": "در حال بازسازی…",
     "indexed": "رسانه نمایه شد."
+  },
+  "taxonomyPanel": {
+    "view": {
+      "categories": "دسته‌ها",
+      "vocabularies": "واژگان",
+      "people": "افراد"
+    }
   }
 }

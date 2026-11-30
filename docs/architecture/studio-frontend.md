@@ -64,7 +64,7 @@ Each Activity-Bar icon opens a container; views inside are collapsible sub-panel
 | **Newsroom** | Rundowns, Stories, Wires | Story / rundown editor |
 | **Inbox / Tasks** | Tasks, Notifications, Messages, Preferences — ✅ EP-25.9 (below) | Task / message view |
 | **Workflows** | Flow definitions, Running instances | Workflow **designer** (Foblex Flow). ✅ EP-23.8: the definitions list (state, published version, open draft), **Import BPMN…** (`workflow:admin`; each refused construct listed) and **Export BPMN** per row (a download named after the workflow). ✅ EP-23.4: **New workflow** (`workflow:admin`; a start and nothing else) and a workflow opens as an editor tab — the designer canvas (DSL §12.2 as built): property panels (§12.3), the FEEL editor (§3), publish/versions/lifecycle (EP-23.7) and the live-instance overlay (§12.4, EP-23.9) |
-| **People & Taxonomy** | People register, Categories, Subjects, Tags | Person / vocabulary editor |
+| **People & Taxonomy** | People register, Categories, Subjects, Tags — ✅ 2026-11-30 READ: the category tree (each category's policies and media defaults, terms named by label), the vocabularies' terms, the people register (`taxonomy:read`, `people:read`). Editing is Admin's (`taxonomy:admin`, `people:admin`) | Person / vocabulary editor (in Admin) |
 | **Feeds & Integration** | Inbound feeds, Outbound APIs, Connectors | Feed / connector editor |
 | **Admin** | Users, Groups, Roles/Rules, Transcode profiles, Categories, Vocabularies, People, **Settings** (✅ EP-33.3: every owner's Tier-3 settings GENERATED from their descriptors — what each resolves to and where from, an editor per level the owner says the caller may write, validated in the browser by the same `@atlas/reference` rules, compare-and-set save, Reset to inherited; revealed by `config:read`/`config:admin`), Field schemas (✅ EP-27.4: a schema per media type / branch as an editor tab — fields added, reordered, removed; type-dependent controls; MAM's 422 under each control; a rename warned of; revealed by `metadata:admin` since 2026-11-06), Theme — each view revealed by its own permission, the panel by any of them. An inline rule granted from a user, group or role editor can be narrowed to **category subtrees** (`scope.categoryPaths`, picked from the channel's live tree; none chosen = the whole channel) | Admin editors |
 | **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** — ✅ (2026-11-30) the **Log** view (`logs:read`: the channel's log newest first, filtered by event type, correlation id, actor and time, each entry opening to its payload, an audit record to its entity's history, a correlation id to everything its request caused) and **Retention** (`compliance:admin`, EP-19.4). Reports and statistics wait for EP-41 — logging does not serve them yet | Report / **diff** viewer (✅ the `history` tab) |
@@ -316,3 +316,9 @@ reachable only through the API. They are now in Studio, each UX-gated and enforc
   the step receives as `incoming`.
 - **Media panel** — *New asset*, metadata only (`asset:write`), in the selected category; it opens
   in its editor, and its file arrives later through ingest.
+- **People & Taxonomy panel** — the classification READ by those who use it (above, §2).
+
+What is still reached only through the API, on purpose: single-item reads Studio answers from its
+lists (a person, a term, a job, a task, a storage target), machine routes (IAM's JWKS, HSM's whoami),
+the alternative forms of what Studio already does (`GET /logs` beside `POST /logs/query`; Scheduling's
+per-item routes beside the whole reel it saves), and HSM's file operations, whose restore is EP-36.

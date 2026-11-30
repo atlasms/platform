@@ -111,9 +111,11 @@ export const PANELS: readonly PanelDefinition[] = [
     id: 'taxonomy',
     titleKey: 'workbench.panels.taxonomy',
     icon: '☰',
-    permission: 'taxonomy:read',
+    // The classification READ by those who use it (MAM's categories, vocabularies, people);
+    // editing is Admin's. Keep in step with TAXONOMY_VIEWS.
+    permission: ['taxonomy:read', 'people:read'],
     route: '/taxonomy',
-    available: false,
+    available: true,
   },
   {
     id: 'feeds',
