@@ -1265,5 +1265,12 @@
     "confirm": "Rebuild now — click again",
     "reindexing": "Rebuilding…",
     "indexed": "assets indexed."
+  },
+  "taxonomyPanel": {
+    "view": {
+      "categories": "Categories",
+      "vocabularies": "Vocabularies",
+      "people": "People"
+    }
   }
 }

@@ -1265,5 +1265,12 @@
     "confirm": "إعادة البناء الآن — انقر مرة أخرى",
     "reindexing": "جارٍ إعادة البناء…",
     "indexed": "مادة فُهرست."
+  },
+  "taxonomyPanel": {
+    "view": {
+      "categories": "الفئات",
+      "vocabularies": "المفردات",
+      "people": "الأشخاص"
+    }
   }
 }

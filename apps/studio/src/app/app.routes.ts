@@ -69,6 +69,11 @@ export const routes: Routes = [
         loadComponent: () => import('./panels/logs-panel.ts').then((m) => m.LogsPanel),
       },
       {
+        path: 'taxonomy',
+        canMatch: [requirePermission(['taxonomy:read', 'people:read'])],
+        loadComponent: () => import('./panels/taxonomy-panel.ts').then((m) => m.TaxonomyPanel),
+      },
+      {
         // The side bar's landing panel — the dashboard itself is an EDITOR TAB (studio-frontend.md
         // §3), opened by the workbench, not a route. No guard on a redirect: Angular refuses the
         // pair (NG04014), and the session check is the parent's.
