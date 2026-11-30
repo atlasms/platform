@@ -15,6 +15,7 @@ import { CategoriesService } from '../core/categories.service.ts';
 import { categoryLabel, visibleRows } from '../core/category-tree.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 
@@ -36,6 +37,57 @@ import { WebSocketService } from '../core/websocket.service.ts';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.media') }}</h2>
+
+    @if (canCreate()) {
+      <details class="new-asset" [open]="creating()">
+        <summary (click)="creating.set(!creating()); $event.preventDefault()">
+          {{ locale.t('mediaPanel.newAsset') }}
+        </summary>
+        <form (submit)="$event.preventDefault(); create()">
+          <label>
+            <span>{{ locale.t('assetEditor.title') }}</span>
+            <input
+              name="title"
+              autocomplete="off"
+              [value]="newTitle()"
+              (input)="newTitle.set($any($event.target).value)"
+            />
+          </label>
+          <label>
+            <span>{{ locale.t('assetEditor.mediaType') }}</span>
+            <select name="mediaType" (change)="newMediaType.set($any($event.target).value)">
+              @for (m of mediaTypes; track m) {
+                <option [value]="m" [selected]="newMediaType() === m">{{ m }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            <span>{{ locale.t('mediaPanel.fileType') }}</span>
+            <input
+              name="fileType"
+              autocomplete="off"
+              placeholder="mxf"
+              [value]="newFileType()"
+              (input)="newFileType.set($any($event.target).value)"
+            />
+          </label>
+          @if (selected(); as c) {
+            <p class="muted">{{ locale.t('mediaPanel.inCategory') }} {{ label(c) }}</p>
+          }
+          <p class="muted">{{ locale.t('mediaPanel.newAssetHint') }}</p>
+          @if (createError()) {
+            <p class="error" role="alert">{{ createError() }}</p>
+          }
+          <button
+            type="submit"
+            class="create-asset"
+            [disabled]="creatingBusy() || !newTitle().trim() || !newFileType().trim()"
+          >
+            {{ locale.t('admin.create') }}
+          </button>
+        </form>
+      </details>
+    }
 
     <label class="search">
       <span class="visually-hidden">{{ locale.t('mediaPanel.search') }}</span>
@@ -357,6 +409,21 @@ export class MediaPanel {
   private readonly ws = inject(WebSocketService);
   private readonly destroyRef = inject(DestroyRef);
 
+  // --- a new asset, metadata only (mam.yaml createAsset; asset:write) ----------------------------
+  private readonly permissions = inject(PermissionService);
+  protected readonly mediaTypes = ['video', 'audio', 'photo', 'live-event'] as const;
+  /** UX only — MAM enforces `asset:write` (and that the category takes media). */
+  protected readonly canCreate = computed(() => {
+    this.session.policy();
+    return this.permissions.can('asset:write');
+  });
+  protected readonly creating = signal(false);
+  protected readonly creatingBusy = signal(false);
+  protected readonly createError = signal<string | null>(null);
+  protected readonly newTitle = signal('');
+  protected readonly newMediaType = signal<string>('video');
+  protected readonly newFileType = signal('');
+
   protected readonly assets = signal<Asset[]>([]);
   protected readonly tags = signal<Tag[]>([]);
   protected readonly query = signal('');
@@ -504,6 +571,36 @@ export class MediaPanel {
   /** `Approved · expires in 12d`, `Expired — re-review`… (WS-H) for a row. */
   protected badgeOf(asset: Asset) {
     return badgeOf(asset, new Date());
+  }
+
+  /** Create it in the selected category (if any), then open it to fill in. */
+  protected create(): void {
+    const title = this.newTitle().trim();
+    const fileType = this.newFileType().trim();
+    if (!title || !fileType || this.creatingBusy()) return;
+    const category = this.selected();
+    this.creatingBusy.set(true);
+    this.createError.set(null);
+    this.assetsApi
+      .create({
+        title,
+        mediaType: this.newMediaType(),
+        fileType,
+        ...(category ? { categoryId: category.id } : {}),
+      })
+      .subscribe({
+        next: (asset) => {
+          this.creatingBusy.set(false);
+          this.creating.set(false);
+          this.newTitle.set('');
+          this.newFileType.set('');
+          this.open(asset);
+        },
+        error: (err: { error?: { message?: string } }) => {
+          this.creatingBusy.set(false);
+          this.createError.set(err.error?.message ?? this.locale.t('mediaPanel.createError'));
+        },
+      });
   }
 
   protected open(asset: Asset): void {

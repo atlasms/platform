@@ -11,6 +11,7 @@ import type {
   WorkflowDefinition,
   WorkflowInstance,
   WorkflowPage,
+  StartInstance,
 } from './generated/bms.types.ts';
 import { BmsOperations as ops } from './generated/bms.operations.ts';
 
@@ -89,6 +90,24 @@ export class WorkflowsService {
   /** A workflow's instances, newest first (`workflow:read`, `:act` or `:admin`). */
   instances(workflowId: string, limit = 20) {
     return this.api.call(ops.listInstances, { query: { workflowId, limit } }).as<InstancePage>();
+  }
+
+  /**
+   * Start an instance of a published version by hand (`workflow:act`; ADR-0010) — the latest
+   * unless one is named. 503 while the runtime is away.
+   */
+  start(input: StartInstance) {
+    return this.api.call(ops.startInstance, { body: input }).as<WorkflowInstance>();
+  }
+
+  /** Deliver a waiting step's completion or event (`workflow:act`) — what the step receives as `incoming`. */
+  signal(id: string, stepId: string, payload?: Record<string, unknown>) {
+    return this.api
+      .call(ops.signalInstance, {
+        params: { id },
+        body: { stepId, ...(payload !== undefined ? { payload } : {}) },
+      })
+      .as<WorkflowInstance>();
   }
 
   /** One instance with its step history (FR-BMS-6) — what the overlay paints. */

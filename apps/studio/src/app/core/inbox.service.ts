@@ -15,6 +15,18 @@ import { NotificationsOperations as ops } from './generated/notifications.operat
  * no call here names another user, because none of these routes takes one
  * (notifications.yaml). Types and operations come from `generated/`.
  */
+export type AssigneeKind = InboxTask['assigneeKind'];
+
+/** What `POST /tasks` takes. */
+export interface NewTask {
+  assignee: string;
+  assigneeKind: AssigneeKind;
+  kind?: InboxTask['kind'];
+  title?: string;
+  dueAt?: string;
+  subjectRef?: { entityType: string; entityId: string };
+}
+
 @Injectable({ providedIn: 'root' })
 export class InboxService {
   private readonly api = inject(ApiClient);
@@ -37,6 +49,23 @@ export class InboxService {
         body: outcome !== undefined ? { outcome } : {},
       })
       .as<InboxTask>();
+  }
+
+  /** Hand out a task by hand (FR-APP-1; `task:assign`) — to a user, a group or a role. */
+  createTask(input: NewTask) {
+    return this.api.call(ops.createTask, { body: input }).as<InboxTask>();
+  }
+
+  /** Pass a task the caller holds to someone else (or any task, with `task:admin`). */
+  forward(id: string, assignee: string, assigneeKind: AssigneeKind) {
+    return this.api
+      .call(ops.forwardTask, { params: { id }, body: { assignee, assigneeKind } })
+      .as<InboxTask>();
+  }
+
+  /** Cancel a task (`task:admin`) — never a workflow's, which its workflow ends. */
+  cancel(id: string) {
+    return this.api.call(ops.cancelTask, { params: { id } }).as<InboxTask>();
   }
 
   markRead(id: string, read: boolean) {

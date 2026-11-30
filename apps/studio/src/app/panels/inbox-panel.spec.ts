@@ -219,7 +219,9 @@ describe('InboxPanel', () => {
     const t = setup();
     const approve = task({ kind: 'approve' });
     t.deliver({ tasks: [approve] });
-    const buttons = [...t.root.querySelectorAll('.task button')].map((b) => b.textContent?.trim());
+    const buttons = [...t.root.querySelectorAll('.task button:not(.link)')].map((b) =>
+      b.textContent?.trim(),
+    );
     expect(buttons).toEqual(['inboxPanel.outcome.approved', 'inboxPanel.outcome.rejected']);
     t.component.complete(approve, 'rejected');
     expect(t.fake.completes[0]).toMatchObject({ id: approve.id, outcome: 'rejected' });
@@ -329,5 +331,107 @@ describe('InboxPanel', () => {
     ]);
     expect(parseRecipients('  ')).toBeNull();
     expect(parseRecipients('#')).toBeNull();
+  });
+});
+
+// --- handing tasks out, passing them on, cancelling them (Studio coverage, 2026-11-30) ---------
+
+describe('InboxPanel — task actions', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  function as(permissions: string[]) {
+    const t = setup();
+    const extra = {
+      creates: [] as unknown[],
+      forwards: [] as Array<{ id: string; assignee: string; kind: string }>,
+      cancels: [] as string[],
+    };
+    Object.assign(t.fake, {
+      createTask: (input: unknown) => (extra.creates.push(input), new Subject()),
+      forward: (id: string, assignee: string, kind: string) => (
+        extra.forwards.push({ id, assignee, kind }),
+        new Subject()
+      ),
+      cancel: (id: string) => (extra.cancels.push(id), new Subject()),
+    });
+    TestBed.inject(SessionStore).signIn({
+      userId: 'u1',
+      channelId: 'ch12',
+      policy: {
+        subjectId: 'u1',
+        permVersion: 2,
+        rules: [{ id: 'r', permissions, scope: { channelIds: ['ch12'] } }],
+      },
+    });
+    t.fixture.detectChanges();
+    return { ...t, ...extra };
+  }
+
+  it('task:assign offers "assign a task", and sends who, what and about which asset', () => {
+    const t = as(['task:assign']);
+    t.deliver({ tasks: [] });
+    expect(t.root.querySelector('details.assign')).not.toBeNull();
+    const c = t.component as unknown as {
+      newKindOfAssignee: { set(v: string): void };
+      newAssignee: { set(v: string): void };
+      newTitle: { set(v: string): void };
+      newAsset: { set(v: string): void };
+      assign(e: Event): void;
+    };
+    c.newKindOfAssignee.set('group');
+    c.newAssignee.set(' g-desk ');
+    c.newTitle.set('Check the captions');
+    c.newAsset.set('01K00000000000000000000AST');
+    c.assign(new Event('submit'));
+    expect(t.creates).toEqual([
+      {
+        assignee: 'g-desk',
+        assigneeKind: 'group',
+        kind: 'generic',
+        title: 'Check the captions',
+        subjectRef: { entityType: 'asset', entityId: '01K00000000000000000000AST' },
+      },
+    ]);
+  });
+
+  it('nobody without task:assign is offered it; a holder may forward; only task:admin cancels, never a workflow task', () => {
+    const plain = as([]);
+    plain.deliver({ tasks: [task({ kind: 'generic' }), task({ id: 'other', assignee: 'u2' })] });
+    expect(plain.root.querySelector('details.assign')).toBeNull();
+    const forwards = [...plain.root.querySelectorAll('button.forward')];
+    expect(forwards).toHaveLength(1); // only the task u1 holds
+    expect(plain.root.querySelector('button.cancel-task')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const admin = as(['task:admin']);
+    admin.deliver({
+      tasks: [
+        task({ kind: 'generic' }),
+        task({ id: 'wf', workflowInstanceId: '01K0000000000000000000WFIN' }),
+      ],
+    });
+    expect(admin.root.querySelectorAll('button.cancel-task')).toHaveLength(1);
+    (admin.root.querySelector('button.forward') as HTMLButtonElement).click();
+    admin.fixture.detectChanges();
+    const c = admin.component as unknown as {
+      forwardKind: { set(v: string): void };
+      forwardTo: { set(v: string): void };
+      forward(e: Event, t: InboxTask): void;
+    };
+    c.forwardKind.set('role');
+    c.forwardTo.set('editor');
+    c.forward(new Event('submit'), task({ kind: 'generic' }));
+    expect(admin.forwards).toEqual([
+      { id: '01K0000000000000000000TASK', assignee: 'editor', kind: 'role' },
+    ]);
+    // One action at a time: the forward is in flight, so the cancel waits for a fresh read.
+    admin.deliver({ tasks: [task({ kind: 'generic' })] });
+  });
+
+  it('task:admin cancels a task that is not a workflow’s', () => {
+    const admin = as(['task:admin']);
+    admin.deliver({ tasks: [task({ kind: 'generic' })] });
+    (admin.root.querySelector('button.cancel-task') as HTMLButtonElement).click();
+    expect(admin.cancels).toEqual(['01K0000000000000000000TASK']);
   });
 });

@@ -5,6 +5,7 @@ import type {
   Asset,
   AssetExtended,
   AssetInheritance,
+  CreateAssetInput,
   ExtendedValues,
   FileRef,
   ShotList,
@@ -197,7 +198,6 @@ export class AssetsService {
       .pipe(map((body) => body.counts));
   }
 
-  /** The channel's tag vocabulary — what the filter list offers. */
   /** The asset's own tags (FR-TAX-1). */
   tagsOf(id: string) {
     return this.api.call(ops.listAssetTags, { params: { id } }).as<Tag[]>();
@@ -222,11 +222,20 @@ export class AssetsService {
       .as<ExtendedValues>();
   }
 
+  /**
+   * A new asset with metadata only (`asset:write`): the catalogue record a file will be ingested
+   * into, or a placeholder for one still to come. Its file arrives later through RIM.
+   */
+  create(input: CreateAssetInput) {
+    return this.api.call(ops.createAsset, { body: input }).as<Asset>();
+  }
+
   /** Rebuild the channel's search index from its assets (`taxonomy:admin`; mam.yaml). */
   reindexSearch() {
     return this.api.call(ops.reindexSearch).as<{ indexed: number }>();
   }
 
+  /** The channel's tag vocabulary — what the filter list offers. */
   tags() {
     return this.api.call(ops.listTags).as<Tag[]>();
   }

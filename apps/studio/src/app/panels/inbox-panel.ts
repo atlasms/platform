@@ -18,7 +18,8 @@ import type {
   Notification,
   Preferences,
 } from '../core/generated/notifications.types.ts';
-import { InboxService } from '../core/inbox.service.ts';
+import { InboxService, type AssigneeKind } from '../core/inbox.service.ts';
+import { PermissionService } from '../core/permission.service.ts';
 import { contentLanguage, LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -82,6 +83,76 @@ export const INBOX_REFRESH_MS = 30_000;
 
     @switch (view()) {
       @case ('tasks') {
+        @if (canAssign()) {
+          <details class="assign" [open]="assigning()">
+            <summary (click)="assigning.set(!assigning()); $event.preventDefault()">
+              {{ locale.t('inboxPanel.assign') }}
+            </summary>
+            <form class="compose" (submit)="assign($event)">
+              <div class="pair">
+                <select
+                  [attr.aria-label]="locale.t('inboxPanel.assigneeKind')"
+                  (change)="newKindOfAssignee.set($any($event.target).value)"
+                >
+                  @for (k of assigneeKinds; track k) {
+                    <option [value]="k" [selected]="newKindOfAssignee() === k">
+                      {{ locale.t('inboxPanel.assignee.' + k) }}
+                    </option>
+                  }
+                </select>
+                <input
+                  type="text"
+                  [attr.aria-label]="locale.t('inboxPanel.assigneeId')"
+                  [placeholder]="locale.t('inboxPanel.assigneeId')"
+                  [value]="newAssignee()"
+                  (input)="newAssignee.set($any($event.target).value)"
+                />
+              </div>
+              <label>
+                <span>{{ locale.t('inboxPanel.taskKind') }}</span>
+                <select (change)="newTaskKind.set($any($event.target).value)">
+                  @for (k of taskKinds; track k) {
+                    <option [value]="k" [selected]="newTaskKind() === k">
+                      {{ locale.t('inboxPanel.kind.' + k) }}
+                    </option>
+                  }
+                </select>
+              </label>
+              <label>
+                <span>{{ locale.t('inboxPanel.taskTitle') }}</span>
+                <input
+                  type="text"
+                  maxlength="200"
+                  [value]="newTitle()"
+                  (input)="newTitle.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                <span>{{ locale.t('inboxPanel.taskDue') }}</span>
+                <input
+                  type="datetime-local"
+                  [value]="newDue()"
+                  (input)="newDue.set($any($event.target).value)"
+                />
+              </label>
+              <label>
+                <span>{{ locale.t('inboxPanel.taskAsset') }}</span>
+                <input
+                  type="text"
+                  [value]="newAsset()"
+                  (input)="newAsset.set($any($event.target).value)"
+                />
+              </label>
+              <button
+                type="submit"
+                class="assign-task"
+                [disabled]="busy() || !newAssignee().trim()"
+              >
+                {{ locale.t('inboxPanel.assignSubmit') }}
+              </button>
+            </form>
+          </details>
+        }
         @if (tasks().length === 0) {
           <p class="muted">{{ locale.t('inboxPanel.noTasks') }}</p>
         }
@@ -120,7 +191,49 @@ export const INBOX_REFRESH_MS = 30_000;
                     </button>
                   }
                 }
+                @if (mayForward(task)) {
+                  <button type="button" class="link forward" (click)="forwarding.set(task.id)">
+                    {{ locale.t('inboxPanel.forward') }}
+                  </button>
+                }
+                @if (mayCancel(task)) {
+                  <button
+                    type="button"
+                    class="link cancel-task"
+                    [disabled]="busy()"
+                    (click)="cancel(task)"
+                  >
+                    {{ locale.t('inboxPanel.cancelTask') }}
+                  </button>
+                }
               </span>
+              @if (forwarding() === task.id) {
+                <form class="pair forward-form" (submit)="forward($event, task)">
+                  <select
+                    [attr.aria-label]="locale.t('inboxPanel.assigneeKind')"
+                    (change)="forwardKind.set($any($event.target).value)"
+                  >
+                    @for (k of assigneeKinds; track k) {
+                      <option [value]="k" [selected]="forwardKind() === k">
+                        {{ locale.t('inboxPanel.assignee.' + k) }}
+                      </option>
+                    }
+                  </select>
+                  <input
+                    type="text"
+                    [attr.aria-label]="locale.t('inboxPanel.assigneeId')"
+                    [placeholder]="locale.t('inboxPanel.assigneeId')"
+                    [value]="forwardTo()"
+                    (input)="forwardTo.set($any($event.target).value)"
+                  />
+                  <button type="submit" [disabled]="busy() || !forwardTo().trim()">
+                    {{ locale.t('inboxPanel.forward') }}
+                  </button>
+                  <button type="button" class="link" (click)="forwarding.set(null)">
+                    {{ locale.t('common.cancel') }}
+                  </button>
+                </form>
+              }
             </li>
           }
         </ul>
@@ -358,6 +471,30 @@ export class InboxPanel implements OnInit {
   /** The caller's unsaved switches, by type key. */
   protected readonly chosen = signal<Record<string, boolean>>({});
   protected readonly busy = signal(false);
+
+  // --- handing tasks out, passing them on, cancelling them (FR-APP-1; EP-25.2) -------------------
+  private readonly permissions = inject(PermissionService);
+  protected readonly assigneeKinds: readonly AssigneeKind[] = ['user', 'group', 'role'];
+  protected readonly taskKinds = ['generic', 'edit', 'review', 'approve'] as const;
+  /** UX only — Notifications enforces `task:assign` and `task:admin`. */
+  protected readonly canAssign = computed(() => {
+    this.session.policy();
+    return this.permissions.can('task:assign');
+  });
+  private readonly isTaskAdmin = computed(() => {
+    this.session.policy();
+    return this.permissions.can('task:admin');
+  });
+  protected readonly assigning = signal(false);
+  protected readonly newKindOfAssignee = signal<AssigneeKind>('user');
+  protected readonly newAssignee = signal('');
+  protected readonly newTaskKind = signal<(typeof this.taskKinds)[number]>('generic');
+  protected readonly newTitle = signal('');
+  protected readonly newDue = signal('');
+  protected readonly newAsset = signal('');
+  protected readonly forwarding = signal<string | null>(null);
+  protected readonly forwardKind = signal<AssigneeKind>('user');
+  protected readonly forwardTo = signal('');
   protected readonly error = signal<string | null>(null);
   protected readonly to = signal('');
   protected readonly body = signal('');
@@ -420,6 +557,55 @@ export class InboxPanel implements OnInit {
 
   protected outcomesOf(task: InboxTask): readonly string[] {
     return task.kind === 'approve' ? ['approved', 'rejected'] : ['done'];
+  }
+
+  /** The holder may pass a task on; an admin may pass any. A review task waits for its verdict. */
+  protected mayForward(task: InboxTask): boolean {
+    if (task.reviewPointId) return false;
+    const mine = task.assigneeKind === 'user' && task.assignee === this.session.userId();
+    return mine || this.isTaskAdmin();
+  }
+
+  /** An admin cancels a task — never a workflow's, which only its workflow ends. */
+  protected mayCancel(task: InboxTask): boolean {
+    return this.isTaskAdmin() && task.workflowInstanceId === undefined;
+  }
+
+  protected assign(event: Event): void {
+    event.preventDefault();
+    const assignee = this.newAssignee().trim();
+    if (!assignee || this.busy()) return;
+    const due = this.newDue() ? new Date(this.newDue()) : undefined;
+    const asset = this.newAsset().trim();
+    this.act(
+      this.api.createTask({
+        assignee,
+        assigneeKind: this.newKindOfAssignee(),
+        kind: this.newTaskKind(),
+        ...(this.newTitle().trim() ? { title: this.newTitle().trim() } : {}),
+        ...(due && !Number.isNaN(due.getTime()) ? { dueAt: due.toISOString() } : {}),
+        ...(asset ? { subjectRef: { entityType: 'asset', entityId: asset } } : {}),
+      }),
+      'inboxPanel.actionError',
+    );
+    this.assigning.set(false);
+    this.newAssignee.set('');
+    this.newTitle.set('');
+    this.newDue.set('');
+    this.newAsset.set('');
+  }
+
+  protected forward(event: Event, task: InboxTask): void {
+    event.preventDefault();
+    const to = this.forwardTo().trim();
+    if (!to || this.busy()) return;
+    this.act(this.api.forward(task.id, to, this.forwardKind()), 'inboxPanel.completeRefused');
+    this.forwarding.set(null);
+    this.forwardTo.set('');
+  }
+
+  protected cancel(task: InboxTask): void {
+    this.act(this.api.cancel(task.id), 'inboxPanel.completeRefused');
   }
 
   protected claim(task: InboxTask): void {

@@ -60,7 +60,11 @@
     "expand": "باز کردن",
     "collapse": "بستن",
     "inCategory": "در",
-    "needsReview": "نیازمند بازبینی"
+    "needsReview": "نیازمند بازبینی",
+    "newAsset": "رسانهٔ تازه",
+    "fileType": "نوع فایل",
+    "newAssetHint": "فقط فراداده — فایل بعداً از راه دریافت می‌رسد.",
+    "createError": "ایجاد رسانه ممکن نشد."
   },
   "search": {
     "title": "جست‌وجو",
@@ -813,7 +817,22 @@
     "actionError": "انجام این کار ممکن نشد.",
     "claimTaken": "کس دیگری زودتر این کار را برداشت.",
     "completeRefused": "این کار دیگر کامل‌شدنی نیست — بسته یا منتقل شده است.",
-    "preferencesMoved": "ترجیحات شما جای دیگری تغییر کرد؛ دوباره خوانده شد."
+    "preferencesMoved": "ترجیحات شما جای دیگری تغییر کرد؛ دوباره خوانده شد.",
+    "assign": "واگذاری کار",
+    "assigneeKind": "واگذاری به",
+    "assignee": {
+      "user": "یک کاربر",
+      "group": "یک گروه",
+      "role": "یک نقش"
+    },
+    "assigneeId": "شناسه",
+    "taskKind": "نوع",
+    "taskTitle": "عنوان (اختیاری)",
+    "taskDue": "سررسید (اختیاری)",
+    "taskAsset": "دربارهٔ رسانه (شناسه، اختیاری)",
+    "assignSubmit": "واگذار کن",
+    "forward": "ارجاع",
+    "cancelTask": "لغو کار"
   },
   "workflowsPanel": {
     "import": "درون‌بُرد BPMN…",
@@ -913,7 +932,18 @@
       "failed": "ناموفق",
       "compensated": "جبران شد",
       "escalated": "ارجاع شد"
-    }
+    },
+    "start": "آغاز یک نمونه",
+    "startAsset": "برای رسانه (شناسه، اختیاری)",
+    "startVars": "متغیرهای آغازین (شیء JSON، اختیاری)",
+    "startSubmit": "آغاز",
+    "signal": "ارسال نشانک",
+    "signalPayload": "محتوا (شیء JSON، اختیاری)",
+    "signalSubmit": "تحویل",
+    "badJson": "این شیء JSON نیست.",
+    "runtimeAway": "محیط اجرای گردش کار در دسترس نیست — کمی بعد دوباره تلاش کنید.",
+    "startError": "آغاز نمونه ممکن نشد.",
+    "signalError": "تحویل نشانک ممکن نشد."
   },
   "schemaForm": {
     "key": "مقصد",

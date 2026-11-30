@@ -300,3 +300,19 @@ the inbox when a frame arrives (and the messages, when that view is open). It st
 30 s while visible and on every resync: a task offered to a group or a role, and a group's messages,
 name no person, so they reach their readers that way. `notifications.yaml` is in the generated `SPECS`.
 
+
+## As built — hand actions the services already served (Studio coverage, 2026-11-30)
+
+A coverage audit of every route the deployed services serve, against what Studio calls, found these
+reachable only through the API. They are now in Studio, each UX-gated and enforced by its owner:
+
+- **Inbox › Tasks** — *Assign a task* (`task:assign`, FR-APP-1): to a user, a group or a role, with
+  its kind, an optional title and due time, about an asset. *Forward* on a task the caller holds (any
+  task, with `task:admin`); never a review task, which its verdict closes. *Cancel* (`task:admin`),
+  never a workflow's task, which only its workflow ends.
+- **Workflow editor** — *Start an instance* of an active, published workflow (`workflow:act`;
+  optional asset and initial vars as a JSON object; 503 while the runtime is away), then watched
+  on the canvas; and on a watched run, *Signal* each step it is waiting on, with a payload — what
+  the step receives as `incoming`.
+- **Media panel** — *New asset*, metadata only (`asset:write`), in the selected category; it opens
+  in its editor, and its file arrives later through ingest.

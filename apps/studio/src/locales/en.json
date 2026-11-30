@@ -60,7 +60,11 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "inCategory": "In",
-    "needsReview": "Needs review"
+    "needsReview": "Needs review",
+    "newAsset": "New asset",
+    "fileType": "File type",
+    "newAssetHint": "Metadata only — the file arrives later through ingest.",
+    "createError": "The asset could not be created."
   },
   "search": {
     "title": "Search",
@@ -813,7 +817,22 @@
     "actionError": "That could not be done.",
     "claimTaken": "Someone else claimed this task first.",
     "completeRefused": "This task can no longer be completed — it was closed or moved.",
-    "preferencesMoved": "Your preferences were changed elsewhere; they have been read again."
+    "preferencesMoved": "Your preferences were changed elsewhere; they have been read again.",
+    "assign": "Assign a task",
+    "assigneeKind": "Assign to",
+    "assignee": {
+      "user": "A user",
+      "group": "A group",
+      "role": "A role"
+    },
+    "assigneeId": "Their id",
+    "taskKind": "Kind",
+    "taskTitle": "Title (optional)",
+    "taskDue": "Due (optional)",
+    "taskAsset": "About asset (id, optional)",
+    "assignSubmit": "Assign",
+    "forward": "Forward",
+    "cancelTask": "Cancel task"
   },
   "workflowsPanel": {
     "import": "Import BPMN…",
@@ -913,7 +932,18 @@
       "failed": "failed",
       "compensated": "compensated",
       "escalated": "escalated"
-    }
+    },
+    "start": "Start an instance",
+    "startAsset": "For asset (id, optional)",
+    "startVars": "Initial vars (JSON object, optional)",
+    "startSubmit": "Start",
+    "signal": "Signal",
+    "signalPayload": "Payload (JSON object, optional)",
+    "signalSubmit": "Deliver",
+    "badJson": "That is not a JSON object.",
+    "runtimeAway": "The workflow runtime is unavailable — try again shortly.",
+    "startError": "The instance could not be started.",
+    "signalError": "The signal could not be delivered."
   },
   "schemaForm": {
     "key": "target",

@@ -260,6 +260,28 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
         </f-flow>
 
         <aside class="side">
+          @if (!overlay() && canStart()) {
+            <details class="start" [open]="starting()">
+              <summary (click)="starting.set(!starting()); $event.preventDefault()">
+                {{ locale.t('workflowEditor.start') }}
+              </summary>
+              <label>
+                {{ locale.t('workflowEditor.startAsset') }}
+                <input [value]="startAsset()" (input)="startAsset.set($any($event.target).value)" />
+              </label>
+              <label>
+                {{ locale.t('workflowEditor.startVars') }}
+                <textarea
+                  rows="3"
+                  [value]="startVars()"
+                  (input)="startVars.set($any($event.target).value)"
+                ></textarea>
+              </label>
+              <button type="button" class="start-run" [disabled]="busy()" (click)="startRun()">
+                {{ locale.t('workflowEditor.startSubmit') }}
+              </button>
+            </details>
+          }
           @if (overlay(); as run) {
             <section class="run" [attr.data-state]="run.state">
               <h3>{{ locale.t('workflowEditor.run') }}</h3>
@@ -278,6 +300,31 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
               </p>
               @if (run.error) {
                 <p class="error">{{ run.error }}</p>
+              }
+              @if (canAct()) {
+                @for (stepId of waitingSteps(run); track stepId) {
+                  <details class="signal" [attr.data-step]="stepId">
+                    <summary>
+                      {{ locale.t('workflowEditor.signal') }} — {{ stepName(stepId) }}
+                    </summary>
+                    <label>
+                      {{ locale.t('workflowEditor.signalPayload') }}
+                      <textarea
+                        rows="3"
+                        [value]="signalPayload()"
+                        (input)="signalPayload.set($any($event.target).value)"
+                      ></textarea>
+                    </label>
+                    <button
+                      type="button"
+                      class="send-signal"
+                      [disabled]="busy()"
+                      (click)="sendSignal(run.id, stepId)"
+                    >
+                      {{ locale.t('workflowEditor.signalSubmit') }}
+                    </button>
+                  </details>
+                }
               }
               <ol class="history">
                 @for (h of run.history ?? []; track h.seq) {
@@ -647,6 +694,19 @@ export class WorkflowEditor implements OnInit {
   protected readonly instances = signal<WorkflowInstance[]>([]);
   /** The instance painted on the canvas, or null — the designer as such. */
   protected readonly overlay = signal<WorkflowInstance | null>(null);
+
+  // --- starting and signalling by hand (workflow:act; bms.yaml startInstance/signalInstance) ----
+  /** UX only — BMS enforces `workflow:act`. */
+  protected readonly canAct = computed(() => this.permissions.can('workflow:act'));
+  /** Only an ACTIVE workflow with a published version starts. */
+  protected readonly canStart = computed(() => {
+    const w = this.workflow();
+    return !!w && w.state === 'active' && w.latestVersion > 0 && this.canAct();
+  });
+  protected readonly starting = signal(false);
+  protected readonly startAsset = signal('');
+  protected readonly startVars = signal('');
+  protected readonly signalPayload = signal('');
   protected readonly live = computed(() => {
     const run = this.overlay();
     return !!run && isLive(run.state);
@@ -942,6 +1002,75 @@ export class WorkflowEditor implements OnInit {
    * {@link OVERLAY_REFRESH_MS} and whenever an event names it: BMS publishes no event per step,
    * so the history is read, not pushed.
    */
+  /** Steps the run is waiting on: an `awaiting` with nothing after it for that step. */
+  protected waitingSteps(run: WorkflowInstance): string[] {
+    const last = new Map<string, string>();
+    for (const h of run.history ?? []) last.set(h.stepId, h.event);
+    return [...last].filter(([, event]) => event === 'awaiting').map(([stepId]) => stepId);
+  }
+
+  protected startRun(): void {
+    const w = this.workflow();
+    if (!w || this.busy()) return;
+    const vars = parseObject(this.startVars());
+    if (vars === null) {
+      this.error.set(this.locale.t('workflowEditor.badJson'));
+      return;
+    }
+    const assetId = this.startAsset().trim();
+    this.busy.set(true);
+    this.error.set(null);
+    this.api
+      .start({
+        workflowId: w.id,
+        ...(vars !== undefined ? { vars } : {}),
+        ...(assetId ? { assetId } : {}),
+      })
+      .subscribe({
+        next: (run) => {
+          this.busy.set(false);
+          this.starting.set(false);
+          this.startVars.set('');
+          this.startAsset.set('');
+          this.api.instances(w.id).subscribe({
+            next: (page) => this.instances.set(page.items),
+            error: () => undefined,
+          });
+          this.watch(run.id);
+        },
+        error: (err: { status?: number; error?: { message?: string } }) => {
+          this.busy.set(false);
+          this.error.set(
+            err.status === 503
+              ? this.locale.t('workflowEditor.runtimeAway')
+              : (err.error?.message ?? this.locale.t('workflowEditor.startError')),
+          );
+        },
+      });
+  }
+
+  protected sendSignal(instanceId: string, stepId: string): void {
+    if (this.busy()) return;
+    const payload = parseObject(this.signalPayload());
+    if (payload === null) {
+      this.error.set(this.locale.t('workflowEditor.badJson'));
+      return;
+    }
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.signal(instanceId, stepId, payload).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.signalPayload.set('');
+        this.watch(instanceId);
+      },
+      error: (err: { error?: { message?: string } }) => {
+        this.busy.set(false);
+        this.error.set(err.error?.message ?? this.locale.t('workflowEditor.signalError'));
+      },
+    });
+  }
+
   watch(instanceId: string): void {
     const w = this.workflow();
     if (!w || this.dirty()) return;
@@ -1141,4 +1270,17 @@ function reasonOf(err: unknown): string | null {
   const body = err.error as { detail?: unknown; message?: unknown } | null;
   const text = body?.detail ?? body?.message;
   return typeof text === 'string' ? text : null;
+}
+
+/** A JSON object typed into a field: `undefined` when empty, `null` when it is not one. */
+export function parseObject(text: string): Record<string, unknown> | undefined | null {
+  if (text.trim() === '') return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
