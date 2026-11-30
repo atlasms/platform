@@ -18,7 +18,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { OVERLAY_REFRESH_MS } from './instance-overlay.model.ts';
-import { VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
+import { parseObject, VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
 import { inOf, outOf } from './workflow-graph.ts';
 
 const definition = (): WorkflowDefinition => ({
@@ -107,6 +107,23 @@ class FakeWorkflows {
   readonly publishes: Array<{ revision: number; result: Subject<PublishResult> }> = [];
   readonly instanceLists: Subject<InstancePage>[] = [];
   readonly instanceReads: Array<{ id: string; result: Subject<WorkflowInstance> }> = [];
+  readonly starts: Array<{ input: unknown; result: Subject<WorkflowInstance> }> = [];
+  readonly signals: Array<{
+    id: string;
+    stepId: string;
+    payload?: unknown;
+    result: Subject<WorkflowInstance>;
+  }> = [];
+  start(input: unknown) {
+    const result = new Subject<WorkflowInstance>();
+    this.starts.push({ input, result });
+    return result;
+  }
+  signal(id: string, stepId: string, payload?: unknown) {
+    const result = new Subject<WorkflowInstance>();
+    this.signals.push({ id, stepId, ...(payload !== undefined ? { payload } : {}), result });
+    return result;
+  }
   instances(_workflowId: string) {
     const s = new Subject<InstancePage>();
     this.instanceLists.push(s);
@@ -617,5 +634,87 @@ describe('WorkflowEditor', () => {
     expect(t.component.canEdit()).toBe(true);
     vi.advanceTimersByTime(OVERLAY_REFRESH_MS * 2);
     expect(t.fake.instanceReads.length).toBe(1); // the timer went with the overlay
+  });
+});
+
+// --- starting and signalling by hand (Studio coverage, 2026-11-30) -----------------------------
+
+describe('WorkflowEditor — start and signal', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('workflow:act starts an active workflow — vars as a JSON object, for an asset — and watches the run', () => {
+    const t = setup(['workflow:read', 'workflow:act']);
+    t.load();
+    const c = t.component as unknown as {
+      startVars: { set(v: string): void };
+      startAsset: { set(v: string): void };
+      startRun(): void;
+      error: () => string | null;
+    };
+    expect(t.root.querySelector('details.start')).not.toBeNull();
+    c.startVars.set('[1, 2]');
+    c.startRun();
+    expect(t.fake.starts).toHaveLength(0);
+    expect(c.error()).toBe('workflowEditor.badJson');
+    c.startVars.set('{ "priority": "high" }');
+    c.startAsset.set(' 01K00000000000000000000AST ');
+    c.startRun();
+    expect(t.fake.starts[0]?.input).toEqual({
+      workflowId: workflow().id,
+      vars: { priority: 'high' },
+      assetId: '01K00000000000000000000AST',
+    });
+    t.fake.starts[0]!.result.next(run());
+    expect(t.fake.instanceReads.at(-1)?.id).toBe(run().id); // watched
+  });
+
+  it('is not offered on an inactive workflow, or without workflow:act', () => {
+    const inactive = setup(['workflow:act']);
+    inactive.load(workflow({ state: 'inactive' }));
+    expect(inactive.root.querySelector('details.start')).toBeNull();
+    TestBed.resetTestingModule();
+    const reader = setup(['workflow:read']);
+    reader.load();
+    expect(reader.root.querySelector('details.start')).toBeNull();
+  });
+
+  it('a waiting step can be signalled with a payload, and the run is read again', () => {
+    const t = setup(['workflow:read', 'workflow:act']);
+    t.load();
+    const waiting = run({
+      history: [
+        ...run().history!,
+        { seq: 4, stepId: 's_review', event: 'awaiting', at: '2026-10-20T10:00:04.000Z' },
+      ],
+    });
+    t.component.watch(waiting.id);
+    t.fake.instanceReads[0]?.result.next(waiting);
+    t.fake.versions.at(-1)?.result.next(definition());
+    t.fixture.detectChanges();
+    const signal = t.root.querySelector('details.signal');
+    expect(signal?.getAttribute('data-step')).toBe('s_review');
+    const c = t.component as unknown as {
+      signalPayload: { set(v: string): void };
+      sendSignal(id: string, stepId: string): void;
+    };
+    c.signalPayload.set('{ "outcome": "approved" }');
+    c.sendSignal(waiting.id, 's_review');
+    expect(t.fake.signals[0]).toMatchObject({
+      id: waiting.id,
+      stepId: 's_review',
+      payload: { outcome: 'approved' },
+    });
+  });
+});
+
+describe('parseObject', () => {
+  it('is undefined for nothing, the object for an object, null for anything else', () => {
+    expect(parseObject('  ')).toBeUndefined();
+    expect(parseObject('{"a":1}')).toEqual({ a: 1 });
+    for (const bad of ['[]', '1', '"x"', 'null', '{oops']) expect(parseObject(bad)).toBeNull();
   });
 });

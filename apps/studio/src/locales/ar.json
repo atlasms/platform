@@ -60,7 +60,11 @@
     "expand": "توسيع",
     "collapse": "طي",
     "inCategory": "في",
-    "needsReview": "يحتاج مراجعة"
+    "needsReview": "يحتاج مراجعة",
+    "newAsset": "مادة جديدة",
+    "fileType": "نوع الملف",
+    "newAssetHint": "بيانات وصفية فقط — يصل الملف لاحقًا عبر الاستيعاب.",
+    "createError": "تعذّر إنشاء المادة."
   },
   "search": {
     "title": "البحث",
@@ -796,7 +800,22 @@
     "actionError": "تعذّر تنفيذ ذلك.",
     "claimTaken": "استلم شخص آخر هذه المهمة أولًا.",
     "completeRefused": "لم يعد بالإمكان إكمال هذه المهمة — أُغلقت أو نُقلت.",
-    "preferencesMoved": "تغيّرت تفضيلاتك في مكان آخر؛ وأُعيدت قراءتها."
+    "preferencesMoved": "تغيّرت تفضيلاتك في مكان آخر؛ وأُعيدت قراءتها.",
+    "assign": "إسناد مهمة",
+    "assigneeKind": "الإسناد إلى",
+    "assignee": {
+      "user": "مستخدم",
+      "group": "مجموعة",
+      "role": "دور"
+    },
+    "assigneeId": "المعرّف",
+    "taskKind": "النوع",
+    "taskTitle": "العنوان (اختياري)",
+    "taskDue": "الاستحقاق (اختياري)",
+    "taskAsset": "بشأن مادة (معرّف، اختياري)",
+    "assignSubmit": "إسناد",
+    "forward": "إعادة توجيه",
+    "cancelTask": "إلغاء المهمة"
   },
   "workflowsPanel": {
     "import": "استيراد BPMN…",
@@ -896,7 +915,18 @@
       "failed": "فشل",
       "compensated": "عُوِّض",
       "escalated": "صُعِّد"
-    }
+    },
+    "start": "بدء نسخة تشغيل",
+    "startAsset": "لمادة (معرّف، اختياري)",
+    "startVars": "المتغيرات الأولية (كائن JSON، اختياري)",
+    "startSubmit": "بدء",
+    "signal": "إرسال إشارة",
+    "signalPayload": "الحمولة (كائن JSON، اختياري)",
+    "signalSubmit": "تسليم",
+    "badJson": "هذا ليس كائن JSON.",
+    "runtimeAway": "بيئة تشغيل سير العمل غير متاحة — حاول بعد قليل.",
+    "startError": "تعذّر بدء نسخة التشغيل.",
+    "signalError": "تعذّر تسليم الإشارة."
   },
   "schemaForm": {
     "key": "الهدف",

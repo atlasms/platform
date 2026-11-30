@@ -310,3 +310,67 @@ describe('MediaPanel', () => {
     expect(fake.listCalls).toHaveLength(2); // a search on screen is not replaced by "recent"
   });
 });
+
+// --- a new asset, metadata only (Studio coverage, 2026-11-30) ----------------------------------
+
+describe('MediaPanel — new asset', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('asset:write offers it, creates in the selected category, and opens the new asset', async () => {
+    const { SessionStore } = await import('../core/session.store.ts');
+    const { of } = await import('rxjs');
+    const p = panel();
+    const created: unknown[] = [];
+    Object.assign(p.fake, {
+      create: (input: unknown) => (
+        created.push(input),
+        of({ id: '01K00000000000000000000NEW', title: 'Interview raw' })
+      ),
+    });
+    TestBed.inject(SessionStore).signIn({
+      userId: 'u1',
+      channelId: 'ch12',
+      policy: {
+        subjectId: 'u1',
+        permVersion: 1,
+        rules: [
+          { id: 'r', permissions: ['asset:read', 'asset:write'], scope: { channelIds: ['ch12'] } },
+        ],
+      },
+    });
+    p.fixture.detectChanges();
+    const root = p.fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('details.new-asset')).not.toBeNull();
+    const c = p.component as unknown as {
+      newTitle: { set(v: string): void };
+      newFileType: { set(v: string): void };
+      newMediaType: { set(v: string): void };
+      create(): void;
+    };
+    c.newTitle.set(' Interview raw ');
+    c.newFileType.set('mxf');
+    c.newMediaType.set('audio');
+    c.create();
+    expect(created).toEqual([{ title: 'Interview raw', mediaType: 'audio', fileType: 'mxf' }]);
+    const tabs = TestBed.inject(EditorStore)
+      .layout()
+      .groups.flatMap((g) => g.tabs);
+    expect(tabs.map((t) => t.id)).toContain('asset:01K00000000000000000000NEW');
+  });
+
+  it('a reader is not offered it', async () => {
+    const { SessionStore } = await import('../core/session.store.ts');
+    const p = panel();
+    TestBed.inject(SessionStore).signIn({
+      userId: 'u1',
+      channelId: 'ch12',
+      policy: {
+        subjectId: 'u1',
+        permVersion: 1,
+        rules: [{ id: 'r', permissions: ['asset:read'] }],
+      },
+    });
+    p.fixture.detectChanges();
+    expect((p.fixture.nativeElement as HTMLElement).querySelector('details.new-asset')).toBeNull();
+  });
+});

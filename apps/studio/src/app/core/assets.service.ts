@@ -4,6 +4,7 @@ import { ApiClient } from './api-client.ts';
 import type {
   Asset,
   AssetInheritance,
+  CreateAssetInput,
   FileRef,
   ShotList,
   ShotListItemInput,
@@ -196,6 +197,14 @@ export class AssetsService {
   }
 
   /** The channel's tag vocabulary — what the filter list offers. */
+  /**
+   * A new asset with metadata only (`asset:write`): the catalogue record a file will be ingested
+   * into, or a placeholder for one still to come. Its file arrives later through RIM.
+   */
+  create(input: CreateAssetInput) {
+    return this.api.call(ops.createAsset, { body: input }).as<Asset>();
+  }
+
   /** Rebuild the channel's search index from its assets (`taxonomy:admin`; mam.yaml). */
   reindexSearch() {
     return this.api.call(ops.reindexSearch).as<{ indexed: number }>();
