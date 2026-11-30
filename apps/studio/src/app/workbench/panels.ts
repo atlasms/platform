@@ -139,9 +139,11 @@ export const PANELS: readonly PanelDefinition[] = [
     id: 'logs',
     titleKey: 'workbench.panels.logs',
     icon: '◫',
-    permission: 'audit:read',
+    // The audit log (`logs:read`) and its retention (`compliance:admin`). It said `audit:read`,
+    // which nothing grants and logging never checks — keep this in step with LOGS_VIEWS.
+    permission: ['logs:read', 'compliance:admin'],
     route: '/logs',
-    available: false,
+    available: true,
   },
 ] as const;
 
