@@ -1,0 +1,9 @@
+{
+  "format": "atlas.reference-bundle",
+  "formatVersion": 1,
+  "areas": {
+    "notification-types": {},
+    "settings.mam": {},
+    "transcode-profiles": {}
+  }
+}

@@ -290,6 +290,30 @@ The one place a plain database is genuinely the *wrong* answer on its own.
 - Import is **additive and idempotent** keyed on `(vocabulary, key)` / setting key — never a
   destructive replace.
 
+> **As built — EP-33.5/33.6 (2026-11-30):** `npm run ref -- export | import | diff | keygen`
+> ([`tools/ref`](../../tools/ref/README.md)). It goes **through the gateway**, never into a
+> database, so an import is a run of the owners' ordinary writes: authorized, audited with a field
+> delta, announced as `config.changed`, and each one a compare-and-set on the version just read.
+> A bundle is entries by area and **portable id** (`genre/drama`, `<key>@channel`,
+> `platform/<profile>`). It carries no ULIDs, versions or channel ids, so the same data exports
+> to the same digest from any environment. It is checked by a SHA-256 digest over the canonical
+> areas, and optionally signed with Ed25519 (`--sign` / `--verify`). The areas so far are
+> `settings.mam`, `vocabularies` (merges carried as `replacedBy: <key>`), `notification-types`
+> (channel overrides) and `transcode-profiles`.
+>
+> **The import is additive**: missing entries are created, differing ones are kept unless
+> `--update` is given, and nothing is deleted. **The drift report** is the same plan read the
+> other way, as Markdown or JSON, over only the areas the seed declares.
+> [`seed/reference`](../../seed/reference/README.md) ships those areas empty, since the defaults
+> are code, so every live entry is a change since installation.
+> [`reference-drift.yml`](../../.github/workflows/reference-drift.yml) runs the report weekly
+> against an environment held in repository secrets. The smoke workflow runs the CLI end to end
+> against kind.
+>
+> **Not yet:** applying seeds when a service starts (the first bullet above; `@atlas/reference/seed`
+> plans it but nothing calls it), and the areas without an adapter (categories, field schemas,
+> roles, storage targets, acceptance rules and recorders, workflow definitions).
+
 ## 7. Change control, audit & diff
 
 Every Tier 1/2/3 write goes through the **same** audit and change-history pipeline as asset edits
