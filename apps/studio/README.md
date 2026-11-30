@@ -405,17 +405,22 @@ translations work is the **assets** entry that copies `src/locales` to `locales/
 Without it, every `t()` call silently returns its own key — which is a UI full of `mediaPanel.search`
 rather than a visible failure.
 
-**Four interface languages:** English (US) `en`, English (UK) `en-GB`, Arabic `ar` and Persian
-`fa` (`LOCALES` in [`locale.service.ts`](src/app/core/locale.service.ts); `ar` and `fa` are
-right-to-left). **English is the base** that every other locale is laid over, so a key not yet
+**Four interface languages:** English (US) `en-US`, English (UK) `en-GB`, Arabic `ar-AE` and
+Persian `fa-IR` (`LOCALES` in [`locale.service.ts`](src/app/core/locale.service.ts); `ar-AE` and
+`fa-IR` are right-to-left). Every code is a full BCP 47 language-region tag, and it is the file's
+name (`src/locales/<code>.json`) and `<html lang>`. The region is a choice, not a suffix: `Intl`
+formats dates and digits by it. `ar-AE` is the Gregorian calendar in Western digits (`ar-SA` would be
+Arabic-Indic digits, and in some browsers the Hijri calendar); `fa-IR` is the Solar Hijri calendar
+in Persian digits. A browser that stored a bare `en`/`ar`/`fa` before the codes carried their
+region is read back as that language's locale (`storedLocale`). **English is the base** that every other locale is laid over, so a key not yet
 translated reads in English rather than as the raw key. That is also why `en-GB.json` is small:
 it holds only the British wordings (programme, licences, minimise, greyscale), not a second copy.
 The fallback is for robustness, not a licence to leave translations out:
-[`locales.spec.ts`](src/app/core/locales.spec.ts) fails when `ar` or `fa` lacks an English key,
+[`locales.spec.ts`](src/app/core/locales.spec.ts) fails when `ar-AE` or `fa-IR` lacks an English key,
 leaves one empty, or drops a `{placeholder}`, and when `en-GB` re-words a key English does not
-have. A new key goes into `en`, `ar` and `fa` in the same change. Category and vocabulary
+have. A new key goes into `en-US`, `ar-AE` and `fa-IR` in the same change. Category and vocabulary
 **labels** are data, keyed by language (`en`, `ar`, `fa`), and the admin forms take all three; a
-regional locale reads its language's label (`en-GB` reads `en`). A new locale is a JSON file plus
+locale reads its language's label (`en-GB` and `en-US` read `en`, `fa-IR` reads `fa`). A new locale is a JSON file plus
 a `LOCALES` entry; both pickers (sign-in and the status bar) are generated from that list.
 
 **Keys, not literals, for anything a user reads.** The activity bar rendered a hard-coded English

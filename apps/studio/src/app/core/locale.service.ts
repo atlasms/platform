@@ -10,15 +10,22 @@ import { firstValueFrom } from 'rxjs';
  * English is the BASE: every other locale is loaded over it, so a key a locale has not translated
  * yet reads in English rather than as the raw key. That is also what makes `en-GB` small — it is
  * only the British spellings and wordings (programme, licence, minimise), not a second copy.
+ *
+ * Every code is a full BCP 47 language-REGION tag, and is the file's name (`/locales/<code>.json`)
+ * and `<html lang>`. The region is not decoration: `Intl` formats dates and digits by it — `ar-AE`
+ * is the Gregorian calendar in Western digits, `fa-IR` the Solar Hijri in Persian ones.
  */
 export const LOCALES = [
-  { code: 'en', name: 'English (US)', dir: 'ltr' },
+  { code: 'en-US', name: 'English (US)', dir: 'ltr' },
   { code: 'en-GB', name: 'English (UK)', dir: 'ltr' },
-  { code: 'ar', name: 'العربية', dir: 'rtl' },
-  { code: 'fa', name: 'فارسی', dir: 'rtl' },
+  { code: 'ar-AE', name: 'العربية', dir: 'rtl' },
+  { code: 'fa-IR', name: 'فارسی', dir: 'rtl' },
 ] as const;
 
 export type Locale = (typeof LOCALES)[number]['code'];
+
+/** The base every other locale is laid over. */
+export const BASE_LOCALE: Locale = 'en-US';
 type Direction = 'ltr' | 'rtl';
 
 /** Is this one of Studio's interface languages? (A stored or picked value is input.) */
@@ -27,8 +34,19 @@ export function isLocale(value: unknown): value is Locale {
 }
 
 /**
+ * A stored choice, read back: a locale, or a bare language a browser stored before the codes carried
+ * their region (`en`, `ar`, `fa`, until 2026-11-30) — that language's first locale, so nobody's
+ * Studio changes language under them. Anything else is not a choice.
+ */
+export function storedLocale(value: unknown): Locale | undefined {
+  if (isLocale(value)) return value;
+  if (typeof value !== 'string') return undefined;
+  return LOCALES.find((l) => contentLanguage(l.code) === value)?.code;
+}
+
+/**
  * The language a locale's CONTENT labels are keyed by — category and term labels, notification
- * titles — which are written per language, not per regional variant: `en-GB` reads `en` labels.
+ * titles — which are written per language, not per region: `en-GB` and `en-US` read `en` labels.
  */
 export function contentLanguage(locale: Locale): string {
   return locale.split('-')[0]!;
@@ -41,7 +59,7 @@ interface Translations {
 /**
  * Locale + RTL service (EP-11.6).
  *
- * - Loads translation JSON from `/locales/<locale>.json` at runtime, over `/locales/en.json`.
+ * - Loads translation JSON from `/locales/<locale>.json` at runtime, over `/locales/en-US.json`.
  * - Persists the chosen locale to localStorage so it survives reloads.
  * - Applies `dir="rtl"` + `lang` on `<html>` when Arabic or Persian (any RTL locale) is active.
  * - Provides a flat `t(key)` function for templates: `t('mediaPanel.search')`.
@@ -53,7 +71,7 @@ export class LocaleService {
   private readonly http = inject(HttpClient);
   private readonly doc = inject(DOCUMENT);
 
-  private readonly _locale = signal<Locale>('en');
+  private readonly _locale = signal<Locale>(BASE_LOCALE);
   private readonly _translations = signal<Translations>({});
   private readonly _loading = signal(false);
   /** English, fetched once: the base every other locale is laid over. */
@@ -68,7 +86,8 @@ export class LocaleService {
   constructor() {
     // Restore from localStorage on bootstrap
     const saved = this.doc.defaultView?.localStorage?.getItem('atlas.locale');
-    if (isLocale(saved)) this._locale.set(saved);
+    const restored = storedLocale(saved);
+    if (restored) this._locale.set(restored);
     // Apply direction whenever locale changes
     effect(() => {
       const html = this.doc.documentElement;
@@ -106,7 +125,7 @@ export class LocaleService {
     this._loading.set(true);
     try {
       const base = await this.english();
-      const own = locale === 'en' ? {} : await this.fetch(locale);
+      const own = locale === BASE_LOCALE ? {} : await this.fetch(locale);
       // A switch while this was loading: the later call owns the result.
       if (locale === this._locale()) this._translations.set(overlay(base, own));
     } finally {
@@ -116,7 +135,7 @@ export class LocaleService {
 
   private english(): Promise<Translations> {
     // A failed fetch is not cached: the next switch tries again.
-    this.base ??= this.fetch('en').then((t) => {
+    this.base ??= this.fetch(BASE_LOCALE).then((t) => {
       if (Object.keys(t).length === 0) this.base = undefined;
       return t;
     });

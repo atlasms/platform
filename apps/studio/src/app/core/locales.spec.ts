@@ -6,10 +6,10 @@
 // release in a hurry, not a licence to leave translations out — so a missing key fails here.
 
 import { describe, expect, it } from 'vitest';
-import ar from '../../locales/ar.json';
-import en from '../../locales/en.json';
+import ar from '../../locales/ar-AE.json';
 import enGB from '../../locales/en-GB.json';
-import fa from '../../locales/fa.json';
+import en from '../../locales/en-US.json';
+import fa from '../../locales/fa-IR.json';
 import { LOCALES } from './locale.service.ts';
 
 type Tree = { [key: string]: string | Tree };
@@ -30,14 +30,15 @@ const placeholders = (text: string): string[] =>
 const english = flatten(en as Tree);
 
 describe('locales', () => {
-  it('offers exactly the files that exist: en, en-GB, ar, fa', () => {
-    expect(LOCALES.map((l) => l.code)).toEqual(['en', 'en-GB', 'ar', 'fa']);
-    expect(LOCALES.filter((l) => l.dir === 'rtl').map((l) => l.code)).toEqual(['ar', 'fa']);
+  // The imports above are by code, so a LOCALES entry and its file cannot drift apart unnoticed.
+  it('offers exactly the four, each named by its language-region code', () => {
+    expect(LOCALES.map((l) => l.code)).toEqual(['en-US', 'en-GB', 'ar-AE', 'fa-IR']);
+    expect(LOCALES.filter((l) => l.dir === 'rtl').map((l) => l.code)).toEqual(['ar-AE', 'fa-IR']);
   });
 
   for (const [code, file] of [
-    ['ar', ar],
-    ['fa', fa],
+    ['ar-AE', ar],
+    ['fa-IR', fa],
   ] as const) {
     it(`${code} translates every English key, and nothing English does not have`, () => {
       const own = flatten(file as Tree);
