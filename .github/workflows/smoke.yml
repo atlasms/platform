@@ -135,6 +135,12 @@ jobs:
       - name: Channel isolation
         run: npm run isolation
 
+      # EP-33.5/33.6 — the reference-data CLI as an operator runs it: export, promote, import (additive,
+      # idempotent), a signed bundle verified and an edited one refused, then the drift report of the
+      # shipped seed against this deployment, into the job summary.
+      - name: Reference data
+        run: npm run reference
+
       # EP-21.4 — performance SANITY against the MVP NFRs: 40 distinct users at a Studio pace for a
       # minute; reads, search and write→live-frame percentiles against their targets, and no 429 or
       # 5xx. A shared runner is slower than a facility's hardware, so a miss here is a real signal.
