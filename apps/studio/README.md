@@ -540,3 +540,14 @@ Studio is the one project that **emits**, and it ships its own toolchain:
 - **`rewriteRelativeImportExtensions`** rather than `allowImportingTsExtensions` alone — the
   `@atlas/*` libraries have no build step and their imports carry `.ts` extensions, but this
   project emits, and the bare flag is illegal when emitting.
+
+**Admin › Notifications, Storage, Maintenance** (Studio coverage, 2026-11-30):
+
+- the **notification-type registry** (`config:admin`): each type's titles in en, ar and fa,
+  checked against the type's `{{slots}}`;
+- **HSM's storage targets** (`storage:admin`): an S3 target names its credential's Secret entry and
+  never holds the credential;
+- **rebuild the search index** (`taxonomy:admin`).
+
+`hsm.yaml` joins `SPECS`. Notifications gained Persian titles, so a notification is titled in
+every interface language.

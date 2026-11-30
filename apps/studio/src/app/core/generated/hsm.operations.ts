@@ -1,0 +1,50 @@
+// GENERATED FROM docs/architecture/openapi/hsm.yaml — DO NOT EDIT.
+//
+// Regenerate with `npm run api:types`. `npm run api:check` fails the build when this file and the
+// contract disagree, which is the whole point: HSM's API shape is decided in the contract
+// and this file is a projection of it, not a second opinion.
+
+/**
+ * Every operation in hsm.yaml: method, the path as the gateway serves it, and its path
+ * parameters. Studio's `ApiClient` builds each request from one of these entries.
+ */
+export const HsmOperations = {
+  /** Where an asset's files are, with their replicas (asset:read on the files group) */
+  getAssetLocation: { method: 'GET', path: '/api/v1/assets/{id}/location', params: ['id'] },
+  /** Request restore to online; returns an ETA (scope asset:restore) — EP-36, not built */
+  requestRestore: { method: 'POST', path: '/api/v1/assets/{id}/restore', params: ['id'] },
+  /** An operation's state and progress, in the caller's channel (asset:read on files) */
+  getOperation: { method: 'GET', path: '/api/v1/operations/{id}', params: ['id'] },
+  /** The channel's storage targets and the platform-wide ones (storage:admin) */
+  listStorageTargets: { method: 'GET', path: '/api/v1/storage-targets', params: [] },
+  /** A new storage target (storage:admin; audited) */
+  createStorageTarget: { method: 'POST', path: '/api/v1/storage-targets', params: [] },
+  /** One storage target (storage:admin) */
+  getStorageTarget: { method: 'GET', path: '/api/v1/storage-targets/{id}', params: ['id'] },
+  /** Replace a target's settings over the version read (compare-and-set; audited) */
+  updateStorageTarget: { method: 'PUT', path: '/api/v1/storage-targets/{id}', params: ['id'] },
+  /** A producer places a file's bytes (signed over the body's SHA-256; streamed) */
+  placeFile: {
+    method: 'PUT',
+    path: '/internal/v1/assets/{assetId}/files/{kind}',
+    params: ['assetId', 'kind'],
+  },
+  /** A live file's bytes, for a producer reading an input (signed); the digest in x-atlas-sha256 */
+  readFileContent: {
+    method: 'GET',
+    path: '/internal/v1/assets/{assetId}/files/{kind}/content',
+    params: ['assetId', 'kind'],
+  },
+  /** A file's bytes for a BROWSER, through a URL MAM signed — ADR-0012 */
+  readMedia: { method: 'GET', path: '/media/v1/{assetId}/{kind}', params: ['assetId', 'kind'] },
+  /** Where each asked-for rendition is: its channel, tier and status, or none (signed; read-only) */
+  fileAvailability: { method: 'POST', path: '/internal/v1/availability', params: [] },
+  /** Queue a copy, move or delete (signed; idempotent by the caller's id) */
+  requestFileOperation: { method: 'POST', path: '/internal/v1/files/operations', params: [] },
+  /** An operation's state and progress (signed) */
+  getOperationInternal: { method: 'GET', path: '/internal/v1/operations/{id}', params: ['id'] },
+  /** Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite — EP-31, not built */
+  createPlayoutExport: { method: 'POST', path: '/api/v1/playout/exports', params: [] },
+} as const;
+
+export type HsmOperation = keyof typeof HsmOperations;

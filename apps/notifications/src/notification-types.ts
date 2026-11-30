@@ -13,7 +13,8 @@
 import type { Severity } from '@atlas/contracts';
 import { ValidationError } from '@atlas/service-kit';
 
-export const LOCALES = ['en', 'ar'] as const;
+// Persian joined 2026-11-30 with Studio's Persian interface: a title is written per language.
+export const LOCALES = ['en', 'ar', 'fa'] as const;
 export type Locale = (typeof LOCALES)[number];
 export type Titles = Record<Locale, string>;
 
@@ -46,7 +47,11 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     enabled: true,
     defaultOn: true,
     mandatory: false,
-    title: { en: 'An asset you created was approved', ar: 'تمت الموافقة على مادة أنشأتها' },
+    title: {
+      en: 'An asset you created was approved',
+      ar: 'تمت الموافقة على مادة أنشأتها',
+      fa: 'رسانه‌ای که ساخته‌اید تأیید شد',
+    },
   },
   'asset.rejected': {
     key: 'asset.rejected',
@@ -60,6 +65,7 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     title: {
       en: 'An asset you created was rejected: {{reason}}',
       ar: 'رُفضت مادة أنشأتها: {{reason}}',
+      fa: 'رسانه‌ای که ساخته‌اید رد شد: {{reason}}',
     },
   },
   'asset.re-review-due': {
@@ -75,6 +81,7 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     title: {
       en: 'An asset you approved has expired and needs a fresh review',
       ar: 'انتهت صلاحية مادة وافقت عليها وتحتاج إلى مراجعة جديدة',
+      fa: 'تأیید رسانه‌ای که داده بودید منقضی شده و به بازبینی دوباره نیاز دارد',
     },
   },
   'transcode.failed': {
@@ -86,7 +93,11 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     enabled: true,
     defaultOn: true,
     mandatory: false,
-    title: { en: 'A transcode you asked for failed: {{error}}', ar: 'فشل تحويل طلبته: {{error}}' },
+    title: {
+      en: 'A transcode you asked for failed: {{error}}',
+      ar: 'فشل تحويل طلبته: {{error}}',
+      fa: 'تبدیلی که خواسته بودید ناموفق بود: {{error}}',
+    },
   },
   alert: {
     key: 'alert',
@@ -98,7 +109,7 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     enabled: true,
     defaultOn: true,
     mandatory: true,
-    title: { en: '{{message}}', ar: '{{message}}' },
+    title: { en: '{{message}}', ar: '{{message}}', fa: '{{message}}' },
   },
   'message.mention': {
     key: 'message.mention',
@@ -109,7 +120,11 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     enabled: true,
     defaultOn: true,
     mandatory: false,
-    title: { en: '{{from}} mentioned you in a message', ar: 'ذكرك {{from}} في رسالة' },
+    title: {
+      en: '{{from}} mentioned you in a message',
+      ar: 'ذكرك {{from}} في رسالة',
+      fa: '{{from}} در پیامی از شما نام برد',
+    },
   },
 };
 

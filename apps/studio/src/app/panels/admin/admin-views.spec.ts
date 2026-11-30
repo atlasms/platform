@@ -118,7 +118,7 @@ describe('AdminPanel', () => {
     expect(root.querySelector('atlas-users-view')).toBeNull();
   });
 
-  it('shows all five to someone holding both, and drops a view when its grant goes mid-session', () => {
+  it('shows all six to someone holding both, and drops a view when its grant goes mid-session', () => {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: providers() });
     signIn(['user:admin', 'config:admin']);
@@ -131,6 +131,7 @@ describe('AdminPanel', () => {
       'admin.roles',
       'admin.profiles',
       'admin.settings',
+      'admin.notifications',
     ]);
     (root.querySelectorAll('[role=tab]')[3] as HTMLButtonElement).click();
     fixture.detectChanges();

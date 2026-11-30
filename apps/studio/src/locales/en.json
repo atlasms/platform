@@ -511,7 +511,10 @@
     "wholeChannel": "the whole channel",
     "noSchemas": "No field schemas yet.",
     "fieldsCount": "fields",
-    "settings": "Settings"
+    "settings": "Settings",
+    "notifications": "Notifications",
+    "storage": "Storage",
+    "maintenance": "Maintenance"
   },
   "watchers": {
     "new": "New watcher",
@@ -1118,5 +1121,60 @@
       "category": "set for the category",
       "user": "set by you"
     }
+  },
+  "storage": {
+    "new": "New storage target",
+    "none": "No storage targets.",
+    "scope": "For",
+    "name": "Name",
+    "tierLabel": "Tier",
+    "tier": {
+      "online": "Online",
+      "offline": "Offline",
+      "near-line": "Near-line"
+    },
+    "kind": "Kind",
+    "fs": "File system",
+    "root": "Root (an absolute path under HSM’s storage)",
+    "bucket": "Bucket",
+    "endpoint": "Endpoint (no credential in the URL)",
+    "region": "Region",
+    "prefix": "Key prefix",
+    "pathStyle": "Path-style addressing",
+    "credentialRef": "Credential (an entry name in HSM’s Secret)",
+    "credentialHint": "The name of the entry, never the key itself — HSM reads the credential from its Secret.",
+    "isDefault": "Default for its tier — new files of the tier go here",
+    "enabled": "Enabled",
+    "default": "default",
+    "disabled": "disabled",
+    "conflict": "Someone changed this target since you opened it. It has been reloaded."
+  },
+  "notificationTypes": {
+    "raisedBy": "Raised by",
+    "overridden": "set for this channel",
+    "severityLabel": "Severity",
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "enabled": "Sent in this channel",
+    "defaultOn": "On for a person until they turn it off",
+    "mandatory": "Mandatory — a person cannot turn it off",
+    "title": {
+      "en": "Title (English)",
+      "ar": "Title (Arabic)",
+      "fa": "Title (Persian)"
+    },
+    "slots": "A title may use:",
+    "unknownSlot": "Not a slot of this type:",
+    "conflict": "Someone changed this type since you opened it. It has been reloaded."
+  },
+  "maintenance": {
+    "reindex": "Rebuild the search index",
+    "reindexWhy": "Re-reads every asset in this channel into search. Needed after an upgrade that changes how text is indexed; slow on a large channel.",
+    "confirm": "Rebuild now — click again",
+    "reindexing": "Rebuilding…",
+    "indexed": "assets indexed."
   }
 }

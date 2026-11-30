@@ -9,6 +9,9 @@ import { ProfilesView } from './admin/profiles-view.ts';
 import { RolesView } from './admin/roles-view.ts';
 import { SchemasView } from './admin/schemas-view.ts';
 import { SettingsView } from './admin/settings-view.ts';
+import { StorageView } from './admin/storage-view.ts';
+import { NotificationTypesView } from './admin/notification-types-view.ts';
+import { MaintenanceView } from './admin/maintenance-view.ts';
 import { UsersView } from './admin/users-view.ts';
 import { VocabulariesView } from './admin/vocabularies-view.ts';
 
@@ -21,7 +24,10 @@ type AdminView =
   | 'vocabularies'
   | 'schemas'
   | 'people'
-  | 'settings';
+  | 'settings'
+  | 'notifications'
+  | 'storage'
+  | 'maintenance';
 
 /** What reveals each view. The panel itself is revealed by any of these (panels.ts). */
 const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
@@ -39,6 +45,12 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
   { id: 'people', permissions: ['people:admin'] },
   // EP-33.3: every owner's Tier-3 settings, generated from their descriptors.
   { id: 'settings', permissions: ['config:read', 'config:admin'] },
+  // The notification-type registry (EP-25.5): a channel's titles, severity, on/off/mandatory.
+  { id: 'notifications', permissions: ['config:admin'] },
+  // HSM's storage targets (ADR-0009).
+  { id: 'storage', permissions: ['storage:admin'] },
+  // Operator actions with no other home: rebuilding the search index.
+  { id: 'maintenance', permissions: ['taxonomy:admin'] },
 ];
 
 /**
@@ -66,6 +78,9 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
     SchemasView,
     PeopleView,
     SettingsView,
+    NotificationTypesView,
+    StorageView,
+    MaintenanceView,
   ],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.admin') }}</h2>
@@ -109,6 +124,15 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
       }
       @case ('settings') {
         <atlas-settings-view />
+      }
+      @case ('notifications') {
+        <atlas-notification-types-view />
+      }
+      @case ('storage') {
+        <atlas-storage-view />
+      }
+      @case ('maintenance') {
+        <atlas-maintenance-view />
       }
     }
   `,

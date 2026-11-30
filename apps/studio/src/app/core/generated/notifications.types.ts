@@ -89,6 +89,7 @@ export interface Preferences {
 export interface Titles {
   en?: string;
   ar?: string;
+  fa?: string;
 }
 
 export interface NotificationType {

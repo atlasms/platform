@@ -42,6 +42,8 @@ export const ADMIN_PERMISSIONS: readonly string[] = [
   'people:admin',
   // The Field schemas view (decided 2026-11-06).
   'metadata:admin',
+  // The Storage view: HSM's storage targets.
+  'storage:admin',
 ];
 
 export const PANELS: readonly PanelDefinition[] = [

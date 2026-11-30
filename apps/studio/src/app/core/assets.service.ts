@@ -196,6 +196,11 @@ export class AssetsService {
   }
 
   /** The channel's tag vocabulary — what the filter list offers. */
+  /** Rebuild the channel's search index from its assets (`taxonomy:admin`; mam.yaml). */
+  reindexSearch() {
+    return this.api.call(ops.reindexSearch).as<{ indexed: number }>();
+  }
+
   tags() {
     return this.api.call(ops.listTags).as<Tag[]>();
   }
