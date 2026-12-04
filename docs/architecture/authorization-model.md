@@ -49,7 +49,7 @@ A permission is `resource:action` — flat, greppable, and stable.
 | `taxonomy` | `read`, `admin` (categories, structures, classifications, subjects, tags) |
 | `people` | `read`, `admin` |
 | `metadata` | `admin` (field schemas — what extra fields an asset carries). Decided 2026-11-06: MAM writes field schemas under `metadata:admin` (it was `taxonomy:admin` until then), held by the Librarian and the Administrator (`*:*`); reading them is unchanged |
-| `feed` | `read`, `admin` |
+| `feed` | `read`, `run` (start an inbound feed's run now — EP-32.4), `admin` (define feeds and connectors — Integration, EP-32) |
 | `user` | `read`, `admin` |
 | `config` | `read`, `admin` (registries + settings — scoped by level; see [Configuration & Reference Data §8](configuration-and-reference-data.md#8-permissions)) |
 | `logs` | `read` · `analytics` | `read` · `ops` | `read` |

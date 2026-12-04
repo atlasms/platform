@@ -1,11 +1,13 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
-    Stub contract for Integration / Feeds — inbound import feeds, outbound APIs/feeds,
-    connectors, and delivery logs. External connectors are optional and disabled in air-gapped
-    installs (FR-PLat-8). See ../services/integration-feeds.md.
+    Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
+    External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
+    ../services/integration-feeds.md. EP-32.1 serves the inbound feed REGISTRY (`/feeds/in`); the
+    mapping table (32.3), the schedule (32.4), runs and the delivery log (32.4–32.6) and the whole
+    outbound side (EP-37) are still stubs here — routed, answered 404 by the service until built.
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -18,20 +20,51 @@ tags:
   - name: connectors
 paths:
   /feeds/in:
-    get: { operationId: listInboundFeeds, tags: [feeds-in], summary: List inbound import feeds, responses: { '200': { description: Feeds } } }
+    # EP-32.1 — the channel's inbound feed definitions (integration-feeds.md §3, §4). `feed:read`
+    # lists and reads; `feed:admin` writes. Every write is audited (`audit.recorded`, entity `feed`)
+    # in its own transaction.
+    get:
+      operationId: listInboundFeeds
+      tags: [feeds-in]
+      summary: The channel's inbound feeds, enabled or not, by name (feed:read)
+      responses:
+        '200': { description: Feeds, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/InboundFeed' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
     post:
       operationId: createInboundFeed
       tags: [feeds-in]
-      summary: Author an inbound JSON/XML import feed with mapping (scope integration:admin)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
+      summary: Define an inbound JSON/XML feed in the caller's channel (feed:admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeedInput' } } } }
       responses:
-        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/in/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getInboundFeed
+      tags: [feeds-in]
+      summary: One inbound feed; another channel's is a 404 (feed:read)
+      responses:
+        '200': { description: Feed, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: replaceInboundFeed
+      tags: [feeds-in]
+      # Whole replacement with `version` as the compare-and-set: a stale write is 409, never a
+      # silent overwrite of another administrator's change. There is no DELETE — a feed is
+      # disabled (`enabled: false`), and its definition and history stay.
+      summary: 'Replace a feed; `version` must be the current one, or 409 (feed:admin)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeedReplace' } } } }
+      responses:
+        '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /feeds/out:
-    get: { operationId: listOutboundFeeds, tags: [feeds-out], summary: List outbound APIs/feeds, responses: { '200': { description: Feeds } } }
+    get: { operationId: listOutboundFeeds, tags: [feeds-out], summary: List outbound APIs/feeds (feed:read), responses: { '200': { description: Feeds } } }
     post:
       operationId: createOutboundFeed
       tags: [feeds-out]
-      summary: Author a customized output API/feed (scope integration:admin)
+      summary: Author a customized output API/feed (feed:admin)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
@@ -39,7 +72,7 @@ paths:
     post:
       operationId: runFeed
       tags: [feeds-in]
-      summary: Trigger a feed run on demand (scope integration:run)
+      summary: Trigger a feed run on demand (feed:run)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
@@ -48,21 +81,68 @@ paths:
     get:
       operationId: getFeedDeliveries
       tags: [feeds-out]
-      summary: Delivery log/receipts (scope integration:read)
+      summary: Delivery log/receipts (feed:read)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
         '200': { description: Deliveries }
   /connectors:
-    get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web), responses: { '200': { description: Connectors } } }
-    post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (scope integration:admin), responses: { '201': { description: Created } } }
+    get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
+    post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (feed:admin), responses: { '201': { description: Created } } }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
   schemas:
     Ulid: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+    InboundFeedInput:
+      type: object
+      required: [name, format, source, enabled]
+      additionalProperties: false
+      description: >-
+        An inbound feed as an administrator writes it (EP-32.1). What it becomes — the mapping
+        table (32.3), its schedule (32.4), the target of its items (32.5) — arrives with those
+        stories, additively. A field the service does not know is a 422, not silently dropped.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120, description: 'Trimmed; not unique — the id is the identity.' }
+        description: { type: string, maxLength: 2000 }
+        format: { type: string, enum: [json, xml], description: 'How the source document is parsed — JSONPath or XPath sources in the mapping (32.3).' }
+        source:
+          type: object
+          required: [url]
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+              format: uri
+              maxLength: 2048
+              description: >-
+                Where the document is fetched (pulled) from: http or https only, and no
+                credentials in it (no user:password@) — a secret goes to the vault with its own
+                reference, never into a definition every feed:read holder can read. Which hosts may
+                be fetched at all is the fetcher's egress allowlist (32.4), not a check made here.
+        enabled: { type: boolean, description: 'false: never run. Feeds are disabled, never deleted.' }
+    InboundFeedReplace:
+      allOf:
+        - $ref: '#/components/schemas/InboundFeedInput'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1, description: The version being replaced — the compare-and-set. }
+    InboundFeed:
+      allOf:
+        - $ref: '#/components/schemas/InboundFeedInput'
+        - type: object
+          required: [id, channelId, version, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1 }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
     Feed:
       type: object
+      description: The outbound side's placeholder (EP-37).
       required: [name]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
@@ -71,10 +151,25 @@ components:
         schedule: { type: string, description: 'cron or trigger' }
         mapping: { type: object, additionalProperties: true }
     Error:
+      description: >-
+        RFC 9457 Problem Details, served as application/problem+json, with the platform's keys kept:
+        `code` is the machine key (a closed enum — VALIDATION, UNAUTHORIZED, FORBIDDEN, NOT_FOUND,
+        CONFLICT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL), `message` the text. The RFC members are
+        derived from them: `type` is https://atlas.example/problems/<code>, `title` is constant per
+        code, `detail` equals `message`, `instance` is urn:atlas:correlation:<correlationId>.
       type: object
-      required: [code, message]
-      properties: { code: { type: string }, message: { type: string }, correlationId: { type: string } }
+      required: [type, title, status, detail, code, message]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 100, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri }
+        code: { type: string, enum: [VALIDATION, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL] }
+        message: { type: string }
+        details: {}
+        correlationId: { type: string }
   responses:
     Error:
       description: Error response
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } }

@@ -207,6 +207,8 @@ test('smoke: every PROXIED upstream answers through the gateway before anything 
     ['bms', '/api/v1/workflows?limit=1'],
     // Notifications (EP-25.1): the caller's own inbox.
     ['notifications', '/api/v1/inbox'],
+    // Integration (EP-32.1): the channel's inbound feeds.
+    ['integration', '/api/v1/feeds/in'],
   ];
   const budgetMs = Number(process.env.ATLAS_SMOKE_UPSTREAM_BUDGET_MS ?? 30_000);
 
@@ -1402,6 +1404,70 @@ test('smoke: EP-39 — a recorder is planned at once: padded files, alternating 
   assert.deepEqual(
     history.revisions.slice(0, 2).map((r) => r.action),
     ['recorder.created', 'recorder.replaced'],
+  );
+});
+
+test('smoke: EP-32.1 — an inbound feed defined, replaced over its version, refused stale, and its history read back', async () => {
+  // Integration on the cluster: the registry through the gateway, the compare-and-set, and the
+  // audit records crossing outbox → relay → broker → Logging's sink, read back under feed:read.
+  // Defined DISABLED: a feed cannot be deleted, and one left enabled would be fetched once 32.4
+  // runs feeds — every run's leftover stays inert.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const body = (over = {}) =>
+    JSON.stringify({
+      name: 'smoke feed',
+      format: 'json',
+      source: { url: 'https://feeds.example/smoke.json' },
+      enabled: false,
+      ...over,
+    });
+
+  // A credential in the source URL is refused before anything is written.
+  const leaky = await get('/api/v1/feeds/in', {
+    method: 'POST',
+    headers,
+    body: body({ source: { url: 'https://user:secret@feeds.example/smoke.json' } }),
+  });
+  assert.equal(leaky.status, 422, leaky.text);
+
+  const created = await get('/api/v1/feeds/in', { method: 'POST', headers, body: body() });
+  assert.equal(created.status, 201, `feed failed: ${created.text}`);
+  const feed = json(created);
+  assert.equal(feed.version, 1);
+
+  const replaced = await get(`/api/v1/feeds/in/${feed.id}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ ...JSON.parse(body({ format: 'xml' })), version: 1 }),
+  });
+  assert.equal(replaced.status, 200, replaced.text);
+  assert.equal(json(replaced).version, 2);
+
+  const stale = await get(`/api/v1/feeds/in/${feed.id}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ ...JSON.parse(body()), version: 1 }),
+  });
+  assert.equal(stale.status, 409, `a stale write must be refused: ${stale.text}`);
+
+  const listed = json(await get('/api/v1/feeds/in', { headers }));
+  const mine = listed.find((f) => f.id === feed.id);
+  assert.equal(mine?.format, 'xml', 'the list carries the replaced definition');
+
+  let history;
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const res = await get(`/api/v1/history/feed/${feed.id}`, { headers });
+    assert.equal(res.status, 200, `feed history: ${res.text}`);
+    history = json(res);
+    if (history.revisions.length >= 2 || Date.now() > deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.deepEqual(
+    history.revisions.slice(0, 2).map((r) => r.action),
+    ['feed.created', 'feed.replaced'],
   );
 });
 
