@@ -11,6 +11,7 @@
 
 import { ValidationError } from '@atlas/service-kit';
 import { parseMapping, type FeedMapping } from './mapping.ts';
+import { SCHEDULE_MAX_MINUTES, SCHEDULE_MIN_MINUTES } from './run.ts';
 
 export type FeedFormat = 'json' | 'xml';
 export const FEED_FORMATS: readonly FeedFormat[] = ['json', 'xml'];
@@ -25,6 +26,8 @@ export interface InboundFeedInput {
    * a feed without one cannot run (32.4).
    */
   mapping?: FeedMapping;
+  /** Run every so often (EP-32.4); absent, only when someone asks (`POST /feeds/{id}/run`). */
+  schedule?: { everyMinutes: number };
   enabled: boolean;
 }
 
@@ -41,7 +44,15 @@ export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 2000;
 export const URL_MAX = 2048;
 
-const INPUT_KEYS = new Set(['name', 'description', 'format', 'source', 'mapping', 'enabled']);
+const INPUT_KEYS = new Set([
+  'name',
+  'description',
+  'format',
+  'source',
+  'mapping',
+  'schedule',
+  'enabled',
+]);
 const SOURCE_KEYS = new Set(['url']);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -126,6 +137,31 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     else problems.push('mapping: is read by the feed’s format — fix format first');
   }
 
+  const schedule = body['schedule'];
+  let everyMinutes: number | undefined;
+  if (schedule !== undefined) {
+    if (!isObject(schedule)) {
+      problems.push('schedule: must be an object with everyMinutes');
+    } else {
+      for (const key of Object.keys(schedule)) {
+        if (key !== 'everyMinutes') problems.push(`schedule.${key}: is not a field of a schedule`);
+      }
+      const every = schedule['everyMinutes'];
+      if (
+        typeof every !== 'number' ||
+        !Number.isInteger(every) ||
+        every < SCHEDULE_MIN_MINUTES ||
+        every > SCHEDULE_MAX_MINUTES
+      ) {
+        problems.push(
+          `schedule.everyMinutes: must be a whole number of minutes from ${SCHEDULE_MIN_MINUTES} to ${SCHEDULE_MAX_MINUTES}`,
+        );
+      } else {
+        everyMinutes = every;
+      }
+    }
+  }
+
   if (typeof body['enabled'] !== 'boolean') problems.push('enabled: is required, true or false');
 
   if (problems.length > 0) {
@@ -137,6 +173,7 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     format: format as FeedFormat,
     source: { url: url! },
     ...(mapping !== undefined ? { mapping } : {}),
+    ...(everyMinutes !== undefined ? { schedule: { everyMinutes } } : {}),
     enabled: body['enabled'] as boolean,
   };
 }

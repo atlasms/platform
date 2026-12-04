@@ -21,6 +21,7 @@ import {
   PROBLEM_CONTENT_TYPE,
   toProblem,
   Unauthorized,
+  ValidationError,
   type AccessLogPolicy,
   type AccessRecord,
   type Span,
@@ -286,6 +287,60 @@ export async function buildIntegrationApp(
     handle(req, reply, 200, (caller) =>
       service.previewMapping(caller, parsePreviewRequest(req.body), PREVIEW_ITEMS),
     ),
+  );
+
+  // --- runs (EP-32.4; §13.3) ---------------------------------------------------------------------
+
+  app.post<{ Params: P }>('/api/v1/feeds/:id/run', (req, reply) =>
+    handle(req, reply, 202, (caller) => service.requestRun(caller, req.params.id)),
+  );
+
+  app.get<{ Params: P; Querystring: { limit?: string } }>('/api/v1/feeds/:id/runs', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { limit } = req.query;
+      if (limit !== undefined && !/^[1-9]d{0,2}$/.test(limit)) {
+        throw new ValidationError('limit must be a whole number from 1 to 100');
+      }
+      return service.listRuns(caller, req.params.id, limit === undefined ? 20 : Number(limit));
+    }),
+  );
+
+  // --- settings (EP-33.2's machinery): `/settings/<area>`, routed to Integration alone ---------------
+
+  const versionOf = (query: unknown): number | undefined => {
+    const { version } = query as { version?: string };
+    if (version === undefined) return undefined;
+    if (!/^[1-9]d*$/.test(version)) {
+      throw new ValidationError('version must be a positive integer');
+    }
+    return Number(version);
+  };
+
+  app.get('/api/v1/settings/integration', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.settingsView(caller)),
+  );
+
+  app.put<{ Params: { key: string } }>('/api/v1/settings/integration/:key', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const body = req.body;
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        throw new ValidationError('the body is { level, scopeId?, value }');
+      }
+      return service.putSetting(
+        caller,
+        req.params.key,
+        body as Record<string, unknown>,
+        versionOf(req.query),
+      );
+    }),
+  );
+
+  app.delete<{ Params: { key: string } }>('/api/v1/settings/integration/:key', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { level } = req.query as { level?: string };
+      if (level === undefined) throw new ValidationError('level is required');
+      return service.resetSetting(caller, req.params.key, level, versionOf(req.query));
+    }),
   );
 
   app.get<{ Params: P }>('/api/v1/feeds/in/:id', (req, reply) =>

@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
     ../services/integration-feeds.md. EP-32.1 serves the inbound feed REGISTRY (`/feeds/in`), EP-32.3
-    its mapping table and the preview; the schedule (32.4), runs and the delivery log (32.4–32.6) and
-    the whole outbound side (EP-37) are still stubs here — routed, answered 404 until built.
+    its mapping table and the preview, EP-32.4 runs (`/feeds/{id}/run`, `/feeds/{id}/runs`) and
+    Integration's settings (the egress allowlist). The delivery log (32.6) and the whole outbound side
+    (EP-37) are still stubs here — routed, answered 404 until built.
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -18,6 +19,7 @@ tags:
   - name: feeds-in
   - name: feeds-out
   - name: connectors
+  - name: settings
 paths:
   /feeds/in:
     # EP-32.1 — the channel's inbound feed definitions (integration-feeds.md §3, §4). `feed:read`
@@ -81,14 +83,65 @@ paths:
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
   /feeds/{id}/run:
+    # EP-32.4 (integration-feeds.md §13.3) — queue a manual run at once. The worker fetches it
+    # through the egress guard. A disabled feed, one without a mapping, or one with a run already
+    # active (details.runId) is a 409. The request is audited (entity feed-run).
     post:
       operationId: runFeed
       tags: [feeds-in]
-      summary: Trigger a feed run on demand (feed:run)
+      summary: Run an inbound feed now (feed:run, or feed:admin)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
-        '202': { description: Run started }
+        '202': { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/FeedRun' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/{id}/runs:
+    get:
+      operationId: listFeedRuns
+      tags: [feeds-in]
+      summary: A feed's runs, newest first (feed:read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { description: Runs, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FeedRun' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /settings/integration:
+    # EP-32.4 — Integration's settings, through EP-33.2's machinery (the same shapes as MAM's,
+    # referenced from mam.yaml). Today one key - feeds.egressAllowlist, deployment scope, written
+    # only by an UNSCOPED config:admin.
+    get:
+      operationId: getIntegrationSettings
+      tags: [settings]
+      summary: Every Integration setting, resolved for the caller, with the rows behind it (config:read or config:admin)
+      responses:
+        '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /settings/integration/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: 'The setting key, e.g. feeds.egressAllowlist.' }
+    put:
+      operationId: putIntegrationSetting
+      tags: [settings]
+      summary: >-
+        Set one level — compare-and-set on version, validated from the descriptor, audited and
+        announced (config.changed) in one transaction. feeds.egressAllowlist is deployment-only.
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingWriteInput' } } } }
+      responses:
+        '200': { description: The setting after the write, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: resetIntegrationSetting
+      tags: [settings]
+      summary: Reset one level to inherited — the same permission and compare-and-set as a write
+      parameters:
+        - { name: level, in: query, required: true, schema: { $ref: './mam.yaml#/components/schemas/SettingLevel' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /feeds/{id}/deliveries:
     get:
       operationId: getFeedDeliveries
@@ -133,6 +186,13 @@ components:
                 reference, never into a definition every feed:read holder can read. Which hosts may
                 be fetched at all is the fetcher's egress allowlist (32.4), not a check made here.
         mapping: { $ref: '#/components/schemas/FeedMapping' }
+        schedule:
+          type: object
+          required: [everyMinutes]
+          additionalProperties: false
+          description: 'Run every so often (EP-32.4); absent, the feed runs only when asked (POST /feeds/{id}/run).'
+          properties:
+            everyMinutes: { type: integer, minimum: 5, maximum: 10080 }
         enabled: { type: boolean, description: 'false: never run. Feeds are disabled, never deleted.' }
     FeedMapping:
       type: object
@@ -185,6 +245,38 @@ components:
         zone: { type: string, pattern: '^(Z|[+-](0\d|1[0-4]):[0-5]\d)$', description: 'date only; default Z.' }
         separator: { type: string, minLength: 1, maxLength: 8, description: 'split and join only.' }
         value: { oneOf: [{ type: string, maxLength: 2000 }, { type: number }], description: 'default only — a number for integer/number targets.' }
+    FeedRun:
+      type: object
+      description: >-
+        One fetch of one feed (EP-32.4; integration-feeds.md §13.3). A feed has at most one queued or
+        running run. A transient failure (network, timeout, 5xx, 429) is queued again after 1 then 5
+        minutes; the third fails the run. Anything else fails it at once. Item problems never fail a run.
+      required: [id, channelId, feedId, feedVersion, trigger, state, attempt, notBefore, createdAt, revision]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        feedId: { $ref: '#/components/schemas/Ulid' }
+        feedVersion: { type: integer, minimum: 1 }
+        trigger: { type: string, enum: [schedule, manual] }
+        requestedBy: { type: string, description: Who asked for a manual run. }
+        state: { type: string, enum: [queued, running, succeeded, failed] }
+        attempt: { type: integer, minimum: 1, maximum: 3 }
+        notBefore: { type: string, format: date-time }
+        leaseHolder: { type: string, description: 'The replica running it, while it runs.' }
+        leaseUntil: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time }
+        fetched:
+          type: object
+          properties:
+            url: { type: string, description: 'Where the document came from, after redirects.' }
+            status: { type: integer }
+            bytes: { type: integer, minimum: 0 }
+        itemCount: { type: integer, minimum: 0 }
+        itemsWithProblems: { type: integer, minimum: 0 }
+        error: { type: string, description: 'Why the last attempt failed.' }
+        revision: { type: integer, minimum: 1 }
     MappingPreviewRequest:
       type: object
       required: [format, mapping, sample]

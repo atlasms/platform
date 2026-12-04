@@ -188,7 +188,12 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
     ]),
     // Integration (EP-32): inbound feeds (`/feeds/in`, EP-32.1), their runs and delivery logs, the
     // outbound feeds and connectors (EP-37) — one prefix, the service answers what it has built.
-    ...to('integration', ['/api/v1/feeds', '/api/v1/connectors']),
+    ...to('integration', [
+      '/api/v1/feeds',
+      '/api/v1/connectors',
+      // EP-32.4: Integration's settings (the egress allowlist) — each owner its own prefix.
+      '/api/v1/settings/integration',
+    ]),
   ];
 }
 

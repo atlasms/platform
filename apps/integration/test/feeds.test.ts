@@ -308,3 +308,99 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
   assert.equal(reader.statusCode, 403, 'previewing is authoring: feed:admin');
   await app.close();
 });
+
+test('runs and settings over HTTP: run now is a 202, the runs list newest first, the allowlist is the operator’s', async () => {
+  const store = sqliteIntegrationStore();
+  const policies: Record<string, EffectivePolicy> = {
+    admin: compile({ subjectId: 'admin', permVersion: 1, rules: ADMIN }),
+    reader: compile({ subjectId: 'reader', permVersion: 1, rules: READER }),
+    operator: compile({
+      subjectId: 'operator',
+      permVersion: 1,
+      rules: [{ id: 'o', permissions: ['config:admin'] }],
+    }),
+  };
+  const app = await buildIntegrationApp({
+    service: new IntegrationService({ store }),
+    policyFor: (userId) => policies[userId],
+  });
+  const as = (userId: string) => ({
+    [INTERNAL_HEADERS.user]: userId,
+    [INTERNAL_HEADERS.channel]: 'ch12',
+  });
+  const feed = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/feeds/in',
+      headers: as('admin'),
+      payload: { ...body, format: 'json', mapping },
+    })
+  ).json<InboundFeed>();
+
+  const run = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('admin'),
+  });
+  assert.equal(run.statusCode, 202, run.body);
+  assert.equal(run.json<{ state: string }>().state, 'queued');
+  const again = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('admin'),
+  });
+  assert.equal(again.statusCode, 409);
+  const refused = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('reader'),
+  });
+  assert.equal(refused.statusCode, 403);
+
+  const runs = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/${feed.id}/runs?limit=5`,
+    headers: as('reader'),
+  });
+  assert.equal(runs.statusCode, 200);
+  assert.equal(runs.json<unknown[]>().length, 1);
+  const badLimit = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/${feed.id}/runs?limit=0`,
+    headers: as('reader'),
+  });
+  assert.equal(badLimit.statusCode, 422);
+
+  const view = await app.inject({
+    method: 'GET',
+    url: '/api/v1/settings/integration',
+    headers: as('operator'),
+  });
+  assert.equal(view.statusCode, 200, view.body);
+  assert.deepEqual(
+    view.json<{ settings: { key: string }[] }>().settings.map((s) => s.key),
+    ['feeds.egressAllowlist'],
+  );
+  const set = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'wire.example.com' },
+  });
+  assert.equal(set.statusCode, 200, set.body);
+  const stale = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'other.example.com' },
+  });
+  assert.equal(stale.statusCode, 409, 'a row that exists is named by its version');
+  const next = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist?version=1',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'other.example.com' },
+  });
+  assert.equal(next.statusCode, 200, next.body);
+  await app.close();
+});

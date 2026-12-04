@@ -45,8 +45,8 @@ test('every problem is named at once, by path — a form marks each field in one
 });
 
 test('a field the contract does not define is refused, not dropped — a later story’s client fails loudly', () => {
-  assert.deepEqual(problems({ ...valid, schedule: { everyMinutes: 15 } }), [
-    'schedule: is not a field of an inbound feed',
+  assert.deepEqual(problems({ ...valid, notAField: { x: 1 } }), [
+    'notAField: is not a field of an inbound feed',
   ]);
   assert.deepEqual(problems({ ...valid, source: { url: valid.source.url, headers: {} } }), [
     'source.headers: is not a field of a feed source',
