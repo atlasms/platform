@@ -298,6 +298,13 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'rights-window' } }),
     { permission: 'asset:read', fieldGroup: 'rights' },
   );
+  // An inbound feed and its runs (EP-32.1, EP-32.4) read under feed:read — the default for `feed`,
+  // a mapping for `feed-run`.
+  for (const entityType of ['feed', 'feed-run']) {
+    assert.deepEqual(requiredRule({ ...base, type: 'audit.recorded', payload: { entityType } }), {
+      permission: 'feed:read',
+    });
+  }
   // A category (#260) reads as the taxonomy does.
   assert.deepEqual(
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'category' } }),

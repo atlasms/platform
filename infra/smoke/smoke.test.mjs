@@ -1467,6 +1467,9 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
         items: '/rss/channel/item',
         fields: [
           { source: 'title', target: 'title', transform: { kind: 'trim' } },
+          // Constants (EP-32.5): every item of this feed is a video.
+          { target: 'mediaType', transform: { kind: 'default', value: 'video' } },
+          { target: 'fileType', transform: { kind: 'default', value: 'mp4' } },
           {
             source: 'pubDate',
             target: 'expiresAt',
@@ -1485,6 +1488,8 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
   assert.equal(run.itemCount, 2);
   assert.deepEqual(run.items[0].fields, {
     title: 'Smoke',
+    mediaType: 'video',
+    fileType: 'mp4',
     expiresAt: '2026-12-03T08:30:00.000Z',
     'extended.mediaUrl': 'https://cdn.example/s.mp4',
   });
@@ -1506,6 +1511,75 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
     history.revisions.slice(0, 2).map((r) => r.action),
     ['feed.created', 'feed.replaced'],
   );
+});
+
+test('smoke: EP-32.4 — a run is worked on the cluster, and the egress guard refuses an internal host', async () => {
+  // The dev account's config:admin is CHANNEL-scoped: it reads Integration's settings, but the
+  // deployment's egress allowlist is an unscoped grant's to write — so it cannot open the egress.
+  // Then a feed pointed at a service INSIDE the cluster is run: the worker must take the run and
+  // fail it at the guard, having fetched nothing. Disabled at the end; it has no schedule.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+
+  const settings = await get('/api/v1/settings/integration', { headers });
+  assert.equal(settings.status, 200, settings.text);
+  assert.deepEqual(
+    json(settings).settings.map((v) => v.key),
+    ['feeds.egressAllowlist'],
+  );
+  const opened = await get('/api/v1/settings/integration/feeds.egressAllowlist', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ level: 'deployment', value: 'mam' }),
+  });
+  assert.equal(opened.status, 403, `a channel's admin must not open the egress: ${opened.text}`);
+
+  const definition = {
+    name: 'smoke internal feed',
+    format: 'json',
+    source: { url: 'http://mam:3000/api/v1/assets' },
+    mapping: {
+      items: '$.items[*]',
+      key: '$.id',
+      fields: [
+        { source: '$.title', target: 'title' },
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
+      ],
+    },
+    enabled: true,
+  };
+  const created = await get('/api/v1/feeds/in', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(definition),
+  });
+  assert.equal(created.status, 201, created.text);
+  const feed = json(created);
+  try {
+    const queued = await get(`/api/v1/feeds/${feed.id}/run`, { method: 'POST', headers });
+    assert.equal(queued.status, 202, queued.text);
+    let run;
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const res = await get(`/api/v1/feeds/${feed.id}/runs`, { headers });
+      assert.equal(res.status, 200, res.text);
+      run = json(res)[0];
+      if (run?.state === 'failed' || run?.state === 'succeeded' || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.equal(run?.state, 'failed', `the run never failed at the guard: ${JSON.stringify(run)}`);
+    assert.match(run.error, /egress allowlist|private, loopback/);
+    assert.equal(run.fetched, undefined, 'nothing was fetched');
+  } finally {
+    const off = await get(`/api/v1/feeds/in/${feed.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...definition, enabled: false, version: 1 }),
+    });
+    assert.equal(off.status, 200, `feed cleanup failed: ${off.text}`);
+  }
 });
 
 test('smoke: EP-15.2 — a folder watcher takes a settled file into ingest; its own history is readable', async () => {

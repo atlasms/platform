@@ -221,6 +221,8 @@ const mapping = {
   items: '$.items[*]',
   fields: [
     { source: '$.headline', target: 'title', transform: { kind: 'trim' } },
+    { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+    { target: 'fileType', transform: { kind: 'default', value: 'json' } },
     { source: '$.minutes', target: 'durationSec', transform: { kind: 'number' } },
   ],
 };
@@ -251,6 +253,7 @@ test('a feed is saved with its mapping, and a mapping with a problem is refused 
   assert.deepEqual(refused.json<{ details: { problems: string[] } }>().details.problems, [
     'mapping.items: must start with $',
     'mapping.fields[0].source: must start with $',
+    'mapping.fields: must map mediaType, fileType — MAM creates no asset without them (a default transform will do)',
   ]);
   await app.close();
 });
@@ -275,11 +278,13 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
   }>();
   assert.equal(run.itemCount, 25);
   assert.equal(run.shown, 20);
-  assert.deepEqual(run.items[0], {
-    index: 0,
-    fields: { title: 'story 0', durationSec: 0 },
-    problems: [],
+  assert.deepEqual(run.items[0]?.fields, {
+    title: 'story 0',
+    mediaType: 'document',
+    fileType: 'json',
+    durationSec: 0,
   });
+  assert.deepEqual(run.items[0]?.problems, []);
   assert.deepEqual(run.items[1]?.problems, ['durationSec: "n/a" is not a number']);
   assert.equal((await outbox.listUnsent(10)).length, 0, 'a preview commits nothing');
 
@@ -289,7 +294,14 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
     headers: as('admin'),
     payload: {
       format: 'xml',
-      mapping: { items: '/r/i', fields: [{ source: 't', target: 'title' }] },
+      mapping: {
+        items: '/r/i',
+        fields: [
+          { source: 't', target: 'title' },
+          { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+          { target: 'fileType', transform: { kind: 'default', value: 'xml' } },
+        ],
+      },
       sample: '<r><i>',
     },
   });
@@ -306,5 +318,101 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
     payload: { format: 'json', mapping, sample: '{}' },
   });
   assert.equal(reader.statusCode, 403, 'previewing is authoring: feed:admin');
+  await app.close();
+});
+
+test('runs and settings over HTTP: run now is a 202, the runs list newest first, the allowlist is the operator’s', async () => {
+  const store = sqliteIntegrationStore();
+  const policies: Record<string, EffectivePolicy> = {
+    admin: compile({ subjectId: 'admin', permVersion: 1, rules: ADMIN }),
+    reader: compile({ subjectId: 'reader', permVersion: 1, rules: READER }),
+    operator: compile({
+      subjectId: 'operator',
+      permVersion: 1,
+      rules: [{ id: 'o', permissions: ['config:admin'] }],
+    }),
+  };
+  const app = await buildIntegrationApp({
+    service: new IntegrationService({ store }),
+    policyFor: (userId) => policies[userId],
+  });
+  const as = (userId: string) => ({
+    [INTERNAL_HEADERS.user]: userId,
+    [INTERNAL_HEADERS.channel]: 'ch12',
+  });
+  const feed = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/feeds/in',
+      headers: as('admin'),
+      payload: { ...body, format: 'json', mapping },
+    })
+  ).json<InboundFeed>();
+
+  const run = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('admin'),
+  });
+  assert.equal(run.statusCode, 202, run.body);
+  assert.equal(run.json<{ state: string }>().state, 'queued');
+  const again = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('admin'),
+  });
+  assert.equal(again.statusCode, 409);
+  const refused = await app.inject({
+    method: 'POST',
+    url: `/api/v1/feeds/${feed.id}/run`,
+    headers: as('reader'),
+  });
+  assert.equal(refused.statusCode, 403);
+
+  const runs = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/${feed.id}/runs?limit=5`,
+    headers: as('reader'),
+  });
+  assert.equal(runs.statusCode, 200);
+  assert.equal(runs.json<unknown[]>().length, 1);
+  const badLimit = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/${feed.id}/runs?limit=0`,
+    headers: as('reader'),
+  });
+  assert.equal(badLimit.statusCode, 422);
+
+  const view = await app.inject({
+    method: 'GET',
+    url: '/api/v1/settings/integration',
+    headers: as('operator'),
+  });
+  assert.equal(view.statusCode, 200, view.body);
+  assert.deepEqual(
+    view.json<{ settings: { key: string }[] }>().settings.map((s) => s.key),
+    ['feeds.egressAllowlist'],
+  );
+  const set = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'wire.example.com' },
+  });
+  assert.equal(set.statusCode, 200, set.body);
+  const stale = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'other.example.com' },
+  });
+  assert.equal(stale.statusCode, 409, 'a row that exists is named by its version');
+  const next = await app.inject({
+    method: 'PUT',
+    url: '/api/v1/settings/integration/feeds.egressAllowlist?version=1',
+    headers: as('operator'),
+    payload: { level: 'deployment', value: 'other.example.com' },
+  });
+  assert.equal(next.statusCode, 200, next.body);
   await app.close();
 });

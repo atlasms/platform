@@ -12,6 +12,7 @@ import type { OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import type { InboundFeedInput } from './feed.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
+import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
 
 export interface IntegrationStoreHarness {
@@ -168,4 +169,140 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
     assert.equal((await h.store.inboundFeed(feed.id))?.name, feed.name);
     assert.equal((await h.outbox.listUnsent(1000)).length, before);
   });
+
+  const runOf = (feedId: string, over: Partial<FeedRun> = {}): FeedRun => ({
+    id: ulid(),
+    channelId: 'ch12',
+    feedId,
+    feedVersion: 1,
+    trigger: 'schedule',
+    state: 'queued',
+    attempt: 1,
+    notBefore: '2026-12-04T10:00:00.000Z',
+    createdAt: '2026-12-04T10:00:00.000Z',
+    revision: 1,
+    ...over,
+  });
+
+  run(
+    'RUNS: one active run per feed — a second insert is refused; once it ends, another may start',
+    async (h) => {
+      const feed = ulid();
+      const first = runOf(feed);
+      assert.equal(await h.store.transaction((tx) => tx.insertRun(first)), true);
+      assert.equal(await h.store.transaction((tx) => tx.insertRun(runOf(feed))), false, 'queued');
+      const running = { ...first, state: 'running' as const, revision: 2 };
+      assert.equal(await h.store.transaction((tx) => tx.putRun(running, 1)), true);
+      assert.equal(await h.store.transaction((tx) => tx.insertRun(runOf(feed))), false, 'running');
+      assert.equal((await h.store.activeRun(feed))?.id, first.id);
+
+      const done = { ...running, state: 'succeeded' as const, revision: 3 };
+      assert.equal(await h.store.transaction((tx) => tx.putRun(done, 2)), true);
+      assert.equal(await h.store.activeRun(feed), undefined);
+      const next = runOf(feed, { createdAt: '2026-12-04T11:00:00.000Z' });
+      assert.equal(await h.store.transaction((tx) => tx.insertRun(next)), true);
+      // Another feed is never blocked by this one.
+      assert.equal(await h.store.transaction((tx) => tx.insertRun(runOf(ulid()))), true);
+
+      assert.deepEqual(
+        (await h.store.runs(feed, 10)).map((r) => r.id),
+        [next.id, first.id],
+        'newest first',
+      );
+      assert.equal((await h.store.lastRun(feed))?.id, next.id);
+    },
+  );
+
+  run('RUNS: a write is compare-and-set on revision — the loser writes nothing', async (h) => {
+    const r = runOf(ulid());
+    await h.store.transaction((tx) => tx.insertRun(r));
+    const a = { ...r, state: 'running' as const, leaseHolder: 'a', revision: 2 };
+    const b = { ...r, state: 'running' as const, leaseHolder: 'b', revision: 2 };
+    assert.equal(await h.store.transaction((tx) => tx.putRun(a, 1)), true);
+    assert.equal(await h.store.transaction((tx) => tx.putRun(b, 1)), false);
+    assert.equal((await h.store.run(r.id))?.leaseHolder, 'a');
+  });
+
+  run(
+    'RUNS: due is a queued run whose time has come, or a running one whose lease lapsed',
+    async (h) => {
+      const now = '2026-12-04T12:00:00.000Z';
+      const later = runOf(ulid(), { notBefore: '2026-12-04T12:01:00.000Z' });
+      const ready = runOf(ulid(), { notBefore: '2026-12-04T11:59:00.000Z' });
+      const earlier = runOf(ulid(), { notBefore: '2026-12-04T11:00:00.000Z' });
+      const held = runOf(ulid(), { state: 'running', leaseUntil: '2026-12-04T12:05:00.000Z' });
+      const lapsed = runOf(ulid(), {
+        state: 'running',
+        leaseUntil: '2026-12-04T11:58:00.000Z',
+        notBefore: '2026-12-04T11:30:00.000Z',
+      });
+      const finished = runOf(ulid(), { state: 'failed', notBefore: '2026-12-04T09:00:00.000Z' });
+      for (const r of [later, ready, earlier, held, lapsed, finished]) {
+        await h.store.transaction((tx) => tx.insertRun(r));
+      }
+      assert.deepEqual(
+        (await h.store.dueRuns(now, 10)).map((r) => r.id),
+        [earlier.id, lapsed.id, ready.id],
+      );
+      assert.equal((await h.store.dueRuns(now, 1)).length, 1);
+    },
+  );
+
+  run(
+    'SETTINGS: the area version is the sum of its rows — monotonic, written with the row',
+    async (h) => {
+      assert.equal(await h.store.configVersion(), 0);
+      const row = {
+        key: 'feeds.egressAllowlist',
+        level: 'deployment',
+        scopeId: '',
+        channelId: null,
+        value: 'wire.example.com',
+        set: true,
+        version: 1,
+        updatedBy: 'op',
+        updatedAt: '2026-12-04T10:00:00.000Z',
+      };
+      assert.equal(await h.store.transaction((tx) => tx.putSetting(row)), 1);
+      assert.equal(
+        await h.store.transaction((tx) =>
+          tx.putSetting({ ...row, set: false, value: undefined, version: 2 }, 1),
+        ),
+        2,
+        'a reset keeps the row and raises its version',
+      );
+      assert.equal(await h.store.configVersion(), 2);
+      assert.equal((await h.store.setting(row.key, 'deployment', ''))?.set, false);
+      assert.equal(
+        (await h.store.settings({ channelId: 'any' })).length,
+        1,
+        'deployment rows reach every channel',
+      );
+    },
+  );
+
+  run(
+    'ITEMS: a key is recorded once per feed — the second is a duplicate, another feed may have it',
+    async (h) => {
+      const feedA = ulid();
+      const item = {
+        feedId: feedA,
+        itemKey: 'guid-1',
+        channelId: 'ch12',
+        assetId: ulid(),
+        runId: ulid(),
+        firstSeenAt: '2026-12-04T10:00:00.000Z',
+      };
+      assert.equal(await h.store.transaction((tx) => tx.recordItem(item)), true);
+      assert.equal(
+        await h.store.transaction((tx) => tx.recordItem({ ...item, assetId: ulid() })),
+        false,
+      );
+      assert.deepEqual(await h.store.feedItem(feedA, 'guid-1'), item, 'the first asset id stands');
+      assert.equal(
+        await h.store.transaction((tx) => tx.recordItem({ ...item, feedId: ulid() })),
+        true,
+      );
+    },
+  );
 }

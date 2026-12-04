@@ -16,16 +16,29 @@ import {
 } from '@atlas/contracts';
 import type { OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
+import { StaleSetting } from '@atlas/data';
+import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
+import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
+import {
+  allowlistOf,
+  FetchFailure,
+  guardedFetch,
+  type EgressOptions,
+  type Fetched,
+} from './egress.ts';
+import { LEASE_MS, MAX_ATTEMPTS, NEW_ITEMS_PER_RUN, RETRY_DELAYS_MS, type FeedRun } from './run.ts';
+import { integrationSettingsAdmin } from './settings.ts';
 import type { FeedFormat, InboundFeed, InboundFeedInput } from './feed.ts';
 import {
   DocumentError,
   parseDocument,
   runMapping,
   type FeedMapping,
+  type MappedItem,
   type MappingRun,
 } from './mapping.ts';
-import type { IntegrationStore } from './store.ts';
+import type { IntegrationStore, IntegrationTx } from './store.ts';
 
 export interface ServiceCaller {
   userId: string;
@@ -39,20 +52,34 @@ export interface IntegrationServiceOptions {
   now?: () => Date;
   /** Trace context captured into the event where it is created (EP-13.3). */
   traceHeaders?: () => Record<string, string> | undefined;
+  /**
+   * How a run fetches its source — `guardedFetch` with the deployment's allowlist. A TEST replaces
+   * the resolver or the address check to reach a local server; `main.ts` passes nothing.
+   */
+  egress?: Omit<EgressOptions, 'allowlist'>;
+  /** A run's outcome, for the log and the metrics (main.ts). */
+  onRunFinished?: (run: FeedRun) => void;
 }
 
-/** The catalogue's `feed` resource (authorization-model §3). `run` is EP-32.4's. */
-export type FeedPermission = 'feed:read' | 'feed:admin';
+/** What one worker tick did. */
+export type WorkOutcome = 'idle' | 'lost' | FeedRun['state'];
+
+/** The catalogue's `feed` resource (authorization-model §3). */
+export type FeedPermission = 'feed:read' | 'feed:run' | 'feed:admin';
 
 export class IntegrationService {
   private readonly store: IntegrationStore;
   private readonly now: () => Date;
   private readonly traceHeaders: () => Record<string, string> | undefined;
+  private readonly egress: Omit<EgressOptions, 'allowlist'>;
+  private readonly onRunFinished: (run: FeedRun) => void;
 
   constructor(options: IntegrationServiceOptions) {
     this.store = options.store;
     this.now = options.now ?? (() => new Date());
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
+    this.egress = options.egress ?? {};
+    this.onRunFinished = options.onRunFinished ?? (() => undefined);
   }
 
   // --- inbound feeds -----------------------------------------------------------------------------
@@ -144,6 +171,346 @@ export class IntegrationService {
     return { ...run, shown: run.items.length };
   }
 
+  // --- runs (EP-32.4; integration-feeds.md §13.3) ---------------------------------------------------
+
+  /** A feed's runs, newest first (`feed:read`). */
+  async listRuns(caller: ServiceCaller, feedId: string, limit = 20): Promise<FeedRun[]> {
+    this.authorize(caller, 'feed:read');
+    await this.feedIn(caller, feedId);
+    return this.store.runs(feedId, Math.min(Math.max(limit, 1), 100));
+  }
+
+  /**
+   * "Run now" (`feed:run`, or `feed:admin`): a manual run, queued to start at once, and the request
+   * audited. A disabled feed, one without a mapping, or one with a run already active is a 409.
+   */
+  async requestRun(caller: ServiceCaller, feedId: string): Promise<FeedRun> {
+    this.authorize(caller, 'feed:run');
+    const feed = await this.feedIn(caller, feedId);
+    if (!feed.enabled) throw new Conflict(`feed ${feedId} is disabled — enable it to run it`);
+    if (!feed.mapping)
+      throw new Conflict(`feed ${feedId} has no mapping — a run would map nothing`);
+    const at = this.now().toISOString();
+    const run: FeedRun = {
+      id: ulid(),
+      channelId: feed.channelId,
+      feedId,
+      feedVersion: feed.version,
+      trigger: 'manual',
+      requestedBy: caller.userId,
+      state: 'queued',
+      attempt: 1,
+      notBefore: at,
+      createdAt: at,
+      revision: 1,
+    };
+    const inserted = await this.store.transaction(async (tx) => {
+      if (!(await tx.insertRun(run))) return false;
+      await tx.enqueue(this.runAudit(caller, run));
+      return true;
+    });
+    if (!inserted) {
+      const active = await this.store.activeRun(feedId);
+      throw new Conflict(
+        `feed ${feedId} already has a run ${active?.state ?? 'active'} — one at a time`,
+        active ? { runId: active.id } : undefined,
+      );
+    }
+    return run;
+  }
+
+  /**
+   * The scheduler's tick: queue a run for every enabled feed with a mapping and a schedule whose
+   * last run began `everyMinutes` ago or more. A feed with a run active is skipped, and the partial
+   * unique index stops two replicas queueing one feed twice. Returns how many were queued.
+   */
+  async scheduleDue(): Promise<number> {
+    const now = this.now();
+    let queued = 0;
+    for (const feed of await this.store.enabledInboundFeeds()) {
+      if (!feed.schedule || !feed.mapping) continue;
+      const last = await this.store.lastRun(feed.id);
+      if (last && (last.state === 'queued' || last.state === 'running')) continue;
+      const dueAt = last ? Date.parse(last.createdAt) + feed.schedule.everyMinutes * 60_000 : 0;
+      if (dueAt > now.getTime()) continue;
+      const at = now.toISOString();
+      const run: FeedRun = {
+        id: ulid(),
+        channelId: feed.channelId,
+        feedId: feed.id,
+        feedVersion: feed.version,
+        trigger: 'schedule',
+        state: 'queued',
+        attempt: 1,
+        notBefore: at,
+        createdAt: at,
+        revision: 1,
+      };
+      if (await this.store.transaction((tx) => tx.insertRun(run))) queued += 1;
+    }
+    return queued;
+  }
+
+  /**
+   * The worker's tick: claim the next due run with a lease, fetch it through the egress guard,
+   * map it, and commit the outcome — guarded by the claim, so a replica whose lease lapsed cannot
+   * overwrite the replica that took the run over. `idle`: nothing was due; `lost`: another
+   * replica claimed it first.
+   */
+  async workOnce(holder: string): Promise<WorkOutcome> {
+    const now = this.now();
+    const [due] = await this.store.dueRuns(now.toISOString(), 1);
+    if (!due) return 'idle';
+    const claimed: FeedRun = {
+      ...due,
+      state: 'running',
+      leaseHolder: holder,
+      leaseUntil: new Date(now.getTime() + LEASE_MS).toISOString(),
+      startedAt: now.toISOString(),
+      revision: due.revision + 1,
+    };
+    if (!(await this.store.transaction((tx) => tx.putRun(claimed, due.revision)))) return 'lost';
+
+    const feed = await this.store.inboundFeed(claimed.feedId);
+    let outcome: FeedRun;
+    let items: MappedItem[] = [];
+    if (!feed || !feed.enabled || !feed.mapping) {
+      outcome = this.ended(claimed, 'failed', {
+        error: !feed
+          ? 'the feed no longer exists'
+          : !feed.enabled
+            ? 'the feed was disabled'
+            : 'the feed has no mapping',
+      });
+    } else {
+      ({ run: outcome, items } = await this.execute(
+        { ...claimed, feedVersion: feed.version },
+        feed,
+      ));
+    }
+    const lost = new Error('lost');
+    try {
+      await this.store.transaction(async (tx) => {
+        // EP-32.5 (§13.4): a run that succeeded announces its NEW items — recorded by key, so each
+        // is announced once per feed — in the same transaction as its outcome. If the outcome
+        // cannot be written (another replica holds the run now), the throw rolls the items back.
+        if (outcome.state === 'succeeded' && feed) {
+          const counts = await this.announceItems(tx, outcome, feed, items);
+          outcome = { ...outcome, ...counts };
+        }
+        if (!(await tx.putRun(outcome, claimed.revision))) throw lost;
+      });
+    } catch (err) {
+      if (err === lost) return 'lost';
+      throw err;
+    }
+    if (outcome.state !== 'queued') this.onRunFinished(outcome);
+    return outcome.state;
+  }
+
+  /**
+   * Record and announce a successful run's items: each item without problems whose key its feed has
+   * not seen gets an asset id and a `feed.item.received`; a key already recorded is a duplicate. At
+   * most NEW_ITEMS_PER_RUN are announced — the rest stay unrecorded for the next run.
+   */
+  private async announceItems(
+    tx: IntegrationTx,
+    run: FeedRun,
+    feed: InboundFeed,
+    items: readonly MappedItem[],
+  ): Promise<{ itemsNew: number; itemsDuplicate: number }> {
+    let itemsNew = 0;
+    let itemsDuplicate = 0;
+    const at = this.now().toISOString();
+    for (const item of items) {
+      if (item.problems.length > 0 || item.key === undefined) continue;
+      if (itemsNew >= NEW_ITEMS_PER_RUN) break;
+      const assetId = ulid();
+      const recorded = await tx.recordItem({
+        feedId: feed.id,
+        itemKey: item.key,
+        channelId: feed.channelId,
+        assetId,
+        runId: run.id,
+        firstSeenAt: at,
+      });
+      if (!recorded) {
+        itemsDuplicate += 1;
+        continue;
+      }
+      itemsNew += 1;
+      await tx.enqueue(
+        this.serviceEvent(feed.channelId, run.id, 'feed.item.received', {
+          feedId: feed.id,
+          runId: run.id,
+          itemId: item.key,
+          targetType: 'asset',
+          mappedAssetId: assetId,
+          fields: item.fields,
+          receivedAt: at,
+        } satisfies EventPayloads['feed.item.received']),
+      );
+    }
+    return { itemsNew, itemsDuplicate };
+  }
+
+  /** Fetch, parse and map: the run as it ends — or as it is queued again for a retry. */
+  private async execute(
+    run: FeedRun,
+    feed: InboundFeed,
+  ): Promise<{ run: FeedRun; items: MappedItem[] }> {
+    const allowlist = await this.allowlist();
+    let fetched: Fetched;
+    try {
+      fetched = await guardedFetch(feed.source.url, { ...this.egress, allowlist });
+    } catch (err) {
+      if (!(err instanceof FetchFailure)) throw err;
+      if (err.transient && run.attempt < MAX_ATTEMPTS) {
+        const delay = RETRY_DELAYS_MS[run.attempt - 1]!;
+        const { leaseHolder: _h, leaseUntil: _u, startedAt: _s, ...rest } = run;
+        return {
+          items: [],
+          run: {
+            ...rest,
+            state: 'queued',
+            attempt: run.attempt + 1,
+            notBefore: new Date(this.now().getTime() + delay).toISOString(),
+            error: err.message,
+            revision: run.revision + 1,
+          },
+        };
+      }
+      return {
+        items: [],
+        run: this.ended(run, 'failed', {
+          error: err.transient ? `${err.message} (after ${run.attempt} attempts)` : err.message,
+        }),
+      };
+    }
+    const summary = { url: fetched.url, status: fetched.status, bytes: fetched.bytes };
+    let mapped: MappingRun;
+    try {
+      mapped = runMapping(parseDocument(fetched.body, feed.format), feed.format, feed.mapping!);
+    } catch (err) {
+      if (!(err instanceof DocumentError)) throw err;
+      return {
+        items: [],
+        run: this.ended(run, 'failed', { fetched: summary, error: err.message }),
+      };
+    }
+    return {
+      items: mapped.items,
+      run: this.ended(run, 'succeeded', {
+        fetched: summary,
+        itemCount: mapped.itemCount,
+        itemsWithProblems: mapped.items.filter((i) => i.problems.length > 0).length,
+      }),
+    };
+  }
+
+  private ended(run: FeedRun, state: 'succeeded' | 'failed', what: Partial<FeedRun>): FeedRun {
+    const { leaseHolder: _h, leaseUntil: _u, error: _e, ...rest } = run;
+    return {
+      ...rest,
+      ...what,
+      state,
+      finishedAt: this.now().toISOString(),
+      revision: run.revision + 1,
+    };
+  }
+
+  /** The deployment's allowlist, read fresh for every fetch: a change applies at the next run. */
+  private async allowlist(): Promise<string[]> {
+    // Deployment rows are every channel's; any channel id reads them.
+    const rows = await this.store.settings({ channelId: '' });
+    const value = integrationSettingsAdmin.resolve('feeds.egressAllowlist', rows, {}).value;
+    return allowlistOf(typeof value === 'string' ? value : undefined);
+  }
+
+  // --- settings (EP-33.2's machinery; §13.3) --------------------------------------------------------
+
+  /** `GET /settings/integration`: every setting, resolved, with the rows behind it. */
+  async settingsView(caller: ServiceCaller): Promise<SettingsView> {
+    integrationSettingsAdmin.authorizeRead(caller);
+    const [rows, configVersion] = await Promise.all([
+      this.store.settings({ channelId: caller.channelId, userId: caller.userId }),
+      this.store.configVersion(),
+    ]);
+    return integrationSettingsAdmin.view(caller, rows, configVersion);
+  }
+
+  /** `PUT /settings/integration/{key}`: set one level, compare-and-set on `version`. */
+  async putSetting(
+    caller: ServiceCaller,
+    key: string,
+    input: { level?: unknown; scopeId?: unknown; value?: unknown },
+    version: number | undefined,
+  ): Promise<SettingView> {
+    if (typeof input.level !== 'string') throw new ValidationError('level is required');
+    if (input.scopeId !== undefined && typeof input.scopeId !== 'string') {
+      throw new ValidationError('scopeId must be a string');
+    }
+    if (!('value' in input)) throw new ValidationError('value is required');
+    const scope = integrationSettingsAdmin.scopeOf(caller, input.level, input.scopeId);
+    // Read BEFORE the transaction (AGENTS.md §6) — the compare-and-set catches a write in between.
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const write = integrationSettingsAdmin.planSet(
+      caller,
+      key,
+      scope,
+      input.value as SettingValue,
+      existing,
+      version,
+      this.now(),
+    );
+    await this.commitSetting(caller, write);
+    return this.settingOf(caller, key);
+  }
+
+  /** `DELETE /settings/integration/{key}?level=`: reset one level to inherited. */
+  async resetSetting(
+    caller: ServiceCaller,
+    key: string,
+    level: string,
+    version: number | undefined,
+  ): Promise<SettingView> {
+    const scope = integrationSettingsAdmin.scopeOf(caller, level);
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const write = integrationSettingsAdmin.planReset(
+      caller,
+      key,
+      scope,
+      existing,
+      version,
+      this.now(),
+    );
+    if (write) await this.commitSetting(caller, write);
+    return this.settingOf(caller, key);
+  }
+
+  private async commitSetting(caller: ServiceCaller, write: SettingWrite): Promise<void> {
+    try {
+      await this.store.transaction(async (tx) => {
+        const configVersion = await tx.putSetting(write.row, write.ifVersion);
+        await tx.enqueue(this.event(caller, caller.channelId, 'audit.recorded', write.audit));
+        await tx.enqueue(
+          this.event(caller, caller.channelId, 'config.changed', write.changed(configVersion)),
+        );
+      });
+    } catch (err) {
+      // Another write reached this level between the read and the commit.
+      if (err instanceof StaleSetting) throw new Conflict(err.message);
+      throw err;
+    }
+  }
+
+  private async settingOf(caller: ServiceCaller, key: string): Promise<SettingView> {
+    const view = await this.settingsView(caller);
+    const one = view.settings.find((v) => v.key === key);
+    if (!one) throw new NotFound(`no setting "${key}" in integration`);
+    return one;
+  }
+
   // --- helpers -------------------------------------------------------------------------------------
 
   /** Another channel's feed is "not found", not "forbidden": a 403 would confirm it exists. */
@@ -159,10 +526,28 @@ export class IntegrationService {
    */
   private authorize(caller: ServiceCaller, need: FeedPermission): void {
     const context = { type: 'feed', channelId: caller.channelId };
+    // `feed:admin` implies the others: an administrator may read and run what they define.
     const permissions: FeedPermission[] =
-      need === 'feed:read' ? ['feed:read', 'feed:admin'] : ['feed:admin'];
+      need === 'feed:admin' ? ['feed:admin'] : [need, 'feed:admin'];
     const allowed = permissions.some((p) => canEnforce(caller.policy, p, context).allowed);
     if (!allowed) throw new Forbidden(`${need} required in channel ${caller.channelId}`);
+  }
+
+  /** A person asking for a run is an action on the record: audited, as the run's first revision. */
+  private runAudit(caller: ServiceCaller, run: FeedRun): OutboxRecord {
+    return this.event(caller, run.channelId, 'audit.recorded', {
+      entityType: 'feed-run',
+      entityId: run.id,
+      revision: run.revision,
+      action: 'feed-run.requested',
+      origin: { service: 'integration' },
+      delta: delta(undefined, {
+        feedId: run.feedId,
+        feedVersion: run.feedVersion,
+        trigger: run.trigger,
+        state: run.state,
+      }),
+    } satisfies EventPayloads['audit.recorded']);
   }
 
   private audit(
@@ -184,11 +569,28 @@ export class IntegrationService {
     } satisfies EventPayloads['audit.recorded']);
   }
 
+  /** An event Integration emits as itself (a run's), continuing the run's correlation. */
+  private serviceEvent(
+    channelId: string,
+    correlationId: string,
+    type: string,
+    payload: object,
+  ): OutboxRecord {
+    return this.event(
+      { userId: 'integration', correlationId },
+      channelId,
+      type,
+      payload,
+      'service',
+    );
+  }
+
   private event(
-    caller: ServiceCaller,
+    caller: Pick<ServiceCaller, 'userId' | 'correlationId'>,
     channelId: string,
     type: string,
     payload: object,
+    actorKind: 'user' | 'service' = 'user',
   ): OutboxRecord {
     const check = validatePayload(type, payload);
     if (!check.valid) {
@@ -200,7 +602,7 @@ export class IntegrationService {
       type,
       channelId,
       payload: payload as Record<string, unknown>,
-      actor: { kind: 'user', id: caller.userId },
+      actor: { kind: actorKind, id: caller.userId },
       ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
     });
     const headers = this.traceHeaders();
@@ -220,8 +622,9 @@ export class IntegrationService {
 function cloneMapping(mapping: FeedMapping): FeedMapping {
   return {
     items: mapping.items,
+    ...(mapping.key !== undefined ? { key: mapping.key } : {}),
     fields: mapping.fields.map((row) => ({
-      source: row.source,
+      ...(row.source !== undefined ? { source: row.source } : {}),
       target: row.target,
       ...(row.transform !== undefined ? { transform: { ...row.transform } } : {}),
     })),
@@ -241,6 +644,9 @@ function record(
     format: input.format,
     source: { url: input.source.url },
     ...(input.mapping !== undefined ? { mapping: cloneMapping(input.mapping) } : {}),
+    ...(input.schedule !== undefined
+      ? { schedule: { everyMinutes: input.schedule.everyMinutes } }
+      : {}),
     enabled: input.enabled,
     version: meta.version,
     createdBy: meta.createdBy,

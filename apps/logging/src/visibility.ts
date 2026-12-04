@@ -92,6 +92,10 @@ export function entityRule(entityType: string): ReadRule {
   // A person (EP-28.5) is the people register's, which `people:read` governs; `person:read`
   // exists nowhere.
   if (entityType === 'person') return { permission: 'people:read' };
+  // An inbound feed run (EP-32.4) is its feed's: a person's "run now" is audited as the run's first
+  // revision, read by whoever may read the feed. `feed` itself needs no line — `feed:read` is the
+  // default — but `feed-run:read` exists nowhere.
+  if (entityType === 'feed-run') return { permission: 'feed:read' };
   // A workflow's change log — its audit history, its instances' (`workflow-instance`), and every
   // `workflow.*` entry in the log — is read under a DEDICATED permission (EP-22.11, decided by the
   // product owner 2026-10-13): active workflows are visible to everyone, who changed them is not.

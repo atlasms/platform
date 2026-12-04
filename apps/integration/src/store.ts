@@ -5,7 +5,9 @@
 // columns the reads and the compare-and-set need beside it: `channel_id`, `version`, `name`.
 
 import type { OutboxRecord } from '@atlas/messaging';
+import type { StoredSetting } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
+import type { FeedItem, FeedRun } from './run.ts';
 
 export interface IntegrationStore {
   transaction<T>(fn: (tx: IntegrationTx) => Promise<T>): Promise<T>;
@@ -13,6 +15,30 @@ export interface IntegrationStore {
   inboundFeed(id: string): Promise<InboundFeed | undefined>;
   /** A channel's inbound feeds, enabled or not, by name then id. */
   inboundFeeds(channelId: string): Promise<InboundFeed[]>;
+  /** Every ENABLED feed, across channels — what the scheduler walks. */
+  enabledInboundFeeds(): Promise<InboundFeed[]>;
+
+  // --- runs (EP-32.4) ---
+  run(id: string): Promise<FeedRun | undefined>;
+  /** A feed's runs, newest first. */
+  runs(feedId: string, limit: number): Promise<FeedRun[]>;
+  /** A feed's newest run, whatever its state — where its schedule counts from. */
+  lastRun(feedId: string): Promise<FeedRun | undefined>;
+  /** The feed's queued or running run, if it has one (it has at most one). */
+  activeRun(feedId: string): Promise<FeedRun | undefined>;
+  /**
+   * Runs a worker may claim at `now`: queued with `notBefore` passed, or running with a lapsed
+   * lease (a replica died mid-fetch). Oldest `notBefore` first.
+   */
+  dueRuns(now: string, limit: number): Promise<FeedRun[]>;
+  /** An item a feed has seen, by its key (EP-32.5). */
+  feedItem(feedId: string, itemKey: string): Promise<FeedItem | undefined>;
+
+  // --- settings (EP-33.2): Integration's area ---
+  settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
+  setting(key: string, level: string, scopeId: string): Promise<StoredSetting | undefined>;
+  /** The area's snapshot version: the sum of its rows' versions (§13.3), monotonic. */
+  configVersion(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -24,4 +50,15 @@ export interface IntegrationTx {
    */
   putInboundFeed(feed: InboundFeed, ifVersion?: number): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
+  /**
+   * Insert a run. `false` when the feed already has an active run (one queued or running per feed,
+   * held by a partial unique index) — the scheduler and "run now" cannot start two.
+   */
+  insertRun(run: FeedRun): Promise<boolean>;
+  /** Write a run over the revision it was read at; `false`: it moved, nothing was written. */
+  putRun(run: FeedRun, ifRevision: number): Promise<boolean>;
+  /** Record an item the feed has seen; `false` when its key was already recorded — a duplicate. */
+  recordItem(item: FeedItem): Promise<boolean>;
+  /** Write a setting row (compare-and-set as @atlas/data's table does) and return the area's new version. */
+  putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

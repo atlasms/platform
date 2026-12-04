@@ -116,7 +116,8 @@ script injection behind a field an administrator types into. A path selects; it 
 | steps | `.name`, `['any name']`, `[n]`, `[*]` (every element, or every value of an object) | `name` (every child of that name, prefix included as written), a final `@attr` |
 | what it yields | every value reached; an array at the END of a path yields its elements | each element's text (descendants included, CDATA as text), or the attribute's value |
 
-A row yields zero or more values. A single-valued target takes at most one — two `<category>`s
+A row with NO source and a `default` transform is a constant: every item gets the default's value —
+how a wire feed says `mediaType: document` (EP-32.5). A row yields zero or more values. A single-valued target takes at most one — two `<category>`s
 mapped to `title` is a problem on that item, not a silent first-wins; `join` or a list target
 says what was meant. Objects are not values: a path that ends on one is a problem.
 
@@ -250,6 +251,97 @@ grammar, transforms and targets of §6.2. The code keeps the two halves of §6.2
 `POST /feeds/in/preview` takes `{ format, mapping, sample }` and answers `{ itemCount, shown, items }`
 for the first 20 items, `feed:admin`, writing nothing. A `lookup` shows `{ lookup, label }` — resolving
 labels to term ids needs MAM, and is done where the item is created (32.5).
+
+### 13.3 As built — EP-32.4, runs: the schedule, the worker, retries and the egress guard
+
+**A run** is one fetch of one feed: `{ id, channelId, feedId, feedVersion, trigger: schedule|manual,
+state: queued|running|succeeded|failed, attempt, notBefore, … }`, in `feed_runs`. A feed has at most
+ONE active (queued or running) run — a partial unique index, so the scheduler and a person pressing
+"run now" cannot start two. A run that ends keeps its row: the fetch's status, size, item count and
+how many items had problems, or why it failed.
+
+- **The schedule** is the feed's `schedule: { everyMinutes }` (5 to 10080); absent, the feed runs only
+  when asked. Every 30 s the scheduler queues a run for each ENABLED feed with a mapping and a
+  schedule whose last run began `everyMinutes` ago or more.
+- **Run now** — `POST /feeds/{id}/run`, `feed:run` (or `feed:admin`): queues a manual run at once, 202.
+  A disabled feed, or one without a mapping, is a 409; so is a feed with a run already active
+  (`details.runId`). The request is audited (`feed-run`, read under `feed:read`).
+- **The worker** claims the next due run with a LEASE (one conditional UPDATE: a queued run whose
+  `notBefore` has passed, or a running one whose lease lapsed — a replica that died mid-fetch), so
+  two replicas never fetch one run. It fetches OUTSIDE any transaction and commits the outcome
+  guarded by its own lease. The feed is read at claim time: a feed disabled since the run was queued
+  fails it ("disabled") rather than fetching.
+- **Retries.** What may pass — a network error, a timeout, a 5xx, a 429 — is retried after 1 and then
+  5 minutes; the third failure fails the run. What will not pass — refused by the egress guard, any
+  other 4xx, a document that does not parse, a body over the size cap — fails it at once. An ITEM's
+  problems never fail a run: they are counted, and the item is the item's (§6.2).
+- `GET /feeds/{id}/runs` (`feed:read`) lists a feed's runs, newest first. What the items BECOME is
+  32.5's; the per-item delivery log is 32.6's.
+
+**The egress guard** (§10, decided 2026-12-04) is `egress.ts`, the only code that opens a connection
+to a feed's source:
+
+1. The URL is http(s) with no credentials (as on save — a URL is re-checked at every hop).
+2. Its host must match the deployment's `feeds.egressAllowlist` (Integration's setting, below): one
+   pattern per line, a host exactly (`wire.example.com`) or every subdomain (`*.example.com` — not
+   the apex). EMPTY BY DEFAULT: until an operator allows a host, every run fails "not on the egress
+   allowlist". Hosts compare in lower case; an internationalised name is written in its punycode form.
+3. The host is RESOLVED, and every address it resolves to must be public — loopback, private
+   (10/8, 172.16/12, 192.168/16, fc00::/7), carrier-grade NAT (100.64/10), link-local and cloud
+   metadata (169.254/16, fe80::/10), unspecified, multicast, reserved and documentation ranges are
+   refused, as are IPv4-mapped and NAT64 IPv6 forms of them. One forbidden address refuses the host.
+4. The connection is made to the address that was checked (the resolution is pinned for the
+   request, so a DNS answer that changes between check and connect — rebinding — cannot reach
+   inside). TLS still verifies the certificate against the host name.
+5. Redirects are followed by hand, at most 5, each hop through 1–4 again.
+6. 30 s per request; a body over 10 MiB is cut off and fails the run.
+
+Because step 3 refuses every private range whatever the list says, a feed server on the site's own
+network cannot be fetched today; an install that needs one needs a deliberate, separate decision.
+
+**Integration's settings** (`settings.ts`, EP-33.2's machinery): `feeds.egressAllowlist` — `text`,
+`deployment` scope (only an UNSCOPED `config:admin` writes it), checked line by line on write. Served
+at `/settings/integration` like MAM's; the worker reads it fresh for every fetch, so a change takes
+effect at the next run with nothing to invalidate. The area's `configVersion` is the sum of its rows'
+versions — monotonic, because a row is never deleted (a reset keeps it) and every write raises one
+version by one — so Integration needs no version table of its own.
+
+### 13.4 As built — EP-32.5, items into MAM: dedupe, `feed.item.received`, the asset
+
+**An item's identity** is the mapping's optional `key` — a path to the source's own stable id
+(RSS `guid`, a JSON `id`) — read like any source (§6.2). Without one, an item is identified by the
+SHA-256 of its mapped fields: an unchanged item is the same item, an edited one is a new one. A feed
+whose source has ids should map one.
+
+**Dedupe** is `feed_items` — `(feed_id, item_key)`, with the asset id it was given and when it was
+first and last seen. When a run SUCCEEDS, every item WITHOUT problems whose key the feed has not
+seen is recorded there and announced as `feed.item.received` — in the SAME transaction as the run's
+outcome, so a run is never counted done with items unannounced, nor items announced twice. A key
+already recorded is a duplicate (counted, nothing sent); an item WITH problems is not recorded, so it
+is taken the first run after its source is fixed. At most 500 new items are taken per run; the rest
+stay unrecorded and are taken by the next. An item seen again with different content is not
+re-imported: updating an asset from its feed is not part of v1.
+
+**`feed.item.received`** carries the feed, the run, the item's key, `targetType: asset`, the asset id
+Integration MINTED for it (`mappedAssetId`), and the mapped `fields` — lookups still as `{ lookup,
+label }`. Every mapping now maps `title`, `mediaType` and `fileType` (checked on save): MAM refuses
+an asset without them, and finding that out item by item is finding it out too late.
+
+**MAM creates the asset** (its consumer of `atlas.*.feed.item.received`, durable, idempotent):
+
+- under the minted id — a redelivery, or an asset already there in the same channel, is a duplicate;
+  in another channel, it is thrown, never overwritten (`createFromIngest`'s rules);
+- through the SAME checks as `POST /assets`: a live, addable category of the channel, term ids of
+  the right vocabulary, the extended fields against the category's field schema;
+- resolving each `lookup` in the channel's vocabulary: a live term whose key, a label in any
+  language, or an `external` code equals the label (case and surrounding space ignored; a merged term
+  followed to its survivor). No match, or two, is a problem;
+- with the asset, its tags (minting new ones, each `taxonomy.updated`) and its extended document in
+  ONE transaction, with `asset.created` and one `audit.recorded`; every mapped field's provenance is
+  `technical`, `by: integration`, `jobId` the run — so an editor's later word on any of it wins;
+- an item it cannot create is ACKNOWLEDGED, not retried (it would never pass): MAM commits its seen-
+  mark with `feed.item.rejected` — the feed, the item, the asset id, every problem — for the delivery
+  log (32.6) to show. Nothing is created.
 
 ## 14. Open questions / future
 

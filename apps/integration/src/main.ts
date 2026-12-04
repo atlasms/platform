@@ -10,6 +10,7 @@
 import { migrate, openPool, PgOutboxStore } from '@atlas/data-pg';
 import { OutboxRelay } from '@atlas/messaging';
 import { NatsBroker } from '@atlas/messaging-nats';
+import { hostname } from 'node:os';
 import { PolicyClient } from '@atlas/policy/client';
 import {
   createLogger,
@@ -42,6 +43,9 @@ const config = loadConfig({
   pgSchema: { env: 'ATLAS_PG_SCHEMA', type: 'string', default: 'integration' },
   natsUrl: { env: 'ATLAS_NATS_URL', type: 'string', default: 'nats://nats:4222' },
   relayIntervalMs: { env: 'ATLAS_RELAY_INTERVAL_MS', type: 'number', default: 250 },
+  // EP-32.4: how often the scheduler looks for feeds due, and the worker for runs due when idle.
+  scheduleIntervalMs: { env: 'ATLAS_FEED_SCHEDULE_INTERVAL_MS', type: 'number', default: 30_000 },
+  workIntervalMs: { env: 'ATLAS_FEED_WORK_INTERVAL_MS', type: 'number', default: 5_000 },
   // EP-04.7 / ADR-0004. No endpoint means no export: spans are still created and `traceparent`
   // still propagates, so a site without a collector pays only the cost of an id.
   otlpEndpoint: { env: 'ATLAS_OTLP_ENDPOINT', type: 'string', default: '' },
@@ -108,8 +112,28 @@ const health = new HealthRegistry()
     critical: true,
   });
 
+// A closed label set: how runs end, never which feed (that is the run's own record).
+const runsFinished = metrics.counter({
+  name: 'atlas_integration_feed_runs_total',
+  help: 'Inbound feed runs that ended, by trigger and outcome (EP-32.4).',
+  labelNames: ['trigger', 'outcome'],
+});
+
 const service = new IntegrationService({
   store: pgIntegrationStore(pool),
+  onRunFinished: (run) => {
+    runsFinished.inc({ trigger: run.trigger, outcome: run.state });
+    const fields = {
+      runId: run.id,
+      feedId: run.feedId,
+      channelId: run.channelId,
+      attempt: run.attempt,
+      ...(run.itemCount !== undefined ? { itemCount: run.itemCount } : {}),
+      ...(run.itemsWithProblems !== undefined ? { itemsWithProblems: run.itemsWithProblems } : {}),
+    };
+    if (run.state === 'failed') log.warn('feed run failed', { ...fields, error: run.error });
+    else log.info('feed run finished', fields);
+  },
   // The trace context is captured where the event is CREATED, inside the request (EP-13.3): the
   // relay publishes later on a timer with no ambient context at all.
   traceHeaders: () => {
@@ -174,6 +198,38 @@ async function startBroker(): Promise<void> {
 
 void startBroker();
 
+// --- feed runs (EP-32.4; integration-feeds.md §13.3) -----------------------------------------------
+//
+// Every replica schedules and works: the partial unique index stops two queueing one feed, and the
+// lease stops two fetching one run. The holder is the pod's name, so a run's record says where it ran.
+const holder = process.env['HOSTNAME'] ?? hostname();
+let scheduleTimer: NodeJS.Timeout | undefined;
+let workTimer: NodeJS.Timeout | undefined;
+let draining = false;
+
+const schedule = async (): Promise<void> => {
+  try {
+    const queued = await service.scheduleDue();
+    if (queued > 0) log.info('feed runs queued', { queued });
+  } catch (err) {
+    log.error('feed scheduling failed', { error: (err as Error).message });
+  }
+  if (!draining) scheduleTimer = setTimeout(() => void schedule(), config.scheduleIntervalMs);
+};
+
+// Work until nothing is due, then wait: a backlog drains at once, an idle service polls gently.
+const work = async (): Promise<void> => {
+  try {
+    while (!draining && (await service.workOnce(holder)) !== 'idle');
+  } catch (err) {
+    log.error('feed run failed to complete', { error: (err as Error).message });
+  }
+  if (!draining) workTimer = setTimeout(() => void work(), config.workIntervalMs);
+};
+
+void schedule();
+void work();
+
 await app.listen({ port: config.port, host: config.host });
 log.info('integration listening', { port: config.port, host: config.host });
 
@@ -184,6 +240,10 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     log.info(`${signal} received, draining`);
     if (retryTimer) clearTimeout(retryTimer);
+    // A run in flight is not awaited: its lease lapses and another replica takes it over (§13.3).
+    draining = true;
+    if (scheduleTimer) clearTimeout(scheduleTimer);
+    if (workTimer) clearTimeout(workTimer);
     void app
       .close()
       // After Fastify closes, so spans for in-flight requests make the final batch.

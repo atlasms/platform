@@ -54,8 +54,12 @@ test('RSS: items by an absolute path, sources relative, prefixes and attributes 
   const mapping = map(
     {
       items: '/rss/channel/item',
+      key: 'guid',
       fields: [
         { source: 'title', target: 'title', transform: { kind: 'trim' } },
+        // Constants: no source, a default — every item of this feed is a video.
+        { target: 'mediaType', transform: { kind: 'default', value: 'video' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'mp4' } },
         { source: 'description', target: 'description' },
         { source: 'pubDate', target: 'expiresAt', transform: { kind: 'date', format: 'rfc-2822' } },
         { source: 'category', target: 'tags' },
@@ -72,8 +76,11 @@ test('RSS: items by an absolute path, sources relative, prefixes and attributes 
   const [first, second, third] = run.items;
   assert.deepEqual(first, {
     index: 0,
+    key: 'wire-1',
     fields: {
       title: 'Storm reaches the coast',
+      mediaType: 'video',
+      fileType: 'mp4',
       description: '<p>Winds of <b>120 km/h</b></p>',
       expiresAt: '2026-12-03T08:30:00.000Z',
       tags: ['weather', 'coast'],
@@ -87,9 +94,14 @@ test('RSS: items by an absolute path, sources relative, prefixes and attributes 
   assert.deepEqual(second?.problems, [
     'expiresAt: "not a date" does not match the date format rfc-2822',
     'durationSec: "ninety" is not a number',
+    'key: nothing was found for this item',
   ]);
   assert.equal(second?.fields['title'], 'Second');
-  assert.deepEqual(third?.problems, ['title: nothing was found for this item']);
+  assert.equal(second?.key, undefined);
+  assert.deepEqual(third?.problems, [
+    'title: nothing was found for this item',
+    'key: nothing was found for this item',
+  ]);
 });
 
 test('JSON: steps, the array at the end yields its elements, own keys only', () => {
@@ -143,7 +155,8 @@ test('JSON: steps, the array at the end yields its elements, own keys only', () 
           target: 'mediaType',
           transform: { kind: 'default', value: 'video' },
         },
-        { source: '$.constructor', target: 'fileType' },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
+        { source: '$.constructor', target: 'extended.proto' },
       ],
     },
     'json',
@@ -162,8 +175,13 @@ test('JSON: steps, the array at the end yields its elements, own keys only', () 
     genre: { lookup: 'genre', label: 'Drama' },
     subjectIds: ['Politics', 'Economy'],
     mediaType: 'video',
+    fileType: 'json',
     // `$.constructor` reaches nothing: keys are own properties only.
   });
+  // No key path: the item is identified by its mapped fields.
+  assert.match(item?.key ?? '', /^sha256:[0-9a-f]{64}$/);
+  const again = runMapping(doc, 'json', mapping).items[0];
+  assert.equal(again?.key, item?.key, 'the same fields, the same identity');
 });
 
 test('a single field never takes two values silently, and an object is not a value', () => {
@@ -171,6 +189,8 @@ test('a single field never takes two values silently, and an object is not a val
     {
       items: '$[*]',
       fields: [
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
         { source: '$.names[*]', target: 'title' },
         { source: '$.meta', target: 'description' },
         { source: '$.n', target: 'episodeNo' },
@@ -214,8 +234,27 @@ test('on save: every problem that needs no item — paths, targets, transforms, 
       'mapping.fields[5].transform.format: is required — a date is parsed with a STATED format',
       'mapping.fields[6].transform.vocabulary: is not a parameter of lookup',
       'mapping.fields[7].target: "extended.bad key" is not a target — title, description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags, or extended.<key>',
-      'mapping.fields: must map title — every item becomes something with a title',
+      'mapping.fields: must map title, mediaType, fileType — MAM creates no asset without them (a default transform will do)',
     ],
+  );
+  // A row without a source is a constant — with a default, and only with one.
+  assert.deepEqual(
+    problemsOf({
+      items: '$',
+      fields: [
+        { source: '$.t', target: 'title' },
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType' },
+      ],
+    }),
+    ['mapping.fields[2].source: is required, a path — or omit it with a default, for a constant'],
+  );
+  assert.deepEqual(
+    problemsOf({ items: '$', key: '$..id', fields: [{ source: '$.t', target: 'title' }] }).slice(
+      0,
+      1,
+    ),
+    ['mapping.key: has no name after the "." at 1'],
   );
   assert.deepEqual(problemsOf({ items: '$', fields: [] }), [
     'mapping.fields: is required — at least one row',
@@ -272,6 +311,8 @@ test('dates are read with the STATED format only — no guessing, no rollover', 
       items: '$',
       fields: [
         { source: '$.t', target: 'title' },
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
         { source: '$.d', target: 'productionDate', transform: { kind: 'date', format: 'MM/dd' } },
         {
           source: '$.e',
@@ -281,8 +322,8 @@ test('dates are read with the STATED format only — no guessing, no rollover', 
       ],
     }),
     [
-      'mapping.fields[1].transform.format: must be one of iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern with yyyy, MM and dd (and HH, mm, ss)',
-      'mapping.fields[2].transform.zone: must be Z or ±HH:MM',
+      'mapping.fields[3].transform.format: must be one of iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern with yyyy, MM and dd (and HH, mm, ss)',
+      'mapping.fields[4].transform.zone: must be Z or ±HH:MM',
     ],
   );
 });

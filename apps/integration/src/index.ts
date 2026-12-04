@@ -39,7 +39,28 @@ export {
   IntegrationService,
   type IntegrationServiceOptions,
   type ServiceCaller,
+  type WorkOutcome,
 } from './service.ts';
+export {
+  allowlistOf,
+  FetchFailure,
+  guardedFetch,
+  hostAllowed,
+  isForbiddenAddress,
+  MAX_REDIRECTS,
+  type EgressOptions,
+  type Fetched,
+  type ResolvedAddress,
+} from './egress.ts';
+export {
+  LEASE_MS,
+  MAX_ATTEMPTS,
+  RETRY_DELAYS_MS,
+  type FeedRun,
+  type RunState,
+  type RunTrigger,
+} from './run.ts';
+export { integrationSettings, integrationSettingsAdmin } from './settings.ts';
 export type { IntegrationStore, IntegrationTx } from './store.ts';
 export { sqliteIntegrationStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgIntegrationStore, pgMigrations } from './store-pg.ts';

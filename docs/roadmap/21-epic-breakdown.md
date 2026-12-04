@@ -596,8 +596,8 @@ Source: [integration-feeds-plan](services/integration-feeds-plan.md) §2.
 | 32.1 | ✅ Scaffold `integration` + the feed-definition registry — `/feeds/in`, CAS on `version`, audited, `feed:read`/`feed:admin` ([integration-feeds §13.1](../architecture/services/integration-feeds.md#131-as-built--ep-321-the-inbound-feed-registry)) | 3 |
 | 32.2 | ✅ Decision: a **field-mapping table** — source path → target field + one allowlisted transform; no expressions, no code; JSONata not adopted (decided 2026-10-12, [integration-feeds §6.2](../architecture/services/integration-feeds.md#62-inbound-feed-import)) | 2 |
 | 32.3 | ✅ JSON/XML mapping tables — Atlas's own restricted path grammar (decided 2026-12-04: no JSONPath/XPath library, nothing evaluated), the transform allowlist, checked on save against MAM's asset targets, preview on a pasted sample ([integration-feeds §6.2](../architecture/services/integration-feeds.md#62-inbound-feed-import)) | 5 |
-| 32.4 | Per-feed scheduling + retries (a leased worker, like recorders); fetching behind a DEPLOYMENT egress allowlist, private ranges always refused (decided 2026-12-04, [integration-feeds §10](../architecture/services/integration-feeds.md#10-security--data-sensitivity)) | 5 |
-| 32.5 | `feed.item.received` — dedupe, validation, assets created through MAM | 5 |
+| 32.4 | ✅ Per-feed scheduling + retries (a leased worker, like recorders); fetching behind a DEPLOYMENT egress allowlist, private ranges always refused (decided 2026-12-04, [integration-feeds §10](../architecture/services/integration-feeds.md#10-security--data-sensitivity)) | 5 |
+| 32.5 | ✅ `feed.item.received` — dedupe by the source's key (`feed_items`), validation, assets created through MAM under a minted id (lookups resolved; `feed.item.rejected` when MAM refuses) ([integration-feeds §13.4](../architecture/services/integration-feeds.md#134-as-built--ep-325-items-into-mam-dedupe-feeditemreceived-the-asset)) | 5 |
 | 32.6 | Delivery log | 3 |
 | 32.7 | Studio: inbound feed authoring | 5 |
 

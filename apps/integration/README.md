@@ -39,8 +39,26 @@ closed set (`mapping.ts`), XML parsed strictly with no entity ever expanded (`xm
 ([§6.2](../../docs/architecture/services/integration-feeds.md#62-inbound-feed-import),
 [§13.2](../../docs/architecture/services/integration-feeds.md#132-as-built--ep-323-the-mapping-table-and-its-preview)).
 
-**Not yet:** the schedule and the fetching worker with its egress allowlist
-(32.4), items into MAM (32.5), the delivery log (32.6), Studio's authoring (32.7). The contract's
+**Built (EP-32.4): runs** — a feed's optional `schedule: { everyMinutes }`, `POST /api/v1/feeds/{id}/run`
+(`feed:run`) and `GET /api/v1/feeds/{id}/runs`; every replica schedules (every 30 s) and works
+(claiming one run at a time with a lease); transient failures retried after 1 then 5 minutes. Every
+fetch goes through `egress.ts`: the deployment's `feeds.egressAllowlist` (Integration's setting at
+`/api/v1/settings/integration`, written only by an unscoped `config:admin`, EMPTY by default), then
+every resolved address must be public, the connection pinned to the address checked, each redirect
+re-checked ([§10](../../docs/architecture/services/integration-feeds.md#10-security--data-sensitivity),
+[§13.3](../../docs/architecture/services/integration-feeds.md#133-as-built--ep-324-runs-the-schedule-the-worker-retries-and-the-egress-guard)).
+`atlas_integration_feed_runs_total{trigger,outcome}` counts how runs end.
+
+**Built (EP-32.5): items into MAM** — the mapping's optional `key` (the source's own id; without
+one, the SHA-256 of the mapped fields) and `feed_items`, so each item is announced once per feed:
+a successful run records and announces its NEW problem-free items as `feed.item.received` (at most
+500 a run) with an asset id it mints, in the transaction of the run's outcome. MAM creates the asset
+under that id through `POST /assets`'s checks, resolving lookups, or answers `feed.item.rejected`
+([§13.4](../../docs/architecture/services/integration-feeds.md#134-as-built--ep-325-items-into-mam-dedupe-feeditemreceived-the-asset),
+[mam.md §13ae](../../docs/architecture/services/mam.md)). Every mapping maps `title`, `mediaType` and
+`fileType`; a row with no `source` and a `default` is a constant.
+
+**Not yet:** the delivery log (32.6), Studio's authoring (32.7). The contract's
 other paths (`/feeds/out`, `/connectors`, `/feeds/{id}/run`, `/feeds/{id}/deliveries`) are routed by
 the gateway and answered 404 here until they are built.
 
