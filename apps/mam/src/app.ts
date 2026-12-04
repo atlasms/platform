@@ -681,7 +681,8 @@ export function buildMamApp(options: MamAppOptions): FastifyInstance {
   const versionOf = (req: { query: unknown }): number | undefined => {
     const { version } = req.query as { version?: string };
     if (version === undefined) return undefined;
-    if (!/^[1-9]d*$/.test(version)) throw new ValidationError('version must be a positive integer');
+    if (!/^[1-9]\d*$/.test(version))
+      throw new ValidationError('version must be a positive integer');
     return Number(version);
   };
 
