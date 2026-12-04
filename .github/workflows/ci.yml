@@ -169,8 +169,24 @@ jobs:
       # ffprobe for RIM's probe adapter test (EP-15.4): it generates a clip with ffmpeg and reads
       # it back with the real binary. The test skips on a laptop without the tools and FAILS here
       # without them — the same rule as ATLAS_PG_URL, so the adapter cannot quietly go untested.
+      #
+      # NOT `apt-get install ffmpeg`: that pulls ~100 packages from Azure's Ubuntu mirror, which
+      # at times serves at KB/s — the install alone then ran out the job's 20 minutes, turning
+      # unrelated PRs red (#625, #627). Two static binaries come out of a pinned image instead:
+      # Docker Hub, like every other image this job pulls, one version on every run, by digest.
+      # It carries every encoder, muxer and filter MTS, RIM and MAM's tests ask for (libx264, aac,
+      # mpeg2video, prores, pcm, mxf, mp4, testsrc, sine…). Bump the tag AND the digest together.
       - name: Install ffmpeg
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+        timeout-minutes: 5
+        env:
+          FFMPEG_IMAGE: mwader/static-ffmpeg:8.0.1@sha256:252705ff88532fa338e7065c21792756552f8fe7c212f84bc503d3c340689594
+        run: |
+          docker create --name atlas-ci-ffmpeg "$FFMPEG_IMAGE" >/dev/null
+          sudo docker cp atlas-ci-ffmpeg:/ffmpeg /usr/local/bin/ffmpeg
+          sudo docker cp atlas-ci-ffmpeg:/ffprobe /usr/local/bin/ffprobe
+          docker rm atlas-ci-ffmpeg >/dev/null
+          ffmpeg -hide_banner -version | sed -n 1p
+          ffprobe -hide_banner -version | sed -n 1p
 
       - name: Install
         run: npm ci
