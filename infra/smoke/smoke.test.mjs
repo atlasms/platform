@@ -1407,7 +1407,7 @@ test('smoke: EP-39 — a recorder is planned at once: padded files, alternating 
   );
 });
 
-test('smoke: EP-32.1 — an inbound feed defined, replaced over its version, refused stale, and its history read back', async () => {
+test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version, refused stale, a mapping previewed, and its history read back', async () => {
   // Integration on the cluster: the registry through the gateway, the compare-and-set, and the
   // audit records crossing outbox → relay → broker → Logging's sink, read back under feed:read.
   // Defined DISABLED: a feed cannot be deleted, and one left enabled would be fetched once 32.4
@@ -1455,6 +1455,43 @@ test('smoke: EP-32.1 — an inbound feed defined, replaced over its version, ref
   const listed = json(await get('/api/v1/feeds/in', { headers }));
   const mine = listed.find((f) => f.id === feed.id);
   assert.equal(mine?.format, 'xml', 'the list carries the replaced definition');
+
+  // EP-32.3: a mapping previewed on a pasted RSS sample — the strict XML parser, the restricted
+  // paths and a stated-format date, on the deployed service. A preview writes nothing.
+  const preview = await get('/api/v1/feeds/in/preview', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      format: 'xml',
+      mapping: {
+        items: '/rss/channel/item',
+        fields: [
+          { source: 'title', target: 'title', transform: { kind: 'trim' } },
+          {
+            source: 'pubDate',
+            target: 'expiresAt',
+            transform: { kind: 'date', format: 'rfc-2822' },
+          },
+          { source: 'enclosure/@url', target: 'extended.mediaUrl' },
+        ],
+      },
+      sample:
+        '<rss><channel><item><title> Smoke </title><pubDate>Thu, 03 Dec 2026 09:30:00 +0100</pubDate>' +
+        '<enclosure url="https://cdn.example/s.mp4"/></item><item><pubDate>never</pubDate></item></channel></rss>',
+    }),
+  });
+  assert.equal(preview.status, 200, `preview: ${preview.text}`);
+  const run = json(preview);
+  assert.equal(run.itemCount, 2);
+  assert.deepEqual(run.items[0].fields, {
+    title: 'Smoke',
+    expiresAt: '2026-12-03T08:30:00.000Z',
+    'extended.mediaUrl': 'https://cdn.example/s.mp4',
+  });
+  assert.deepEqual(run.items[1].problems, [
+    'expiresAt: "never" does not match the date format rfc-2822',
+    'title: nothing was found for this item',
+  ]);
 
   let history;
   const deadline = Date.now() + 20_000;

@@ -216,3 +216,95 @@ test('feed:read reads but cannot write; no grant is a 403; no resolvable policy 
   assert.equal(noCaller.statusCode, 401);
   await app.close();
 });
+
+const mapping = {
+  items: '$.items[*]',
+  fields: [
+    { source: '$.headline', target: 'title', transform: { kind: 'trim' } },
+    { source: '$.minutes', target: 'durationSec', transform: { kind: 'number' } },
+  ],
+};
+
+test('a feed is saved with its mapping, and a mapping with a problem is refused whole, by path', async () => {
+  const { app, as } = await harness();
+  const saved = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in',
+    headers: as('admin'),
+    payload: { ...body, format: 'json', mapping },
+  });
+  assert.equal(saved.statusCode, 201, saved.body);
+  assert.deepEqual(saved.json<InboundFeed>().mapping, mapping);
+
+  const refused = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in',
+    headers: as('admin'),
+    // XML paths in a JSON feed: the mapping is read by the feed's format.
+    payload: {
+      ...body,
+      format: 'json',
+      mapping: { items: '/rss/channel/item', fields: [{ source: 'title', target: 'title' }] },
+    },
+  });
+  assert.equal(refused.statusCode, 422);
+  assert.deepEqual(refused.json<{ details: { problems: string[] } }>().details.problems, [
+    'mapping.items: must start with $',
+    'mapping.fields[0].source: must start with $',
+  ]);
+  await app.close();
+});
+
+test('the preview runs a mapping over a pasted sample: the first items, each with its problems; it writes nothing', async () => {
+  const { app, as, outbox } = await harness();
+  const items = Array.from({ length: 25 }, (_, i) => ({
+    headline: ` story ${i} `,
+    minutes: i === 1 ? 'n/a' : `${i}`,
+  }));
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in/preview',
+    headers: as('admin'),
+    payload: { format: 'json', mapping, sample: JSON.stringify({ items }) },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  const run = res.json<{
+    itemCount: number;
+    shown: number;
+    items: { index: number; fields: Record<string, unknown>; problems: string[] }[];
+  }>();
+  assert.equal(run.itemCount, 25);
+  assert.equal(run.shown, 20);
+  assert.deepEqual(run.items[0], {
+    index: 0,
+    fields: { title: 'story 0', durationSec: 0 },
+    problems: [],
+  });
+  assert.deepEqual(run.items[1]?.problems, ['durationSec: "n/a" is not a number']);
+  assert.equal((await outbox.listUnsent(10)).length, 0, 'a preview commits nothing');
+
+  const broken = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in/preview',
+    headers: as('admin'),
+    payload: {
+      format: 'xml',
+      mapping: { items: '/r/i', fields: [{ source: 't', target: 'title' }] },
+      sample: '<r><i>',
+    },
+  });
+  assert.equal(broken.statusCode, 422);
+  assert.match(
+    broken.json<{ message: string }>().message,
+    /^sample: the document is not well-formed XML/,
+  );
+
+  const reader = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in/preview',
+    headers: as('reader'),
+    payload: { format: 'json', mapping, sample: '{}' },
+  });
+  assert.equal(reader.statusCode, 403, 'previewing is authoring: feed:admin');
+  await app.close();
+});

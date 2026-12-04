@@ -20,7 +20,8 @@
     "@atlas/messaging-nats": "*",
     "@atlas/policy": "*",
     "@atlas/service-kit": "*",
-    "fastify": "^5.12.8"
+    "fastify": "^5.12.8",
+    "saxes": "^6.0.0"
   },
   "devDependencies": {
     "tsx": "^4.23.13"

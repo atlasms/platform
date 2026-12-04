@@ -10,11 +10,31 @@ export {
   FEED_FORMATS,
   parseInboundFeedInput,
   parseInboundFeedReplace,
+  parsePreviewRequest,
+  PREVIEW_ITEMS,
+  SAMPLE_MAX,
   sourceUrlProblem,
   type FeedFormat,
   type InboundFeed,
   type InboundFeedInput,
 } from './feed.ts';
+export {
+  DATE_FORMATS,
+  parseDate,
+  parseDocument,
+  parseMapping,
+  runMapping,
+  TARGETS,
+  TRANSFORM_KINDS,
+  type FeedMapping,
+  type FieldValue,
+  type MappedItem,
+  type MappingRow,
+  type MappingRun,
+  type PendingLookup,
+  type Transform,
+} from './mapping.ts';
+export { parseXml, type XmlElement } from './xml.ts';
 export {
   IntegrationService,
   type IntegrationServiceOptions,
