@@ -13,7 +13,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
-import type { FeedRun } from './run.ts';
+import type { FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
 export const sqliteMigrations: Migration[] = [
@@ -52,12 +52,34 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_runs_due_idx ON feed_runs (state, not_before);
          CREATE INDEX IF NOT EXISTS feed_runs_feed_idx ON feed_runs (feed_id, created_at, id);`,
   },
+  {
+    // EP-32.5: the items a feed has seen, by the source's key — dedupe, and the asset id each was
+    // announced with.
+    id: 'integration_feed_items',
+    up: `CREATE TABLE IF NOT EXISTS feed_items (
+           feed_id       TEXT NOT NULL,
+           item_key      TEXT NOT NULL,
+           channel_id    TEXT NOT NULL,
+           asset_id      TEXT NOT NULL,
+           run_id        TEXT NOT NULL,
+           first_seen_at TEXT NOT NULL,
+           PRIMARY KEY (feed_id, item_key)
+         )`,
+  },
 ];
 
 const AREA = 'integration';
 
 const toFeed = (row: { data: string }): InboundFeed => JSON.parse(row.data) as InboundFeed;
 const toRun = (row: { data: string }): FeedRun => JSON.parse(row.data) as FeedRun;
+const itemOf = (r: Record<string, string>): FeedItem => ({
+  feedId: r['feed_id']!,
+  itemKey: r['item_key']!,
+  channelId: r['channel_id']!,
+  assetId: r['asset_id']!,
+  runId: r['run_id']!,
+  firstSeenAt: r['first_seen_at']!,
+});
 
 export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { db: Db } {
   const db = openDb(path);
@@ -123,6 +145,15 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
              created_at = ?, revision = ?, data = ? WHERE id = ? AND revision = ?`,
         )
         .run(...runParams(run), ifRevision);
+      return Number(result.changes) === 1;
+    },
+    async recordItem(item) {
+      const result = db
+        .prepare(
+          `INSERT INTO feed_items (feed_id, item_key, channel_id, asset_id, run_id, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        )
+        .run(item.feedId, item.itemKey, item.channelId, item.assetId, item.runId, item.firstSeenAt);
       return Number(result.changes) === 1;
     },
     async putSetting(row, ifVersion) {
@@ -191,6 +222,12 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .all(now, now, limit) as { data: string }[];
       return rows.map(toRun);
+    },
+    async feedItem(feedId, itemKey) {
+      const row = db
+        .prepare('SELECT * FROM feed_items WHERE feed_id = ? AND item_key = ?')
+        .get(feedId, itemKey) as Record<string, string> | undefined;
+      return row ? itemOf(row) : undefined;
     },
     async settings(filter) {
       return settings.list(db, { area: AREA, ...filter });

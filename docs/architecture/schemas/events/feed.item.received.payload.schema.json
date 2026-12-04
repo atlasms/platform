@@ -2,15 +2,44 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/feed.item.received.payload.schema.json",
   "title": "feed.item.received payload",
-  "description": "Emitted by Integration/Feeds when an inbound feed yields an item mapped to Atlas data. Consumed by Newsroom (wires), MAM (asset/metadata creation) and Logging.",
+  "description": "Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId` (or answers feed.item.rejected), later by Newsroom (wires) and by Logging.",
   "type": "object",
-  "required": ["feedId", "itemId", "targetType", "receivedAt"],
+  "required": [
+    "feedId",
+    "itemId",
+    "targetType",
+    "receivedAt"
+  ],
   "additionalProperties": false,
   "properties": {
-    "feedId": { "$ref": "../common.schema.json#/$defs/Ulid" },
-    "itemId": { "type": "string", "description": "The source system's item id (external), used for dedupe." },
-    "targetType": { "type": "string", "description": "What the mapping produces, e.g. \"wire\", \"asset\", \"metadata\"." },
-    "mappedAssetId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "Set when the item was mapped onto an asset." },
-    "receivedAt": { "type": "string", "format": "date-time" }
+    "feedId": {
+      "$ref": "../common.schema.json#/$defs/Ulid"
+    },
+    "runId": {
+      "$ref": "../common.schema.json#/$defs/Ulid",
+      "description": "The run that found the item (EP-32.5)."
+    },
+    "itemId": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "The item's identity within its feed: the source's own id (the mapping's `key`), or `sha256:<hex>` of the mapped fields when the mapping has none. Integration announces each once per feed."
+    },
+    "targetType": {
+      "type": "string",
+      "description": "What the mapping produces, e.g. \"wire\", \"asset\", \"metadata\". EP-32.5 produces \"asset\"."
+    },
+    "mappedAssetId": {
+      "$ref": "../common.schema.json#/$defs/Ulid",
+      "description": "For targetType asset: the id Integration minted for the asset — MAM creates it under this id, so a redelivery cannot create two."
+    },
+    "fields": {
+      "type": "object",
+      "description": "The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). Open here because MAM checks every value as it creates the asset, by the same rules as POST /assets.",
+      "additionalProperties": true
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
   }
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.4.0
+  version: 0.5.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
@@ -205,9 +205,17 @@ components:
         ['any name'], [n], [*]. XML - items absolute (/rss/channel/item); a source relative to the
         item (title, enclosure/@url, @id, or . for the item's own text), names as written with prefix.
         Checked on save - the paths parse, every target exists and is mapped once, each transform
-        suits its target, title is mapped.
+        suits its target, and title, mediaType and fileType are mapped (MAM creates no asset
+        without them - a constant row will do, EP-32.5).
       properties:
         items: { type: string, maxLength: 256, description: 'The path to the items, from the document root.' }
+        key:
+          type: string
+          maxLength: 256
+          description: >-
+            EP-32.5 - the path, relative to the item, to the source's own stable id (RSS guid, a JSON
+            id). An item is announced once per feed by it. Absent, an item is identified by the
+            SHA-256 of its mapped fields (an edited item is then a new one).
         fields:
           type: array
           minItems: 1
@@ -215,10 +223,10 @@ components:
           items: { $ref: '#/components/schemas/MappingRow' }
     MappingRow:
       type: object
-      required: [source, target]
+      required: [target]
       additionalProperties: false
       properties:
-        source: { type: string, maxLength: 256, description: 'A path, relative to one item.' }
+        source: { type: string, maxLength: 256, description: 'A path, relative to one item. Omitted only with a default transform - the row is then a constant (mediaType document for a wire feed).' }
         target:
           type: string
           description: >-
@@ -275,6 +283,8 @@ components:
             bytes: { type: integer, minimum: 0 }
         itemCount: { type: integer, minimum: 0 }
         itemsWithProblems: { type: integer, minimum: 0 }
+        itemsNew: { type: integer, minimum: 0, description: 'EP-32.5 - items announced (feed.item.received) by this run, at most 500.' }
+        itemsDuplicate: { type: integer, minimum: 0, description: 'EP-32.5 - items whose key the feed had already seen.' }
         error: { type: string, description: 'Why the last attempt failed.' }
         revision: { type: integer, minimum: 1 }
     MappingPreviewRequest:

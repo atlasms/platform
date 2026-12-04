@@ -25,6 +25,7 @@ export {
   systemCaller,
   type CacheOutcome,
   type MirrorOutcome,
+  type FeedItemOutcome,
   type MamReferenceSnapshot,
   type VocabularyTermRef,
   type Caller,
@@ -96,6 +97,12 @@ export {
   startIngestConsumer,
   type IngestConsumerOptions,
 } from './ingest.ts';
+export {
+  FEED_ITEM_PATTERN,
+  startFeedItemConsumer,
+  type FeedItemConsumerOptions,
+} from './feed-consumer.ts';
+export { sortItemFields, termForLabel, type PendingLookup } from './feed-items.ts';
 export {
   TRANSCODE_FAILED_PATTERN,
   startRenderOutcomeConsumer,

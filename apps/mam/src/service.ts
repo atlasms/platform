@@ -138,6 +138,7 @@ import {
   type MediaDefaults,
 } from './inheritance.ts';
 import { indexTerms, parseQuery } from './search.ts';
+import { sortItemFields, termForLabel } from './feed-items.ts';
 import { parseTagLabels, sameTags, type Tag } from './tag.ts';
 import {
   BASE_MANDATORY_FIELDS,
@@ -348,6 +349,8 @@ export const systemCaller = (
 });
 
 export type MirrorOutcome = 'applied' | 'duplicate';
+/** What MAM did with a `feed.item.received` (EP-32.5). */
+export type FeedItemOutcome = MirrorOutcome | 'rejected' | 'skipped';
 
 /**
  * What `GET /reference` returns for MAM — the shape mam.yaml's `ReferenceSnapshot` describes.
@@ -1768,6 +1771,214 @@ export class MamService {
           if (!(await tx.markSeen(msg.id))) throw duplicate;
         },
         { tagLabels: [], extended: {} },
+      );
+    } catch (err) {
+      if (err === duplicate) return 'duplicate';
+      throw err;
+    }
+    return 'applied';
+  }
+
+  /**
+   * `feed.item.received` (EP-32.5; integration-feeds.md §13.4): an inbound feed found an item its
+   * feed had not seen, mapped it, and minted the asset id. MAM creates that asset through the SAME
+   * checks as `POST /assets` — a live, addable category of the channel, term ids of the right
+   * vocabulary (each `lookup` label resolved in the channel's vocabulary first), tags, the extended
+   * fields against the category's field schema — with the asset, its tags and its extended document
+   * in ONE transaction. Every mapped field is `technical`, by `integration`: an editor's word wins.
+   *
+   * An item that fails a check is ACKNOWLEDGED, not retried — it would never pass: the seen-mark
+   * commits with `feed.item.rejected` (every problem) and nothing is created. A redelivery, or an
+   * asset already there in the same channel, is a duplicate; in another channel it is thrown.
+   */
+  async createFromFeed(msg: Message): Promise<FeedItemOutcome> {
+    const envelope = this.envelopeOf<EventPayloads['feed.item.received']>(
+      msg,
+      'feed.item.received',
+    );
+    const item = envelope.payload;
+    // A wire or a metadata item is someone else's (Newsroom's, later) — not an asset to create.
+    if (item.targetType !== 'asset') return 'skipped';
+    if (item.mappedAssetId === undefined) {
+      throw new ValidationError(`feed.item.received ${msg.id} targets an asset but names no id`);
+    }
+    const assetId = item.mappedAssetId;
+    const channelId = envelope.channelId;
+    const existing = await this.options.store.get(assetId);
+    if (existing) {
+      if (existing.channelId !== channelId) {
+        throw new Conflict(`asset ${assetId} exists in another channel`);
+      }
+      return 'duplicate';
+    }
+
+    const sorted = sortItemFields((item.fields ?? {}) as Record<string, unknown>);
+    const problems = [...sorted.problems];
+    const core = { ...sorted.core };
+
+    // Labels to terms, in the channel's own vocabularies.
+    const vocabularies = new Map<string, VocabularyTerm[]>();
+    for (const lookup of sorted.lookups) {
+      if (!vocabularies.has(lookup.vocabulary)) {
+        vocabularies.set(
+          lookup.vocabulary,
+          await this.options.store.terms(channelId, lookup.vocabulary),
+        );
+      }
+      const found = termForLabel(vocabularies.get(lookup.vocabulary)!, lookup.label);
+      if ('problem' in found) {
+        problems.push(`${lookup.field}: ${found.problem} in the ${lookup.vocabulary} vocabulary`);
+      } else if (lookup.list) {
+        const ids = core[lookup.field] as string[];
+        if (!ids.includes(found.term.id)) ids.push(found.term.id);
+      } else {
+        core[lookup.field] = found.term.id;
+      }
+    }
+
+    const input = core as unknown as CreateAssetInput;
+    for (const field of ['title', 'mediaType', 'fileType'] as const) {
+      if (typeof input[field] !== 'string' || !input[field].trim()) {
+        problems.push(`${field}: is required to create an asset`);
+      }
+    }
+    let category: Category | undefined;
+    if (input.categoryId !== undefined) {
+      try {
+        category = await this.requireCategory(channelId, input.categoryId);
+      } catch (err) {
+        if (!(err instanceof ValidationError)) throw err;
+        problems.push(`categoryId: ${err.message}`);
+      }
+    }
+    problems.push(...defaultsProblems(core));
+    try {
+      await this.requireTerms(channelId, core);
+    } catch (err) {
+      if (!(err instanceof ValidationError)) throw err;
+      problems.push(err.message);
+    }
+    const tags = parseTagLabels(sorted.tags);
+    problems.push(...tags.errors.map((e) => `tags: ${e}`));
+
+    const at = this.now().toISOString();
+    const base: Asset = {
+      id: assetId,
+      channelId,
+      title: input.title,
+      mediaType: input.mediaType,
+      fileType: input.fileType,
+      state: 'created',
+      version: 1,
+      hasRenditions: false,
+      createdBy: 'integration',
+      createdAt: at,
+      updatedAt: at,
+      ...defined({
+        description: input.description,
+        categoryId: category?.id,
+        structureId: input.structureId,
+        genre: input.genre,
+        supplyType: input.supplyType,
+        productionGroup: input.productionGroup,
+        productionDate: input.productionDate,
+        subjectIds: input.subjectIds,
+        classificationIds: input.classificationIds,
+        episodeNo: input.episodeNo,
+        durationSec: input.durationSec,
+        allowedBroadcastCount: input.allowedBroadcastCount,
+        expiresAt: input.expiresAt,
+      }),
+    };
+    // The extended fields against the schema the asset would have — its category's, its media type's.
+    if (Object.keys(sorted.extended).length > 0 && problems.length === 0) {
+      const errors = validateExtended(await this.fieldsFor(base), sorted.extended, {
+        ...defined({ vocabularies: this.options.vocabularies?.() }),
+      });
+      problems.push(...errors.map((e) => `extended.${e.field}: ${e.message}`));
+    }
+
+    const caller = systemCaller(channelId, envelope);
+    const duplicate = new Error('duplicate');
+    if (problems.length > 0) {
+      try {
+        await this.options.store.transaction(async (tx) => {
+          if (!(await tx.markSeen(msg.id))) throw duplicate;
+          await tx.enqueue(
+            this.eventRecord(caller, channelId, 'feed.item.rejected', {
+              feedId: item.feedId,
+              itemId: item.itemId,
+              mappedAssetId: assetId,
+              problems,
+              ...defined({ runId: item.runId }),
+            } satisfies EventPayloads['feed.item.rejected']),
+          );
+        });
+      } catch (err) {
+        if (err === duplicate) return 'duplicate';
+        throw err;
+      }
+      return 'rejected';
+    }
+
+    // EP-27.5: none of it is a person's — an editor's later word on any of it wins.
+    const asset = stampedBy(base, Object.keys(core), {
+      source: 'technical',
+      by: 'integration',
+      at,
+      ...defined({ jobId: item.runId }),
+    });
+    const candidates = tags.labels.map((l) => ({ id: ulid(), ...l }));
+    const fresh = new Set(candidates.map((c) => c.id));
+    try {
+      await this.commitWith(
+        caller,
+        asset,
+        undefined,
+        {
+          type: 'asset.created',
+          payload: {
+            assetId: asset.id,
+            core: {
+              title: asset.title,
+              fileType: asset.fileType,
+              ...defined({ description: asset.description, durationSec: asset.durationSec }),
+            },
+          },
+          ...(candidates.length > 0 || Object.keys(sorted.extended).length > 0
+            ? {
+                delta: {
+                  ...(candidates.length > 0
+                    ? { tags: { after: candidates.map((c) => c.label) } }
+                    : {}),
+                  ...(Object.keys(sorted.extended).length > 0
+                    ? { extended: { after: sorted.extended } }
+                    : {}),
+                },
+              }
+            : {}),
+        },
+        async (tx) => {
+          if (!(await tx.markSeen(msg.id))) throw duplicate;
+          if (candidates.length > 0) {
+            const resolved = await tx.setTags(asset.id, channelId, candidates);
+            for (const tag of resolved) {
+              if (!fresh.has(tag.id)) continue;
+              await tx.enqueue(
+                this.eventRecord(caller, channelId, 'taxonomy.updated', {
+                  kind: 'tag',
+                  action: 'created',
+                  id: tag.id,
+                  label: tag.label,
+                }),
+              );
+            }
+          }
+          if (Object.keys(sorted.extended).length > 0) {
+            await tx.putExtended(asset.id, channelId, sorted.extended as ExtendedValues);
+          }
+        },
+        { tagLabels: tags.labels.map((l) => l.label), extended: sorted.extended },
       );
     } catch (err) {
       if (err === duplicate) return 'duplicate';

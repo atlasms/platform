@@ -280,4 +280,29 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
       );
     },
   );
+
+  run(
+    'ITEMS: a key is recorded once per feed — the second is a duplicate, another feed may have it',
+    async (h) => {
+      const feedA = ulid();
+      const item = {
+        feedId: feedA,
+        itemKey: 'guid-1',
+        channelId: 'ch12',
+        assetId: ulid(),
+        runId: ulid(),
+        firstSeenAt: '2026-12-04T10:00:00.000Z',
+      };
+      assert.equal(await h.store.transaction((tx) => tx.recordItem(item)), true);
+      assert.equal(
+        await h.store.transaction((tx) => tx.recordItem({ ...item, assetId: ulid() })),
+        false,
+      );
+      assert.deepEqual(await h.store.feedItem(feedA, 'guid-1'), item, 'the first asset id stands');
+      assert.equal(
+        await h.store.transaction((tx) => tx.recordItem({ ...item, feedId: ulid() })),
+        true,
+      );
+    },
+  );
 }

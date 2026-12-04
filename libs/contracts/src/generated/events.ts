@@ -374,16 +374,31 @@ export interface EditorRenderRequestedPayload {
   requestedBy?: string;
 }
 
-/** Emitted by Integration/Feeds when an inbound feed yields an item mapped to Atlas data. Consumed by Newsroom (wires), MAM (asset/metadata creation) and Logging. */
+/** Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId` (or answers feed.item.rejected), later by Newsroom (wires) and by Logging. */
 export interface FeedItemReceivedPayload {
   feedId: Ulid;
-  /** The source system's item id (external), used for dedupe. */
+  /** The run that found the item (EP-32.5). */
+  runId?: Ulid;
+  /** The item's identity within its feed: the source's own id (the mapping's `key`), or `sha256:<hex>` of the mapped fields when the mapping has none. Integration announces each once per feed. */
   itemId: string;
-  /** What the mapping produces, e.g. "wire", "asset", "metadata". */
+  /** What the mapping produces, e.g. "wire", "asset", "metadata". EP-32.5 produces "asset". */
   targetType: string;
-  /** Set when the item was mapped onto an asset. */
+  /** For targetType asset: the id Integration minted for the asset — MAM creates it under this id, so a redelivery cannot create two. */
   mappedAssetId?: Ulid;
+  /** The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). Open here because MAM checks every value as it creates the asset, by the same rules as POST /assets. */
+  fields?: Record<string, unknown>;
   receivedAt: string;
+}
+
+/** Emitted by MAM when it cannot create the asset a feed.item.received describes (EP-32.5; integration-feeds.md §13.4) — a category that is not live, a label no term answers to, an extended field the category's schema does not have. Committed with MAM's seen-mark: the item is acknowledged, not retried, and nothing is created. Consumed by Integration's delivery log (EP-32.6) and by Logging. */
+export interface FeedItemRejectedPayload {
+  feedId: Ulid;
+  runId?: Ulid;
+  itemId: string;
+  /** The id the asset would have had. */
+  mappedAssetId?: Ulid;
+  /** Every reason, each naming its field. */
+  problems: string[];
 }
 
 /** Emitted by HSM when a rendition moves between tiers. Consumed by MAM, Logging. */
@@ -918,6 +933,7 @@ export interface EventPayloads {
   'config.changed': ConfigChangedPayload;
   'editor.render.requested': EditorRenderRequestedPayload;
   'feed.item.received': FeedItemReceivedPayload;
+  'feed.item.rejected': FeedItemRejectedPayload;
   'file.moved': FileMovedPayload;
   'file.placed': FilePlacedPayload;
   'gateway.access.logged': GatewayAccessLoggedPayload;
