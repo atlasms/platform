@@ -31,7 +31,15 @@ backlog: EP-32 (inbound), EP-37 (outbound).
 - **The store** is a port with two adapters held to one suite (`store-conformance.ts`), run against
   `node:sqlite` and — in CI, or with `ATLAS_PG_URL` — real Postgres, which owns schema `integration`.
 
-**Not yet:** the mapping table (32.3), the schedule and the fetching worker with its egress allowlist
+**Built (EP-32.3): the mapping table and its preview** — a feed's optional `mapping`
+(`{ items, fields: [{ source, target, transform? }] }`), Atlas's own path grammar (`paths.ts`: JSON
+`$.a['b'][0][*]`, XML `/rss/channel/item` then `title`, `enclosure/@url`), one transform per row from a
+closed set (`mapping.ts`), XML parsed strictly with no entity ever expanded (`xml.ts`), and
+`POST /api/v1/feeds/in/preview` — a pasted sample's first 20 items, each with its problems
+([§6.2](../../docs/architecture/services/integration-feeds.md#62-inbound-feed-import),
+[§13.2](../../docs/architecture/services/integration-feeds.md#132-as-built--ep-323-the-mapping-table-and-its-preview)).
+
+**Not yet:** the schedule and the fetching worker with its egress allowlist
 (32.4), items into MAM (32.5), the delivery log (32.6), Studio's authoring (32.7). The contract's
 other paths (`/feeds/out`, `/connectors`, `/feeds/{id}/run`, `/feeds/{id}/deliveries`) are routed by
 the gateway and answered 404 here until they are built.

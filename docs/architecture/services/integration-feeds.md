@@ -105,6 +105,56 @@ save against the target type's field schema, and previewed on a sample item befo
 No expressions and no code — the transcode profiles' rule (structured, never raw). JSONata was
 considered and not adopted.
 
+**The paths (decided 2026-12-04, EP-32.3)** are Atlas's own restricted grammar, not a JSONPath or
+XPath library: no filters, no functions, nothing evaluated — and no library with a history of
+script injection behind a field an administrator types into. A path selects; it never computes.
+
+| | JSON (`format: json`) | XML (`format: xml`) |
+|---|---|---|
+| **items** — where the items are, from the document root | `$.items[*]`, `$.data.results` | `/rss/channel/item` — absolute, element names only |
+| **a row's source** — relative to one item | `$.title`, `$.links[0].href`, `$['dc:creator']`, `$.tags[*]` | `title`, `enclosure/@url`, `@id`, `media:group/media:title`, `.` (the item's own text) |
+| steps | `.name`, `['any name']`, `[n]`, `[*]` (every element, or every value of an object) | `name` (every child of that name, prefix included as written), a final `@attr` |
+| what it yields | every value reached; an array at the END of a path yields its elements | each element's text (descendants included, CDATA as text), or the attribute's value |
+
+A row yields zero or more values. A single-valued target takes at most one — two `<category>`s
+mapped to `title` is a problem on that item, not a silent first-wins; `join` or a list target
+says what was meant. Objects are not values: a path that ends on one is a problem.
+
+**The transforms** — one per row, each allowed only where it makes sense for the target's kind:
+
+| Transform | Does | Targets |
+|---|---|---|
+| `trim` | strips surrounding whitespace | string, string list, extended |
+| `case` (`upper`/`lower`) | changes case | string, string list, extended |
+| `number` | a decimal string → a number (a failure is the item's problem) | integer, number, extended |
+| `date` (`format`) | parses with a STATED format — `iso-8601`, `rfc-2822` (RSS `pubDate`), `unix-seconds`, `unix-millis`, or a pattern of `yyyy MM dd HH mm ss` and literal characters, read at `zone` (`Z` or `±HH:MM`, default `Z`) | date, date-time, extended |
+| `split` (`separator`) | one string → a list, each part trimmed, empties dropped | string list, term list |
+| `join` (`separator`) | every value → one string | string, extended |
+| `default` (`value`) | the value when the source yields nothing | every target (a number for integer/number) |
+| `lookup` | the value is a vocabulary LABEL to resolve to a term — the target's own vocabulary (`genre` → genre) | term, term list |
+
+**The targets** are what MAM takes when it creates an asset (`CreateAssetInput`), each of a kind:
+`title` (required — every mapping maps it), `description`, `mediaType`, `fileType`, `categoryId`
+(string); `episodeNo`, `allowedBroadcastCount` (integer); `durationSec` (number); `productionDate`
+(date); `expiresAt` (date-time); `genre`, `supplyType`, `productionGroup`, `structureId` (a term
+of its vocabulary); `subjectIds`, `classificationIds` (a term list); `tags` (a string list); and
+`extended.<key>` for a category's extra fields. Each target is mapped at most once. What is checked
+on save is everything that can be known without an item: the paths parse, the targets exist, each
+transform suits its target. What depends on the data — a value that is not a number, a date that
+does not match its format, a label that names no term, an extended field the category's schema does
+not have — is the ITEM's problem, shown by the preview and, at run time, logged with the item
+skipped (§9). A `lookup` is resolved when the item is created through MAM (32.5): the preview shows
+the label it will look up.
+
+**The preview** (`POST /feeds/in/preview`, `feed:admin`) runs a mapping over a SAMPLE document the
+administrator pastes — up to 512 KiB, never fetched by the preview (fetching is the worker's, behind
+the egress allowlist) — and answers the first 20 items with the fields each would carry and every
+problem, item by item. It writes nothing.
+
+**XML is parsed strictly** (`saxes`): a document that is not well-formed is refused whole, and
+one that DECLARES entities (`<!ENTITY` in a DOCTYPE) is refused before parsing — no entity is ever
+expanded, so neither an external fetch (XXE) nor an expansion bomb is possible.
+
 ## 7. Dependencies
 
 - **Scheduling** (EPG source), **MAM** (asset/metadata targets), **Newsroom** (wires),
@@ -131,7 +181,12 @@ considered and not adopted.
 - Connector credentials + partner keys are **secrets** (vault); outbound feeds authenticate
   callers via IAM service accounts.
 - Only **approved** content is published outward (consumes `asset.approved`, not drafts).
-- Egress destinations are configured/allow-listed; delivery receipts audited.
+- Egress destinations are configured/allow-listed; delivery receipts audited. **Decided 2026-12-04
+  (EP-32.4):** inbound fetching is limited by a DEPLOYMENT-level allowlist of hosts — an
+  `@atlas/settings` descriptor only an unscoped `config:admin` writes, EMPTY by default, so no feed
+  fetches anything until an operator allows a host. Whatever the list says, an address that resolves
+  to a private, loopback, link-local or cloud-metadata range is refused after DNS resolution (and
+  re-checked on every redirect), so a feed cannot be pointed at the platform's own services.
 
 ## 11. Configuration
 
@@ -173,10 +228,28 @@ disable external connectors per deployment.
   fetcher's egress allowlist (§10), decided with 32.4: the registry checks the URL's shape, not its
   destination.
 - **Strict input.** A key the contract does not define is a 422 rather than dropped, so a client
-  written for a later story's fields (mapping, schedule) fails loudly against an older service.
+  written for a later story's fields (the schedule, 32.4) fails loudly against an older service.
 
 The mapping table (32.3), the schedule and worker (32.4), items into MAM (32.5) and the delivery log
 (32.6) extend this record additively.
+
+### 13.2 As built — EP-32.3, the mapping table and its preview
+
+A feed's optional `mapping` is `{ items, fields: [{ source, target, transform? }] }`, exactly the
+grammar, transforms and targets of §6.2. The code keeps the two halves of §6.2 apart:
+
+- `paths.ts` — the grammar, parsed into steps and WALKED (`selectJson` reads own properties only,
+  so `$.constructor` reaches nothing; `selectXml` matches names as written). Nothing is evaluated.
+- `mapping.ts` — `parseMapping` (everything knowable without an item, on save and on preview: every
+  problem at once, by path) and `runMapping` (per item: values, then the one transform, then the
+  target's kind and cardinality — each failure the ITEM's problem, by target).
+- `xml.ts` — `saxes` builds a small element tree; a document declaring entities is refused before
+  parsing, and saxes expands none (an undefined entity is a parse error). `saxes` was already in the
+  lockfile (jsdom's) — Integration declares it; no package was added to the repository.
+
+`POST /feeds/in/preview` takes `{ format, mapping, sample }` and answers `{ itemCount, shown, items }`
+for the first 20 items, `feed:admin`, writing nothing. A `lookup` shows `{ lookup, label }` — resolving
+labels to term ids needs MAM, and is done where the item is created (32.5).
 
 ## 14. Open questions / future
 

@@ -10,6 +10,7 @@
 // a client sends rides into the registry unvalidated.
 
 import { ValidationError } from '@atlas/service-kit';
+import { parseMapping, type FeedMapping } from './mapping.ts';
 
 export type FeedFormat = 'json' | 'xml';
 export const FEED_FORMATS: readonly FeedFormat[] = ['json', 'xml'];
@@ -19,6 +20,11 @@ export interface InboundFeedInput {
   description?: string;
   format: FeedFormat;
   source: { url: string };
+  /**
+   * Where the items are and what each becomes (EP-32.3). Optional while a feed is being defined;
+   * a feed without one cannot run (32.4).
+   */
+  mapping?: FeedMapping;
   enabled: boolean;
 }
 
@@ -35,7 +41,7 @@ export const NAME_MAX = 120;
 export const DESCRIPTION_MAX = 2000;
 export const URL_MAX = 2048;
 
-const INPUT_KEYS = new Set(['name', 'description', 'format', 'source', 'enabled']);
+const INPUT_KEYS = new Set(['name', 'description', 'format', 'source', 'mapping', 'enabled']);
 const SOURCE_KEYS = new Set(['url']);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -112,6 +118,14 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     }
   }
 
+  // The mapping's paths are read by the feed's format: without a valid format they cannot be.
+  let mapping: FeedMapping | undefined;
+  if (body['mapping'] !== undefined) {
+    const known = FEED_FORMATS.includes(format as FeedFormat) ? (format as FeedFormat) : undefined;
+    if (known) mapping = parseMapping(body['mapping'], known, problems);
+    else problems.push('mapping: is read by the feed’s format — fix format first');
+  }
+
   if (typeof body['enabled'] !== 'boolean') problems.push('enabled: is required, true or false');
 
   if (problems.length > 0) {
@@ -122,6 +136,7 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     ...(typeof description === 'string' ? { description } : {}),
     format: format as FeedFormat,
     source: { url: url! },
+    ...(mapping !== undefined ? { mapping } : {}),
     enabled: body['enabled'] as boolean,
   };
 }
@@ -136,4 +151,45 @@ export function parseInboundFeedReplace(body: unknown): InboundFeedInput & { ver
     );
   }
   return { ...parseInboundFeedInput(rest), version };
+}
+
+/** The preview's sample: pasted by the administrator, never fetched (fetching is 32.4's). */
+export const SAMPLE_MAX = 512 * 1024;
+/** How many items a preview answers. */
+export const PREVIEW_ITEMS = 20;
+
+export interface PreviewRequest {
+  format: FeedFormat;
+  mapping: FeedMapping;
+  sample: string;
+}
+
+/** `POST /feeds/in/preview`'s body — every problem at once, by path, as for a feed. */
+export function parsePreviewRequest(body: unknown): PreviewRequest {
+  if (!isObject(body)) throw new ValidationError('the body must be a JSON object');
+  const problems: string[] = [];
+  for (const key of Object.keys(body)) {
+    if (key !== 'format' && key !== 'mapping' && key !== 'sample') {
+      problems.push(`${key}: is not a field of a preview`);
+    }
+  }
+  const format = body['format'];
+  const known = FEED_FORMATS.includes(format as FeedFormat) ? (format as FeedFormat) : undefined;
+  if (!known) problems.push(`format: must be one of ${FEED_FORMATS.join(', ')}`);
+  const mapping =
+    body['mapping'] === undefined
+      ? (problems.push('mapping: is required'), undefined)
+      : known
+        ? parseMapping(body['mapping'], known, problems)
+        : undefined;
+  const sample = body['sample'];
+  if (typeof sample !== 'string' || sample.trim() === '') {
+    problems.push('sample: is required — the document text to run the mapping over');
+  } else if (sample.length > SAMPLE_MAX) {
+    problems.push(
+      `sample: is longer than ${SAMPLE_MAX} characters — paste a few items, not the feed`,
+    );
+  }
+  if (problems.length > 0) throw new ValidationError(problems.join('; '), { problems });
+  return { format: known!, mapping: mapping!, sample: sample as string };
 }

@@ -26,7 +26,12 @@ import {
   type Span,
   type Tracer,
 } from '@atlas/service-kit';
-import { parseInboundFeedInput, parseInboundFeedReplace } from './feed.ts';
+import {
+  parseInboundFeedInput,
+  parseInboundFeedReplace,
+  parsePreviewRequest,
+  PREVIEW_ITEMS,
+} from './feed.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
 export interface IntegrationAppOptions {
@@ -272,6 +277,14 @@ export async function buildIntegrationApp(
   app.post('/api/v1/feeds/in', (req, reply) =>
     handle(req, reply, 201, (caller) =>
       service.createInboundFeed(caller, parseInboundFeedInput(req.body)),
+    ),
+  );
+
+  // Registered before `/:id` reads as one: a static segment wins in Fastify's router either way,
+  // but this keeps the file in the order a reader resolves it.
+  app.post('/api/v1/feeds/in/preview', (req, reply) =>
+    handle(req, reply, 200, (caller) =>
+      service.previewMapping(caller, parsePreviewRequest(req.body), PREVIEW_ITEMS),
     ),
   );
 

@@ -17,7 +17,14 @@ import {
 import type { OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
-import type { InboundFeed, InboundFeedInput } from './feed.ts';
+import type { FeedFormat, InboundFeed, InboundFeedInput } from './feed.ts';
+import {
+  DocumentError,
+  parseDocument,
+  runMapping,
+  type FeedMapping,
+  type MappingRun,
+} from './mapping.ts';
 import type { IntegrationStore } from './store.ts';
 
 export interface ServiceCaller {
@@ -115,6 +122,28 @@ export class IntegrationService {
     return after;
   }
 
+  /**
+   * Run a mapping over a pasted sample and answer the first items as they would be mapped, each
+   * with its problems (integration-feeds.md §6.2). Writes nothing; `feed:admin`, because it is
+   * authoring. A sample that does not parse is a 422 — the whole document, not an item.
+   */
+  async previewMapping(
+    caller: ServiceCaller,
+    request: { format: FeedFormat; mapping: FeedMapping; sample: string },
+    limit: number,
+  ): Promise<MappingRun & { shown: number }> {
+    this.authorize(caller, 'feed:admin');
+    let document: unknown;
+    try {
+      document = parseDocument(request.sample, request.format);
+    } catch (err) {
+      if (err instanceof DocumentError) throw new ValidationError(`sample: ${err.message}`);
+      throw err;
+    }
+    const run = runMapping(document, request.format, request.mapping, limit);
+    return { ...run, shown: run.items.length };
+  }
+
   // --- helpers -------------------------------------------------------------------------------------
 
   /** Another channel's feed is "not found", not "forbidden": a 403 would confirm it exists. */
@@ -187,6 +216,18 @@ export class IntegrationService {
   }
 }
 
+/** A parsed mapping, copied row by row — the stored record shares nothing with the request. */
+function cloneMapping(mapping: FeedMapping): FeedMapping {
+  return {
+    items: mapping.items,
+    fields: mapping.fields.map((row) => ({
+      source: row.source,
+      target: row.target,
+      ...(row.transform !== undefined ? { transform: { ...row.transform } } : {}),
+    })),
+  };
+}
+
 /** The stored record, field by field from the parsed input — never a spread of a request body. */
 function record(
   input: InboundFeedInput,
@@ -199,6 +240,7 @@ function record(
     ...(input.description !== undefined ? { description: input.description } : {}),
     format: input.format,
     source: { url: input.source.url },
+    ...(input.mapping !== undefined ? { mapping: cloneMapping(input.mapping) } : {}),
     enabled: input.enabled,
     version: meta.version,
     createdBy: meta.createdBy,
