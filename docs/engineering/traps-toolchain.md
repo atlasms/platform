@@ -63,6 +63,10 @@ The OpenAPI stubs use flow mappings, and in one `{ type: string, description: Wh
 
 Code branches on a Tier-0 enum; an operator manages a Tier-1/2 list. An `enum` keyword looks identical either way, so the decision is written down: `docs/architecture/schemas/tier0-enums.json`, by pointer, with the reason — and `tier0:check` fails on a new enum that is not there. A shared enum is ONE `$def` in `common.schema.json`, `$ref`'d from every site: "task kind" was three inline copies with two value sets, and the BMS event could not express a task the BMS workflow definition allowed. If the honest reason is "an operator should manage this", it is not an enum.
 
+## CI does not `apt-get install` a tool
+
+The runner's apt goes through Azure's Ubuntu mirror, which at times serves at KB/s. `apt-get install ffmpeg` (~100 packages) then ran out the CI job's 20 minutes on its own, and two unrelated Dependabot PRs went red for it. A tool the tests need comes out of a pinned image instead: the `Install ffmpeg` step in [`ci.yml`](../../.github/workflows/ci.yml) copies two static binaries out of `mwader/static-ffmpeg:<version>@sha256:…`. Docker Hub is where every other image the job uses comes from, and the digest makes every run the same build. Give such a step its own `timeout-minutes`, so a slow download fails in minutes with its own name on it. When you change the tag, change the digest with it.
+
 ---
 
 _Back to [AGENTS.md](../../AGENTS.md)._
