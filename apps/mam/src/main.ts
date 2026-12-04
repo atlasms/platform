@@ -29,6 +29,7 @@ import {
   startSettingsInvalidation,
   startFileMirror,
   startIngestConsumer,
+  startFeedItemConsumer,
   startRenderOutcomeConsumer,
   startFacetProjector,
 } from './index.ts';
@@ -253,6 +254,23 @@ async function startRelay(): Promise<void> {
     onApplied: (subject, outcome) => log.info('ingest consumed', { subject, outcome }),
     onError: (err, msg) =>
       log.warn('ingest consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
+
+  // EP-32.5: an inbound feed's new item becomes an asset under the id Integration minted — or a
+  // feed.item.rejected, acknowledged, when it fails the checks a person's create would.
+  startFeedItemConsumer({
+    broker,
+    service,
+    onOutcome: (subject, outcome) => {
+      if (outcome === 'rejected') log.warn('feed item rejected', { subject });
+      else log.info('feed item consumed', { subject, outcome });
+    },
+    onError: (err, msg) =>
+      log.warn('feed item consumer refused a message', {
         subject: msg.subject,
         messageId: msg.id,
         error: (err as Error).message,

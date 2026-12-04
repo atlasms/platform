@@ -7,6 +7,8 @@ import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { SqliteOutboxStore } from '@atlas/data';
+import type { Envelope, EventPayloads } from '@atlas/contracts';
 import { compile, type Rule } from '@atlas/policy';
 import {
   IntegrationService,
@@ -39,7 +41,11 @@ after(() => {
 });
 
 const DOC = JSON.stringify({
-  items: [{ headline: 'A', minutes: '3' }, { headline: 'B', minutes: 'x' }, { minutes: '1' }],
+  items: [
+    { id: 'a', headline: 'A', minutes: '3' },
+    { id: 'b', headline: 'B', minutes: 'x' },
+    { id: 'c', minutes: '1' },
+  ],
 });
 
 const who = (rules: Rule[], userId = 'u', channelId = 'ch12'): ServiceCaller => ({
@@ -76,8 +82,11 @@ function harness() {
     source: { url: `http://feeds.test:${port}/feed.json` },
     mapping: {
       items: '$.items[*]',
+      key: '$.id',
       fields: [
         { source: '$.headline', target: 'title' },
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
         { source: '$.minutes', target: 'durationSec', transform: { kind: 'number' } },
       ],
     },
@@ -295,4 +304,87 @@ test('a feed disabled after its run was queued fails the run rather than fetchin
   assert.equal(await h.service.workOnce('pod-a'), 'failed');
   assert.equal(hits, before);
   assert.equal((await h.store.lastRun(feed.id))?.error, 'the feed was disabled');
+});
+
+test('a successful run announces each NEW item once: feed.item.received with a minted asset id; a rerun finds duplicates', async () => {
+  const h = harness();
+  answer = { status: 200, body: DOC };
+  await h.allow('feeds.test');
+  const feed = await h.service.createInboundFeed(admin, h.feedInput());
+  const outbox = new SqliteOutboxStore(h.store.db);
+  const announced = async () =>
+    (await outbox.listUnsent(100))
+      .map((r) => r.message.body as Envelope)
+      .filter((e) => e.type === 'feed.item.received')
+      .map((e) => e.payload as unknown as EventPayloads['feed.item.received']);
+
+  await h.service.requestRun(runner, feed.id);
+  assert.equal(await h.service.workOnce('pod-a'), 'succeeded');
+  let run = await h.store.lastRun(feed.id);
+  assert.equal(run?.itemsNew, 1, 'only A: B has a bad number, C no title');
+  assert.equal(run?.itemsDuplicate, 0);
+  const [a] = await announced();
+  assert.equal(a?.itemId, 'a');
+  assert.equal(a?.targetType, 'asset');
+  assert.equal(a?.runId, run?.id);
+  assert.deepEqual(a?.fields, {
+    title: 'A',
+    mediaType: 'document',
+    fileType: 'json',
+    durationSec: 3,
+  });
+  const recorded = await h.store.feedItem(feed.id, 'a');
+  assert.equal(recorded?.assetId, a?.mappedAssetId);
+
+  // The source fixed B: the next run announces B, and A is a duplicate.
+  answer = {
+    status: 200,
+    body: JSON.stringify({
+      items: [
+        { id: 'a', headline: 'A', minutes: '3' },
+        { id: 'b', headline: 'B', minutes: '4' },
+      ],
+    }),
+  };
+  await h.service.requestRun(runner, feed.id);
+  assert.equal(await h.service.workOnce('pod-a'), 'succeeded');
+  run = await h.store.lastRun(feed.id);
+  assert.equal(run?.itemsNew, 1);
+  assert.equal(run?.itemsDuplicate, 1);
+  assert.deepEqual(
+    (await announced()).map((p) => p.itemId),
+    ['a', 'b'],
+    'A was never announced twice',
+  );
+});
+
+test('a run whose outcome cannot be written announces nothing — the items roll back with it', async () => {
+  const h = harness();
+  answer = { status: 200, body: DOC };
+  await h.allow('feeds.test');
+  const feed = await h.service.createInboundFeed(admin, h.feedInput());
+  await h.service.requestRun(runner, feed.id);
+  // Another replica takes the run over while this one fetches: simulate by bumping the revision
+  // between claim and commit.
+  const real = h.store.transaction.bind(h.store);
+  let calls = 0;
+  h.store.transaction = (async (fn: Parameters<typeof real>[0]) => {
+    calls += 1;
+    if (calls === 2) {
+      const current = (await h.store.lastRun(feed.id))!;
+      await real((tx) =>
+        tx.putRun({ ...current, revision: current.revision + 1 }, current.revision),
+      );
+    }
+    return real(fn);
+  }) as typeof h.store.transaction;
+  assert.equal(await h.service.workOnce('pod-a'), 'lost');
+  assert.equal(await h.store.feedItem(feed.id, 'a'), undefined);
+  const outbox = new SqliteOutboxStore(h.store.db);
+  assert.equal(
+    (await outbox.listUnsent(100)).filter(
+      (r) => (r.message.body as Envelope).type === 'feed.item.received',
+    ).length,
+    0,
+  );
 });

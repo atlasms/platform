@@ -19,6 +19,7 @@ import {
   type JsonStep,
   type XmlPath,
 } from './paths.ts';
+import { createHash } from 'node:crypto';
 import { parseXml, type XmlElement } from './xml.ts';
 import type { FeedFormat } from './feed.ts';
 
@@ -49,7 +50,8 @@ export const TRANSFORM_KINDS: readonly TransformKind[] = [
 ];
 
 export interface MappingRow {
-  source: string;
+  /** A path relative to the item. Absent only with a `default`: the row is then a constant. */
+  source?: string;
   target: string;
   transform?: Transform;
 }
@@ -57,8 +59,16 @@ export interface MappingRow {
 export interface FeedMapping {
   /** Where the items are, from the document root. */
   items: string;
+  /**
+   * The item's identity in its source (EP-32.5): a path, relative to the item, to the source's own
+   * stable id — RSS `guid`, a JSON `id`. Absent, an item is identified by its mapped fields.
+   */
+  key?: string;
   fields: MappingRow[];
 }
+
+/** What MAM refuses an asset without (CreateAssetInput's required): every mapping maps them. */
+export const REQUIRED_TARGETS = ['title', 'mediaType', 'fileType'] as const;
 
 export const ROWS_MAX = 64;
 
@@ -248,6 +258,8 @@ interface CompiledRow extends MappingRow {
 
 interface CompiledMapping {
   format: FeedFormat;
+  keyJson?: JsonStep[];
+  keyXml?: XmlPath;
   itemsJson?: JsonStep[];
   itemsXml?: XmlPath;
   rows: CompiledRow[];
@@ -269,8 +281,17 @@ export function parseMapping(
   }
   const before = problems.length;
   for (const key of Object.keys(raw)) {
-    if (key !== 'items' && key !== 'fields')
+    if (key !== 'items' && key !== 'fields' && key !== 'key')
       problems.push(`${prefix}.${key}: is not a field of a mapping`);
+  }
+  const itemKey = raw['key'];
+  if (itemKey !== undefined) {
+    if (typeof itemKey !== 'string') {
+      problems.push(`${prefix}.key: must be a path to the item's own id`);
+    } else if (format !== undefined) {
+      const parsed = format === 'json' ? parseJsonPath(itemKey) : parseXmlSourcePath(itemKey);
+      if (typeof parsed === 'string') problems.push(`${prefix}.key: ${parsed}`);
+    }
   }
   const items = raw['items'];
   if (typeof items !== 'string') {
@@ -300,8 +321,16 @@ export function parseMapping(
         }
       }
       const source = row['source'];
-      if (typeof source !== 'string') {
-        problems.push(`${at}.source: is required, a path`);
+      const constant =
+        source === undefined &&
+        isObject(row['transform']) &&
+        (row['transform'] as Record<string, unknown>)['kind'] === 'default';
+      if (source === undefined && constant) {
+        // A constant: every item gets the default's value (mediaType: document for a wire, say).
+      } else if (typeof source !== 'string') {
+        problems.push(
+          `${at}.source: is required, a path — or omit it with a default, for a constant`,
+        );
       } else if (format !== undefined) {
         const parsed = format === 'json' ? parseJsonPath(source) : parseXmlSourcePath(source);
         if (typeof parsed === 'string') problems.push(`${at}.source: ${parsed}`);
@@ -340,17 +369,24 @@ export function parseMapping(
           );
         }
       }
-      if (typeof source === 'string' && typeof targetName === 'string') {
-        rows.push({ source, target: targetName, ...(transform ? { transform } : {}) });
+      if ((typeof source === 'string' || constant) && typeof targetName === 'string') {
+        rows.push({
+          ...(typeof source === 'string' ? { source } : {}),
+          target: targetName,
+          ...(transform ? { transform } : {}),
+        });
       }
     });
-    if (!seen.has('title')) {
-      problems.push(`${prefix}.fields: must map title — every item becomes something with a title`);
+    const missing = REQUIRED_TARGETS.filter((t) => !seen.has(t));
+    if (missing.length > 0) {
+      problems.push(
+        `${prefix}.fields: must map ${missing.join(', ')} — MAM creates no asset without ${missing.length > 1 ? 'them' : 'it'} (a default transform will do)`,
+      );
     }
   }
   if (format === undefined) problems.push(`${prefix}: needs the feed's format to read its paths`);
   if (problems.length > before || typeof items !== 'string') return undefined;
-  return { items, fields: rows };
+  return { items, ...(typeof itemKey === 'string' ? { key: itemKey } : {}), fields: rows };
 }
 
 function compile(mapping: FeedMapping, format: FeedFormat): CompiledMapping {
@@ -361,14 +397,27 @@ function compile(mapping: FeedMapping, format: FeedFormat): CompiledMapping {
       ...row,
       targetKind: target.kind,
       ...(target.vocabulary !== undefined ? { vocabulary: target.vocabulary } : {}),
-      ...(format === 'json'
-        ? { json: parseJsonPath(row.source) as JsonStep[] }
-        : { xml: parseXmlSourcePath(row.source) as XmlPath }),
+      ...(row.source === undefined
+        ? {}
+        : format === 'json'
+          ? { json: parseJsonPath(row.source) as JsonStep[] }
+          : { xml: parseXmlSourcePath(row.source) as XmlPath }),
     };
   });
+  const key = mapping.key;
   return format === 'json'
-    ? { format, itemsJson: parseJsonPath(mapping.items) as JsonStep[], rows }
-    : { format, itemsXml: parseXmlItemsPath(mapping.items) as XmlPath, rows };
+    ? {
+        format,
+        itemsJson: parseJsonPath(mapping.items) as JsonStep[],
+        ...(key !== undefined ? { keyJson: parseJsonPath(key) as JsonStep[] } : {}),
+        rows,
+      }
+    : {
+        format,
+        itemsXml: parseXmlItemsPath(mapping.items) as XmlPath,
+        ...(key !== undefined ? { keyXml: parseXmlSourcePath(key) as XmlPath } : {}),
+        rows,
+      };
 }
 
 // --- running it ------------------------------------------------------------------------------------
@@ -384,6 +433,11 @@ export type FieldValue = string | number | PendingLookup | (string | PendingLook
 export interface MappedItem {
   /** The item's position in the document, from 0. */
   index: number;
+  /**
+   * Its identity in the feed (EP-32.5): the source's id read by the mapping's `key`, or
+   * `sha256:<hex>` of its mapped fields. Absent only when the key path found no single value.
+   */
+  key?: string;
   fields: Record<string, FieldValue>;
   /** What is wrong with THIS item, by target — a run skips it, the preview shows it. */
   problems: string[];
@@ -437,22 +491,46 @@ export function runMapping(
 function mapItem(item: unknown, index: number, mapping: CompiledMapping): MappedItem {
   const fields: Record<string, FieldValue> = {};
   const problems: string[] = [];
+  const select = (json: JsonStep[] | undefined, xml: XmlPath | undefined): unknown[] =>
+    mapping.format === 'json'
+      ? selectJson(item, json!)
+      : item && typeof item === 'object' && 'children' in item
+        ? selectXml(item as XmlElement, xml!)
+        : [];
   for (const row of mapping.rows) {
-    const raw: unknown[] =
-      mapping.format === 'json'
-        ? selectJson(item, row.json!)
-        : item && typeof item === 'object' && 'children' in item
-          ? selectXml(item as XmlElement, row.xml!)
-          : [];
+    // A constant row reads nothing: its `default` supplies the value.
+    const raw = row.source === undefined ? [] : select(row.json, row.xml);
     const outcome = applyRow(raw, row);
     if (outcome === undefined) continue;
     if ('problem' in outcome) problems.push(`${row.target}: ${outcome.problem}`);
     else fields[row.target] = outcome.value;
   }
-  if (fields['title'] === undefined && !problems.some((p) => p.startsWith('title:'))) {
-    problems.push('title: nothing was found for this item');
+  for (const target of REQUIRED_TARGETS) {
+    if (fields[target] === undefined && !problems.some((p) => p.startsWith(`${target}:`))) {
+      problems.push(`${target}: nothing was found for this item`);
+    }
   }
-  return { index, fields, problems };
+  let key: string | undefined;
+  if (mapping.keyJson !== undefined || mapping.keyXml !== undefined) {
+    const found = select(mapping.keyJson, mapping.keyXml).filter(
+      (v) => typeof v === 'string' || typeof v === 'number',
+    );
+    const value = found.length === 1 ? String(found[0]).trim() : '';
+    if (value === '' || value.length > KEY_MAX) {
+      problems.push(
+        found.length > 1
+          ? `key: ${found.length} values — an item's id is one value`
+          : value.length > KEY_MAX
+            ? `key: longer than ${KEY_MAX} characters`
+            : 'key: nothing was found for this item',
+      );
+    } else {
+      key = value;
+    }
+  } else {
+    key = `sha256:${createHash('sha256').update(canonical(fields)).digest('hex')}`;
+  }
+  return { index, ...(key !== undefined ? { key } : {}), fields, problems };
 }
 
 /** What one row made of one item: its value, or why not. `undefined` is "nothing there". */
@@ -576,6 +654,21 @@ function transform(values: unknown[], t: Transform, row: CompiledRow): unknown[]
         .filter((s) => s !== '')
         .map((label): PendingLookup => ({ lookup: row.vocabulary!, label }));
   }
+}
+
+/** An item key's longest form — `feed.item.received`'s `itemId` bound. */
+export const KEY_MAX = 512;
+
+/** JSON with keys sorted at every level: the same fields always hash the same. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
 }
 
 // --- dates, with a STATED format ---------------------------------------------------------------

@@ -128,7 +128,8 @@ built, the expiry half (EP-24.5, §13z); the purge half is EP-24.6, owed by peop
   `expiresAt`), `asset.rejected` (with optional `retainUntil`), `asset.expired` (approval lapsed →
   re-review required), `asset.replaced`, `asset.deleted` (purge after rejected-retention),
   `person.created`, `person.linked`, `taxonomy.updated`.
-- **Consumes:** `ingest.accepted` (create asset), `transcode.completed` (attach renditions →
+- **Consumes:** `ingest.accepted` (create asset), `feed.item.received` (create asset from an inbound
+  feed's item, or answer `feed.item.rejected` — EP-32.5, §13ae), `transcode.completed` (attach renditions →
   `asset.ready` when complete), `ai.enrichment.completed` + `ai.suggestion.raised` (record as
   *suggestions/derived*), `file.moved` (mirror location/status). The **internal scheduler**
   (not a broker consumer) fires expiry/purge from stored `expiresAt`/`retainUntil`.
@@ -745,6 +746,29 @@ upgrade makes nothing purge-eligible, and a channel opts in by setting it. The p
 EP-24.6. The setting is read from the settings cache, never per request, and the cache is cleared
 by MAM's own writes and by every `config.changed` for area `mam` from any replica
 (`startSettingsInvalidation`, broadcast).
+
+## 13ae. As built — EP-32.5, an inbound feed's item becomes an asset
+
+`createFromFeed` (`feed-consumer.ts`, `feed-items.ts`) consumes `atlas.*.feed.item.received`
+(integration-feeds.md §13.4) for `targetType: asset` — any other target is not MAM's and is skipped:
+
+- **Under the id Integration minted** (`mappedAssetId`): a redelivery or an asset already there in
+  the same channel is a duplicate; one in another channel is thrown, never overwritten —
+  `createFromIngest`'s rules.
+- **Through `POST /assets`'s checks**: title, media type and file type; a live, addable category of
+  the channel (`requireCategory`); the media defaults (`defaultsProblems`); term ids of the right
+  vocabulary (`requireTerms`); tags (`parseTagLabels`); the extended fields against the schema the
+  asset would have (`validateExtended` over `fieldsFor`). A value of the wrong kind is a problem,
+  never coerced; a target MAM does not know is a problem, never ignored.
+- **A `lookup`** (`{ lookup, label }`) is resolved in the channel's vocabulary by `termForLabel`: a
+  live term whose key, any label or an `external` code equals the label, case and surrounding space
+  ignored; a merged term is followed to its survivor; none, or two, is a problem.
+- **One transaction**: the asset, its seen-mark, its tags (new ones each `taxonomy.updated`), its
+  extended document, `asset.created` and one `audit.recorded` (the tags and the document in its
+  delta). `createdBy: integration`; every mapped field's provenance `technical`, `by: integration`,
+  `jobId` the run — so an editor's later word on any of it wins (EP-27.5).
+- **A rejection is acknowledged**: an item that fails a check would never pass, so MAM commits its
+  seen-mark with `feed.item.rejected` (every problem) and creates nothing — it is not retried.
 
 ## 14. Open questions / future
 

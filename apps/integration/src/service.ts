@@ -27,7 +27,7 @@ import {
   type EgressOptions,
   type Fetched,
 } from './egress.ts';
-import { LEASE_MS, MAX_ATTEMPTS, RETRY_DELAYS_MS, type FeedRun } from './run.ts';
+import { LEASE_MS, MAX_ATTEMPTS, NEW_ITEMS_PER_RUN, RETRY_DELAYS_MS, type FeedRun } from './run.ts';
 import { integrationSettingsAdmin } from './settings.ts';
 import type { FeedFormat, InboundFeed, InboundFeedInput } from './feed.ts';
 import {
@@ -35,9 +35,10 @@ import {
   parseDocument,
   runMapping,
   type FeedMapping,
+  type MappedItem,
   type MappingRun,
 } from './mapping.ts';
-import type { IntegrationStore } from './store.ts';
+import type { IntegrationStore, IntegrationTx } from './store.ts';
 
 export interface ServiceCaller {
   userId: string;
@@ -272,6 +273,7 @@ export class IntegrationService {
 
     const feed = await this.store.inboundFeed(claimed.feedId);
     let outcome: FeedRun;
+    let items: MappedItem[] = [];
     if (!feed || !feed.enabled || !feed.mapping) {
       outcome = this.ended(claimed, 'failed', {
         error: !feed
@@ -281,16 +283,82 @@ export class IntegrationService {
             : 'the feed has no mapping',
       });
     } else {
-      outcome = await this.execute({ ...claimed, feedVersion: feed.version }, feed);
+      ({ run: outcome, items } = await this.execute(
+        { ...claimed, feedVersion: feed.version },
+        feed,
+      ));
     }
-    const written = await this.store.transaction((tx) => tx.putRun(outcome, claimed.revision));
-    if (!written) return 'lost';
+    const lost = new Error('lost');
+    try {
+      await this.store.transaction(async (tx) => {
+        // EP-32.5 (§13.4): a run that succeeded announces its NEW items — recorded by key, so each
+        // is announced once per feed — in the same transaction as its outcome. If the outcome
+        // cannot be written (another replica holds the run now), the throw rolls the items back.
+        if (outcome.state === 'succeeded' && feed) {
+          const counts = await this.announceItems(tx, outcome, feed, items);
+          outcome = { ...outcome, ...counts };
+        }
+        if (!(await tx.putRun(outcome, claimed.revision))) throw lost;
+      });
+    } catch (err) {
+      if (err === lost) return 'lost';
+      throw err;
+    }
     if (outcome.state !== 'queued') this.onRunFinished(outcome);
     return outcome.state;
   }
 
+  /**
+   * Record and announce a successful run's items: each item without problems whose key its feed has
+   * not seen gets an asset id and a `feed.item.received`; a key already recorded is a duplicate. At
+   * most NEW_ITEMS_PER_RUN are announced — the rest stay unrecorded for the next run.
+   */
+  private async announceItems(
+    tx: IntegrationTx,
+    run: FeedRun,
+    feed: InboundFeed,
+    items: readonly MappedItem[],
+  ): Promise<{ itemsNew: number; itemsDuplicate: number }> {
+    let itemsNew = 0;
+    let itemsDuplicate = 0;
+    const at = this.now().toISOString();
+    for (const item of items) {
+      if (item.problems.length > 0 || item.key === undefined) continue;
+      if (itemsNew >= NEW_ITEMS_PER_RUN) break;
+      const assetId = ulid();
+      const recorded = await tx.recordItem({
+        feedId: feed.id,
+        itemKey: item.key,
+        channelId: feed.channelId,
+        assetId,
+        runId: run.id,
+        firstSeenAt: at,
+      });
+      if (!recorded) {
+        itemsDuplicate += 1;
+        continue;
+      }
+      itemsNew += 1;
+      await tx.enqueue(
+        this.serviceEvent(feed.channelId, run.id, 'feed.item.received', {
+          feedId: feed.id,
+          runId: run.id,
+          itemId: item.key,
+          targetType: 'asset',
+          mappedAssetId: assetId,
+          fields: item.fields,
+          receivedAt: at,
+        } satisfies EventPayloads['feed.item.received']),
+      );
+    }
+    return { itemsNew, itemsDuplicate };
+  }
+
   /** Fetch, parse and map: the run as it ends — or as it is queued again for a retry. */
-  private async execute(run: FeedRun, feed: InboundFeed): Promise<FeedRun> {
+  private async execute(
+    run: FeedRun,
+    feed: InboundFeed,
+  ): Promise<{ run: FeedRun; items: MappedItem[] }> {
     const allowlist = await this.allowlist();
     let fetched: Fetched;
     try {
@@ -301,17 +369,23 @@ export class IntegrationService {
         const delay = RETRY_DELAYS_MS[run.attempt - 1]!;
         const { leaseHolder: _h, leaseUntil: _u, startedAt: _s, ...rest } = run;
         return {
-          ...rest,
-          state: 'queued',
-          attempt: run.attempt + 1,
-          notBefore: new Date(this.now().getTime() + delay).toISOString(),
-          error: err.message,
-          revision: run.revision + 1,
+          items: [],
+          run: {
+            ...rest,
+            state: 'queued',
+            attempt: run.attempt + 1,
+            notBefore: new Date(this.now().getTime() + delay).toISOString(),
+            error: err.message,
+            revision: run.revision + 1,
+          },
         };
       }
-      return this.ended(run, 'failed', {
-        error: err.transient ? `${err.message} (after ${run.attempt} attempts)` : err.message,
-      });
+      return {
+        items: [],
+        run: this.ended(run, 'failed', {
+          error: err.transient ? `${err.message} (after ${run.attempt} attempts)` : err.message,
+        }),
+      };
     }
     const summary = { url: fetched.url, status: fetched.status, bytes: fetched.bytes };
     let mapped: MappingRun;
@@ -319,13 +393,19 @@ export class IntegrationService {
       mapped = runMapping(parseDocument(fetched.body, feed.format), feed.format, feed.mapping!);
     } catch (err) {
       if (!(err instanceof DocumentError)) throw err;
-      return this.ended(run, 'failed', { fetched: summary, error: err.message });
+      return {
+        items: [],
+        run: this.ended(run, 'failed', { fetched: summary, error: err.message }),
+      };
     }
-    return this.ended(run, 'succeeded', {
-      fetched: summary,
-      itemCount: mapped.itemCount,
-      itemsWithProblems: mapped.items.filter((i) => i.problems.length > 0).length,
-    });
+    return {
+      items: mapped.items,
+      run: this.ended(run, 'succeeded', {
+        fetched: summary,
+        itemCount: mapped.itemCount,
+        itemsWithProblems: mapped.items.filter((i) => i.problems.length > 0).length,
+      }),
+    };
   }
 
   private ended(run: FeedRun, state: 'succeeded' | 'failed', what: Partial<FeedRun>): FeedRun {
@@ -489,11 +569,28 @@ export class IntegrationService {
     } satisfies EventPayloads['audit.recorded']);
   }
 
+  /** An event Integration emits as itself (a run's), continuing the run's correlation. */
+  private serviceEvent(
+    channelId: string,
+    correlationId: string,
+    type: string,
+    payload: object,
+  ): OutboxRecord {
+    return this.event(
+      { userId: 'integration', correlationId },
+      channelId,
+      type,
+      payload,
+      'service',
+    );
+  }
+
   private event(
-    caller: ServiceCaller,
+    caller: Pick<ServiceCaller, 'userId' | 'correlationId'>,
     channelId: string,
     type: string,
     payload: object,
+    actorKind: 'user' | 'service' = 'user',
   ): OutboxRecord {
     const check = validatePayload(type, payload);
     if (!check.valid) {
@@ -505,7 +602,7 @@ export class IntegrationService {
       type,
       channelId,
       payload: payload as Record<string, unknown>,
-      actor: { kind: 'user', id: caller.userId },
+      actor: { kind: actorKind, id: caller.userId },
       ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
     });
     const headers = this.traceHeaders();
@@ -525,8 +622,9 @@ export class IntegrationService {
 function cloneMapping(mapping: FeedMapping): FeedMapping {
   return {
     items: mapping.items,
+    ...(mapping.key !== undefined ? { key: mapping.key } : {}),
     fields: mapping.fields.map((row) => ({
-      source: row.source,
+      ...(row.source !== undefined ? { source: row.source } : {}),
       target: row.target,
       ...(row.transform !== undefined ? { transform: { ...row.transform } } : {}),
     })),

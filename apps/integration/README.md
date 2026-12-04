@@ -49,7 +49,16 @@ re-checked ([§10](../../docs/architecture/services/integration-feeds.md#10-secu
 [§13.3](../../docs/architecture/services/integration-feeds.md#133-as-built--ep-324-runs-the-schedule-the-worker-retries-and-the-egress-guard)).
 `atlas_integration_feed_runs_total{trigger,outcome}` counts how runs end.
 
-**Not yet:** items into MAM (32.5), the delivery log (32.6), Studio's authoring (32.7). The contract's
+**Built (EP-32.5): items into MAM** — the mapping's optional `key` (the source's own id; without
+one, the SHA-256 of the mapped fields) and `feed_items`, so each item is announced once per feed:
+a successful run records and announces its NEW problem-free items as `feed.item.received` (at most
+500 a run) with an asset id it mints, in the transaction of the run's outcome. MAM creates the asset
+under that id through `POST /assets`'s checks, resolving lookups, or answers `feed.item.rejected`
+([§13.4](../../docs/architecture/services/integration-feeds.md#134-as-built--ep-325-items-into-mam-dedupe-feeditemreceived-the-asset),
+[mam.md §13ae](../../docs/architecture/services/mam.md)). Every mapping maps `title`, `mediaType` and
+`fileType`; a row with no `source` and a `default` is a constant.
+
+**Not yet:** the delivery log (32.6), Studio's authoring (32.7). The contract's
 other paths (`/feeds/out`, `/connectors`, `/feeds/{id}/run`, `/feeds/{id}/deliveries`) are routed by
 the gateway and answered 404 here until they are built.
 

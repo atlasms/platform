@@ -50,6 +50,20 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_runs_due_idx ON feed_runs (state, not_before);
          CREATE INDEX IF NOT EXISTS feed_runs_feed_idx ON feed_runs (feed_id, created_at, id);`,
   },
+  {
+    // EP-32.5: the items a feed has seen, by the source's key — dedupe, and the asset id each was
+    // announced with.
+    id: 'integration_feed_items',
+    up: `CREATE TABLE IF NOT EXISTS feed_items (
+           feed_id       text NOT NULL,
+           item_key      text NOT NULL,
+           channel_id    text NOT NULL,
+           asset_id      text NOT NULL,
+           run_id        text NOT NULL,
+           first_seen_at text NOT NULL,
+           PRIMARY KEY (feed_id, item_key)
+         )`,
+  },
 ];
 
 const AREA = 'integration';
@@ -109,6 +123,21 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
                  lease_until = $5, created_at = $6, revision = $7, data = $8
                WHERE id = $9 AND revision = $10`,
               [...runParams(run), ifRevision],
+            );
+            return result.rowCount === 1;
+          },
+          async recordItem(item) {
+            const result = await client.query(
+              `INSERT INTO feed_items (feed_id, item_key, channel_id, asset_id, run_id, first_seen_at)
+               VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+              [
+                item.feedId,
+                item.itemKey,
+                item.channelId,
+                item.assetId,
+                item.runId,
+                item.firstSeenAt,
+              ],
             );
             return result.rowCount === 1;
           },
@@ -181,6 +210,23 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         [now, limit],
       );
       return rows.map((r) => r.data);
+    },
+    async feedItem(feedId, itemKey) {
+      const { rows } = await pool.query<Record<string, string>>(
+        'SELECT * FROM feed_items WHERE feed_id = $1 AND item_key = $2',
+        [feedId, itemKey],
+      );
+      const r = rows[0];
+      return r
+        ? {
+            feedId: r['feed_id']!,
+            itemKey: r['item_key']!,
+            channelId: r['channel_id']!,
+            assetId: r['asset_id']!,
+            runId: r['run_id']!,
+            firstSeenAt: r['first_seen_at']!,
+          }
+        : undefined;
     },
     async settings(filter) {
       return settings.list(pool, { area: AREA, ...filter });

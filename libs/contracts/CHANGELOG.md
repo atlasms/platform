@@ -30,6 +30,13 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`feed.item.received` carries the item** (EP-32.5; integration-feeds.md §13.4): `runId`, and
+  `fields` — the mapped values by target, lookups as `{ lookup, label }` for MAM to resolve. Additive:
+  the stub had no producer or consumer. `itemId` is now bounded (512) and documented as the item's
+  identity in its feed; `mappedAssetId` is the id MAM creates the asset under.
+- **`feed.item.rejected`** (EP-32.5): MAM could not create the asset a `feed.item.received`
+  described — every problem, with the feed, run, item and the asset id it would have had. Committed
+  with MAM's seen-mark; consumed by the delivery log (EP-32.6).
 - **`Rendition.frameRate`** in `common.schema.json` (EP-26.4): the frames per second MTS measured on
   a video rendition, unrounded. It is the editing proxy's edit grid, which ADR-0011 says is recorded
   with the proxy; the Studio player maps a frame as `floor(mediaTime·fps)` from it. Optional, absent

@@ -7,7 +7,7 @@
 import type { OutboxRecord } from '@atlas/messaging';
 import type { StoredSetting } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
-import type { FeedRun } from './run.ts';
+import type { FeedItem, FeedRun } from './run.ts';
 
 export interface IntegrationStore {
   transaction<T>(fn: (tx: IntegrationTx) => Promise<T>): Promise<T>;
@@ -31,6 +31,8 @@ export interface IntegrationStore {
    * lease (a replica died mid-fetch). Oldest `notBefore` first.
    */
   dueRuns(now: string, limit: number): Promise<FeedRun[]>;
+  /** An item a feed has seen, by its key (EP-32.5). */
+  feedItem(feedId: string, itemKey: string): Promise<FeedItem | undefined>;
 
   // --- settings (EP-33.2): Integration's area ---
   settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
@@ -55,6 +57,8 @@ export interface IntegrationTx {
   insertRun(run: FeedRun): Promise<boolean>;
   /** Write a run over the revision it was read at; `false`: it moved, nothing was written. */
   putRun(run: FeedRun, ifRevision: number): Promise<boolean>;
+  /** Record an item the feed has seen; `false` when its key was already recorded — a duplicate. */
+  recordItem(item: FeedItem): Promise<boolean>;
   /** Write a setting row (compare-and-set as @atlas/data's table does) and return the area's new version. */
   putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

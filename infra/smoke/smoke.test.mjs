@@ -1467,6 +1467,9 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
         items: '/rss/channel/item',
         fields: [
           { source: 'title', target: 'title', transform: { kind: 'trim' } },
+          // Constants (EP-32.5): every item of this feed is a video.
+          { target: 'mediaType', transform: { kind: 'default', value: 'video' } },
+          { target: 'fileType', transform: { kind: 'default', value: 'mp4' } },
           {
             source: 'pubDate',
             target: 'expiresAt',
@@ -1485,6 +1488,8 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
   assert.equal(run.itemCount, 2);
   assert.deepEqual(run.items[0].fields, {
     title: 'Smoke',
+    mediaType: 'video',
+    fileType: 'mp4',
     expiresAt: '2026-12-03T08:30:00.000Z',
     'extended.mediaUrl': 'https://cdn.example/s.mp4',
   });
@@ -1534,7 +1539,15 @@ test('smoke: EP-32.4 — a run is worked on the cluster, and the egress guard re
     name: 'smoke internal feed',
     format: 'json',
     source: { url: 'http://mam:3000/api/v1/assets' },
-    mapping: { items: '$.items[*]', fields: [{ source: '$.title', target: 'title' }] },
+    mapping: {
+      items: '$.items[*]',
+      key: '$.id',
+      fields: [
+        { source: '$.title', target: 'title' },
+        { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+        { target: 'fileType', transform: { kind: 'default', value: 'json' } },
+      ],
+    },
     enabled: true,
   };
   const created = await get('/api/v1/feeds/in', {

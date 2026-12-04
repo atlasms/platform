@@ -221,6 +221,8 @@ const mapping = {
   items: '$.items[*]',
   fields: [
     { source: '$.headline', target: 'title', transform: { kind: 'trim' } },
+    { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+    { target: 'fileType', transform: { kind: 'default', value: 'json' } },
     { source: '$.minutes', target: 'durationSec', transform: { kind: 'number' } },
   ],
 };
@@ -251,6 +253,7 @@ test('a feed is saved with its mapping, and a mapping with a problem is refused 
   assert.deepEqual(refused.json<{ details: { problems: string[] } }>().details.problems, [
     'mapping.items: must start with $',
     'mapping.fields[0].source: must start with $',
+    'mapping.fields: must map mediaType, fileType — MAM creates no asset without them (a default transform will do)',
   ]);
   await app.close();
 });
@@ -275,11 +278,13 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
   }>();
   assert.equal(run.itemCount, 25);
   assert.equal(run.shown, 20);
-  assert.deepEqual(run.items[0], {
-    index: 0,
-    fields: { title: 'story 0', durationSec: 0 },
-    problems: [],
+  assert.deepEqual(run.items[0]?.fields, {
+    title: 'story 0',
+    mediaType: 'document',
+    fileType: 'json',
+    durationSec: 0,
   });
+  assert.deepEqual(run.items[0]?.problems, []);
   assert.deepEqual(run.items[1]?.problems, ['durationSec: "n/a" is not a number']);
   assert.equal((await outbox.listUnsent(10)).length, 0, 'a preview commits nothing');
 
@@ -289,7 +294,14 @@ test('the preview runs a mapping over a pasted sample: the first items, each wit
     headers: as('admin'),
     payload: {
       format: 'xml',
-      mapping: { items: '/r/i', fields: [{ source: 't', target: 'title' }] },
+      mapping: {
+        items: '/r/i',
+        fields: [
+          { source: 't', target: 'title' },
+          { target: 'mediaType', transform: { kind: 'default', value: 'document' } },
+          { target: 'fileType', transform: { kind: 'default', value: 'xml' } },
+        ],
+      },
       sample: '<r><i>',
     },
   });
