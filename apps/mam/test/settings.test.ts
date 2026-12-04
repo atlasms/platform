@@ -431,3 +431,32 @@ test('HTTP: GET, PUT with ?version=, DELETE ?level= — and the problems a clien
     await app.close();
   }
 });
+
+test('HTTP: ?version= takes every positive integer — 10 and past, not only 1 to 9', async () => {
+  // The route's check was /^[1-9]d*$/ — a `d`, not `\d` — so ?version=10 was refused as "not a
+  // positive integer", and a setting written ten times could never be written again by version.
+  const h = harness();
+  const app = await buildMamApp({ service: h.service, policyFor: () => h.channelAdmin.policy });
+  const headers = { 'x-atlas-user': ADMIN, 'x-atlas-channel': 'ch12' };
+  try {
+    for (let version = 0; version < 10; version++) {
+      const res = await app.inject({
+        headers,
+        method: 'PUT',
+        url: `/api/v1/settings/mam/${RETENTION}${version === 0 ? '' : `?version=${version}`}`,
+        payload: { level: 'channel', value: `P${version + 1}D` },
+      });
+      assert.equal(res.statusCode, 200, `write ${version + 1}: ${res.body}`);
+    }
+    const tenth = await app.inject({
+      headers,
+      method: 'PUT',
+      url: `/api/v1/settings/mam/${RETENTION}?version=10`,
+      payload: { level: 'channel', value: 'P30D' },
+    });
+    assert.equal(tenth.statusCode, 200, tenth.body);
+    assert.equal(tenth.json().levels.channel.version, 11);
+  } finally {
+    await app.close();
+  }
+});
