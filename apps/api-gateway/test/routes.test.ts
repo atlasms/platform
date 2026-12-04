@@ -26,6 +26,7 @@ const DEPLOYED: Readonly<Record<string, string>> = {
   'hsm.yaml': 'hsm',
   'bms.yaml': 'bms',
   'notifications.yaml': 'notifications',
+  'integration-feeds.yaml': 'integration',
 };
 
 /** Paths a contract declares that are deliberately NOT routed, each with its reason. */
@@ -46,6 +47,7 @@ const table = productionRoutes({
   hsm: 'http://hsm:3000',
   bms: 'http://bms:3000',
   notifications: 'http://notifications:3000',
+  integration: 'http://integration:3000',
   uploadBodyLimit: 8 * 1024 * 1024,
 });
 

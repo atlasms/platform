@@ -34,6 +34,11 @@ const config = loadConfig({
     default: 'http://scheduling:3000',
   },
   bmsOrigin: { env: 'ATLAS_BMS_ORIGIN', type: 'string', default: 'http://bms:3000' },
+  integrationOrigin: {
+    env: 'ATLAS_INTEGRATION_ORIGIN',
+    type: 'string',
+    default: 'http://integration:3000',
+  },
   notificationsOrigin: {
     env: 'ATLAS_NOTIFICATIONS_ORIGIN',
     type: 'string',
@@ -81,6 +86,7 @@ const routes = productionRoutes({
   hsm: config.hsmOrigin,
   bms: config.bmsOrigin,
   notifications: config.notificationsOrigin,
+  integration: config.integrationOrigin,
   uploadBodyLimit: config.uploadBodyLimit,
 });
 

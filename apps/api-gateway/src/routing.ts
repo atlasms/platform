@@ -85,6 +85,7 @@ export interface ProductionOrigins {
   hsm: string;
   bms: string;
   notifications: string;
+  integration: string;
   /** The upload prefix's body cap (a chunked upload's part; EP-15.1). */
   uploadBodyLimit: number;
 }
@@ -185,6 +186,9 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/notification-types',
       '/api/v1/preferences',
     ]),
+    // Integration (EP-32): inbound feeds (`/feeds/in`, EP-32.1), their runs and delivery logs, the
+    // outbound feeds and connectors (EP-37) — one prefix, the service answers what it has built.
+    ...to('integration', ['/api/v1/feeds', '/api/v1/connectors']),
   ];
 }
 

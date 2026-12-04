@@ -593,7 +593,7 @@ Source: [integration-feeds-plan](services/integration-feeds-plan.md) §2.
 
 | ID | Story | Est |
 |----|-------|:---:|
-| 32.1 | Scaffold `integration` + the feed-definition registry | 3 |
+| 32.1 | ✅ Scaffold `integration` + the feed-definition registry — `/feeds/in`, CAS on `version`, audited, `feed:read`/`feed:admin` ([integration-feeds §13.1](../architecture/services/integration-feeds.md#131-as-built--ep-321-the-inbound-feed-registry)) | 3 |
 | 32.2 | ✅ Decision: a **field-mapping table** — source path → target field + one allowlisted transform; no expressions, no code; JSONata not adopted (decided 2026-10-12, [integration-feeds §6.2](../architecture/services/integration-feeds.md#62-inbound-feed-import)) | 2 |
 | 32.3 | JSON/XML mapping tables — JSONPath/XPath sources, the transform allowlist, validation against the target's field schema, preview on a sample | 5 |
 | 32.4 | Per-feed scheduling + retries (a leased worker, like recorders) | 5 |

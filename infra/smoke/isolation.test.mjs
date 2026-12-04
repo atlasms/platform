@@ -817,6 +817,38 @@ test('isolation: Notifications — another channel’s task is not found or driv
   assert.ok(done.status < 300, done.text);
 });
 
+// --- Integration -----------------------------------------------------------------------------------
+
+test('isolation: Integration — another channel’s inbound feed is not found, not listed, and cannot be replaced', async (t) => {
+  if (!present(t)) return;
+  const definition = {
+    name: 'isolation feed',
+    format: 'json',
+    source: { url: 'https://feeds.example/isolation.json' },
+    // Disabled: a feed cannot be deleted, and this one must never be fetched once feeds run.
+    enabled: false,
+  };
+  const created = await owner.post('/api/v1/feeds/in', definition);
+  assert.equal(created.status, 201, created.text);
+  const feed = created.body;
+  made.entityIds.add(feed.id);
+  assert.equal((await owner.get(`/api/v1/feeds/in/${feed.id}`)).status, 200, 'control');
+
+  hidden(await rival.get(`/api/v1/feeds/in/${feed.id}`), 'an inbound feed');
+  hidden(
+    await rival.put(`/api/v1/feeds/in/${feed.id}`, { ...definition, enabled: true, version: 1 }),
+    'an inbound feed, replaced (and switched on)',
+  );
+  const listed = await rival.get('/api/v1/feeds/in');
+  assert.equal(listed.status, 200, listed.text);
+  assert.ok(!idsOf(listed.body).has(feed.id), 'the feed list carries another channel’s');
+
+  // The owner's feed is as the owner left it: the rival's write reached nothing.
+  const after = await owner.get(`/api/v1/feeds/in/${feed.id}`);
+  assert.equal(after.body.version, 1);
+  assert.equal(after.body.enabled, false);
+});
+
 // --- logging, and the final sweep ------------------------------------------------------------------
 
 test('isolation: logging — another channel’s history is empty, its log is not browsed, its retention is not written', async (t) => {

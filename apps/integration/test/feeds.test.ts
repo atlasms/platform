@@ -1,0 +1,218 @@
+// The inbound feed registry over HTTP (EP-32.1): the contract's routes, the gateway's headers, the
+// caller's policy — and the answers a client sees: 201/200, 409 on a stale version, 422 by path,
+// 404 for another channel's feed, 403 without the grant, 401 when no policy can be resolved.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SqliteOutboxStore } from '@atlas/data';
+import type { Envelope } from '@atlas/contracts';
+import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
+import {
+  buildIntegrationApp,
+  IntegrationService,
+  INTERNAL_HEADERS,
+  sqliteIntegrationStore,
+  type InboundFeed,
+} from '../src/index.ts';
+
+const ADMIN: Rule[] = [{ id: 'a', permissions: ['feed:admin'], scope: { channelIds: ['ch12'] } }];
+const READER: Rule[] = [{ id: 'r', permissions: ['feed:read'], scope: { channelIds: ['ch12'] } }];
+const RIVAL: Rule[] = [{ id: 'x', permissions: ['feed:admin'], scope: { channelIds: ['ch99'] } }];
+
+async function harness() {
+  const store = sqliteIntegrationStore();
+  const policies: Record<string, EffectivePolicy> = {
+    admin: compile({ subjectId: 'admin', permVersion: 1, rules: ADMIN }),
+    reader: compile({ subjectId: 'reader', permVersion: 1, rules: READER }),
+    rival: compile({ subjectId: 'rival', permVersion: 1, rules: RIVAL }),
+    nobody: compile({ subjectId: 'nobody', permVersion: 1, rules: [] }),
+  };
+  const errors: unknown[] = [];
+  const app = await buildIntegrationApp({
+    service: new IntegrationService({ store }),
+    policyFor: (userId) => policies[userId],
+    onError: (err) => errors.push(err),
+  });
+  const as = (userId: string, channelId = userId === 'rival' ? 'ch99' : 'ch12') => ({
+    [INTERNAL_HEADERS.user]: userId,
+    [INTERNAL_HEADERS.channel]: channelId,
+  });
+  const outbox = new SqliteOutboxStore(store.db);
+  return { app, as, outbox, errors };
+}
+
+const body = {
+  name: 'Wire',
+  format: 'xml',
+  source: { url: 'https://feeds.example/wire.xml' },
+  enabled: true,
+};
+
+test('define, list, read and replace a feed through the routes the contract declares', async () => {
+  const { app, as, outbox, errors } = await harness();
+
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in',
+    headers: as('admin'),
+    payload: body,
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const feed = created.json<InboundFeed>();
+  assert.equal(feed.version, 1);
+  assert.equal(feed.channelId, 'ch12');
+
+  const listed = await app.inject({
+    method: 'GET',
+    url: '/api/v1/feeds/in',
+    headers: as('reader'),
+  });
+  assert.equal(listed.statusCode, 200);
+  assert.deepEqual(
+    listed.json<InboundFeed[]>().map((f) => f.id),
+    [feed.id],
+  );
+
+  const one = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('reader'),
+  });
+  assert.deepEqual(one.json(), feed);
+
+  const replaced = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('admin'),
+    payload: { ...body, enabled: false, version: 1 },
+  });
+  assert.equal(replaced.statusCode, 200, replaced.body);
+  assert.equal(replaced.json<InboundFeed>().version, 2);
+  assert.equal(replaced.json<InboundFeed>().enabled, false);
+
+  // The audit records went out through the outbox, as the user who made them, in channel ch12.
+  const sent = (await outbox.listUnsent(10)).map((r) => ({
+    subject: r.message.subject,
+    actor: (r.message.body as Envelope).actor,
+  }));
+  assert.deepEqual(sent, [
+    { subject: 'atlas.ch12.audit.recorded', actor: { kind: 'user', id: 'admin' } },
+    { subject: 'atlas.ch12.audit.recorded', actor: { kind: 'user', id: 'admin' } },
+  ]);
+  assert.deepEqual(errors, []);
+  await app.close();
+});
+
+test('a stale version is a 409; a bad body a 422 naming every field; neither writes', async () => {
+  const { app, as, outbox } = await harness();
+  const feed = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/feeds/in',
+      headers: as('admin'),
+      payload: body,
+    })
+  ).json<InboundFeed>();
+  await app.inject({
+    method: 'PUT',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('admin'),
+    payload: { ...body, name: 'first', version: 1 },
+  });
+
+  const stale = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('admin'),
+    payload: { ...body, name: 'second', version: 1 },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json<{ code: string }>().code, 'CONFLICT');
+
+  const bad = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in',
+    headers: as('admin'),
+    payload: {
+      name: '',
+      format: 'csv',
+      source: { url: 'https://u:p@feeds.example/' },
+      enabled: true,
+    },
+  });
+  assert.equal(bad.statusCode, 422);
+  assert.deepEqual(bad.json<{ details: { problems: string[] } }>().details.problems, [
+    'name: must not be blank',
+    'format: must be one of json, xml',
+    'source.url: must not carry credentials — a secret does not belong in a definition every reader sees',
+  ]);
+  assert.equal((await outbox.listUnsent(10)).length, 2, 'the create and the one good replace only');
+  await app.close();
+});
+
+test('another channel’s feed is a 404, never a 403 — and it cannot be written either', async () => {
+  const { app, as } = await harness();
+  const feed = (
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/feeds/in',
+      headers: as('admin'),
+      payload: body,
+    })
+  ).json<InboundFeed>();
+
+  const read = await app.inject({
+    method: 'GET',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('rival'),
+  });
+  assert.equal(read.statusCode, 404);
+  const write = await app.inject({
+    method: 'PUT',
+    url: `/api/v1/feeds/in/${feed.id}`,
+    headers: as('rival'),
+    payload: { ...body, version: 1 },
+  });
+  assert.equal(write.statusCode, 404);
+  const list = await app.inject({ method: 'GET', url: '/api/v1/feeds/in', headers: as('rival') });
+  assert.deepEqual(list.json(), []);
+
+  // A ch12 grant does not reach a request made in ch99: the channel is the token's, not a parameter.
+  const elsewhere = await app.inject({
+    method: 'GET',
+    url: '/api/v1/feeds/in',
+    headers: as('admin', 'ch99'),
+  });
+  assert.equal(elsewhere.statusCode, 403);
+  await app.close();
+});
+
+test('feed:read reads but cannot write; no grant is a 403; no resolvable policy is a 401', async () => {
+  const { app, as } = await harness();
+  const write = await app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in',
+    headers: as('reader'),
+    payload: body,
+  });
+  assert.equal(write.statusCode, 403);
+  assert.match(write.json<{ message: string }>().message, /feed:admin required/);
+
+  const nothing = await app.inject({
+    method: 'GET',
+    url: '/api/v1/feeds/in',
+    headers: as('nobody'),
+  });
+  assert.equal(nothing.statusCode, 403);
+
+  const unknown = await app.inject({
+    method: 'GET',
+    url: '/api/v1/feeds/in',
+    headers: as('ghost'),
+  });
+  assert.equal(unknown.statusCode, 401, 'fails closed: no policy is never an empty one');
+
+  const noCaller = await app.inject({ method: 'GET', url: '/api/v1/feeds/in' });
+  assert.equal(noCaller.statusCode, 401);
+  await app.close();
+});
