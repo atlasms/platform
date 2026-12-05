@@ -71,6 +71,22 @@ export function iamStoreConformance(name: string, harness: IamStoreHarness): voi
     });
   });
 
+  test(`[${name}] a refresh token keeps the session's channel — one written before it reads as none`, async () => {
+    // EP-30.4: the channel a session is in travels on its refresh token (a nullable column, so a
+    // token issued before it reads as absent — the user's home, as every token then was).
+    await withService(async (service, store) => {
+      await service.createUser({ username: 'jo', password: PASSWORD, channelId: 'ch12' });
+      const pair = await service.login('jo', PASSWORD);
+      const stored = await store.refreshTokenByHash(hashRefreshToken(pair.refreshToken));
+      assert.equal(stored?.channelId, 'ch12');
+      const bare = { ...stored!, id: 'legacy', tokenHash: 'legacy-hash' };
+      delete bare.channelId;
+      await store.transaction((tx) => tx.putRefreshToken(bare));
+      const legacy = await store.refreshTokenByHash('legacy-hash');
+      assert.equal(legacy !== undefined && 'channelId' in legacy, false, 'absent, never null');
+    });
+  });
+
   test(`[${name}] a refresh token rotates once: the second holder is a REUSE and the family dies`, async () => {
     await withService(async (service, store) => {
       const jo = await service.createUser({ username: 'jo', password: PASSWORD });

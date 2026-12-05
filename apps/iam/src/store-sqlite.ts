@@ -105,6 +105,12 @@ export const sqliteMigrations: Migration[] = [
     id: 'iam_assignments_by_role',
     up: `CREATE INDEX IF NOT EXISTS assignments_role_idx ON assignments (role_id);`,
   },
+  {
+    // EP-30.4: the session's current channel, on the refresh token it travels with. Nullable: a
+    // token issued before it reads as the user's home channel, as every token then was.
+    id: 'iam_refresh_token_channel',
+    up: `ALTER TABLE refresh_tokens ADD COLUMN channel_id TEXT;`,
+  },
 ];
 
 // `version: 1` under the document: a record written before EP-10.4 (part 2) added the field reads
@@ -149,8 +155,8 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     },
     async putRefreshToken(r) {
       db.prepare(
-        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at, revoked_at, rotated_from)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at, revoked_at, rotated_from, channel_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         r.id,
         r.userId,
@@ -160,6 +166,7 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
         r.createdAt,
         r.revokedAt ?? null,
         r.rotatedFrom ?? null,
+        r.channelId ?? null,
       );
     },
     async revokeTokens(ids, at) {
@@ -375,6 +382,7 @@ interface TokenRow {
   created_at: string;
   revoked_at: string | null;
   rotated_from: string | null;
+  channel_id: string | null;
 }
 
 const toToken = (r: TokenRow): RefreshTokenRecord => ({
@@ -386,6 +394,7 @@ const toToken = (r: TokenRow): RefreshTokenRecord => ({
   createdAt: r.created_at,
   ...(r.revoked_at !== null ? { revokedAt: r.revoked_at } : {}),
   ...(r.rotated_from !== null ? { rotatedFrom: r.rotated_from } : {}),
+  ...(r.channel_id !== null && r.channel_id !== undefined ? { channelId: r.channel_id } : {}),
 });
 
 const toMembership = (r: { user_id: string; group_id: string }): Membership => ({

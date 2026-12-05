@@ -125,6 +125,31 @@
   white-space: nowrap;
 }
 
+// The current channel (EP-30.4): a picker on the accent bar, in the bar's own colours.
+.channel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+
+  select {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-md);
+  }
+
+  option {
+    color: var(--color-fg);
+    background: var(--color-bg);
+  }
+}
+
+// Said on the accent bar, where a status colour would not read: emphasis carries it.
+.channel-error {
+  font-weight: 600;
+}
+
 .spacer {
   margin-inline-start: auto;
 }

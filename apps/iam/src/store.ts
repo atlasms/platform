@@ -55,6 +55,12 @@ export interface RefreshTokenRecord {
   createdAt: string;
   revokedAt?: string;
   rotatedFrom?: string;
+  /**
+   * The session's CURRENT channel (EP-30.4; studio-frontend §3a): what the access tokens minted
+   * from this token are for. A refresh carries it forward; `POST /auth/channel` rotates into
+   * another. Absent on a token issued before EP-30.4 — the user's home channel, as then.
+   */
+  channelId?: string;
 }
 
 export interface LoginEvent {

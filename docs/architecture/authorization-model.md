@@ -168,8 +168,8 @@ grant in its own, so every refusal is the channel boundary and never a missing p
 | A socket | a subscription naming the channel, or wildcarding it; a frame | refused at subscribe; never delivered |
 | Naming the channel outright | a user created in it | **403** — the caller named it, so nothing is revealed by saying no |
 
-The channel compared is the caller's HOME channel, from the token (studio-frontend §3a — a session
-is not bound to a channel, but until EP-30.4 every service reads the token's). A per-tenant
+The channel compared is the caller's channel, from the token — the HOME channel unless the session
+has moved (§5b): every service reads the token's, and nothing a client sends names a channel. A per-tenant
 partition is not the mechanism: rows share tables, subjects share a stream, and the comparison
 above is the whole of the isolation, which is why it is tested end to end rather than per service.
 
@@ -180,6 +180,33 @@ owner's asset under its own channel. The suite's case is `todo` against #577; th
 file-operation code, reviewed and paired on by people (ADR-0009). **EP-25.7** must keep the
 addressed-not-looked-up row true on the per-user stream: a `user.<id>` frame for another channel's
 row would be the first to cross (noted on #456).
+
+### 5b. Moving a session between channels (EP-30.4, decided 2026-12-05) {#5b-moving-a-session}
+
+A session moves channel by IAM re-issuing its access token (`POST /auth/channel`): a refresh
+whose new token carries the channel asked for, same session and refresh family, the channel then
+carried by later refreshes. The gateway keeps trusting only signed claims.
+
+**The rule is conservative, because the token's channel IS the isolation above.** A rule with no
+`channelIds` matches whatever channel the token names — and every role assignment and group role
+is such a rule today (an `Assignment` carries no scope; IAM's starter roles ship unscoped). Before
+EP-30.4 that was safe only because a token named the user's home channel and nothing else. So IAM
+re-issues a token for a channel only when doing so widens nothing:
+
+| The person | May move to |
+|---|---|
+| homed in a channel | home, always (no change) |
+| with no home channel | any channel — a platform principal's unscoped rules already reach every one |
+| homed, every rule naming its channels | a channel some rule NAMES |
+| homed, holding ANY unscoped rule (a role assignment, a group role) | home only — the unscoped rule would otherwise become a grant in the new channel |
+
+Scopes are read exactly as `@atlas/policy` matches them: `channelIds: []` names no channel. A
+refusal (403) consumes nothing. Studio offers only what IAM would grant (`switchableChannels`).
+
+**What would widen it — deliberately NOT done here, and owed by people (AGENTS.md §5, rule 7):** bounding an
+assignment or a group's role to a channel (a scope on `Assignment` and on a group's `roleIds`, honoured by
+`compile`), so that a person holding roles in several channels can move between them. That changes
+what the evaluator is given for every principal — correctness-critical authorization code.
 
 ## 6. Delivery & caching
 

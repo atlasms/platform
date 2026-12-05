@@ -156,6 +156,19 @@ scopes lists, browse trees, live subscriptions and where new things are created.
 client choice, never an authorization boundary; cross-channel views are possible later on the same
 session.
 
+**As built (EP-30.4, 2026-12-05).** How a session moves was decided then: IAM RE-ISSUES the access
+token (`POST /auth/channel`, a refresh into the channel) — the gateway keeps trusting only signed
+claims, never a client header. Because the token's channel is tenant isolation and every role
+assignment is unscoped today, IAM allows a move only where it widens nothing ([authorization-model
+§5b](authorization-model.md#5b-moving-a-session)) — so a person holding a role stays in their home
+channel until assignments can be scoped by channel. Studio: the status bar's channel becomes a
+picker when `switchableChannels` (IAM's rule, mirrored) offers more than one; a switch takes the
+refresh single-flight slot (two rotations of one token would end every session); it is refused
+while a tab has unsaved changes; after it every tab closes (their resources are the old
+channel's), the side-bar panel is re-created (keyed by the channel, so its lists are read again),
+the socket re-opens under the new token, and the workflow catalog and media types follow the
+session's channel. IAM's refusal is shown as IAM worded it.
+
 ## 3b. The workflow catalog — every user's copy (EP-22.11, decided 2026-10-13)
 
 Every signed-in user keeps a copy of the channel's ACTIVE workflows and their published definitions

@@ -105,6 +105,12 @@ export const pgMigrations: Migration[] = [
     up: `CREATE INDEX IF NOT EXISTS assignments_role_idx ON assignments (role_id);
          CREATE INDEX IF NOT EXISTS groups_data_gin ON groups USING gin (data jsonb_path_ops);`,
   },
+  {
+    // EP-30.4: the session's current channel, on the refresh token it travels with. Nullable: a
+    // token issued before it reads as the user's home channel, as every token then was.
+    id: 'iam_refresh_token_channel',
+    up: `ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS channel_id text;`,
+  },
 ];
 
 export function pgIamStore(pool: PgPool): IamStore {
@@ -154,8 +160,8 @@ export function pgIamStore(pool: PgPool): IamStore {
           },
           async putRefreshToken(r) {
             await client.query(
-              `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at, revoked_at, rotated_from)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+              `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, expires_at, created_at, revoked_at, rotated_from, channel_id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
               [
                 r.id,
                 r.userId,
@@ -165,6 +171,7 @@ export function pgIamStore(pool: PgPool): IamStore {
                 r.createdAt,
                 r.revokedAt ?? null,
                 r.rotatedFrom ?? null,
+                r.channelId ?? null,
               ],
             );
           },
@@ -377,6 +384,7 @@ interface TokenRow {
   created_at: Date;
   revoked_at: Date | null;
   rotated_from: string | null;
+  channel_id: string | null;
 }
 
 const toToken = (r: TokenRow): RefreshTokenRecord => ({
@@ -388,6 +396,7 @@ const toToken = (r: TokenRow): RefreshTokenRecord => ({
   createdAt: r.created_at.toISOString(),
   ...(r.revoked_at !== null ? { revokedAt: r.revoked_at.toISOString() } : {}),
   ...(r.rotated_from !== null ? { rotatedFrom: r.rotated_from } : {}),
+  ...(r.channel_id !== null && r.channel_id !== undefined ? { channelId: r.channel_id } : {}),
 });
 
 const toMembership = (r: { user_id: string; group_id: string }): Membership => ({

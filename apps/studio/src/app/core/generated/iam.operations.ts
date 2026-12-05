@@ -13,6 +13,8 @@ export const IamOperations = {
   login: { method: 'POST', path: '/auth/login', params: [] },
   /** Rotate the refresh token and mint a new access token */
   refresh: { method: 'POST', path: '/auth/refresh', params: [] },
+  /** Move the session to another channel - a refresh whose access token is for channelId */
+  switchChannel: { method: 'POST', path: '/auth/channel', params: [] },
   /** Revoke the refresh-token family */
   logout: { method: 'POST', path: '/auth/logout', params: [] },
   /** Public keys for local JWT validation (served at root, not /api/v1) */

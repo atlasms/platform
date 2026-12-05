@@ -201,6 +201,17 @@ is read (notifications.md §13b). Signed with **`iam-read-keys`** (ADR-0008, ame
 READ key that opens this route and nothing else: no token is minted, no policy read, nothing changed.
 An unknown or disabled user is a 404. Never routed by the gateway.
 
+## 13b. As built — EP-30.4, moving a session to another channel
+
+`POST /auth/channel { refreshToken, channelId }` — a refresh whose new access token is for
+`channelId`: the refresh token rotates exactly as on `/auth/refresh` (same family; a reuse revokes
+it), and the refresh-token row now carries the session's channel (`channel_id`, nullable — a token
+from before reads as the user's home), so later refreshes stay there. Allowed by
+`channelSwitchRefusal` ([authorization-model §5b](../authorization-model.md#5b-moving-a-session)):
+home always; no home channel (a platform principal) anywhere; otherwise only a channel a rule names,
+and only when no rule is unscoped. Refused (403, 422) BEFORE the token is claimed, so a refusal
+spends nothing. A login starts in the home channel.
+
 ## 14. Open questions / future
 
 - Explicit deny-rule semantics if a customer requires them ([FR-IAM-11](../../requirements/05-functional-requirements.md#iam)).
