@@ -103,14 +103,18 @@ const fromRow = (r: Row): StoredSetting => ({
 /**
  * The rows a filter selects — the same predicate on both adapters, written once in words:
  * every `deployment` row of the area; the `channel` row for the reader's channel; `category`
- * rows in the reader's channel; and, with a `userId`, that user's `user` rows.
+ * rows in the reader's channel; and, with a `userId`, that user's `user` rows IN EVERY CHANNEL.
+ *
+ * A person's own value follows the person (EP-30.6): the row's key is (area, key, 'user', userId)
+ * whatever channel it was written in, so a filter by channel hid it after a channel switch
+ * (EP-30.4) while a write from the new channel still met it on the primary key.
  */
 const LIST_SQL = `SELECT * FROM settings
   WHERE area = ?
     AND (level = 'deployment'
       OR (level = 'channel' AND scope_id = ?)
       OR (level = 'category' AND channel_id = ?)
-      OR (level = 'user' AND scope_id = ? AND channel_id = ?))
+      OR (level = 'user' AND scope_id = ?))
   ORDER BY key, level, scope_id`;
 
 /**
@@ -127,7 +131,6 @@ export class SqliteSettingsTable {
         filter.channelId,
         // A user id that cannot match when none is given.
         filter.userId ?? '\u0001',
-        filter.channelId,
       ) as unknown as Row[]
     ).map(fromRow);
   }

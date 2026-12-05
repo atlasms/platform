@@ -58,7 +58,9 @@ function tokens(accent: string, background: string, tint: number): string {
 /**
  * The brand's stylesheet. Its selectors are the palettes' own (styles.scss) so each wins exactly
  * where its palette applies — appended after the app's styles, at equal specificity — and a
- * palette the brand says nothing about keeps Studio's accent. Empty when there is no brand.
+ * palette the brand says nothing about keeps Studio's accent. High contrast (EP-30.6) is never
+ * branded: its selector is more specific than the light rule and excluded from the dark ones.
+ * Empty when there is no brand.
  */
 export function brandCss(brand: Brand): string {
   const out: string[] = [];
@@ -68,7 +70,7 @@ export function brandCss(brand: Brand): string {
   if (brand.accentDark && HEX.test(brand.accentDark)) {
     const dark = tokens(brand.accentDark, BACKGROUND.dark, 25);
     out.push(
-      `@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { ${dark} } }`,
+      `@media (prefers-color-scheme: dark) { :root:not([data-theme='light']):not([data-theme='high-contrast']) { ${dark} } }`,
       `:root[data-theme='dark'] { ${dark} }`,
     );
   }

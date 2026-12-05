@@ -421,6 +421,12 @@ integration-feeds §13.3) and **IAM, for Studio** (`/settings/studio`, iam.md §
 so `SettingsAdmin`'s `openRead` lets any policy read it while writes keep §8's rules; an area holding
 a `sensitive` descriptor cannot be opened.
 
+**A `user` value follows the person (EP-30.6).** The row's key is `(area, key, 'user', userId)`
+whatever channel it was written in, and the read filter no longer asks for the reader's channel on
+a `user` row. Before, a person who switched channel (EP-30.4) lost sight of their own value while a
+write from the new channel still met it on the primary key. The row's `channel_id` records where it
+was written; it is not a filter.
+
 ## 12. The first served registry — media types (EP-33.4, decided 2026-12-05)
 
 Every other registry in §2.2 already had an owner's API and a Studio editor of its own (transcode

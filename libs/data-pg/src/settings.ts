@@ -58,7 +58,7 @@ export class PgSettingsTable {
           AND (level = 'deployment'
             OR (level = 'channel' AND scope_id = $2)
             OR (level = 'category' AND channel_id = $2)
-            OR (level = 'user' AND scope_id = $3 AND channel_id = $2))
+            OR (level = 'user' AND scope_id = $3))
         ORDER BY key, level, scope_id`,
       // A user id that cannot match when none is given — NULL would make the comparison unknown,
       // which is false too, but a sentinel says what is meant.

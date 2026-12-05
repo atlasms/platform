@@ -311,11 +311,12 @@ paths:
     # EP-30.5 — the `studio` settings area, served by IAM (decided 2026-12-05: IAM owns
     # UserPreferences). EP-33.2's machinery and shapes, referenced from mam.yaml. OPEN to read: every
     # value is presentation a person needs at sign-in, so anyone signed in reads it (no
-    # config:read). Writing is the machinery's - a channel's brand needs config:admin there.
+    # config:read). Writing is the machinery's - a channel's brand needs config:admin there; a
+    # person's own theme.mode (EP-30.6, level user) needs nothing and follows them into every channel.
     get:
       operationId: getStudioSettings
       tags: [settings]
-      summary: Studio's settings (the channel's brand) resolved for the caller - readable by anyone signed in
+      summary: Studio's settings (the channel's brand, the person's theme) resolved for the caller - readable by anyone signed in
       responses:
         '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
         '401': { $ref: '#/components/responses/Error' }

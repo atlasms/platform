@@ -1,3 +1,5 @@
+// EP-30.5/30.6 — a channel's brand as tokens, and the person's palette.
+//
 // EP-30.5 — a channel's brand as tokens: only a `#rrggbb` is a colour, the foreground on an accent
 // is whichever of white or near-black reads better, each palette is branded only where the channel
 // said so, and the store follows the session's channel — read on sign-in, re-read on a switch,
@@ -7,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { brandCss, brandOf, contrastRatio, foregroundOn } from './brand.ts';
-import type { SettingsView } from './generated/mam.types.ts';
+import type { SettingsView, SettingView, SettingWriteInput } from './generated/mam.types.ts';
 import { SessionStore } from './session.store.ts';
 import { SettingsService } from './settings.service.ts';
 import { BRAND_STYLE_ID, ThemeStore } from './theme.store.ts';
@@ -33,7 +35,10 @@ describe('brand tokens', () => {
     expect(light).toContain('--color-fg-on-accent: #ffffff;');
     expect(light).not.toContain("data-theme='dark'");
     const both = brandCss({ accentLight: '#7a1fa2', accentDark: '#ffd400' });
-    expect(both).toContain("@media (prefers-color-scheme: dark) { :root:not([data-theme='light'])");
+    expect(both).toContain(
+      "@media (prefers-color-scheme: dark) { :root:not([data-theme='light']):not([data-theme='high-contrast'])",
+    );
+    expect(both, 'high contrast is never branded').not.toContain("[data-theme='high-contrast'] {");
     expect(both).toContain(":root[data-theme='dark'] { --color-accent: #ffd400;");
     expect(both).toContain('color-mix(in srgb, #ffd400 25%, #1f1f1f)');
   });
@@ -41,13 +46,33 @@ describe('brand tokens', () => {
 
 class FakeSettings {
   readonly lists: Subject<SettingsView>[] = [];
+  readonly puts: {
+    key: string;
+    input: SettingWriteInput;
+    version?: number;
+    result: Subject<SettingView>;
+  }[] = [];
   list(area: string) {
     expect(area).toBe('studio');
     const s = new Subject<SettingsView>();
     this.lists.push(s);
     return s;
   }
+  put(area: string, key: string, input: SettingWriteInput, version?: number) {
+    expect(area).toBe('studio');
+    const result = new Subject<SettingView>();
+    this.puts.push({ key, input, ...(version !== undefined ? { version } : {}), result });
+    return result;
+  }
 }
+
+const modeSetting = (value: string, version?: number): SettingView => ({
+  key: 'theme.mode',
+  descriptor: { key: 'theme.mode', area: 'studio', type: 'oneOf', scope: 'user' },
+  resolved: { value, origin: version ? 'user' : 'default', overridable: true },
+  levels: version ? { user: { set: true, value, version, updatedBy: 'u1', updatedAt: 'x' } } : {},
+  writable: ['user'],
+});
 
 const view = (accentLight: string | null): SettingsView => ({
   area: 'studio',
@@ -70,7 +95,10 @@ const view = (accentLight: string | null): SettingsView => ({
 const styleText = () => document.getElementById(BRAND_STYLE_ID)?.textContent ?? null;
 
 describe('ThemeStore', () => {
-  afterEach(() => document.getElementById(BRAND_STYLE_ID)?.remove());
+  afterEach(() => {
+    document.getElementById(BRAND_STYLE_ID)?.remove();
+    document.documentElement.removeAttribute('data-theme');
+  });
 
   function setup() {
     TestBed.resetTestingModule();
@@ -123,5 +151,60 @@ describe('ThemeStore', () => {
     t.settings.lists[0]!.error({ status: 503 });
     expect(t.store.brand()).toEqual({});
     expect(styleText()).toBeNull();
+  });
+
+  const theme = () => document.documentElement.getAttribute('data-theme');
+
+  it("EP-30.6: applies the person's palette as read, and drops it on sign-out", () => {
+    const t = setup();
+    t.signIn('ch12');
+    TestBed.tick();
+    t.settings.lists[0]!.next({ ...view(null), settings: [modeSetting('high-contrast', 3)] });
+    expect(t.store.mode()).toBe('high-contrast');
+    expect(theme()).toBe('high-contrast');
+
+    t.session.signOut();
+    TestBed.tick();
+    expect(theme(), 'the next person starts from the system').toBeNull();
+  });
+
+  it('EP-30.6: a choice shows at once, is saved against its version, and a refusal puts it back', async () => {
+    const t = setup();
+    t.signIn('ch12');
+    TestBed.tick();
+    t.settings.lists[0]!.next({ ...view(null), settings: [modeSetting('dark', 2)] });
+
+    const saving = t.store.setMode('light');
+    expect(theme()).toBe('light');
+    expect(t.settings.puts[0]).toMatchObject({
+      key: 'theme.mode',
+      input: { level: 'user', value: 'light' },
+      version: 2,
+    });
+    t.settings.puts[0]!.result.next(modeSetting('light', 3));
+    await saving;
+
+    // The next choice names the version the last one made.
+    const refused = t.store.setMode('high-contrast');
+    expect(t.settings.puts[1]!.version).toBe(3);
+    t.settings.puts[1]!.result.error({ status: 503 });
+    await refused;
+    expect(theme()).toBe('light');
+
+    // Another tab chose meanwhile: re-read, and show the newest.
+    const stale = t.store.setMode('dark');
+    t.settings.puts[2]!.result.error({ status: 409 });
+    await stale;
+    t.settings.lists[1]!.next({ ...view(null), settings: [modeSetting('high-contrast', 4)] });
+    expect(theme()).toBe('high-contrast');
+  });
+
+  it('EP-30.6: `system` is no attribute — the OS decides', () => {
+    const t = setup();
+    t.signIn('ch12');
+    TestBed.tick();
+    t.settings.lists[0]!.next({ ...view(null), settings: [modeSetting('system')] });
+    expect(theme()).toBeNull();
+    expect(t.store.mode()).toBe('system');
   });
 });
