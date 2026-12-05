@@ -5,15 +5,17 @@ import {
   openDb,
   outboxHeadersMigration,
   outboxMigration,
+  seenMigration,
   settingsMigration,
   SqliteOutboxStore,
+  SqliteSeenStore,
   SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
 } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
-import type { FeedItem, FeedRun } from './run.ts';
+import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
 export const sqliteMigrations: Migration[] = [
@@ -66,25 +68,44 @@ export const sqliteMigrations: Migration[] = [
            PRIMARY KEY (feed_id, item_key)
          )`,
   },
+  // EP-32.6: the delivery log — MAM's answer per item, and the dedup mark of the consumer that
+  // records it. The indexes: asset.created finds its item by asset id; the log pages a feed's
+  // items newest first; a run's counts group its items.
+  seenMigration,
+  {
+    id: 'integration_feed_item_delivery',
+    up: `ALTER TABLE feed_items ADD COLUMN status TEXT NOT NULL DEFAULT 'announced';
+         ALTER TABLE feed_items ADD COLUMN settled_at TEXT;
+         ALTER TABLE feed_items ADD COLUMN problems TEXT;
+         CREATE INDEX IF NOT EXISTS feed_items_asset_idx ON feed_items (asset_id);
+         CREATE INDEX IF NOT EXISTS feed_items_log_idx ON feed_items (feed_id, first_seen_at, item_key);
+         CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
 ];
 
 const AREA = 'integration';
 
 const toFeed = (row: { data: string }): InboundFeed => JSON.parse(row.data) as InboundFeed;
 const toRun = (row: { data: string }): FeedRun => JSON.parse(row.data) as FeedRun;
-const itemOf = (r: Record<string, string>): FeedItem => ({
+const itemOf = (r: Record<string, string | null>): FeedItem => ({
   feedId: r['feed_id']!,
   itemKey: r['item_key']!,
   channelId: r['channel_id']!,
   assetId: r['asset_id']!,
   runId: r['run_id']!,
   firstSeenAt: r['first_seen_at']!,
+  status: r['status'] as FeedItem['status'],
+  ...(r['settled_at'] ? { settledAt: r['settled_at'] } : {}),
+  ...(r['problems'] ? { problems: JSON.parse(r['problems']) as string[] } : {}),
 });
+
+const noCounts = (): DeliveryCounts => ({ announced: 0, created: 0, rejected: 0 });
 
 export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { db: Db } {
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const seen = new SqliteSeenStore(db);
   const settings = new SqliteSettingsTable();
   const runParams = (r: FeedRun) => [
     r.channelId,
@@ -155,6 +176,25 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .run(item.feedId, item.itemKey, item.channelId, item.assetId, item.runId, item.firstSeenAt);
       return Number(result.changes) === 1;
+    },
+    async settleItem(where, outcome) {
+      const result = db
+        .prepare(
+          `UPDATE feed_items SET status = ?, settled_at = ?, problems = ?
+           WHERE feed_id = ? AND item_key = ? AND channel_id = ? AND status = 'announced'`,
+        )
+        .run(
+          outcome.status,
+          outcome.at,
+          outcome.problems ? JSON.stringify(outcome.problems) : null,
+          where.feedId,
+          where.itemKey,
+          where.channelId,
+        );
+      return Number(result.changes) === 1;
+    },
+    async markSeen(messageId) {
+      return seen.mark(db, messageId);
     },
     async putSetting(row, ifVersion) {
       settings.put(db, { ...row, area: AREA }, ifVersion);
@@ -228,6 +268,45 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         .prepare('SELECT * FROM feed_items WHERE feed_id = ? AND item_key = ?')
         .get(feedId, itemKey) as Record<string, string> | undefined;
       return row ? itemOf(row) : undefined;
+    },
+    async feedItemByAsset(assetId) {
+      const row = db.prepare('SELECT * FROM feed_items WHERE asset_id = ?').get(assetId) as
+        Record<string, string> | undefined;
+      return row ? itemOf(row) : undefined;
+    },
+    async deliveries(feedId, query) {
+      const where = ['feed_id = ?'];
+      const params: (string | number)[] = [feedId];
+      if (query.runId !== undefined) {
+        where.push('run_id = ?');
+        params.push(query.runId);
+      }
+      if (query.status !== undefined) {
+        where.push('status = ?');
+        params.push(query.status);
+      }
+      if (query.before !== undefined) {
+        where.push('(first_seen_at < ? OR (first_seen_at = ? AND item_key < ?))');
+        params.push(query.before.firstSeenAt, query.before.firstSeenAt, query.before.itemKey);
+      }
+      const rows = db
+        .prepare(
+          `SELECT * FROM feed_items WHERE ${where.join(' AND ')}
+           ORDER BY first_seen_at DESC, item_key DESC LIMIT ?`,
+        )
+        .all(...params, query.limit) as Record<string, string>[];
+      return rows.map(itemOf);
+    },
+    async deliveryCounts(feedId, runId) {
+      const rows = db
+        .prepare(
+          `SELECT status, COUNT(*) AS n FROM feed_items
+           WHERE feed_id = ? AND (? IS NULL OR run_id = ?) GROUP BY status`,
+        )
+        .all(feedId, runId ?? null, runId ?? null) as { status: FeedItem['status']; n: number }[];
+      const counts = noCounts();
+      for (const r of rows) counts[r.status] = Number(r.n);
+      return counts;
     },
     async settings(filter) {
       return settings.list(db, { area: AREA, ...filter });

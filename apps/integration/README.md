@@ -58,9 +58,14 @@ under that id through `POST /assets`'s checks, resolving lookups, or answers `fe
 [mam.md §13ae](../../docs/architecture/services/mam.md)). Every mapping maps `title`, `mediaType` and
 `fileType`; a row with no `source` and a `default` is a constant.
 
-**Not yet:** the delivery log (32.6), Studio's authoring (32.7). The contract's
-other paths (`/feeds/out`, `/connectors`, `/feeds/{id}/run`, `/feeds/{id}/deliveries`) are routed by
-the gateway and answered 404 here until they are built.
+**Built (EP-32.6): the delivery log** — Integration's first subscriptions, MAM's `asset.created` (matched
+by the minted asset id) and `feed.item.rejected`, settle each `feed_items` row from `announced` to
+`created` or `rejected` (with MAM's problems), with a durable seen-mark in the same transaction.
+`GET /api/v1/feeds/{id}/deliveries` (`feed:read`) reads it back newest first, by run or status, with
+counts and a cursor ([§13.5](../../docs/architecture/services/integration-feeds.md#135-as-built--ep-326-the-delivery-log)).
+
+**Not yet:** Studio's authoring (32.7). The contract's other paths (`/feeds/out`, `/connectors`) are
+routed by the gateway and answered 404 here until they are built.
 
 ## Run
 

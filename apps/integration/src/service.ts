@@ -8,13 +8,14 @@
 import {
   buildEnvelope,
   delta,
+  envelopeShapeErrors,
   subjectFor,
   ulid,
   validatePayload,
   type Envelope,
   type EventPayloads,
 } from '@atlas/contracts';
-import type { OutboxRecord } from '@atlas/messaging';
+import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { StaleSetting } from '@atlas/data';
 import type { SettingValue } from '@atlas/reference';
@@ -27,7 +28,16 @@ import {
   type EgressOptions,
   type Fetched,
 } from './egress.ts';
-import { LEASE_MS, MAX_ATTEMPTS, NEW_ITEMS_PER_RUN, RETRY_DELAYS_MS, type FeedRun } from './run.ts';
+import {
+  LEASE_MS,
+  MAX_ATTEMPTS,
+  NEW_ITEMS_PER_RUN,
+  RETRY_DELAYS_MS,
+  type DeliveryCounts,
+  type DeliveryQuery,
+  type FeedItem,
+  type FeedRun,
+} from './run.ts';
 import { integrationSettingsAdmin } from './settings.ts';
 import type { FeedFormat, InboundFeed, InboundFeedInput } from './feed.ts';
 import {
@@ -59,6 +69,39 @@ export interface IntegrationServiceOptions {
   egress?: Omit<EgressOptions, 'allowlist'>;
   /** A run's outcome, for the log and the metrics (main.ts). */
   onRunFinished?: (run: FeedRun) => void;
+}
+
+/** A page of a feed's delivery log (EP-32.6). */
+export interface DeliveryPage {
+  items: FeedItem[];
+  /** The feed's items (of the run, when one is asked for) in each status — the page's filter aside. */
+  counts: DeliveryCounts;
+  /** Pass as `cursor` for the next page; absent on the last. */
+  next?: string;
+}
+
+/** What recording one of MAM's answers did — `skipped`: not an item a feed announced. */
+export type DeliveryOutcome = 'settled' | 'duplicate' | 'skipped';
+
+/** The delivery log's cursor: the last item's `(firstSeenAt, itemKey)`, opaque to the client. */
+export const encodeCursor = (item: FeedItem): string =>
+  Buffer.from(JSON.stringify([item.firstSeenAt, item.itemKey])).toString('base64url');
+
+export function decodeCursor(cursor: string): NonNullable<DeliveryQuery['before']> {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      typeof value[0] === 'string' &&
+      typeof value[1] === 'string'
+    ) {
+      return { firstSeenAt: value[0], itemKey: value[1] };
+    }
+  } catch {
+    // answered below
+  }
+  throw new ValidationError('cursor is not one this service gave');
 }
 
 /** What one worker tick did. */
@@ -178,6 +221,79 @@ export class IntegrationService {
     this.authorize(caller, 'feed:read');
     await this.feedIn(caller, feedId);
     return this.store.runs(feedId, Math.min(Math.max(limit, 1), 100));
+  }
+
+  /**
+   * A feed's delivery log (EP-32.6; §13.5), `feed:read`: what each item it announced became —
+   * `announced` (MAM has not answered), `created`, or `rejected` with MAM's problems. Newest first.
+   */
+  async listDeliveries(
+    caller: ServiceCaller,
+    feedId: string,
+    query: Omit<DeliveryQuery, 'before'> & { cursor?: string },
+  ): Promise<DeliveryPage> {
+    this.authorize(caller, 'feed:read');
+    await this.feedIn(caller, feedId);
+    const limit = Math.min(Math.max(query.limit, 1), 200);
+    const { cursor, ...filter } = query;
+    const items = await this.store.deliveries(feedId, {
+      ...filter,
+      limit: limit + 1,
+      ...(cursor !== undefined ? { before: decodeCursor(cursor) } : {}),
+    });
+    const page = items.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: page,
+      counts: await this.store.deliveryCounts(feedId, query.runId),
+      ...(items.length > limit && last ? { next: encodeCursor(last) } : {}),
+    };
+  }
+
+  /**
+   * Record MAM's answer for an item a feed announced (EP-32.6; §13.5): its `asset.created` — matched
+   * by the asset id Integration minted — or its `feed.item.rejected`. Every other asset's
+   * `asset.created` is skipped before anything is written. A settle and the consumer's seen-mark
+   * commit together; an item is settled once, from `announced`, in the channel it was announced in.
+   */
+  async recordDelivery(msg: Message): Promise<DeliveryOutcome> {
+    const shape = envelopeShapeErrors(msg.body);
+    if (!shape.valid) {
+      throw new ValidationError(
+        `message ${msg.id} on ${msg.subject} is not an envelope: ${shape.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const envelope = msg.body as Envelope;
+    if (envelope.type !== 'asset.created' && envelope.type !== 'feed.item.rejected') {
+      throw new ValidationError(
+        `message ${msg.id} is a ${envelope.type}, not an answer to a feed item`,
+      );
+    }
+    const check = validatePayload(envelope.type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `${envelope.type} ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const at = this.now().toISOString();
+    let item: FeedItem | undefined;
+    let outcome: { status: 'created' | 'rejected'; at: string; problems?: string[] };
+    if (envelope.type === 'asset.created') {
+      const { assetId } = envelope.payload as unknown as EventPayloads['asset.created'];
+      item = await this.store.feedItemByAsset(assetId);
+      outcome = { status: 'created', at };
+    } else {
+      const rejected = envelope.payload as unknown as EventPayloads['feed.item.rejected'];
+      item = await this.store.feedItem(rejected.feedId, rejected.itemId);
+      outcome = { status: 'rejected', at, problems: rejected.problems };
+    }
+    // Most assets are not a feed's; an item of another channel is not this message's to settle.
+    if (!item || item.channelId !== envelope.channelId) return 'skipped';
+    const where = { channelId: item.channelId, feedId: item.feedId, itemKey: item.itemKey };
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(msg.id))) return 'duplicate';
+      return (await tx.settleItem(where, outcome)) ? 'settled' : 'duplicate';
+    });
   }
 
   /**

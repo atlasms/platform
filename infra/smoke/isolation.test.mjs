@@ -842,6 +842,10 @@ test('isolation: Integration — another channel’s inbound feed is not found, 
   const listed = await rival.get('/api/v1/feeds/in');
   assert.equal(listed.status, 200, listed.text);
   assert.ok(!idsOf(listed.body).has(feed.id), 'the feed list carries another channel’s');
+  // Its runs and its delivery log (EP-32.4, 32.6) are the feed's: as hidden as the feed.
+  assert.equal((await owner.get(`/api/v1/feeds/${feed.id}/deliveries`)).status, 200, 'control');
+  hidden(await rival.get(`/api/v1/feeds/${feed.id}/runs`), 'a feed’s runs');
+  hidden(await rival.get(`/api/v1/feeds/${feed.id}/deliveries`), 'a feed’s delivery log');
 
   // The owner's feed is as the owner left it: the rival's write reached nothing.
   const after = await owner.get(`/api/v1/feeds/in/${feed.id}`);

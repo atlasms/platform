@@ -7,7 +7,7 @@
 import type { OutboxRecord } from '@atlas/messaging';
 import type { StoredSetting } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
-import type { FeedItem, FeedRun } from './run.ts';
+import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
   transaction<T>(fn: (tx: IntegrationTx) => Promise<T>): Promise<T>;
@@ -33,6 +33,15 @@ export interface IntegrationStore {
   dueRuns(now: string, limit: number): Promise<FeedRun[]>;
   /** An item a feed has seen, by its key (EP-32.5). */
   feedItem(feedId: string, itemKey: string): Promise<FeedItem | undefined>;
+  /** The item announced under an asset id, if any (EP-32.6) — what `asset.created` is matched by. */
+  feedItemByAsset(assetId: string): Promise<FeedItem | undefined>;
+  /**
+   * A feed's delivery log (EP-32.6): its items newest first (by when first seen, then key, both
+   * descending, in byte order), optionally of one run or one status, after a keyset cursor.
+   */
+  deliveries(feedId: string, query: DeliveryQuery): Promise<FeedItem[]>;
+  /** How many of a feed's items (of one run, if given) are in each delivery status. */
+  deliveryCounts(feedId: string, runId?: string): Promise<DeliveryCounts>;
 
   // --- settings (EP-33.2): Integration's area ---
   settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
@@ -57,8 +66,18 @@ export interface IntegrationTx {
   insertRun(run: FeedRun): Promise<boolean>;
   /** Write a run over the revision it was read at; `false`: it moved, nothing was written. */
   putRun(run: FeedRun, ifRevision: number): Promise<boolean>;
-  /** Record an item the feed has seen; `false` when its key was already recorded — a duplicate. */
-  recordItem(item: FeedItem): Promise<boolean>;
+  /** Record an item the feed has seen, `announced`; `false` when its key was already recorded — a duplicate. */
+  recordItem(item: NewFeedItem): Promise<boolean>;
+  /**
+   * Record MAM's answer for an item (EP-32.6) — only over `announced`, and only in the channel it
+   * was announced in: `false` when there is no such item or it is already settled.
+   */
+  settleItem(
+    where: { channelId: string; feedId: string; itemKey: string },
+    outcome: { status: 'created' | 'rejected'; at: string; problems?: readonly string[] },
+  ): Promise<boolean>;
+  /** The consumer's durable dedup mark, in this transaction; `false`: the message was seen. */
+  markSeen(messageId: string): Promise<boolean>;
   /** Write a setting row (compare-and-set as @atlas/data's table does) and return the area's new version. */
   putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

@@ -1572,6 +1572,12 @@ test('smoke: EP-32.4 — a run is worked on the cluster, and the egress guard re
     assert.equal(run?.state, 'failed', `the run never failed at the guard: ${JSON.stringify(run)}`);
     assert.match(run.error, /egress allowlist|private, loopback/);
     assert.equal(run.fetched, undefined, 'nothing was fetched');
+
+    // EP-32.6: the delivery log is served through the gateway — and a run that fetched nothing
+    // announced nothing.
+    const log = await get(`/api/v1/feeds/${feed.id}/deliveries?runId=${run.id}`, { headers });
+    assert.equal(log.status, 200, log.text);
+    assert.deepEqual(json(log), { items: [], counts: { announced: 0, created: 0, rejected: 0 } });
   } finally {
     const off = await get(`/api/v1/feeds/in/${feed.id}`, {
       method: 'PUT',
