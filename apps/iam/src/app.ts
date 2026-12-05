@@ -23,6 +23,7 @@ import { ulid } from '@atlas/contracts';
 import { ValidationError } from '@atlas/service-kit';
 import { IamAdmin, type AdminCaller } from './admin.ts';
 import { StudioSettings } from './studio-settings.ts';
+import { Workspaces } from './workspaces.ts';
 import type { IamService } from './service.ts';
 import type { KeyRing } from './tokens.ts';
 
@@ -33,6 +34,8 @@ export interface IamAppOptions {
   admin?: IamAdmin;
   /** The `studio` settings area (EP-30.5). Built from the service when omitted. */
   studioSettings?: StudioSettings;
+  /** People's Studio workspaces (EP-30.7). Built from the service's store when omitted. */
+  workspaces?: Workspaces;
   health?: HealthRegistry;
   /**
    * Per-request access log (#245). Omit and nothing is logged — this service emitted no access
@@ -517,6 +520,22 @@ export function buildIamApp(options: IamAppOptions): FastifyInstance {
     return Number(version);
   };
   type K = { key: string };
+
+  // --- the caller's own workspace (EP-30.7): no permission, nobody else's ---------------------------
+
+  const workspaces = options.workspaces ?? new Workspaces({ store: service.store });
+  app.get('/api/v1/users/me/workspace', (req, reply) =>
+    handle(req, reply, 200, (caller) => workspaces.get(caller)),
+  );
+  app.put('/api/v1/users/me/workspace', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { version } = req.query as { version?: string };
+      if (version === undefined || !/^(0|[1-9]\d{0,9})$/.test(version)) {
+        throw new ValidationError('version is required: 0 for a first save, else the one read');
+      }
+      return workspaces.put(caller, req.body, Number(version));
+    }),
+  );
 
   app.get('/api/v1/settings/studio', (req, reply) =>
     handle(req, reply, 200, (caller) => studio.view(caller)),

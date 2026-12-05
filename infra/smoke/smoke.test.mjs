@@ -5000,6 +5000,51 @@ test("smoke: EP-30.6 — a person's theme through the gateway: their own, no gra
   }
 });
 
+test("smoke: EP-30.7 — the person's workspace through the gateway to IAM: saved, read back, compare-and-set", async () => {
+  // `/users/me/workspace` on the cluster: the smoke user's own, in the channel of the token. The
+  // account is the one people sign in to Studio with, so the run puts back what it found.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const url = '/api/v1/users/me/workspace';
+  const read = await get(url, { headers });
+  assert.equal(read.status, 200, read.text);
+  const prior = json(read);
+  const empty = {
+    v: 1,
+    editors: { groups: [], activeGroupId: null },
+    sideBar: { panelId: null, width: 240 },
+  };
+  const ours = { ...empty, sideBar: { panelId: 'media', width: 333 } };
+  let version = prior.version;
+  try {
+    const put = await get(`${url}?version=${version}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ layout: ours }),
+    });
+    assert.equal(put.status, 200, put.text);
+    version = json(put).version;
+    assert.equal(version, prior.version + 1);
+    assert.deepEqual(json(await get(url, { headers })).layout, ours, 'read back as written');
+
+    const stale = await get(`${url}?version=${prior.version}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ layout: empty }),
+    });
+    assert.equal(stale.status, 409, stale.text);
+    assert.equal(json(stale).details.version, version, 'the 409 names the current version');
+  } finally {
+    const back = await get(`${url}?version=${version}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ layout: prior.layout ?? empty }),
+    });
+    assert.equal(back.status, 200, `restore failed: ${back.text}`);
+  }
+});
+
 test('smoke: EP-33.4 — the media-type registry through the gateway: built-ins, a channel entry, an asset of it, the snapshot', async () => {
   // configuration-and-reference-data.md §12 on the cluster: the gateway's `/registries/media-type`
   // prefix to MAM, a channel entry of one handler, an asset written with it (and refused with a
