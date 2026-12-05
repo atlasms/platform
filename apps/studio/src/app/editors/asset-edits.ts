@@ -11,9 +11,13 @@ import {
 import { EditProjectsService } from '../core/edit-projects.service.ts';
 import type { Asset, EditProject } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { MediaTypesStore } from '../core/media-types.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
-/** The media types the editor renders in v1 (media-editor.md §5.1) — a photo is not one. */
+/**
+ * The HANDLERS the editor renders in v1 (media-editor.md §5.1) — an image is not one. An asset's
+ * media type is resolved to its handler first (EP-33.4): a channel's `promo` of video edits as video.
+ */
 const EDITABLE = new Set(['video', 'audio']);
 
 /**
@@ -82,6 +86,7 @@ export class AssetEdits {
   private readonly api = inject(EditProjectsService);
   private readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  private readonly mediaTypes = inject(MediaTypesStore);
 
   readonly asset = input.required<Asset>();
   readonly canEdit = input(false);
@@ -89,10 +94,13 @@ export class AssetEdits {
   protected readonly projects = signal<EditProject[] | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
-  protected readonly editable = computed(() => EDITABLE.has(this.asset().mediaType));
+  protected readonly editable = computed(() =>
+    EDITABLE.has(this.mediaTypes.handlerOf(this.asset().mediaType) ?? ''),
+  );
   protected readonly offered = computed(() => this.canEdit() && this.editable());
 
   constructor() {
+    this.mediaTypes.ensure();
     effect(() => {
       const id = this.asset().id;
       untracked(() => this.load(id));

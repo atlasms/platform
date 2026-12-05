@@ -583,8 +583,70 @@ export interface AssetExtended {
 export interface ReferenceSnapshot {
   configVersion: number;
   vocabularies?: Record<string, VocabularyTerm[]>;
+  /** Tier-1 registries by name (EP-33.4): media-type - the channel's ENABLED media types, what a picker offers. */
+  registries?: Record<string, RegistryEntry[]>;
   /** Resolved values for the caller's channel by qualified key (mam.review.rejectedRetention): null when unset with no default. Sensitive settings are left out. EP-33.2. */
   settings?: Record<string, unknown>;
+}
+
+/** Tier 0 - what code branches on (probe, renditions, the media editor). Added by release, never by an operator. */
+export type MediaHandler = 'video' | 'audio' | 'image' | 'document' | 'live-event' | 'other';
+
+/** One entry of a Tier-1 registry, as the snapshot carries it (@atlas/reference RegistryEntry). */
+export interface RegistryEntry {
+  id: string;
+  registry: string;
+  /** The entry's Tier-0 handler. */
+  kind: string;
+  key: string;
+  labels?: Record<string, string>;
+  enabled?: boolean;
+  sortOrder?: number;
+  config?: Record<string, unknown>;
+}
+
+export interface MediaTypeInput {
+  /** What an asset's mediaType holds. Never changes. */
+  key: string;
+  kind: MediaHandler;
+  /** By locale (en, ar, fa, ...). */
+  labels: Record<string, string>;
+  /** A glyph. */
+  icon?: string;
+  /** Default true. false hides it from pickers and refuses it for a new value; assets keep it. */
+  enabled?: boolean;
+  sortOrder?: number;
+}
+
+export interface MediaTypeReplace {
+  labels: Record<string, string>;
+  icon?: string;
+  enabled: boolean;
+  sortOrder: number;
+  /** The version read - 0 for a built-in not yet overridden. */
+  version: number;
+}
+
+export interface MediaTypeEntry {
+  key: string;
+  kind: MediaHandler;
+  labels: Record<string, string>;
+  icon?: string;
+  enabled: boolean;
+  sortOrder: number;
+  /** Defined by code - a channel overrides it, never adds or removes it. */
+  builtIn: boolean;
+  /** 0 - a built-in as code defines it, never written in this channel. */
+  version: number;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface MediaTypeRegistry {
+  registry: 'media-type';
+  /** The handlers an entry may have. */
+  kinds: MediaHandler[];
+  entries: MediaTypeEntry[];
 }
 
 /** A level a value is written at. Nearest wins: code default, deployment, channel, category, user. */

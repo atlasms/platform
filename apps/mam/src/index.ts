@@ -197,3 +197,14 @@ export {
   type MediaDefaults,
 } from './inheritance.ts';
 export { mamSettings, mamSettingsAdmin } from './settings.ts';
+export {
+  BUILT_IN_MEDIA_TYPES,
+  effectiveMediaTypes,
+  handlerOf,
+  MEDIA_HANDLERS,
+  MEDIA_TYPE_REGISTRY,
+  mediaTypeProblem,
+  type MediaHandler,
+  type MediaTypeEntry,
+  type MediaTypeRow,
+} from './media-types.ts';

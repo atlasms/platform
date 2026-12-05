@@ -24,6 +24,7 @@ import {
 } from './store.ts';
 import type { VocabularyTerm } from './vocabulary.ts';
 import type { EditProject } from './edit-project.ts';
+import type { MediaTypeRow } from './media-types.ts';
 
 export interface StoreHarness {
   /** A clean, empty store. */
@@ -1462,6 +1463,46 @@ export function assetStoreConformance(name: string, harness: StoreHarness): void
         /boom/,
       );
       assert.deepEqual(await store.verdictsOf(a.id), []);
+    });
+  });
+
+  // --- the media-type registry (EP-33.4) ---
+
+  test(`${name}: a media-type row is compare-and-set, per channel, and bumps the snapshot it is in`, async () => {
+    await withFixture(async ({ store }) => {
+      const row = (over: Partial<MediaTypeRow> = {}): MediaTypeRow => ({
+        channelId: 'ch12',
+        key: 'promo',
+        kind: 'video',
+        labels: { en: 'Promo' },
+        enabled: true,
+        sortOrder: 100,
+        version: 1,
+        createdBy: 'u',
+        createdAt: '2026-12-05T10:00:00.000Z',
+        updatedBy: 'u',
+        updatedAt: '2026-12-05T10:00:00.000Z',
+        ...over,
+      });
+      const before = await store.configVersion();
+      const first = await store.transaction((tx) => tx.putMediaType(row()));
+      assert.equal(first, before + 1, 'the new version, read in the transaction that made it');
+      assert.equal(await store.configVersion(), before + 1);
+      assert.equal(
+        await store.transaction((tx) => tx.putMediaType(row({ labels: { en: 'Again' } }))),
+        undefined,
+        'an insert never overwrites',
+      );
+      assert.equal(
+        await store.transaction((tx) => tx.putMediaType(row({ channelId: 'ch99' }))),
+        before + 2,
+        'another channel has its own',
+      );
+      const next = row({ version: 2, enabled: false, icon: '★' });
+      assert.equal(await store.transaction((tx) => tx.putMediaType(next, 3)), undefined, 'stale');
+      assert.equal(await store.transaction((tx) => tx.putMediaType(next, 1)), before + 3);
+      assert.deepEqual(await store.mediaTypes('ch12'), [next]);
+      assert.equal(await store.configVersion(), before + 3, 'a refused write bumps nothing');
     });
   });
 }

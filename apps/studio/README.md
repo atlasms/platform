@@ -583,3 +583,16 @@ enabled feed with a mapping — what Integration would otherwise refuse with a 4
 
 `integration-feeds.yaml` joins `SPECS`; the generator now projects a `oneOf` of distinct scalar types
 (the transform's `value`) as a union, and still refuses one of objects.
+
+## Registries in the Admin panel (EP-33.4)
+
+**Admin › Registries** renders every Tier-1 registry an owner serves at `/registries/<name>`
+(configuration §12) from the owner's answer — `{ registry, kinds, entries }` — so it knows nothing of
+what a kind does. Today that is MAM's media types. A registry joins with one line in
+[`registries.service.ts`](src/app/core/registries.service.ts). A new entry is labelled in the
+interface's language; its tab ([`registry-entry-editor.ts`](src/app/editors/registry-entry-editor.ts))
+edits a label per language, the icon, enabled and the order over the version read (0 for a built-in
+never written here) — the key and the kind are shown, never edited.
+[`MediaTypesStore`](src/app/core/media-types.store.ts) reads the reference snapshot once, so the
+asset editor's Edits section goes by the HANDLER (a channel's `promo` of video is editable) and the
+field-schema picker offers the channel's media types.

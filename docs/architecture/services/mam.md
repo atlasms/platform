@@ -770,6 +770,25 @@ by MAM's own writes and by every `config.changed` for area `mam` from any replic
 - **A rejection is acknowledged**: an item that fails a check would never pass, so MAM commits its
   seen-mark with `feed.item.rejected` (every problem) and creates nothing — it is not retried.
 
+## 13af. As built — EP-33.4, the media-type registry
+
+An asset's `mediaType` is a KEY of the channel's media-type registry ([configuration §12](../configuration-and-reference-data.md#12-the-first-served-registry--media-types-ep-334-decided-2026-12-05)),
+and what it behaves as is that entry's HANDLER (`video`, `audio`, `image`, `document`,
+`live-event`, `other` — Tier 0). Every handler is a built-in entry of every channel; a channel
+overrides one (labels, icon, enabled, order) or adds its own (`promo` → `video`), under
+`config:admin`, compare-and-set (a built-in never written is version 0), each write audited
+(`media-type`) and announced (`config.changed`, `mam.registry.media-type`, the new
+`configVersion`). `GET/POST /registries/media-type`, `PUT /registries/media-type/{key}`.
+
+- **Creating an asset** — `POST /assets` and a feed item's create — needs an ENABLED entry: a 422
+  (`mediaType: "film" is not a media type of this channel — one of …`, or `… is disabled`), a
+  feed item's problem. Ingest's and a render's creates are not asked (they write a handler); an
+  asset that already has a disabled or unknown key keeps it.
+- **The media editor** opens an asset by its handler: a `promo` of video edits as video; `photo`,
+  the editor's old name, resolves to `image`.
+- **The snapshot** carries the ENABLED entries as `registries['media-type']` — what Studio's pickers
+  offer.
+
 ## 14. Open questions / future
 
 - Vocabulary governance/merge tooling as taxonomies grow.

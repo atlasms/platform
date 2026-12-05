@@ -128,6 +128,8 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/edit-projects',
       // EP-33.2: `/settings/<area>` — each owning service its own prefix.
       '/api/v1/settings/mam',
+      // EP-33.4: `/registries/<registry>` — likewise, each registry routed to its owner by name.
+      '/api/v1/registries/media-type',
     ]),
     // Logging (EP-19): the audit history, the log browse, retention; reports and visibility rules
     // are its later stories.

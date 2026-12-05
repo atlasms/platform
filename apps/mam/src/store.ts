@@ -14,6 +14,7 @@ import type { Asset } from './asset.ts';
 import type { Category } from './category.ts';
 import type { Person } from './person.ts';
 import type { VocabularyTerm } from './vocabulary.ts';
+import type { MediaTypeRow } from './media-types.ts';
 import type { FieldSchema } from './field-schema.ts';
 import type { FileRef } from './file.ts';
 import type { Verdict } from './verdict.ts';
@@ -204,6 +205,9 @@ export interface AssetStore {
 
   /** The channel's people register, deprecated included, by name (EP-28.5). */
   people(channelId: string): Promise<Person[]>;
+
+  /** The channel's media-type rows — its overrides of built-ins and its own entries (EP-33.4). */
+  mediaTypes(channelId: string): Promise<MediaTypeRow[]>;
   person(id: string): Promise<Person | undefined>;
 
   /** One unit of work. Everything written inside commits together, or none of it does. */
@@ -333,6 +337,12 @@ export interface AssetTx {
    * in the vocabulary and channel is a {@link TermKeyTaken}. Bumps the reference snapshot.
    */
   putTerm(term: VocabularyTerm, ifVersion?: number): Promise<void>;
+  /**
+   * Write a media-type row (EP-33.4): without `ifVersion` it INSERTS only, with it it replaces only
+   * that version. Answers the reference snapshot's NEW configVersion (the entries are in it), read in
+   * this transaction — or `undefined` when nothing was written (the key exists / the row moved).
+   */
+  putMediaType(row: MediaTypeRow, ifVersion?: number): Promise<number | undefined>;
   /** Write a person — compare-and-set like the rest ({@link StalePerson}). */
   putPerson(person: Person, ifVersion?: number): Promise<void>;
   /**

@@ -355,6 +355,11 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'transcode-profile' } }),
     { permission: 'config:admin' },
   );
+  // A media-type entry's (EP-33.4): likewise — under the default it was `media-type:read`, held by nobody.
+  assert.deepEqual(
+    requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'media-type' } }),
+    { permission: 'config:admin' },
+  );
   // A setting's history (EP-33.2): the configuration administrators', from whichever service owns it.
   assert.deepEqual(
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'setting' } }),

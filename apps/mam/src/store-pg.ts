@@ -36,6 +36,7 @@ import {
   type AssetTx,
 } from './store.ts';
 import type { Person } from './person.ts';
+import type { MediaTypeRow } from './media-types.ts';
 import type { VocabularyTerm } from './vocabulary.ts';
 import type { Tag } from './tag.ts';
 
@@ -318,6 +319,19 @@ export const pgEditProjectsMigration: Migration = {
          ON edit_projects (channel_id, source_asset_id, id);`,
 };
 
+// EP-33.4: the media-type registry's rows (configuration-and-reference-data.md §12).
+export const pgMediaTypesMigration: Migration = {
+  id: 'mam_media_types',
+  up: `CREATE TABLE IF NOT EXISTS media_types (
+         channel_id text NOT NULL,
+         key        text NOT NULL,
+         kind       text NOT NULL,
+         version    integer NOT NULL,
+         data       jsonb NOT NULL,
+         PRIMARY KEY (channel_id, key)
+       );`,
+};
+
 export const mamMigrations: Migration[] = [
   outboxMigration,
   pgAssetsMigration,
@@ -342,6 +356,7 @@ export const mamMigrations: Migration[] = [
   pgEditProjectsMigration,
   // EP-33.2: the Tier-3 settings rows every service is given (@atlas/data-pg).
   settingsMigration,
+  pgMediaTypesMigration,
 ];
 
 export function pgAssetStore(pool: PgPool): AssetStore {
@@ -766,6 +781,27 @@ export function pgAssetStore(pool: PgPool): AssetStore {
               throw err;
             }
           },
+          async putMediaType(row, ifVersion) {
+            const params = [row.kind, row.version, JSON.stringify(row), row.channelId, row.key];
+            const written =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO media_types (kind, version, data, channel_id, key)
+                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (channel_id, key) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE media_types SET kind = $1, version = $2, data = $3
+                     WHERE channel_id = $4 AND key = $5 AND version = $6`,
+                    [...params, ifVersion],
+                  );
+            if (written.rowCount !== 1) return undefined;
+            // The entries are in the reference snapshot: bumped and read back on THIS client.
+            const { rows } = await client.query<{ version: string }>(
+              'UPDATE mam_config SET version = version + 1 WHERE id = 1 RETURNING version',
+            );
+            return Number(rows[0]?.version);
+          },
           async putFile(file) {
             await client.query(
               `INSERT INTO asset_files (id, channel_id, asset_id, kind, variant, data) VALUES ($1, $2, $3, $4, $5, $6)
@@ -856,6 +892,14 @@ export function pgAssetStore(pool: PgPool): AssetStore {
       return rows.map((r) => r.data);
     },
 
+    async mediaTypes(channelId) {
+      // COLLATE "C": byte order, as sqlite sorts — the adapters list alike.
+      const { rows } = await pool.query<{ data: MediaTypeRow }>(
+        'SELECT data FROM media_types WHERE channel_id = $1 ORDER BY key COLLATE "C"',
+        [channelId],
+      );
+      return rows.map((r) => r.data);
+    },
     async people(channelId) {
       const { rows } = await pool.query<{ data: Person }>(
         `SELECT data FROM people WHERE channel_id = $1 ORDER BY data->>'name', id`,
