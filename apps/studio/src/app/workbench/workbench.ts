@@ -19,9 +19,8 @@ import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
 import { PANELS, type PanelDefinition } from './panels.ts';
 import { TransferTray } from './transfer-tray.ts';
-
-const MIN_SIDE_BAR = 160;
-const MAX_SIDE_BAR = 640;
+import { MAX_SIDE_BAR, MIN_SIDE_BAR } from './workspace.ts';
+import { WorkspaceStore } from './workspace.store.ts';
 
 /**
  * The workbench frame — Activity Bar, Primary Side Bar, Editor Area, Status Bar
@@ -209,6 +208,8 @@ export class Workbench {
   }
 
   protected async signOut(): Promise<void> {
+    // The last second of changes goes out under the token it belongs to, before that token does.
+    this.workspace.flush();
     await this.auth.signOut();
     // Navigate explicitly rather than relying on the guard: the guard only runs on the NEXT
     // navigation, so without this the workbench would sit there rendering a session that is gone.
@@ -217,8 +218,14 @@ export class Workbench {
   }
 
   protected readonly allPanels = PANELS;
-  protected readonly activePanelId = signal<string | null>(null);
-  protected readonly sideBarWidth = signal(240);
+  /**
+   * The person's workspace, server-side per channel (EP-30.7): the editor groups (EditorStore) and
+   * the side bar's panel and width, which live in it so they are saved and restored with it.
+   */
+  private readonly workspace = inject(WorkspaceStore);
+  private readonly startWorkspace = this.workspace.start();
+  protected readonly activePanelId = this.workspace.panelId;
+  protected readonly sideBarWidth = this.workspace.sideBarWidth;
   protected readonly minWidth = MIN_SIDE_BAR;
   protected readonly maxWidth = MAX_SIDE_BAR;
 
@@ -242,11 +249,14 @@ export class Workbench {
    * when the workspace has nothing, not that it occupies the navigation column. A restored
    * workspace is left exactly as the user left it.
    */
-  // Auto-open once per session: an effect re-run must not resurrect the tab the user just closed.
-  private dashboardOpened = false;
+  // Once per workspace READ (EP-30.7: a session, or a channel after a switch) and only into an empty
+  // one — an effect re-run must not resurrect the tab the user just closed, and opening it before
+  // the read lands would open it into a workspace about to be replaced.
+  private dashboardFor: string | null = null;
   private readonly dashboardEffect = effect(() => {
-    if (this.session.isAuthenticated() && !this.dashboardOpened && this.editors.isEmpty()) {
-      this.dashboardOpened = true;
+    const loaded = this.workspace.loadedKey();
+    if (loaded !== null && loaded !== this.dashboardFor && this.editors.isEmpty()) {
+      this.dashboardFor = loaded;
       this.editors.open({
         type: 'dashboard',
         resourceId: 'dashboard',

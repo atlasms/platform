@@ -12,6 +12,13 @@ export interface RoleHolders {
   groups: { id: Ulid; name: string }[];
 }
 
+/** A person's Studio workspace in one channel (EP-30.7) - opaque to IAM. */
+export interface Workspace {
+  layout: Record<string, unknown> | null;
+  version: number;
+  updatedAt?: string;
+}
+
 export interface TokenPair {
   accessToken: string;
   refreshToken: string;

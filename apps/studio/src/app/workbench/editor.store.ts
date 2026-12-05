@@ -19,18 +19,17 @@ import {
   type OpenDescriptor,
 } from './editor.model.ts';
 
-const STORAGE_KEY = 'atlas.studio.workspace.v1';
-
 /**
- * The editor area's state, and its persistence.
+ * The editor area's state.
  *
  * Every mutation delegates to the pure functions in `editor.model.ts`; this class only holds the
- * signal and saves. Keeping the rules out of the store is what let the tab/group behaviour be
- * tested exhaustively without a DOM.
+ * signal. Keeping the rules out of the store is what let the tab/group behaviour be tested
+ * exhaustively without a DOM. Persistence is the workspace's (EP-30.7, `WorkspaceStore`): it
+ * watches `layout` and saves it server-side, per person and channel, and `replace`s it on restore.
  */
 @Injectable({ providedIn: 'root' })
 export class EditorStore {
-  private readonly _layout = signal<EditorLayout>(restore());
+  private readonly _layout = signal<EditorLayout>(emptyLayout());
 
   readonly layout = this._layout.asReadonly();
   readonly groups = computed(() => this._layout().groups);
@@ -90,64 +89,12 @@ export class EditorStore {
     this.update(emptyLayout());
   }
 
+  /** A restored workspace (EP-30.7) — the layout as saved, already checked by `fromDoc`. */
+  replace(layout: EditorLayout): void {
+    this.update(layout);
+  }
+
   private update(next: EditorLayout): void {
     this._layout.set(next);
-    persist(next);
   }
-}
-
-/**
- * Workspace persistence ([FR-UI-3](../../../../../docs/requirements/05-functional-requirements.md#studio)).
- *
- * localStorage for now. The requirement is server-side persistence restored at next login, which
- * needs an endpoint that does not exist yet — so this is deliberately a local stand-in behind the
- * same store API, and swapping it is a change here and nowhere else.
- *
- * `dirty` is intentionally NOT persisted: unsaved edits do not survive a reload, so restoring a
- * tab still marked dirty would promise changes that are gone.
- */
-function persist(layout: EditorLayout): void {
-  try {
-    const clean: EditorLayout = {
-      ...layout,
-      groups: layout.groups.map((g) => ({
-        ...g,
-        tabs: g.tabs.map((t) => ({ ...t, dirty: false })),
-      })),
-    };
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(clean));
-  } catch {
-    // A full or unavailable quota must not take the workbench down with it.
-  }
-}
-
-function restore(): EditorLayout {
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) return emptyLayout();
-    const parsed: unknown = JSON.parse(raw);
-    return isLayout(parsed) ? parsed : emptyLayout();
-  } catch {
-    // Corrupt or foreign data: start clean rather than crash on boot.
-    return emptyLayout();
-  }
-}
-
-/** Storage is user-writable and survives deploys, so what comes back is checked, not trusted. */
-function isLayout(value: unknown): value is EditorLayout {
-  if (!isRecord(value) || !Array.isArray(value['groups'])) return false;
-  return (value['groups'] as unknown[]).every(isGroup);
-}
-
-function isGroup(value: unknown): boolean {
-  if (!isRecord(value) || typeof value['id'] !== 'string' || !Array.isArray(value['tabs'])) {
-    return false;
-  }
-  return (value['tabs'] as unknown[]).every(
-    (t) => isRecord(t) && typeof t['id'] === 'string' && typeof t['title'] === 'string',
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

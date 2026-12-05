@@ -109,6 +109,18 @@ export const pgMigrations: Migration[] = [
     up: `CREATE INDEX IF NOT EXISTS assignments_role_idx ON assignments (role_id);
          CREATE INDEX IF NOT EXISTS groups_data_gin ON groups USING gin (data jsonb_path_ops);`,
   },
+  {
+    // EP-30.7: a person's Studio workspace per channel. `channel_id` '' is a session with none.
+    id: 'iam_workspaces',
+    up: `CREATE TABLE IF NOT EXISTS workspaces (
+           user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           channel_id text NOT NULL,
+           layout     jsonb NOT NULL,
+           version    integer NOT NULL,
+           updated_at text NOT NULL,
+           PRIMARY KEY (user_id, channel_id)
+         );`,
+  },
 ];
 
 export function pgIamStore(pool: PgPool): IamStore {
@@ -232,6 +244,28 @@ export function pgIamStore(pool: PgPool): IamStore {
           },
           async enqueue(record) {
             await outbox.enqueue(client, record);
+          },
+          async putWorkspace(w, ifVersion) {
+            const params = [
+              JSON.stringify(w.layout),
+              w.version,
+              w.updatedAt,
+              w.userId,
+              w.channelId,
+            ];
+            const result =
+              ifVersion === 0
+                ? await client.query(
+                    `INSERT INTO workspaces (layout, version, updated_at, user_id, channel_id)
+                     VALUES ($1::jsonb, $2, $3, $4, $5) ON CONFLICT (user_id, channel_id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE workspaces SET layout = $1::jsonb, version = $2, updated_at = $3
+                     WHERE user_id = $4 AND channel_id = $5 AND version = $6`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
           },
           async putSetting(row, ifVersion) {
             await settings.put(client, row, ifVersion);
@@ -383,6 +417,25 @@ export function pgIamStore(pool: PgPool): IamStore {
     async configVersion(area) {
       const { rows } = await pool.query<{ v: string }>(sumVersions, [area]);
       return Number(rows[0]?.v ?? 0);
+    },
+    async workspace(userId, channelId) {
+      const { rows } = await pool.query<{
+        user_id: string;
+        channel_id: string;
+        layout: Record<string, unknown>;
+        version: number;
+        updated_at: string;
+      }>('SELECT * FROM workspaces WHERE user_id = $1 AND channel_id = $2', [userId, channelId]);
+      const row = rows[0];
+      return row
+        ? {
+            userId: row.user_id,
+            channelId: row.channel_id,
+            layout: row.layout,
+            version: Number(row.version),
+            updatedAt: row.updated_at,
+          }
+        : undefined;
     },
     async close() {
       await pool.end();
