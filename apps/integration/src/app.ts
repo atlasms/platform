@@ -298,7 +298,8 @@ export async function buildIntegrationApp(
   app.get<{ Params: P; Querystring: { limit?: string } }>('/api/v1/feeds/:id/runs', (req, reply) =>
     handle(req, reply, 200, (caller) => {
       const { limit } = req.query;
-      if (limit !== undefined && !/^[1-9]d{0,2}$/.test(limit)) {
+      // `\d`, not `d`: a `d` made ?limit=50 a 422 (the bug #631 fixed in MAM, copied here).
+      if (limit !== undefined && (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100)) {
         throw new ValidationError('limit must be a whole number from 1 to 100');
       }
       return service.listRuns(caller, req.params.id, limit === undefined ? 20 : Number(limit));
@@ -310,7 +311,7 @@ export async function buildIntegrationApp(
   const versionOf = (query: unknown): number | undefined => {
     const { version } = query as { version?: string };
     if (version === undefined) return undefined;
-    if (!/^[1-9]d*$/.test(version)) {
+    if (!/^[1-9]\d*$/.test(version)) {
       throw new ValidationError('version must be a positive integer');
     }
     return Number(version);

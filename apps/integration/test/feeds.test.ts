@@ -382,6 +382,21 @@ test('runs and settings over HTTP: run now is a 202, the runs list newest first,
     headers: as('reader'),
   });
   assert.equal(badLimit.statusCode, 422);
+  // Two digits, and past the cap: the check was /^[1-9]d{0,2}$/ — a `d`, not `\d` — so ?limit=50
+  // was refused as "not a whole number".
+  for (const [limit, status] of [
+    ['50', 200],
+    ['100', 200],
+    ['101', 422],
+    ['5d', 422],
+  ] as const) {
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/v1/feeds/${feed.id}/runs?limit=${limit}`,
+      headers: as('reader'),
+    });
+    assert.equal(r.statusCode, status, `?limit=${limit}`);
+  }
 
   const view = await app.inject({
     method: 'GET',
@@ -414,5 +429,15 @@ test('runs and settings over HTTP: run now is a 202, the runs list newest first,
     payload: { level: 'deployment', value: 'other.example.com' },
   });
   assert.equal(next.statusCode, 200, next.body);
+  // Past version 9: the same `d` for `\d` refused ?version=10 as "not a positive integer".
+  for (let version = 2; version <= 10; version++) {
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/v1/settings/integration/feeds.egressAllowlist?version=${version}`,
+      headers: as('operator'),
+      payload: { level: 'deployment', value: `v${version}.example.com` },
+    });
+    assert.equal(r.statusCode, 200, `?version=${version}: ${r.body}`);
+  }
   await app.close();
 });
