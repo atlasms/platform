@@ -70,7 +70,11 @@
     "nx": {
       "axios": "^1.20.0",
       "brace-expansion": "^5.0.9",
+      "minimatch": "^11.0.10",
       "smol-toml": "^1.9.0"
+    },
+    "@nx/devkit": {
+      "minimatch": "^11.0.10"
     },
     "@angular/core": "22.3.0",
     "@angular/common": "22.3.0",
