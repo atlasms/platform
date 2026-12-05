@@ -4894,3 +4894,58 @@ test('smoke: EP-33.2 — a setting through the gateway: set for the channel, rea
     }
   }
 });
+
+test('smoke: EP-33.4 — the media-type registry through the gateway: built-ins, a channel entry, an asset of it, the snapshot', async () => {
+  // configuration-and-reference-data.md §12 on the cluster: the gateway's `/registries/media-type`
+  // prefix to MAM, a channel entry of one handler, an asset written with it (and refused with a
+  // key no entry has), the entry in the aggregated reference snapshot — then DISABLED, so a run
+  // leaves pickers as it found them (entries are never deleted; the key is this run's own).
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const registry = await get('/api/v1/registries/media-type', { headers });
+  assert.equal(registry.status, 200, registry.text);
+  const builtIns = json(registry)
+    .entries.filter((e) => e.builtIn)
+    .map((e) => e.key);
+  assert.deepEqual(builtIns.sort(), ['audio', 'document', 'image', 'live-event', 'other', 'video']);
+
+  const key = `smoke-${Date.now().toString(36)}`;
+  const made = await get('/api/v1/registries/media-type', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ key, kind: 'video', labels: { en: 'Smoke promo' } }),
+  });
+  assert.equal(made.status, 201, made.text);
+  try {
+    const asset = await get('/api/v1/assets', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'smoke media type', mediaType: key, fileType: 'mxf' }),
+    });
+    assert.equal(asset.status, 201, asset.text);
+    const refused = await get('/api/v1/assets', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'smoke', mediaType: 'no-such-type', fileType: 'mxf' }),
+    });
+    assert.equal(refused.status, 422, refused.text);
+    assert.match(json(refused).message, /is not a media type of this channel/);
+
+    const snapshot = json(await get('/api/v1/reference', { headers }));
+    const offered = snapshot.services.mam.registries['media-type'].map((e) => e.key);
+    assert.ok(offered.includes(key), `the snapshot offers ${key}: ${offered.join(', ')}`);
+  } finally {
+    const off = await get(`/api/v1/registries/media-type/${key}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        labels: { en: 'Smoke promo' },
+        enabled: false,
+        sortOrder: 100,
+        version: 1,
+      }),
+    });
+    assert.equal(off.status, 200, `registry cleanup failed: ${off.text}`);
+  }
+});

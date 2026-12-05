@@ -686,6 +686,30 @@ export function buildMamApp(options: MamAppOptions): FastifyInstance {
     return Number(version);
   };
 
+  // --- the media-type registry (EP-33.4; configuration-and-reference-data.md §12) ---------------
+  // Routed by the registry's own name: another owner's registry is another prefix.
+
+  app.get('/api/v1/registries/media-type', async (req, reply) =>
+    handle(req, reply, async () => options.service.mediaTypeRegistry(await callerOf(req))),
+  );
+
+  app.post('/api/v1/registries/media-type', async (req, reply) =>
+    handle(req, reply, async () => {
+      const entry = await options.service.createMediaType(await callerOf(req), req.body);
+      return reply.code(201).send(entry);
+    }),
+  );
+
+  app.put('/api/v1/registries/media-type/:key', async (req, reply) =>
+    handle(req, reply, async () =>
+      options.service.replaceMediaType(
+        await callerOf(req),
+        (req.params as { key: string }).key,
+        req.body,
+      ),
+    ),
+  );
+
   app.get('/api/v1/settings/mam', async (req, reply) =>
     handle(req, reply, async () => options.service.settingsView(await callerOf(req))),
   );

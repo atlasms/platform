@@ -38,7 +38,7 @@ import { deriveInto, dismissDerived, stampedBy, userWrote } from './provenance.t
 import { cloneOnto, mergeExtended, mergeTagLabels, versionProblem } from './versions.ts';
 import type { Message } from '@atlas/messaging';
 import { StaleSetting } from '@atlas/data';
-import { addDuration, type SettingValue } from '@atlas/reference';
+import { addDuration, type RegistryEntry, type SettingValue } from '@atlas/reference';
 import {
   SettingsCache,
   type SettingView,
@@ -120,6 +120,19 @@ import {
   type Vocabulary,
   type VocabularyTerm,
 } from './vocabulary.ts';
+import {
+  effectiveMediaTypes,
+  handlerOf,
+  isMediaHandler,
+  MEDIA_HANDLERS,
+  MEDIA_TYPE_REGISTRY,
+  mediaTypeProblem,
+  parseMediaTypeInput,
+  parseMediaTypeReplace,
+  type MediaHandler,
+  type MediaTypeEntry,
+  type MediaTypeRow,
+} from './media-types.ts';
 import { ASSET_FIELD_GROUPS, groupsForCoreFields, groupsForExtended } from './field-groups.ts';
 import {
   chainOf,
@@ -360,6 +373,11 @@ export type FeedItemOutcome = MirrorOutcome | 'rejected' | 'skipped';
  */
 export interface MamReferenceSnapshot {
   configVersion: number;
+  /**
+   * Tier-1 registries by name (EP-33.4): `media-type` — the channel's ENABLED media types, what
+   * a picker offers and a write is validated against.
+   */
+  registries: Record<string, RegistryEntry[]>;
   /** MAM's settings resolved for the channel, by qualified key (EP-33.2); `null` = unset. */
   settings: Record<string, SettingValue>;
   vocabularies: {
@@ -610,6 +628,12 @@ export class MamService {
     if (!input.title?.trim()) throw new ValidationError('title is required');
     if (!input.mediaType?.trim()) throw new ValidationError('mediaType is required');
     if (!input.fileType?.trim()) throw new ValidationError('fileType is required');
+    // EP-33.4: an enabled entry of the channel's media-type registry (configuration §12).
+    const mediaTypeRefused = mediaTypeProblem(
+      await this.mediaTypesOf(caller.channelId),
+      input.mediaType,
+    );
+    if (mediaTypeRefused) throw new ValidationError(mediaTypeRefused);
     refuse([
       ...defaultsProblems(input as unknown as Record<string, unknown>),
       ...castProblems(input.cast),
@@ -1842,6 +1866,11 @@ export class MamService {
         problems.push(`${field}: is required to create an asset`);
       }
     }
+    // EP-33.4: a feed writes a media type as a person does — an enabled entry of the channel.
+    if (typeof input.mediaType === 'string' && input.mediaType.trim()) {
+      const refused = mediaTypeProblem(await this.mediaTypesOf(channelId), input.mediaType);
+      if (refused) problems.push(refused);
+    }
     let category: Category | undefined;
     if (input.categoryId !== undefined) {
       try {
@@ -2725,6 +2754,144 @@ export class MamService {
   }
 
   /** One term revision: entity `vocabulary-term`, revision its own version. */
+  // --- the media-type registry (EP-33.4; configuration-and-reference-data.md §12) ------------
+
+  /** The channel's media types — built-ins (overridden or not) and its own (config:read/admin). */
+  async mediaTypeRegistry(
+    caller: Caller,
+  ): Promise<{ registry: string; kinds: readonly MediaHandler[]; entries: MediaTypeEntry[] }> {
+    this.authorizeConfig(caller, 'read');
+    return {
+      registry: MEDIA_TYPE_REGISTRY,
+      kinds: MEDIA_HANDLERS,
+      entries: await this.mediaTypesOf(caller.channelId),
+    };
+  }
+
+  /** Add a media type of the channel's own (config:admin): a key no built-in and no entry has. */
+  async createMediaType(caller: Caller, body: unknown): Promise<MediaTypeEntry> {
+    this.authorizeConfig(caller, 'admin');
+    const input = parseMediaTypeInput(body);
+    if (isMediaHandler(input.key)) {
+      throw new Conflict(`${input.key} is a built-in media type — change it, do not add it`);
+    }
+    const at = this.now().toISOString();
+    const row: MediaTypeRow = {
+      channelId: caller.channelId,
+      key: input.key,
+      kind: input.kind,
+      labels: input.labels,
+      ...defined({ icon: input.icon }),
+      enabled: input.enabled,
+      sortOrder: input.sortOrder,
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedBy: caller.userId,
+      updatedAt: at,
+    };
+    await this.options.store.transaction(async (tx) => {
+      const configVersion = await tx.putMediaType(row);
+      if (configVersion === undefined) {
+        throw new Conflict(`the channel already has a media type ${input.key}`);
+      }
+      await this.announceMediaType(tx, caller, row, undefined, 'media-type.created', configVersion);
+    });
+    return effectiveMediaTypes([row]).find((e) => e.key === row.key)!;
+  }
+
+  /**
+   * Replace an entry's labels, icon, enabled and order over the version read (config:admin) — a
+   * built-in never written here is version 0, and its first write is an override. Not the key, not
+   * the kind.
+   */
+  async replaceMediaType(caller: Caller, key: string, body: unknown): Promise<MediaTypeEntry> {
+    this.authorizeConfig(caller, 'admin');
+    const input = parseMediaTypeReplace(body);
+    const rows = await this.options.store.mediaTypes(caller.channelId);
+    const current = effectiveMediaTypes(rows).find((e) => e.key === key);
+    if (!current) throw new NotFound(`media type ${key}`);
+    if (current.version !== input.version) {
+      throw new Conflict(
+        `media type ${key} is at version ${current.version}, not ${input.version} — read it again`,
+      );
+    }
+    const before = rows.find((r) => r.key === key);
+    const at = this.now().toISOString();
+    const row: MediaTypeRow = {
+      channelId: caller.channelId,
+      key,
+      kind: current.kind,
+      labels: input.labels,
+      ...defined({ icon: input.icon }),
+      enabled: input.enabled,
+      sortOrder: input.sortOrder,
+      version: current.version + 1,
+      createdBy: before?.createdBy ?? caller.userId,
+      createdAt: before?.createdAt ?? at,
+      updatedBy: caller.userId,
+      updatedAt: at,
+    };
+    await this.options.store.transaction(async (tx) => {
+      const configVersion = await tx.putMediaType(row, before ? current.version : undefined);
+      if (configVersion === undefined) {
+        throw new Conflict(`media type ${key} changed meanwhile — read it again`);
+      }
+      await this.announceMediaType(tx, caller, row, current, 'media-type.updated', configVersion);
+    });
+    return effectiveMediaTypes([row]).find((e) => e.key === key)!;
+  }
+
+  /** The channel's media-type registry, effective. */
+  private async mediaTypesOf(channelId: string): Promise<MediaTypeEntry[]> {
+    return effectiveMediaTypes(await this.options.store.mediaTypes(channelId));
+  }
+
+  /** Reading the registry takes `config:read` or `config:admin`; writing it, `config:admin`. */
+  private authorizeConfig(caller: Caller, need: 'read' | 'admin'): void {
+    const context = { type: MEDIA_TYPE_REGISTRY, channelId: caller.channelId };
+    const admin = canEnforce(caller.policy, 'config:admin', context);
+    if (admin.allowed) return;
+    if (need === 'read' && canEnforce(caller.policy, 'config:read', context).allowed) return;
+    throw new Forbidden(admin.reason ?? `missing config:${need}`);
+  }
+
+  /** The write's audit (entity media-type, the delta) and its `config.changed` — in its transaction. */
+  private async announceMediaType(
+    tx: AssetTx,
+    caller: Caller,
+    row: MediaTypeRow,
+    before: MediaTypeEntry | undefined,
+    action: string,
+    configVersion: number,
+  ): Promise<void> {
+    const after = effectiveMediaTypes([row]).find((e) => e.key === row.key)!;
+    await tx.enqueue(
+      this.eventRecord(caller, row.channelId, 'audit.recorded', {
+        entityType: 'media-type',
+        // The key IS the identity: unique in the channel, never changed.
+        entityId: row.key,
+        revision: row.version,
+        action,
+        origin: { service: 'mam' },
+        delta: delta(
+          before as unknown as Record<string, unknown> | undefined,
+          after as unknown as Record<string, unknown>,
+        ),
+      } satisfies EventPayloads['audit.recorded']),
+    );
+    await tx.enqueue(
+      this.eventRecord(caller, row.channelId, 'config.changed', {
+        area: `mam.registry.${MEDIA_TYPE_REGISTRY}`,
+        tier: 'registry',
+        keys: [row.key],
+        scopeLevel: 'channel',
+        scopeId: row.channelId,
+        configVersion,
+      } satisfies EventPayloads['config.changed']),
+    );
+  }
+
   private termAudit(
     caller: Caller,
     term: VocabularyTerm,
@@ -2953,8 +3120,9 @@ export class MamService {
    */
   async referenceSnapshot(caller: Caller): Promise<MamReferenceSnapshot> {
     this.authorize(caller, 'taxonomy:read');
-    const [configVersion, settingRows, tags, categories, ...terms] = await Promise.all([
+    const [configVersion, mediaTypes, settingRows, tags, categories, ...terms] = await Promise.all([
       this.options.store.configVersion(),
+      this.mediaTypesOf(caller.channelId),
       this.options.store.settings({ channelId: caller.channelId }),
       this.options.store.listTags(caller.channelId),
       this.options.store.categories(caller.channelId),
@@ -2999,6 +3167,20 @@ export class MamService {
             mamSettingsAdmin.resolve(d.key, settingRows, { channel: caller.channelId }).value,
           ]),
       ),
+      registries: {
+        [MEDIA_TYPE_REGISTRY]: mediaTypes
+          .filter((e) => e.enabled)
+          .map((e) => ({
+            id: `${MEDIA_TYPE_REGISTRY}:${e.key}`,
+            registry: MEDIA_TYPE_REGISTRY,
+            kind: e.kind,
+            key: e.key,
+            labels: e.labels,
+            enabled: true,
+            sortOrder: e.sortOrder,
+            ...(e.icon !== undefined ? { config: { icon: e.icon } } : {}),
+          })),
+      },
     };
   }
 
@@ -3271,7 +3453,9 @@ export class MamService {
     // Editing an asset's renditions is a `core` editorial act, like making a version (createVersion):
     // the render produces a new version of the asset, so the write belongs to the same group.
     this.authorize(caller, 'asset:write', await this.scopeOf(asset), 'core');
-    const mediaKind = editableMediaKind(asset.mediaType);
+    // By the HANDLER its media type behaves as (EP-33.4): a channel's `promo` of video edits as video.
+    const handler = handlerOf(await this.mediaTypesOf(asset.channelId), asset.mediaType);
+    const mediaKind = editableMediaKind(handler ?? asset.mediaType);
     if (mediaKind === undefined) {
       throw new ValidationError(
         `${asset.mediaType} media cannot be edited — the editor handles video, audio and photo`,

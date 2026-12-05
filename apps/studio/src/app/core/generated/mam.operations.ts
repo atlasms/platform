@@ -111,6 +111,12 @@ export const MamOperations = {
   renderEditProject: { method: 'POST', path: '/api/v1/edit-projects/{id}/render', params: ['id'] },
   /** The cached reference snapshot MAM owns (vocabularies + resolved settings) with a configVersion (scope config:read). Supports If-None-Match. See ../configuration-and-reference-data.md §5. */
   getReferenceSnapshot: { method: 'GET', path: '/api/v1/reference', params: [] },
+  /** The channel's media types — the built-ins, overridden or not, and its own — by sortOrder then key (config:read or config:admin) */
+  getMediaTypeRegistry: { method: 'GET', path: '/api/v1/registries/media-type', params: [] },
+  /** Add a media type of the channel's own, of one handler (config:admin; audited) */
+  createMediaType: { method: 'POST', path: '/api/v1/registries/media-type', params: [] },
+  /** Replace an entry's labels, icon, enabled and sortOrder over its version - a built-in not yet overridden is version 0. Not its key, not its kind (config:admin; audited) */
+  replaceMediaType: { method: 'PUT', path: '/api/v1/registries/media-type/{key}', params: ['key'] },
   /** Every MAM setting — its descriptor, what it resolves to for the caller (their channel, then their own user value) and from which level, the rows behind it at the levels the caller sees, and the levels the caller may write (scope config:read or config:admin in the channel). A sensitive value is never shown. */
   getMamSettings: { method: 'GET', path: '/api/v1/settings/mam', params: [] },
   /** Set the value at one level (EP-33.2). config:admin scoped to the level — the caller's channel for `channel`, an UNSCOPED grant for `deployment`; a `user` value is the caller's own and needs no permission. Validated from the descriptor (422 with details.problems). Compare-and-set: a first value at a level sends no version, and a row that exists must be named by its version (409 otherwise, with details.version). Commits the row, audit.recorded (entity `setting`) and config.changed in one transaction. */

@@ -631,6 +631,40 @@ paths:
           headers: { ETag: { schema: { type: string } } }
           content: { application/json: { schema: { $ref: '#/components/schemas/ReferenceSnapshot' } } }
         '304': { description: Not modified }
+  # EP-33.4 — the media-type registry (configuration-and-reference-data.md §12): Tier-1, per
+  # channel. The handlers (kinds) are code's; every handler is also a built-in entry a channel may
+  # override, and a channel adds its own. Routed by the registry's own name, so another owner's
+  # registry is another prefix. Every write is compare-and-set, audited (entity media-type) and
+  # announced (config.changed, tier registry, area mam.registry.media-type).
+  /registries/media-type:
+    get:
+      operationId: getMediaTypeRegistry
+      tags: [reference]
+      summary: "The channel's media types — the built-ins, overridden or not, and its own — by sortOrder then key (config:read or config:admin)"
+      responses:
+        '200': { description: The registry, content: { application/json: { schema: { $ref: '#/components/schemas/MediaTypeRegistry' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createMediaType
+      tags: [reference]
+      summary: "Add a media type of the channel's own, of one handler (config:admin; audited)"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MediaTypeInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/MediaTypeEntry' } } } }
+        '409': { description: 'The key is taken - by a built-in or an entry of the channel' }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /registries/media-type/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: replaceMediaType
+      tags: [reference]
+      summary: "Replace an entry's labels, icon, enabled and sortOrder over its version - a built-in not yet overridden is version 0. Not its key, not its kind (config:admin; audited)"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MediaTypeReplace' } } } }
+      responses:
+        '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/MediaTypeEntry' } } } }
+        '409': { description: 'A stale version' }
+        '4XX': { $ref: '#/components/responses/Error' }
   # EP-33.2 — Tier-3 settings MAM acts on (configuration-and-reference-data.md §2.4–2.5, §8). The
   # area is in the PATH: every owning service serves /settings/<its area>, so the gateway routes a
   # prefix to its owner and no two services claim one path.
@@ -1300,10 +1334,74 @@ components:
       properties:
         configVersion: { type: integer }
         vocabularies: { type: object, additionalProperties: { type: array, items: { $ref: '#/components/schemas/VocabularyTerm' } } }
+        registries:
+          type: object
+          description: "Tier-1 registries by name (EP-33.4): media-type - the channel's ENABLED media types, what a picker offers."
+          additionalProperties: { type: array, items: { $ref: '#/components/schemas/RegistryEntry' } }
         settings:
           type: object
           description: "Resolved values for the caller's channel by qualified key (mam.review.rejectedRetention): null when unset with no default. Sensitive settings are left out. EP-33.2."
           additionalProperties: true
+    # EP-33.4 — the media-type registry (configuration-and-reference-data.md §12).
+    MediaHandler:
+      type: string
+      enum: [video, audio, image, document, live-event, other]
+      description: 'Tier 0 - what code branches on (probe, renditions, the media editor). Added by release, never by an operator.'
+    RegistryEntry:
+      type: object
+      description: 'One entry of a Tier-1 registry, as the snapshot carries it (@atlas/reference RegistryEntry).'
+      required: [id, registry, kind, key]
+      properties:
+        id: { type: string }
+        registry: { type: string }
+        kind: { type: string, description: "The entry's Tier-0 handler." }
+        key: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        enabled: { type: boolean }
+        sortOrder: { type: integer }
+        config: { type: object, additionalProperties: true }
+    MediaTypeInput:
+      type: object
+      required: [key, kind, labels]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$', maxLength: 64, description: "What an asset's mediaType holds. Never changes." }
+        kind: { $ref: '#/components/schemas/MediaHandler' }
+        labels: { type: object, minProperties: 1, additionalProperties: { type: string, minLength: 1, maxLength: 120 }, description: 'By locale (en, ar, fa, ...).' }
+        icon: { type: string, maxLength: 8, description: 'A glyph.' }
+        enabled: { type: boolean, description: 'Default true. false hides it from pickers and refuses it for a new value; assets keep it.' }
+        sortOrder: { type: integer }
+    MediaTypeReplace:
+      type: object
+      required: [labels, enabled, sortOrder, version]
+      additionalProperties: false
+      properties:
+        labels: { type: object, minProperties: 1, additionalProperties: { type: string, minLength: 1, maxLength: 120 } }
+        icon: { type: string, maxLength: 8 }
+        enabled: { type: boolean }
+        sortOrder: { type: integer }
+        version: { type: integer, minimum: 0, description: 'The version read - 0 for a built-in not yet overridden.' }
+    MediaTypeEntry:
+      type: object
+      required: [key, kind, labels, enabled, sortOrder, builtIn, version]
+      properties:
+        key: { type: string }
+        kind: { $ref: '#/components/schemas/MediaHandler' }
+        labels: { type: object, additionalProperties: { type: string } }
+        icon: { type: string }
+        enabled: { type: boolean }
+        sortOrder: { type: integer }
+        builtIn: { type: boolean, description: "Defined by code - a channel overrides it, never adds or removes it." }
+        version: { type: integer, minimum: 0, description: '0 - a built-in as code defines it, never written in this channel.' }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+    MediaTypeRegistry:
+      type: object
+      required: [registry, kinds, entries]
+      properties:
+        registry: { type: string, enum: [media-type] }
+        kinds: { type: array, items: { $ref: '#/components/schemas/MediaHandler' }, description: 'The handlers an entry may have.' }
+        entries: { type: array, items: { $ref: '#/components/schemas/MediaTypeEntry' } }
     # EP-33.2 — settings (configuration-and-reference-data.md §2.4). The descriptor's contract is
     # ../schemas/setting-descriptor.schema.json; it ships with the code that reads the setting.
     SettingLevel:

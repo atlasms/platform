@@ -532,7 +532,8 @@
     "settings": "Settings",
     "notifications": "Notifications",
     "storage": "Storage",
-    "maintenance": "Maintenance"
+    "maintenance": "Maintenance",
+    "registries": "Registries"
   },
   "watchers": {
     "new": "New watcher",
@@ -1392,5 +1393,40 @@
     "noDeliveries": "No items delivered yet.",
     "openAsset": "Open asset",
     "more": "More"
+  },
+  "registries": {
+    "names": {
+      "media-type": "Media types"
+    },
+    "new": "New entry",
+    "key": "Key",
+    "keyHint": "What records store — lower-case letters, digits and dashes. The key and the kind never change once saved.",
+    "kind": "Kind",
+    "label": "Label",
+    "disabled": "disabled",
+    "builtIn": "built-in",
+    "builtInHint": "Built in: every channel has it. Change its labels, icon, order, or turn it off — it cannot be removed.",
+    "ownHint": "This channel's own. Turn it off rather than remove it: assets that have it keep it.",
+    "labelIn": {
+      "en": "Label (English)",
+      "ar": "Label (Arabic)",
+      "fa": "Label (Persian)"
+    },
+    "icon": "Icon",
+    "sortOrder": "Order",
+    "enabled": "Enabled",
+    "enabledHint": "Turned off: hidden from pickers and refused for new assets. Assets that already have it keep it, and ingest is never refused.",
+    "stale": "Someone saved this entry after you opened it. Revert to see their version, then make your change again.",
+    "gone": "This entry is no longer in the registry.",
+    "kinds": {
+      "media-type": {
+        "video": "Video",
+        "audio": "Audio",
+        "image": "Image",
+        "document": "Document",
+        "live-event": "Live event",
+        "other": "Other"
+      }
+    }
   }
 }

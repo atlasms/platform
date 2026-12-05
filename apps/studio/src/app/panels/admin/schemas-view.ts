@@ -4,10 +4,14 @@ import { CategoriesService } from '../../core/categories.service.ts';
 import { FieldSchemasService } from '../../core/field-schemas.service.ts';
 import type { Category, FieldSchema } from '../../core/generated/mam.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
+import { MediaTypesStore } from '../../core/media-types.store.ts';
 import { ulid } from '../../core/ulid.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 
-/** What the media-type box suggests; MAM takes any media type slug. */
+/**
+ * What the media-type box suggests before the channel's registry is read (EP-33.4: then its
+ * enabled media types). A schema may name any media type; an ASSET must name an enabled one.
+ */
 export const MEDIA_TYPE_SUGGESTIONS = ['video', 'audio', 'image', 'document'];
 
 /**
@@ -80,8 +84,11 @@ export class SchemasView {
   private readonly categoriesApi = inject(CategoriesService);
   private readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  private readonly mediaTypeStore = inject(MediaTypesStore);
 
-  protected readonly mediaTypes = MEDIA_TYPE_SUGGESTIONS;
+  protected get mediaTypes(): readonly string[] {
+    return this.mediaTypeStore.keys();
+  }
   protected readonly schemas = signal<FieldSchema[]>([]);
   protected readonly categories = signal<Category[]>([]);
   protected readonly loading = signal(false);
@@ -93,6 +100,7 @@ export class SchemasView {
   protected categoryPath = '';
 
   constructor() {
+    this.mediaTypeStore.ensure();
     this.load();
     this.categoriesApi.list().subscribe({
       next: (all) => this.categories.set(all),

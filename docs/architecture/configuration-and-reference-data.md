@@ -414,3 +414,54 @@ _Related: [Data Model §5](data-model.md#5-the-configuration--reference-data-agg
 [Authorization Model](authorization-model.md) · [Service Catalog](03-service-catalog.md) ·
 [System Implementation Plan](../roadmap/16-system-implementation-plan.md) ·
 [FR-CFG](../requirements/05-functional-requirements.md#configuration)._
+
+## 12. The first served registry — media types (EP-33.4, decided 2026-12-05)
+
+Every other registry in §2.2 already had an owner's API and a Studio editor of its own (transcode
+profiles, acceptance rules, storage targets, notification types, watchers and recorders, field
+schemas, roles, workflows). Media types had neither: `mediaType` was a free string — any value
+accepted, nothing listing the kinds, `photo` and `image` both in use for one thing. EP-33.4 makes
+it the first registry served in the snapshot's `registries`, and Studio's **Admin › Registries** a
+generic view any later registry (AI capabilities, human-task templates) is rendered by.
+
+- **Handlers are Tier 0.** `video`, `audio`, `image`, `document`, `live-event`, `other` — what code
+  branches on: RIM's probe (video/image/audio/other), MTS's first renditions (video/audio/image),
+  the media editor (video/audio/image). A handler is added by release, never by an operator.
+- **Entries are MAM's, per channel.** An entry is `{ key, kind, labels, icon?, enabled, sortOrder }`;
+  `kind` is a handler and an asset's `mediaType` is an entry's `key`. Every handler is ALSO a
+  built-in entry, defined in code with its labels (en/ar/fa) — present in every channel without a
+  seed, as notification types are (§2.2). A channel may OVERRIDE a built-in's labels, icon, enabled
+  and order, and ADD entries of its own (`promo`, `news-clip` — each of one handler). A key and its
+  handler never change once written: assets are stored by key and behave by handler.
+- **Disabling ≠ deleting.** A disabled entry is hidden from pickers and refused for a NEW value a
+  person or a feed writes; every asset that has it keeps it. There is no delete.
+- **Validation.** Creating an asset — by a person, or from a feed item (EP-32.5) — must name an
+  ENABLED entry of the channel: a 422 naming the field, a feed item's `feed.item.rejected`. (An
+  asset's `mediaType` is set when it is created and never patched.) The platform's own
+  producers — ingest (RIM's probe) and a render — always write a handler, and are never refused:
+  an operator who hides `other` from pickers must not make an unreadable upload vanish.
+- **Behaviour follows the handler.** Where MAM branches on the kind of media (what the media editor
+  can open), it resolves the asset's key to its entry's handler, so a `promo` edits as video.
+- **Authority:** `config:admin` writes (§8), `config:read` or `config:admin` reads the admin view;
+  every reader of the channel gets the entries in the snapshot (`registries['media-type']`), which
+  is what pickers use. Each write is compare-and-set on the entry's `version` (a built-in not yet
+  overridden is version 0), audited (`audit.recorded`, entity `media-type`, read under
+  `config:admin` like every Tier-1 entry), and announced (`config.changed`, `tier: registry`, area
+  `mam.registry.media-type`), with MAM's `configVersion` bumped in the same transaction.
+- **The API** is per registry, routed by its own name, so the next owner adds its own prefix:
+  `GET /registries/media-type` answers `{ registry, kinds, entries }` — `kinds` are the handlers, so
+  the generic view needs no code knowledge of them; `POST` adds an entry; `PUT
+  /registries/media-type/{key}` replaces one's editable fields over its `version`.
+
+**As built.** MAM: `media-types.ts` (handlers, built-ins with en/ar/fa labels, the merge, the input
+rules), the `media_types` table (a channel's overrides and own entries; the built-ins stay code),
+the write returning the snapshot's NEW `configVersion` read in its own transaction — the number
+`config.changed` carries — and the snapshot's `registries['media-type']` (enabled entries only).
+The media editor resolves an asset's key to its handler. Logging reads `media-type` history under
+`config:admin`; the gateway routes `/api/v1/registries/media-type` to MAM. Studio: Admin ›
+**Registries** lists each registry Studio administers (`RegistriesService.registries` — one line
+per registry) with its kinds as the owner names them, adds an entry labelled in the interface's
+language, and opens an entry as a tab (labels per language, icon, enabled, order; key and kind
+shown, never edited). `MediaTypesStore` reads the snapshot so the Edits section and the field-
+schema picker go by the channel's media types and their handlers. Smoke adds an entry on the
+cluster, writes an asset of it, is refused an unknown key, finds it in the snapshot, and disables it.

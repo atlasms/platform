@@ -9,6 +9,7 @@ import { ProfilesView } from './admin/profiles-view.ts';
 import { RolesView } from './admin/roles-view.ts';
 import { SchemasView } from './admin/schemas-view.ts';
 import { SettingsView } from './admin/settings-view.ts';
+import { RegistriesView } from './admin/registries-view.ts';
 import { StorageView } from './admin/storage-view.ts';
 import { NotificationTypesView } from './admin/notification-types-view.ts';
 import { MaintenanceView } from './admin/maintenance-view.ts';
@@ -25,6 +26,7 @@ type AdminView =
   | 'schemas'
   | 'people'
   | 'settings'
+  | 'registries'
   | 'notifications'
   | 'storage'
   | 'maintenance';
@@ -45,6 +47,8 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
   { id: 'people', permissions: ['people:admin'] },
   // EP-33.3: every owner's Tier-3 settings, generated from their descriptors.
   { id: 'settings', permissions: ['config:read', 'config:admin'] },
+  // EP-33.4: the Tier-1 registries served generically — the media types first.
+  { id: 'registries', permissions: ['config:read', 'config:admin'] },
   // The notification-type registry (EP-25.5): a channel's titles, severity, on/off/mandatory.
   { id: 'notifications', permissions: ['config:admin'] },
   // HSM's storage targets (ADR-0009).
@@ -78,6 +82,7 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
     SchemasView,
     PeopleView,
     SettingsView,
+    RegistriesView,
     NotificationTypesView,
     StorageView,
     MaintenanceView,
@@ -124,6 +129,9 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
       }
       @case ('settings') {
         <atlas-settings-view />
+      }
+      @case ('registries') {
+        <atlas-registries-view />
       }
       @case ('notifications') {
         <atlas-notification-types-view />

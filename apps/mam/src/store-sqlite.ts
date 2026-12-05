@@ -37,6 +37,7 @@ import {
   type AssetTx,
 } from './store.ts';
 import type { Person } from './person.ts';
+import type { MediaTypeRow } from './media-types.ts';
 import type { VocabularyTerm } from './vocabulary.ts';
 import { prefixUpperBound } from './search.ts';
 import type { Tag } from './tag.ts';
@@ -248,6 +249,20 @@ export const sqliteEditProjectsMigration: Migration = {
          ON edit_projects (channel_id, source_asset_id, id);`,
 };
 
+// EP-33.4: the media-type registry's rows — a channel's overrides of the built-ins and its own
+// entries (configuration-and-reference-data.md §12). The built-ins themselves are code.
+export const sqliteMediaTypesMigration: Migration = {
+  id: 'mam_media_types',
+  up: `CREATE TABLE IF NOT EXISTS media_types (
+         channel_id TEXT NOT NULL,
+         key        TEXT NOT NULL,
+         kind       TEXT NOT NULL,
+         version    INTEGER NOT NULL,
+         data       TEXT NOT NULL,
+         PRIMARY KEY (channel_id, key)
+       );`,
+};
+
 export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
   const db = openDb(path);
   migrate(db, [
@@ -274,6 +289,7 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
     sqliteEditProjectsMigration,
     // EP-33.2: the Tier-3 settings rows every service is given (@atlas/data).
     settingsMigration,
+    sqliteMediaTypesMigration,
   ]);
   const outbox = new SqliteOutboxStore(db);
   const seen = new SqliteSeenStore(db);
@@ -513,6 +529,29 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
         }
         throw err;
       }
+    },
+    async putMediaType(row, ifVersion) {
+      const params = [row.kind, row.version, JSON.stringify(row), row.channelId, row.key];
+      const written =
+        ifVersion === undefined
+          ? db
+              .prepare(
+                `INSERT INTO media_types (kind, version, data, channel_id, key) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (channel_id, key) DO NOTHING`,
+              )
+              .run(...params)
+          : db
+              .prepare(
+                `UPDATE media_types SET kind = ?, version = ?, data = ?
+                 WHERE channel_id = ? AND key = ? AND version = ?`,
+              )
+              .run(...params, ifVersion);
+      if (Number(written.changes) !== 1) return undefined;
+      // The entries are in the reference snapshot: bumped, and read back, on this connection.
+      const bumped = db
+        .prepare('UPDATE mam_config SET version = version + 1 WHERE id = 1 RETURNING version')
+        .get() as { version: number };
+      return Number(bumped.version);
     },
     async putFile(file) {
       db.prepare(
@@ -805,6 +844,12 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
         )
         .all(channelId, vocabulary) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as VocabularyTerm);
+    },
+    async mediaTypes(channelId) {
+      const rows = db
+        .prepare('SELECT data FROM media_types WHERE channel_id = ? ORDER BY key')
+        .all(channelId) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as MediaTypeRow);
     },
     async people(channelId) {
       const rows = db

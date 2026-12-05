@@ -117,9 +117,11 @@ const GOVERNANCE: ReadonlySet<string> = new Set(['retention-policy']);
 // setting value (`setting`, entity `<area>.<key>@<level>[:<scopeId>]`), from any owning service —
 // and the `config.changed` that announces one (domain `config`), which under the default read as
 // `config:read`: no role holds it, so the announcement would have been readable by nobody.
+// EP-33.4: a media-type entry (MAM's registry) — under the default, `media-type:read`, held by nobody.
 const CONFIG_REGISTRIES: ReadonlySet<string> = new Set([
   'transcode-profile',
   'notification-type',
+  'media-type',
   'setting',
   'config',
 ]);
