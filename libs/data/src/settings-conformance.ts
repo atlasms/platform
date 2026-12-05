@@ -161,6 +161,14 @@ export function settingsConformance(name: string, harness: SettingsHarness): voi
         'channel:ch99',
         'deployment:',
       ]);
+      // A person's own value follows them into another channel (EP-30.6) — never ch12's channel
+      // row, and never another person's.
+      const u1InCh99 = await f.list({ area: 'mam', channelId: 'ch99', userId: 'u1' });
+      assert.deepEqual(u1InCh99.map((r) => `${r.level}:${r.scopeId}`).sort(), [
+        'channel:ch99',
+        'deployment:',
+        'user:u1',
+      ]);
     });
   });
 

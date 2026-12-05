@@ -41,6 +41,13 @@
     },
     "sideBar": {
       "resize": "Resize side bar"
+    },
+    "theme": {
+      "label": "Theme",
+      "system": "System theme",
+      "light": "Light",
+      "dark": "Dark",
+      "high-contrast": "High contrast"
     }
   },
   "mediaPanel": {

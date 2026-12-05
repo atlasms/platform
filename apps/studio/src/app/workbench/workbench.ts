@@ -12,7 +12,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
-import { ThemeStore } from '../core/theme.store.ts';
+import { THEME_MODES, ThemeStore, type ThemeMode } from '../core/theme.store.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
@@ -140,6 +140,20 @@ const MAX_SIDE_BAR = 640;
             {{ locale.t('auth.signOut') }}
           </button>
         }
+        @if (session.isAuthenticated()) {
+          <span class="sep">·</span>
+          <select
+            [value]="theme.mode()"
+            (change)="onThemeChange($event)"
+            [attr.aria-label]="locale.t('workbench.theme.label')"
+          >
+            @for (m of themeModes; track m) {
+              <option [value]="m" [selected]="theme.mode() === m">
+                {{ locale.t('workbench.theme.' + m) }}
+              </option>
+            }
+          </select>
+        }
         <span class="sep">·</span>
         <select
           [value]="locale.locale()"
@@ -172,8 +186,10 @@ export class Workbench {
    */
   private readonly workflowCatalog = inject(WorkflowCatalogStore);
   private readonly startCatalog = this.workflowCatalog.start();
-  /** The channel's brand (EP-30.5), read on sign-in and on every channel change. */
-  private readonly startTheme = inject(ThemeStore).start();
+  /** The channel's brand (EP-30.5) and the person's palette (EP-30.6). */
+  protected readonly theme = inject(ThemeStore);
+  private readonly startTheme = this.theme.start();
+  protected readonly themeModes = THEME_MODES;
   protected readonly errors = inject(ErrorReferenceStore);
   protected readonly copied = signal(false);
   private readonly router = inject(Router);
@@ -305,6 +321,11 @@ export class Workbench {
 
   private setWidth(width: number): void {
     this.sideBarWidth.set(Math.max(MIN_SIDE_BAR, Math.min(MAX_SIDE_BAR, Math.round(width))));
+  }
+
+  /** EP-30.6: the person's palette — shown at once, saved as their own. */
+  protected onThemeChange(event: Event): void {
+    void this.theme.setMode((event.target as HTMLSelectElement).value as ThemeMode);
   }
 
   protected onLocaleChange(event: Event): void {

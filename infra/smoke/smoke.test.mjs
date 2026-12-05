@@ -4958,6 +4958,48 @@ test('smoke: EP-30.5 — a channel brand through the gateway to IAM: open to rea
   }
 });
 
+test("smoke: EP-30.6 — a person's theme through the gateway: their own, no grant, reset", async () => {
+  // `theme.mode` at the `user` level of IAM's `studio` area: written by the person for themselves,
+  // resolved from `user`, and reset in `finally` so a run leaves the smoke user on the default.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const KEY = 'theme.mode';
+  const res = await get('/api/v1/settings/studio', { headers });
+  assert.equal(res.status, 200, res.text);
+  const before = json(res).settings.find((s) => s.key === KEY);
+  assert.ok(before?.writable.includes('user'), JSON.stringify(before?.writable));
+  const prior = before.levels.user;
+  const value = prior?.set && prior.value === 'high-contrast' ? 'dark' : 'high-contrast';
+  let current = prior?.version;
+  try {
+    const put = await get(`/api/v1/settings/studio/${KEY}${current ? `?version=${current}` : ''}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ level: 'user', value }),
+    });
+    assert.equal(put.status, 200, put.text);
+    current = json(put).levels.user.version;
+    assert.equal(json(put).resolved.value, value);
+    assert.equal(json(put).resolved.origin, 'user');
+    const unknown = await get(`/api/v1/settings/studio/${KEY}?version=${current}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ level: 'user', value: 'sepia' }),
+    });
+    assert.equal(unknown.status, 422, unknown.text);
+  } finally {
+    if (current !== undefined) {
+      const reset = await get(`/api/v1/settings/studio/${KEY}?level=user&version=${current}`, {
+        method: 'DELETE',
+        headers,
+      });
+      assert.equal(reset.status, 200, reset.text);
+      assert.notEqual(json(reset).resolved.origin, 'user');
+    }
+  }
+});
+
 test('smoke: EP-33.4 — the media-type registry through the gateway: built-ins, a channel entry, an asset of it, the snapshot', async () => {
   // configuration-and-reference-data.md §12 on the cluster: the gateway's `/registries/media-type`
   // prefix to MAM, a channel entry of one handler, an asset written with it (and refused with a
