@@ -248,8 +248,9 @@ export class Workbench {
 
   /**
    * Move to another channel (EP-30.4). Refused while a tab has unsaved changes — the tabs belong to
-   * the channel being left, and closing them would discard the work. Otherwise IAM issues the new
-   * token; every tab closes (its resource is the old channel's); the panel is re-created and the
+   * the channel being left, and closing them would discard the work. Otherwise the old channel's
+   * workspace is saved, IAM issues the new token, every tab closes (its resource is the old
+   * channel's) and the new channel's workspace is read (EP-30.7); the panel is re-created and the
    * live connection re-opened under the new token.
    */
   protected async switchTo(select: HTMLSelectElement, channelId: string): Promise<void> {
@@ -262,6 +263,9 @@ export class Workbench {
       return;
     }
     this.switching.set(true);
+    // EP-30.7: the channel being left keeps its workspace — its waiting save goes out now, under
+    // the token it belongs to. After the switch, WorkspaceStore reads the new channel's.
+    this.workspace.flush();
     try {
       await this.auth.switchChannel(channelId);
       this.editors.reset();
