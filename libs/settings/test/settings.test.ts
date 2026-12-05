@@ -378,3 +378,41 @@ test('the cache loads a miss once, serves the TTL, forgets a failure and clears 
   );
   assert.deepEqual(await cache.get('ch99', load), [stored()]);
 });
+
+test('an OPEN area is read by anyone signed in, written as any other — and holds nothing sensitive', () => {
+  const studio = defineSettings('studio', {
+    'brand.accentLight': { type: 'string', scope: 'channel', pattern: '^#[0-9a-f]{6}$' },
+    'theme.mode': {
+      type: 'oneOf',
+      default: 'system',
+      options: [{ value: 'system' }, { value: 'dark' }],
+      scope: 'user',
+    },
+  });
+  const open = new SettingsAdmin(studio, { openRead: true });
+  // Read: a person with no config grant at all sees the area — as the closed area refuses them.
+  assert.equal(open.view(nobody, [], 0).settings.length, 2);
+  assert.throws(() => admin.view(nobody, [], 0), Forbidden);
+  // Still a signed-in reader: no policy, no view.
+  assert.throws(() => open.view({ userId: USER, channelId: 'ch12' }, [], 0), Forbidden);
+  // Write: unchanged — the channel's value needs config:admin; the person's own needs nothing.
+  const channel = open.scopeOf(nobody, 'channel');
+  assert.throws(
+    () => open.planSet(nobody, 'brand.accentLight', channel, '#0b5fa5', undefined, undefined, NOW),
+    Forbidden,
+  );
+  const mine = open.scopeOf(nobody, 'user');
+  assert.equal(
+    open.planSet(nobody, 'theme.mode', mine, 'dark', undefined, undefined, NOW).row.scopeId,
+    USER,
+  );
+  assert.equal(
+    open.view(nobody, [], 0).settings.find((s) => s.key === 'brand.accentLight')?.writable.length,
+    0,
+  );
+  // A sensitive descriptor and an open read cannot meet.
+  assert.throws(
+    () => new SettingsAdmin(registry, { openRead: true }),
+    /export\.token is sensitive/,
+  );
+});

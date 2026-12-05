@@ -9,6 +9,7 @@ import type { Observable } from 'rxjs';
 import type { SettingLevel, SettingView } from '../../core/generated/mam.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 import { SETTINGS_AREAS, SettingsService, type SettingsArea } from '../../core/settings.service.ts';
+import { ThemeStore } from '../../core/theme.store.ts';
 
 /** One setting as the view holds it: what the owner said, and a draft per writable level. */
 interface Row {
@@ -182,6 +183,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
 })
 export class SettingsView {
   private readonly api = inject(SettingsService);
+  private readonly theme = inject(ThemeStore);
   protected readonly locale = inject(LocaleService);
 
   protected readonly rows = signal<Row[]>([]);
@@ -334,6 +336,8 @@ export class SettingsView {
         this.rows.set(
           this.rows().map((x) => (x === r ? { area: r.area, view, drafts: draftsOf(view) } : x)),
         );
+        // Studio's own look (EP-30.5) changes under the administrator's hand, not at next sign-in.
+        if (r.area === 'studio') this.theme.load();
       },
       error: (err: {
         status?: number;

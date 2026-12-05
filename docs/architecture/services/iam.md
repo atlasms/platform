@@ -201,6 +201,27 @@ is read (notifications.md §13b). Signed with **`iam-read-keys`** (ADR-0008, ame
 READ key that opens this route and nothing else: no token is minted, no policy read, nothing changed.
 An unknown or disabled user is a 404. Never routed by the gateway.
 
+## 13c. The `studio` settings area — Studio's look (EP-30.5, decided 2026-12-05)
+
+IAM serves **`/settings/studio`**: the presentation half of **UserPreferences** (§3), through
+EP-33.2's machinery rather than a table of its own ([configuration §11](../configuration-and-reference-data.md#11-as-built--ep-332-settings-rows-and-configchanged)).
+IAM was given the shared `settings` table (its schema, both adapters, the conformance case); the
+descriptors are in [`studio-settings.ts`](../../../apps/iam/src/studio-settings.ts); a write commits
+the row, its `audit.recorded` (entity `setting`, `studio.<key>@<level>[:<scopeId>]`) and its
+`config.changed` in one transaction, on the channel's subject (a platform value on `platform`).
+
+- **Open to read.** Every value is presentation a person needs before Studio is usable, so the area
+  is read by anyone signed in, not only `config:read` (`@atlas/settings`'s `openRead`, which refuses
+  an area holding a `sensitive` setting). Writing is unchanged: `config:admin` in the channel for a
+  channel value, an unscoped one for the platform's, nothing for a person's own.
+- **`brand.accentLight` / `brand.accentDark`** (`channel` scope): a `#rrggbb` accent per palette,
+  unset by default (Studio's own). Beyond the descriptor's pattern, IAM refuses an accent with less
+  than **4.5:1** contrast against its palette's background (`#ffffff`, `#1f1f1f`) — the accent is
+  link and label text, not only fill — a 422 whose `details.problems` names the key, which Studio's
+  generated Settings view shows under the level.
+- A session with no channel (a platform principal) reads the platform's values alone and cannot
+  write a channel value.
+
 ## 14. Open questions / future
 
 - Explicit deny-rule semantics if a customer requires them ([FR-IAM-11](../../requirements/05-functional-requirements.md#iam)).

@@ -44,3 +44,8 @@ never read row-by-row per request (§5). Clear it after your own write, and on e
 `config.changed` for your area, subscribed in **broadcast** mode so every replica hears it.
 
 MAM is the first owner: [`apps/mam/src/settings.ts`](../../apps/mam/src/settings.ts), mam.md §13ad.
+
+**An open area** (`new SettingsAdmin(registry, { openRead: true })`) is read by anyone signed in —
+any policy, no `config:read` — for values that are presentation everyone needs (Studio's theme,
+IAM's `studio` area, EP-30.5). Writing is unchanged. The constructor refuses an open area holding a
+`sensitive` descriptor.

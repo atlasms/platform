@@ -4895,6 +4895,69 @@ test('smoke: EP-33.2 — a setting through the gateway: set for the channel, rea
   }
 });
 
+test('smoke: EP-30.5 — a channel brand through the gateway to IAM: open to read, contrast-checked, audited, reset', async () => {
+  // IAM serves the `studio` settings area (decided 2026-12-05): the gateway's `/settings/studio`
+  // prefix to IAM, the settings table IAM was given, a channel accent written by the smoke user's
+  // config:admin, an illegible one refused by its contrast, the audit record through IAM's relay
+  // to logging's sink — reset in `finally`, so a run leaves Studio's own palette.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const KEY = 'brand.accentLight';
+  const read = async () => {
+    const res = await get('/api/v1/settings/studio', { headers });
+    assert.equal(res.status, 200, `studio settings read failed: ${res.text}`);
+    const one = json(res).settings.find((s) => s.key === KEY);
+    assert.ok(one, `${KEY} in Studio's settings`);
+    return one;
+  };
+  const before = await read();
+  assert.ok(before.writable.includes('channel'), JSON.stringify(before.writable));
+  const prior = before.levels.channel;
+  const value = prior?.set && prior.value === '#7a1fa2' ? '#6a1b9a' : '#7a1fa2';
+  const versioned = (v) => (v === undefined ? '' : `?version=${v}`);
+  let current = prior?.version;
+  try {
+    const put = await get(`/api/v1/settings/studio/${KEY}${versioned(current)}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ level: 'channel', value }),
+    });
+    assert.equal(put.status, 200, `write failed: ${put.text}`);
+    current = json(put).levels.channel.version;
+    assert.equal(json(put).resolved.value, value);
+
+    // Yellow on white is illegible: refused by its contrast, with the reason by key.
+    const illegible = await get(`/api/v1/settings/studio/${KEY}?version=${current}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ level: 'channel', value: '#ffd400' }),
+    });
+    assert.equal(illegible.status, 422, illegible.text);
+    assert.match(json(illegible).details.problems[0].message, /contrast/);
+
+    const entityId = encodeURIComponent(`studio.${KEY}@channel:ch12`);
+    let revision;
+    for (const deadline = Date.now() + 20_000; ;) {
+      const history = json(await get(`/api/v1/history/setting/${entityId}`, { headers }));
+      revision = history.revisions.find((r) => r.revision === current);
+      if (revision || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.ok(revision, `revision ${current} of the brand in the history`);
+    assert.equal(revision.delta.value.after, value);
+  } finally {
+    if (current !== undefined) {
+      const reset = await get(`/api/v1/settings/studio/${KEY}?level=channel&version=${current}`, {
+        method: 'DELETE',
+        headers,
+      });
+      assert.equal(reset.status, 200, `reset failed: ${reset.text}`);
+      assert.notEqual(json(reset).resolved.origin, 'channel', "back to Studio's own");
+    }
+  }
+});
+
 test('smoke: EP-33.4 — the media-type registry through the gateway: built-ins, a channel entry, an asset of it, the snapshot', async () => {
   // configuration-and-reference-data.md §12 on the cluster: the gateway's `/registries/media-type`
   // prefix to MAM, a channel entry of one handler, an asset written with it (and refused with a
