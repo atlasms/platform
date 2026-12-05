@@ -25,6 +25,7 @@ import {
   IntegrationService,
   pgIntegrationStore,
   pgMigrations,
+  startDeliveryConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -81,7 +82,8 @@ async function migrateWithRetry(budgetMs = 120_000, intervalMs = 2_000): Promise
   const deadline = Date.now() + budgetMs;
   for (let attempt = 1; ; attempt++) {
     try {
-      // The outbox, the Tier-3 settings table (EP-33.2) and the inbound feed registry (EP-32.1).
+      // The outbox, the Tier-3 settings table (EP-33.2), the inbound feeds, their runs and items
+      // (EP-32.1–32.5) and the delivery log's seen-marks (EP-32.6).
       // Every table carries channel_id (AGENTS.md §5.3); the outbox table is the exception.
       const { applied } = await migrate(pool, pgMigrations);
       if (applied.length > 0) log.info('migrations applied', { applied });
@@ -179,6 +181,23 @@ async function startBroker(): Promise<void> {
     retryTimer = setTimeout(() => void startBroker(), 5_000);
     return;
   }
+
+  // EP-32.6: MAM's answers to the items feeds announced, into the delivery log (§13.5). Every
+  // replica attaches to the same durables, so each answer is recorded once.
+  startDeliveryConsumer({
+    broker,
+    service,
+    onOutcome: (subject, outcome) => {
+      // `skipped` is every asset that is not a feed's — far too common to log.
+      if (outcome !== 'skipped') log.info('feed item delivery recorded', { subject, outcome });
+    },
+    onError: (err, msg) =>
+      log.warn('delivery consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
 
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });

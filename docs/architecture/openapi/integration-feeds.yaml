@@ -1,14 +1,15 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
     ../services/integration-feeds.md. EP-32.1 serves the inbound feed REGISTRY (`/feeds/in`), EP-32.3
     its mapping table and the preview, EP-32.4 runs (`/feeds/{id}/run`, `/feeds/{id}/runs`) and
-    Integration's settings (the egress allowlist). The delivery log (32.6) and the whole outbound side
-    (EP-37) are still stubs here — routed, answered 404 until built.
+    Integration's settings (the egress allowlist), EP-32.6 an inbound feed's delivery log
+    (`/feeds/{id}/deliveries`). The whole outbound side (EP-37) is still a stub here — routed,
+    answered 404 until built.
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -143,14 +144,23 @@ paths:
         '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
   /feeds/{id}/deliveries:
+    # EP-32.6 (integration-feeds.md §13.5) — an inbound feed's delivery log: every item it announced
+    # and what MAM made of it, recorded from MAM's asset.created and feed.item.rejected. Newest
+    # first; `counts` cover the feed (or the run) whatever the status filter. An outbound feed's
+    # receipts (EP-37) will be served here too.
     get:
       operationId: getFeedDeliveries
-      tags: [feeds-out]
-      summary: Delivery log/receipts (feed:read)
+      tags: [feeds-in]
+      summary: A feed's delivery log, newest first (feed:read)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: runId, in: query, required: false, schema: { $ref: '#/components/schemas/Ulid' }, description: "Only the items this run announced." }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/DeliveryStatus' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, schema: { type: string }, description: "The previous page's `next`." }
       responses:
-        '200': { description: Deliveries }
+        '200': { description: Deliveries, content: { application/json: { schema: { $ref: '#/components/schemas/DeliveryPage' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /connectors:
     get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
     post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (feed:admin), responses: { '201': { description: Created } } }
@@ -287,6 +297,40 @@ components:
         itemsDuplicate: { type: integer, minimum: 0, description: 'EP-32.5 - items whose key the feed had already seen.' }
         error: { type: string, description: 'Why the last attempt failed.' }
         revision: { type: integer, minimum: 1 }
+    DeliveryStatus:
+      type: string
+      enum: [announced, created, rejected]
+      description: >-
+        announced - feed.item.received went out and MAM has not answered; created - MAM's
+        asset.created for the minted id; rejected - MAM's feed.item.rejected (EP-32.6).
+    FeedDelivery:
+      type: object
+      description: One item a feed announced, and what it became (EP-32.6; integration-feeds.md §13.5).
+      required: [feedId, itemKey, channelId, assetId, runId, firstSeenAt, status]
+      properties:
+        feedId: { $ref: '#/components/schemas/Ulid' }
+        itemKey: { type: string, description: "The item's key - the mapping's key or the SHA-256 of its fields." }
+        channelId: { type: string }
+        assetId: { $ref: '#/components/schemas/Ulid', description: 'The asset id Integration minted for it.' }
+        runId: { $ref: '#/components/schemas/Ulid', description: 'The run that announced it.' }
+        firstSeenAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/DeliveryStatus' }
+        settledAt: { type: string, format: date-time, description: "When MAM's answer was recorded." }
+        problems: { type: array, items: { type: string }, description: 'Why MAM refused it - rejected only.' }
+    DeliveryPage:
+      type: object
+      required: [items, counts]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/FeedDelivery' } }
+        counts:
+          type: object
+          description: "The feed's items (the run's, with runId) in each status - the status filter aside."
+          required: [announced, created, rejected]
+          properties:
+            announced: { type: integer, minimum: 0 }
+            created: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0 }
+        next: { type: string, description: 'Pass as cursor for the next page; absent on the last.' }
     MappingPreviewRequest:
       type: object
       required: [format, mapping, sample]

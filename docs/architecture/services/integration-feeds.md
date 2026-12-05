@@ -47,7 +47,7 @@ optional and disabled in air-gapped installs
 | **OutboundFeed** | id, channelId, shape, auth, triggerOn (event/schedule), destination | Relational |
 | **Connector** | id, kind (epg/hbbtv/social/web), config, credentialRef | Relational (creds in vault) |
 | **MappingTemplate** | id, sourcePaths→atlasFields, transforms | Relational/document |
-| **DeliveryLog** | id, feedId, runAt, status, receipt, error? | Relational |
+| **DeliveryLog** | inbound (EP-32.6): each item a feed announced — feedId, itemKey, assetId, runId, status (announced/created/rejected), settledAt, problems; outbound receipts are EP-37's | Relational (`feed_items`) |
 
 ## 4. Public API
 
@@ -74,7 +74,9 @@ default, with nothing to map.
 
 - **Emits:** `feed.item.received` (inbound item mapped → e.g. a Newsroom wire or an asset stub),
   `publish.completed`, `publish.failed`.
-- **Consumes:** `schedule.updated` (publish EPG), `asset.approved` (publish to web/social).
+- **Consumes:** `asset.created` and `feed.item.rejected` (MAM's answers to an inbound item, for the
+  delivery log — EP-32.6, §13.5), `schedule.updated` (publish EPG), `asset.approved` (publish to
+  web/social).
 
 ## 6. Key flows
 
@@ -313,8 +315,8 @@ version by one — so Integration needs no version table of its own.
 SHA-256 of its mapped fields: an unchanged item is the same item, an edited one is a new one. A feed
 whose source has ids should map one.
 
-**Dedupe** is `feed_items` — `(feed_id, item_key)`, with the asset id it was given and when it was
-first and last seen. When a run SUCCEEDS, every item WITHOUT problems whose key the feed has not
+**Dedupe** is `feed_items` — `(feed_id, item_key)`, with the asset id it was given, the run that
+announced it and when it was first seen. When a run SUCCEEDS, every item WITHOUT problems whose key the feed has not
 seen is recorded there and announced as `feed.item.received` — in the SAME transaction as the run's
 outcome, so a run is never counted done with items unannounced, nor items announced twice. A key
 already recorded is a duplicate (counted, nothing sent); an item WITH problems is not recorded, so it
@@ -342,6 +344,30 @@ an asset without them, and finding that out item by item is finding it out too l
 - an item it cannot create is ACKNOWLEDGED, not retried (it would never pass): MAM commits its seen-
   mark with `feed.item.rejected` — the feed, the item, the asset id, every problem — for the delivery
   log (32.6) to show. Nothing is created.
+
+### 13.5 As built — EP-32.6, the delivery log
+
+**What an item became** is recorded on its `feed_items` row: `status` — `announced` when
+`feed.item.received` goes out, then `created` or `rejected` when MAM answers — with `settledAt`
+and, for a rejection, MAM's `problems`. The log is that table read back; there is no second copy.
+
+- **MAM's answers** are Integration's first subscriptions: `atlas.*.asset.created` and
+  `atlas.*.feed.item.rejected`, durable, every replica on the same consumers. An `asset.created` is
+  matched by the asset id Integration MINTED for the item, a rejection by its feed and key. Every
+  other asset's `asset.created` — nearly all of them — is skipped before anything is written: no
+  seen-mark, no row. An answer from a channel other than the item's settles nothing.
+- **Idempotent.** The settle and the consumer's seen-mark (`seen`, @atlas/data's) commit in one
+  transaction, and an item is settled once, only from `announced`. A message that is not an envelope
+  or is off its schema is thrown: retried, then dead-lettered.
+- **Not audited.** Recording another service's answer is not an action anyone took on a feed: the
+  asset's own `audit.recorded` (MAM's) is the audit, and the feed's history stays its definition's.
+- **Stays `announced`** while MAM has not answered — and for good when MAM dead-lettered the item
+  (an id in use in another channel, a database away past every retry). The log shows it as waiting;
+  nothing re-announces it from here.
+- `GET /feeds/{id}/deliveries` (`feed:read`): newest first (when first seen, then key, both in byte
+  order), `?runId`, `?status`, `?limit` (1–200, default 50) and an opaque `?cursor` (the previous
+  page's `next`). `counts` give the feed's — or the run's — items in each status whatever the status
+  filter, so a run's outcome reads as "500 announced: 480 created, 12 rejected, 8 waiting".
 
 ## 14. Open questions / future
 

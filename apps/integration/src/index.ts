@@ -36,7 +36,11 @@ export {
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export {
+  decodeCursor,
+  encodeCursor,
   IntegrationService,
+  type DeliveryOutcome,
+  type DeliveryPage,
   type IntegrationServiceOptions,
   type ServiceCaller,
   type WorkOutcome,
@@ -53,10 +57,21 @@ export {
   type ResolvedAddress,
 } from './egress.ts';
 export {
+  DELIVERY_PATTERNS,
+  startDeliveryConsumer,
+  type DeliveryConsumerOptions,
+} from './delivery-consumer.ts';
+export {
+  DELIVERY_STATUSES,
   LEASE_MS,
   MAX_ATTEMPTS,
   RETRY_DELAYS_MS,
+  type DeliveryCounts,
+  type DeliveryQuery,
+  type DeliveryStatus,
+  type FeedItem,
   type FeedRun,
+  type NewFeedItem,
   type RunState,
   type RunTrigger,
 } from './run.ts';

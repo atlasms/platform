@@ -33,6 +33,7 @@ import {
   parsePreviewRequest,
   PREVIEW_ITEMS,
 } from './feed.ts';
+import { DELIVERY_STATUSES, type DeliveryStatus } from './run.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
 export interface IntegrationAppOptions {
@@ -303,6 +304,32 @@ export async function buildIntegrationApp(
         throw new ValidationError('limit must be a whole number from 1 to 100');
       }
       return service.listRuns(caller, req.params.id, limit === undefined ? 20 : Number(limit));
+    }),
+  );
+
+  // --- the delivery log (EP-32.6; §13.5) --------------------------------------------------------
+
+  app.get<{
+    Params: P;
+    Querystring: { limit?: string; status?: string; runId?: string; cursor?: string };
+  }>('/api/v1/feeds/:id/deliveries', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { limit, status, runId, cursor } = req.query;
+      if (limit !== undefined && (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200)) {
+        throw new ValidationError('limit must be a whole number from 1 to 200');
+      }
+      if (status !== undefined && !(DELIVERY_STATUSES as readonly string[]).includes(status)) {
+        throw new ValidationError(`status must be one of ${DELIVERY_STATUSES.join(', ')}`);
+      }
+      if (runId !== undefined && !isUlid(runId)) {
+        throw new ValidationError('runId must be a run id');
+      }
+      return service.listDeliveries(caller, req.params.id, {
+        limit: limit === undefined ? 50 : Number(limit),
+        ...(status !== undefined ? { status: status as DeliveryStatus } : {}),
+        ...(runId !== undefined ? { runId } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
     }),
   );
 

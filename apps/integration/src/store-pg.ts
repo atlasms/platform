@@ -5,13 +5,15 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSeenStore,
   PgSettingsTable,
+  seenMigration,
   settingsMigration,
   withTransaction,
   type PgPool,
 } from '@atlas/data-pg';
 import type { InboundFeed } from './feed.ts';
-import type { FeedRun } from './run.ts';
+import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
 export const pgMigrations: Migration[] = [
@@ -64,7 +66,45 @@ export const pgMigrations: Migration[] = [
            PRIMARY KEY (feed_id, item_key)
          )`,
   },
+  // EP-32.6: the delivery log — MAM's answer per item, and the dedup mark of the consumer that
+  // records it. The indexes: asset.created finds its item by asset id; the log pages a feed's
+  // items newest first (in byte order, as sqlite sorts); a run's counts group its items.
+  seenMigration,
+  {
+    id: 'integration_feed_item_delivery',
+    up: `ALTER TABLE feed_items ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'announced';
+         ALTER TABLE feed_items ADD COLUMN IF NOT EXISTS settled_at text;
+         ALTER TABLE feed_items ADD COLUMN IF NOT EXISTS problems jsonb;
+         CREATE INDEX IF NOT EXISTS feed_items_asset_idx ON feed_items (asset_id);
+         CREATE INDEX IF NOT EXISTS feed_items_log_idx
+           ON feed_items (feed_id, first_seen_at COLLATE "C", item_key COLLATE "C");
+         CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
 ];
+
+interface ItemRow {
+  feed_id: string;
+  item_key: string;
+  channel_id: string;
+  asset_id: string;
+  run_id: string;
+  first_seen_at: string;
+  status: FeedItem['status'];
+  settled_at: string | null;
+  problems: string[] | null;
+}
+
+const itemOf = (r: ItemRow): FeedItem => ({
+  feedId: r.feed_id,
+  itemKey: r.item_key,
+  channelId: r.channel_id,
+  assetId: r.asset_id,
+  runId: r.run_id,
+  firstSeenAt: r.first_seen_at,
+  status: r.status,
+  ...(r.settled_at !== null ? { settledAt: r.settled_at } : {}),
+  ...(r.problems !== null ? { problems: r.problems } : {}),
+});
 
 const AREA = 'integration';
 
@@ -82,6 +122,7 @@ const runParams = (r: FeedRun) => [
 
 export function pgIntegrationStore(pool: PgPool): IntegrationStore {
   const outbox = new PgOutboxStore(pool);
+  const seen = new PgSeenStore(pool);
   const settings = new PgSettingsTable();
   const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
@@ -140,6 +181,24 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
               ],
             );
             return result.rowCount === 1;
+          },
+          async settleItem(where, outcome) {
+            const result = await client.query(
+              `UPDATE feed_items SET status = $1, settled_at = $2, problems = $3
+               WHERE feed_id = $4 AND item_key = $5 AND channel_id = $6 AND status = 'announced'`,
+              [
+                outcome.status,
+                outcome.at,
+                outcome.problems ? JSON.stringify(outcome.problems) : null,
+                where.feedId,
+                where.itemKey,
+                where.channelId,
+              ],
+            );
+            return result.rowCount === 1;
+          },
+          async markSeen(messageId) {
+            return seen.mark(client, messageId);
           },
           async putSetting(row, ifVersion) {
             await settings.put(client, { ...row, area: AREA }, ifVersion);
@@ -212,21 +271,50 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
       return rows.map((r) => r.data);
     },
     async feedItem(feedId, itemKey) {
-      const { rows } = await pool.query<Record<string, string>>(
+      const { rows } = await pool.query<ItemRow>(
         'SELECT * FROM feed_items WHERE feed_id = $1 AND item_key = $2',
         [feedId, itemKey],
       );
-      const r = rows[0];
-      return r
-        ? {
-            feedId: r['feed_id']!,
-            itemKey: r['item_key']!,
-            channelId: r['channel_id']!,
-            assetId: r['asset_id']!,
-            runId: r['run_id']!,
-            firstSeenAt: r['first_seen_at']!,
-          }
-        : undefined;
+      return rows[0] ? itemOf(rows[0]) : undefined;
+    },
+    async feedItemByAsset(assetId) {
+      const { rows } = await pool.query<ItemRow>('SELECT * FROM feed_items WHERE asset_id = $1', [
+        assetId,
+      ]);
+      return rows[0] ? itemOf(rows[0]) : undefined;
+    },
+    async deliveries(feedId, query) {
+      const params: (string | number)[] = [feedId];
+      const where = ['feed_id = $1'];
+      const param = (v: string | number): string => {
+        params.push(v);
+        return `$${params.length}`;
+      };
+      if (query.runId !== undefined) where.push(`run_id = ${param(query.runId)}`);
+      if (query.status !== undefined) where.push(`status = ${param(query.status)}`);
+      if (query.before !== undefined) {
+        const at = param(query.before.firstSeenAt);
+        const key = param(query.before.itemKey);
+        where.push(
+          `(first_seen_at COLLATE "C" < ${at} OR (first_seen_at = ${at} AND item_key COLLATE "C" < ${key}))`,
+        );
+      }
+      const { rows } = await pool.query<ItemRow>(
+        `SELECT * FROM feed_items WHERE ${where.join(' AND ')}
+         ORDER BY first_seen_at COLLATE "C" DESC, item_key COLLATE "C" DESC LIMIT ${param(query.limit)}`,
+        params,
+      );
+      return rows.map(itemOf);
+    },
+    async deliveryCounts(feedId, runId) {
+      const { rows } = await pool.query<{ status: FeedItem['status']; n: string }>(
+        `SELECT status, COUNT(*) AS n FROM feed_items
+         WHERE feed_id = $1 AND ($2::text IS NULL OR run_id = $2) GROUP BY status`,
+        [feedId, runId ?? null],
+      );
+      const counts: DeliveryCounts = { announced: 0, created: 0, rejected: 0 };
+      for (const r of rows) counts[r.status] = Number(r.n);
+      return counts;
     },
     async settings(filter) {
       return settings.list(pool, { area: AREA, ...filter });

@@ -45,8 +45,8 @@ export const LEASE_MS = 5 * 60_000;
 /** New items one run announces at most; the rest stay unrecorded and the next run takes them. */
 export const NEW_ITEMS_PER_RUN = 500;
 
-/** An item a feed has seen (EP-32.5): its key, and the asset id it was announced with. */
-export interface FeedItem {
+/** An item a feed has seen (EP-32.5) as it is first recorded: its key, and the asset id it was announced with. */
+export interface NewFeedItem {
   feedId: string;
   itemKey: string;
   channelId: string;
@@ -54,6 +54,33 @@ export interface FeedItem {
   runId: string;
   firstSeenAt: string;
 }
+
+/**
+ * What became of an announced item (EP-32.6, the delivery log): `announced` until MAM answers,
+ * then `created` (its `asset.created`) or `rejected` (its `feed.item.rejected`, with every problem).
+ */
+export const DELIVERY_STATUSES = ['announced', 'created', 'rejected'] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+/** An item a feed has seen, and its delivery. */
+export interface FeedItem extends NewFeedItem {
+  status: DeliveryStatus;
+  /** When MAM's answer was recorded. */
+  settledAt?: string;
+  /** Why MAM refused it — `rejected` only. */
+  problems?: string[];
+}
+
+/** A page of the delivery log: newest first, after an opaque cursor. */
+export interface DeliveryQuery {
+  runId?: string;
+  status?: DeliveryStatus;
+  /** The `(firstSeenAt, itemKey)` of the last item already read. */
+  before?: { firstSeenAt: string; itemKey: string };
+  limit: number;
+}
+
+export type DeliveryCounts = Record<DeliveryStatus, number>;
 
 export const SCHEDULE_MIN_MINUTES = 5;
 export const SCHEDULE_MAX_MINUTES = 7 * 24 * 60;

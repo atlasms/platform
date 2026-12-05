@@ -298,10 +298,157 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
         await h.store.transaction((tx) => tx.recordItem({ ...item, assetId: ulid() })),
         false,
       );
-      assert.deepEqual(await h.store.feedItem(feedA, 'guid-1'), item, 'the first asset id stands');
+      assert.deepEqual(
+        await h.store.feedItem(feedA, 'guid-1'),
+        { ...item, status: 'announced' },
+        'the first asset id stands, announced',
+      );
       assert.equal(
         await h.store.transaction((tx) => tx.recordItem({ ...item, feedId: ulid() })),
         true,
+      );
+    },
+  );
+
+  // --- the delivery log (EP-32.6) ---
+
+  run(
+    'DELIVERY: an item is settled once, from announced, in its own channel — found by its asset id',
+    async (h) => {
+      const feedId = ulid();
+      const assetId = ulid();
+      const item = {
+        feedId,
+        itemKey: 'guid-1',
+        channelId: 'ch12',
+        assetId,
+        runId: ulid(),
+        firstSeenAt: '2026-12-04T10:00:00.000Z',
+      };
+      await h.store.transaction((tx) => tx.recordItem(item));
+      assert.equal((await h.store.feedItemByAsset(assetId))?.itemKey, 'guid-1');
+      assert.equal(await h.store.feedItemByAsset(ulid()), undefined);
+
+      const where = { channelId: 'ch12', feedId, itemKey: 'guid-1' };
+      const at = '2026-12-04T10:01:00.000Z';
+      assert.equal(
+        await h.store.transaction((tx) =>
+          tx.settleItem({ ...where, channelId: 'ch99' }, { status: 'created', at }),
+        ),
+        false,
+        'another channel settles nothing',
+      );
+      assert.equal(
+        await h.store.transaction((tx) =>
+          tx.settleItem(where, { status: 'rejected', at, problems: ['title: is required'] }),
+        ),
+        true,
+      );
+      assert.equal(
+        await h.store.transaction((tx) => tx.settleItem(where, { status: 'created', at })),
+        false,
+        'settled once',
+      );
+      assert.deepEqual(await h.store.feedItem(feedId, 'guid-1'), {
+        ...item,
+        status: 'rejected',
+        settledAt: at,
+        problems: ['title: is required'],
+      });
+    },
+  );
+
+  run(
+    'DELIVERY: the log pages newest first in byte order, by run and status, with counts',
+    async (h) => {
+      const feedId = ulid();
+      const [run1, run2] = [ulid(), ulid()];
+      const record = (itemKey: string, runId: string, firstSeenAt: string) =>
+        h.store.transaction((tx) =>
+          tx.recordItem({
+            feedId,
+            itemKey,
+            channelId: 'ch12',
+            assetId: ulid(),
+            runId,
+            firstSeenAt,
+          }),
+        );
+      const t1 = '2026-12-04T10:00:00.000Z';
+      const t2 = '2026-12-04T11:00:00.000Z';
+      // Byte order: 'Z' < 'a' < 'é' — a locale collation would put them otherwise.
+      for (const key of ['a', 'Z', 'é']) await record(key, run1, t1);
+      for (const key of ['b', 'c']) await record(key, run2, t2);
+      await h.store.transaction((tx) =>
+        tx.recordItem({
+          feedId: ulid(),
+          itemKey: 'd',
+          channelId: 'ch12',
+          assetId: ulid(),
+          runId: run2,
+          firstSeenAt: t2,
+        }),
+      );
+      await h.store.transaction((tx) =>
+        tx.settleItem({ channelId: 'ch12', feedId, itemKey: 'a' }, { status: 'created', at: t2 }),
+      );
+
+      const keys = (items: { itemKey: string }[]) => items.map((i) => i.itemKey);
+      const all = await h.store.deliveries(feedId, { limit: 10 });
+      assert.deepEqual(keys(all), ['c', 'b', 'é', 'a', 'Z']);
+
+      const first = await h.store.deliveries(feedId, { limit: 2 });
+      const last = first.at(-1)!;
+      const rest = await h.store.deliveries(feedId, {
+        limit: 10,
+        before: { firstSeenAt: last.firstSeenAt, itemKey: last.itemKey },
+      });
+      assert.deepEqual([...keys(first), ...keys(rest)], keys(all), 'pages meet, nothing twice');
+
+      assert.deepEqual(keys(await h.store.deliveries(feedId, { limit: 10, runId: run1 })), [
+        'é',
+        'a',
+        'Z',
+      ]);
+      assert.deepEqual(keys(await h.store.deliveries(feedId, { limit: 10, status: 'created' })), [
+        'a',
+      ]);
+      assert.deepEqual(await h.store.deliveryCounts(feedId), {
+        announced: 4,
+        created: 1,
+        rejected: 0,
+      });
+      assert.deepEqual(await h.store.deliveryCounts(feedId, run1), {
+        announced: 2,
+        created: 1,
+        rejected: 0,
+      });
+      assert.deepEqual(await h.store.deliveryCounts(ulid()), {
+        announced: 0,
+        created: 0,
+        rejected: 0,
+      });
+    },
+  );
+
+  run(
+    'DELIVERY: the consumer’s seen-mark is durable and commits with the transaction',
+    async (h) => {
+      const id = ulid();
+      assert.equal(await h.store.transaction((tx) => tx.markSeen(id)), true);
+      assert.equal(await h.store.transaction((tx) => tx.markSeen(id)), false);
+      const again = ulid();
+      await assert.rejects(
+        h.store.transaction(async (tx) => {
+          await tx.markSeen(again);
+          throw new Error('rolled back');
+        }),
+        /rolled back/,
+      );
+      assert.equal(
+        await h.store.transaction((tx) => tx.markSeen(again)),
+        true,
+        'a mark rolled back with its transaction was never made',
       );
     },
   );

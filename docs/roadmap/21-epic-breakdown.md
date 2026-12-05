@@ -598,7 +598,7 @@ Source: [integration-feeds-plan](services/integration-feeds-plan.md) §2.
 | 32.3 | ✅ JSON/XML mapping tables — Atlas's own restricted path grammar (decided 2026-12-04: no JSONPath/XPath library, nothing evaluated), the transform allowlist, checked on save against MAM's asset targets, preview on a pasted sample ([integration-feeds §6.2](../architecture/services/integration-feeds.md#62-inbound-feed-import)) | 5 |
 | 32.4 | ✅ Per-feed scheduling + retries (a leased worker, like recorders); fetching behind a DEPLOYMENT egress allowlist, private ranges always refused (decided 2026-12-04, [integration-feeds §10](../architecture/services/integration-feeds.md#10-security--data-sensitivity)) | 5 |
 | 32.5 | ✅ `feed.item.received` — dedupe by the source's key (`feed_items`), validation, assets created through MAM under a minted id (lookups resolved; `feed.item.rejected` when MAM refuses) ([integration-feeds §13.4](../architecture/services/integration-feeds.md#134-as-built--ep-325-items-into-mam-dedupe-feeditemreceived-the-asset)) | 5 |
-| 32.6 | Delivery log | 3 |
+| 32.6 | ✅ Delivery log — each announced item `announced` → `created`/`rejected` from MAM's answers; `GET /feeds/{id}/deliveries` by run and status, with counts ([integration-feeds §13.5](../architecture/services/integration-feeds.md#135-as-built--ep-326-the-delivery-log)) | 3 |
 | 32.7 | Studio: inbound feed authoring | 5 |
 
 **Decided 2026-10-12:** 32.2 → a field-mapping table.
