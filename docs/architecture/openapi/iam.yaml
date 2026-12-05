@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas IAM API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Identity & Access Management — authentication, tokens, and the administration of users,
     groups, roles and grants (EP-10.4). See ../services/iam.md. Rules are not a collection of
@@ -20,6 +20,7 @@ security:
 tags:
   - name: auth
   - name: admin
+  - name: settings
   - name: internal
 paths:
   /auth/login:
@@ -334,6 +335,44 @@ paths:
       responses:
         '200': { description: Holders, content: { application/json: { schema: { $ref: '#/components/schemas/RoleHolders' } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /settings/studio:
+    # EP-30.5 — the `studio` settings area, served by IAM (decided 2026-12-05: IAM owns
+    # UserPreferences). EP-33.2's machinery and shapes, referenced from mam.yaml. OPEN to read: every
+    # value is presentation a person needs at sign-in, so anyone signed in reads it (no
+    # config:read). Writing is the machinery's - a channel's brand needs config:admin there.
+    get:
+      operationId: getStudioSettings
+      tags: [settings]
+      summary: Studio's settings (the channel's brand) resolved for the caller - readable by anyone signed in
+      responses:
+        '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /settings/studio/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: 'The setting key, e.g. brand.accentLight.' }
+    put:
+      operationId: putStudioSetting
+      tags: [settings]
+      summary: >-
+        Set one level - compare-and-set on version, validated from the descriptor (and a brand
+        accent held to 4.5:1 contrast against its palette's background), audited and announced
+        (config.changed) in one transaction.
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingWriteInput' } } } }
+      responses:
+        '200': { description: The setting after the write, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: resetStudioSetting
+      tags: [settings]
+      summary: Reset one level to inherited - the same permission and compare-and-set as a write
+      parameters:
+        - { name: level, in: query, required: true, schema: { $ref: './mam.yaml#/components/schemas/SettingLevel' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /internal/v1/users/{id}/principals:
     servers:
       - url: http://iam:3000

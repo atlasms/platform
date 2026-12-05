@@ -71,6 +71,12 @@ export const IamOperations = {
   deleteRole: { method: 'DELETE', path: '/api/v1/roles/{id}', params: ['id'] },
   /** Who holds this role — directly, and through which groups */
   listRoleHolders: { method: 'GET', path: '/api/v1/roles/{id}/holders', params: ['id'] },
+  /** Studio's settings (the channel's brand) resolved for the caller - readable by anyone signed in */
+  getStudioSettings: { method: 'GET', path: '/api/v1/settings/studio', params: [] },
+  /** Set one level - compare-and-set on version, validated from the descriptor (and a brand accent held to 4.5:1 contrast against its palette's background), audited and announced (config.changed) in one transaction. */
+  putStudioSetting: { method: 'PUT', path: '/api/v1/settings/studio/{key}', params: ['key'] },
+  /** Reset one level to inherited - the same permission and compare-and-set as a write */
+  resetStudioSetting: { method: 'DELETE', path: '/api/v1/settings/studio/{key}', params: ['key'] },
   /** Who a user is as an addressee: their groups, and every role they hold (signed; read-only) */
   userPrincipals: { method: 'GET', path: '/internal/v1/users/{id}/principals', params: ['id'] },
 } as const;

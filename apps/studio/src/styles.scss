@@ -5,7 +5,10 @@
  * BOTH palettes: an undefined custom property is invalid at computed-value time, so `var(--x)`
  * silently falls back to the inherited value rather than failing. That is how three panels shipped
  * with invisible buttons and un-red errors — the build was green because CSS does not have a
- * "no such token" error. High-contrast and per-tenant brand theming remain ahead.
+ * "no such token" error. High-contrast remains ahead.
+ *
+ * A channel's BRAND (EP-30.5) is laid over these by a stylesheet of its own (core/brand.ts): the
+ * three accent tokens, under these same selectors, so it wins exactly where its palette applies.
  *
  * Themes resolve in two steps: follow the OS by default, and let an explicit `data-theme` on the
  * root win, so a user's choice beats `prefers-color-scheme` in both directions.

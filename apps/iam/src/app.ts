@@ -22,6 +22,7 @@ import {
 import { ulid } from '@atlas/contracts';
 import { ValidationError } from '@atlas/service-kit';
 import { IamAdmin, type AdminCaller } from './admin.ts';
+import { StudioSettings } from './studio-settings.ts';
 import type { IamService } from './service.ts';
 import type { KeyRing } from './tokens.ts';
 
@@ -30,6 +31,8 @@ export interface IamAppOptions {
   keyRing: KeyRing;
   /** The admin surface (EP-10.4). Built from the service when omitted. */
   admin?: IamAdmin;
+  /** The `studio` settings area (EP-30.5). Built from the service when omitted. */
+  studioSettings?: StudioSettings;
   health?: HealthRegistry;
   /**
    * Per-request access log (#245). Omit and nothing is logged — this service emitted no access
@@ -516,6 +519,36 @@ export function buildIamApp(options: IamAppOptions): FastifyInstance {
   );
   app.get<{ Params: P }>('/api/v1/roles/:id/holders', (req, reply) =>
     handle(req, reply, 200, (caller) => admin.roleHolders(caller, req.params.id)),
+  );
+
+  // --- settings (EP-33.2's machinery, EP-30.5): `/settings/studio`, routed to IAM ---------------
+  // Open to read — every value is presentation Studio needs at sign-in — and written as any area.
+
+  const studio = options.studioSettings ?? new StudioSettings({ service, store: service.store });
+  const versionOf = (query: unknown): number | undefined => {
+    const { version } = query as { version?: string };
+    if (version === undefined) return undefined;
+    if (!/^[1-9]\d{0,9}$/.test(version)) {
+      throw new ValidationError('version must be a positive integer');
+    }
+    return Number(version);
+  };
+  type K = { key: string };
+
+  app.get('/api/v1/settings/studio', (req, reply) =>
+    handle(req, reply, 200, (caller) => studio.view(caller)),
+  );
+  app.put<{ Params: K }>('/api/v1/settings/studio/:key', (req, reply) =>
+    handle(req, reply, 200, (caller) =>
+      studio.put(caller, req.params.key, body(req), versionOf(req.query)),
+    ),
+  );
+  app.delete<{ Params: K }>('/api/v1/settings/studio/:key', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { level } = req.query as { level?: string };
+      if (level === undefined) throw new ValidationError('level is required');
+      return studio.reset(caller, req.params.key, level, versionOf(req.query));
+    }),
   );
 
   app.setErrorHandler((err, req, reply) => {

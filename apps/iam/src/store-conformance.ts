@@ -8,6 +8,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { StaleSetting } from '@atlas/data';
 import { Conflict } from '@atlas/service-kit';
 import { STARTER_ROLES, seedStarterRoles } from './roles.ts';
 import { IamService } from './service.ts';
@@ -290,5 +291,46 @@ export function iamStoreConformance(name: string, harness: IamStoreHarness): voi
       assert.ok(event);
       await assert.rejects(harness.tamper(store, event.id), /append-only/);
     });
+  });
+  test(`[${name}] SETTINGS: a row and its area's version move together; areas and users stay apart`, async () => {
+    const { store, cleanup } = await harness.make();
+    try {
+      assert.equal(await store.configVersion('studio'), 0);
+      const row = {
+        area: 'studio',
+        key: 'brand.accentLight',
+        level: 'channel',
+        scopeId: 'ch12',
+        channelId: 'ch12',
+        value: '#0b5fa5',
+        set: true,
+        version: 1,
+        updatedBy: 'op',
+        updatedAt: '2026-12-05T10:00:00.000Z',
+      };
+      // The version is read inside the write's own transaction — 1, not the pool's 0.
+      assert.equal(await store.transaction((tx) => tx.putSetting(row)), 1);
+      const mine = { ...row, key: 'theme.mode', level: 'user', scopeId: 'u1', value: 'dark' };
+      assert.equal(await store.transaction((tx) => tx.putSetting(mine)), 2);
+      await assert.rejects(
+        store.transaction((tx) => tx.putSetting({ ...row, version: 2 }, 7)),
+        StaleSetting,
+        'compare-and-set on the row version',
+      );
+      assert.equal(await store.configVersion('studio'), 2);
+      assert.equal(await store.configVersion('iam'), 0, 'an area is its own snapshot');
+      assert.equal((await store.setting('studio', row.key, 'channel', 'ch12'))?.value, '#0b5fa5');
+      // A reader sees their channel's rows and only their OWN user rows.
+      const keys = async (filter: { channelId: string; userId?: string }) =>
+        (await store.settings('studio', filter)).map((r) => r.key).sort();
+      assert.deepEqual(await keys({ channelId: 'ch12', userId: 'u1' }), [
+        'brand.accentLight',
+        'theme.mode',
+      ]);
+      assert.deepEqual(await keys({ channelId: 'ch12', userId: 'u2' }), ['brand.accentLight']);
+      assert.deepEqual(await keys({ channelId: 'ch99', userId: 'u1' }), []);
+    } finally {
+      await cleanup?.();
+    }
   });
 }

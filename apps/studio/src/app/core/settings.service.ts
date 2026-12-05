@@ -6,6 +6,7 @@ import type {
   SettingsView,
   SettingWriteInput,
 } from './generated/mam.types.ts';
+import { IamOperations as iam } from './generated/iam.operations.ts';
 import { MamOperations as ops } from './generated/mam.operations.ts';
 
 /**
@@ -14,6 +15,8 @@ import { MamOperations as ops } from './generated/mam.operations.ts';
  */
 const AREAS = {
   mam: { get: ops.getMamSettings, put: ops.putMamSetting, reset: ops.resetMamSetting },
+  // EP-30.5: Studio's own area — the channel's brand — served by IAM and readable by anyone.
+  studio: { get: iam.getStudioSettings, put: iam.putStudioSetting, reset: iam.resetStudioSetting },
 } as const;
 export type SettingsArea = keyof typeof AREAS;
 export const SETTINGS_AREAS = Object.keys(AREAS) as SettingsArea[];

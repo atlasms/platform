@@ -9,7 +9,9 @@ import {
   openDb,
   outboxHeadersMigration,
   outboxMigration,
+  settingsMigration,
   SqliteOutboxStore,
+  SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
@@ -31,6 +33,9 @@ import type {
 export const sqliteMigrations: Migration[] = [
   outboxMigration,
   outboxHeadersMigration,
+  // The Tier-3 settings table every service with an outbox is given (EP-33.2): IAM serves the
+  // `studio` area from it (EP-30.5 — the channel's brand, the person's theme).
+  settingsMigration,
   {
     id: 'iam_identity',
     up: `CREATE TABLE IF NOT EXISTS users (
@@ -123,6 +128,15 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
   db.exec('PRAGMA foreign_keys = ON');
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const settings = new SqliteSettingsTable();
+  const configVersion = (area: string): number =>
+    Number(
+      (
+        db
+          .prepare('SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = ?')
+          .get(area) as { v: number }
+      ).v,
+    );
 
   const tx: IamTx = {
     async putUser(user) {
@@ -224,6 +238,10 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     },
     async enqueue(record) {
       outbox.enqueue(record);
+    },
+    async putSetting(row, ifVersion) {
+      settings.put(db, row, ifVersion);
+      return configVersion(row.area);
     },
   };
 
@@ -366,6 +384,15 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
         .map((r) => JSON.parse(r.data) as Group)
         .filter((g) => g.roleIds?.includes(roleId));
       return { assignments, groups };
+    },
+    async settings(area, filter) {
+      return settings.list(db, { area, ...filter });
+    },
+    async setting(area, key, level, scopeId) {
+      return settings.get(db, area, key, level, scopeId);
+    },
+    async configVersion(area) {
+      return configVersion(area);
     },
     async close() {
       db.close();

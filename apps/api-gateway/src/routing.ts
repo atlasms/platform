@@ -113,7 +113,13 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
     // Protected: the gateway verifies the token against IAM's JWKS and forwards the established
     // identity as internal headers. Every service re-authorizes — the gateway authenticates, it
     // does not authorize.
-    ...to('iam', ['/api/v1/users', '/api/v1/groups', '/api/v1/roles']),
+    ...to('iam', [
+      '/api/v1/users',
+      '/api/v1/groups',
+      '/api/v1/roles',
+      // EP-30.5: the `studio` settings area — the channel's brand, the person's theme.
+      '/api/v1/settings/studio',
+    ]),
     // MAM: the catalogue. `/api/v1/reference` is NOT here — the gateway serves that itself, the
     // aggregate of every owner's reference data (EP-08.5).
     ...to('mam', [

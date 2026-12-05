@@ -12,7 +12,7 @@ import type {
   SettingWriteInput,
 } from '../../core/generated/mam.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
-import { SettingsService } from '../../core/settings.service.ts';
+import { SETTINGS_AREAS, SettingsService } from '../../core/settings.service.ts';
 import { SettingsView } from './settings-view.ts';
 
 class FakeSettings {
@@ -117,6 +117,9 @@ function setup(settings: SettingView[] = [retention()]) {
   const fixture = TestBed.createComponent(SettingsView);
   fixture.detectChanges();
   fake.lists[0]?.next({ area: 'mam', configVersion: 3, settings });
+  // Every other owner answers empty — the view renders once all of them have.
+  for (const other of fake.lists.slice(1))
+    other.next({ area: 'other', configVersion: 0, settings: [] });
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const item = (key: string) => root.querySelector(`[data-key="mam.${key}"]`) as HTMLElement;
@@ -278,7 +281,8 @@ describe('SettingsView', () => {
     expect(t.root.querySelector('p.error[role="alert"]')?.textContent).toContain(
       'settings.conflict',
     );
-    expect(t.fake.lists).toHaveLength(2); // reloaded
+    // Reloaded: every owner's area read again.
+    expect(t.fake.lists).toHaveLength(2 * SETTINGS_AREAS.length);
   });
 
   it('a sensitive value is never shown — masked in effect, an empty password editor', () => {

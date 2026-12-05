@@ -6,6 +6,8 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSettingsTable,
+  settingsMigration,
   withTransaction,
   type PgClient,
   type PgPool,
@@ -26,6 +28,8 @@ import type {
 export const pgMigrations: Migration[] = [
   outboxMigration,
   outboxHeadersMigration,
+  // EP-33.2's settings table: IAM serves the `studio` area from it (EP-30.5).
+  settingsMigration,
   {
     id: 'iam_identity',
     up: `CREATE TABLE IF NOT EXISTS users (
@@ -115,6 +119,8 @@ export const pgMigrations: Migration[] = [
 
 export function pgIamStore(pool: PgPool): IamStore {
   const outbox = new PgOutboxStore(pool);
+  const settings = new PgSettingsTable();
+  const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
   // `version: 1` under the document: a record written before EP-10.4 (part 2) added the field
   // reads as revision 1 rather than as a record with no revision.
@@ -233,6 +239,12 @@ export function pgIamStore(pool: PgPool): IamStore {
           },
           async enqueue(record) {
             await outbox.enqueue(client, record);
+          },
+          async putSetting(row, ifVersion) {
+            await settings.put(client, row, ifVersion);
+            // On the transaction's own connection: the pool would not see the row yet.
+            const { rows } = await client.query<{ v: string }>(sumVersions, [row.area]);
+            return Number(rows[0]?.v ?? 0);
           },
         };
         return fn(tx);
@@ -368,6 +380,16 @@ export function pgIamStore(pool: PgPool): IamStore {
         ]),
       ]);
       return { assignments, groups };
+    },
+    async settings(area, filter) {
+      return settings.list(pool, { area, ...filter });
+    },
+    async setting(area, key, level, scopeId) {
+      return settings.get(pool, area, key, level, scopeId);
+    },
+    async configVersion(area) {
+      const { rows } = await pool.query<{ v: string }>(sumVersions, [area]);
+      return Number(rows[0]?.v ?? 0);
     },
     async close() {
       await pool.end();

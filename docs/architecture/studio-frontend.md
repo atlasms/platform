@@ -216,6 +216,20 @@ build version; shown once per user per version (a per-user "last-seen version" f
   terms, notification titles) are data keyed by LANGUAGE — `en`, `ar`, `fa` — and a locale reads
   its language's.
 
+### 5.1 As built — a channel's brand (EP-30.5, decided 2026-12-05)
+
+A channel names an accent per palette — `brand.accentLight`, `brand.accentDark` — in the `studio`
+settings area IAM serves ([iam.md §13c](services/iam.md#13c-the-studio-settings-area--studios-look-ep-305-decided-2026-12-05));
+accent colours only, a logo waits for an upload path. `ThemeStore` (started by the workbench) reads
+the area on sign-in and on every channel change, drops it on sign-out, and writes the brand as ONE
+`<style id="atlas-brand">` appended to `<head>`: `--color-accent`, `--color-accent-bg` (a
+`color-mix` tint toward the palette's background) and `--color-fg-on-accent` (white or near-black,
+whichever contrasts more), under the palettes' own selectors — so it wins at equal specificity
+exactly where its palette applies, and a palette the channel said nothing about keeps Studio's
+accent. Only an exact `#rrggbb` reaches the stylesheet; IAM refuses an accent under 4.5:1 against
+its palette's background. A failed read keeps Studio's palette. The brand is edited in Admin →
+Settings, generated like every owner's, and applied as soon as it is saved.
+
 ## 6. History & Diff
 
 Every versionable entity carries a **History** affordance that opens a **diff editor** — the UI face

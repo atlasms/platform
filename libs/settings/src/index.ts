@@ -96,11 +96,27 @@ export class SettingsAdmin {
   readonly area: string;
   private readonly descriptors: Map<string, SettingDescriptor>;
   private readonly service: string;
+  private readonly openRead: boolean;
 
-  constructor(registry: SettingsRegistry, options: { service?: string } = {}) {
+  /**
+   * `openRead`: anyone signed in reads the area, not only `config:read` — for an area whose every
+   * value is presentation a person needs before they can use the product at all (Studio's theme,
+   * EP-30.5). Writing is unchanged. An area holding a `sensitive` setting cannot be opened: the
+   * redaction is no substitute for not being shown the row.
+   */
+  constructor(registry: SettingsRegistry, options: { service?: string; openRead?: boolean } = {}) {
     this.area = registry.area;
     this.descriptors = new Map(Object.entries(registry.descriptors));
     this.service = options.service ?? registry.area;
+    this.openRead = options.openRead === true;
+    if (this.openRead) {
+      const sensitive = [...this.descriptors.values()].find((d) => d.sensitive === true);
+      if (sensitive) {
+        throw new Error(
+          `${this.area}.${sensitive.key} is sensitive; an area read by anyone cannot hold it`,
+        );
+      }
+    }
   }
 
   /** Every descriptor, key order. */
@@ -149,9 +165,10 @@ export class SettingsAdmin {
     }
   }
 
-  /** `config:read` or `config:admin` in the caller's channel. */
+  /** `config:read` or `config:admin` in the caller's channel — or, for an open area, a policy. */
   authorizeRead(caller: SettingsCaller): void {
     const policy = this.policyOf(caller);
+    if (this.openRead) return;
     const context = { type: 'setting', channelId: caller.channelId };
     const allowed = ['config:read', 'config:admin'].some(
       (p) => canEnforce(policy, p, context).allowed,
