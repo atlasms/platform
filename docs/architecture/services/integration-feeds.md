@@ -369,6 +369,32 @@ and, for a rejection, MAM's `problems`. The log is that table read back; there i
   page's `next`). `counts` give the feed's — or the run's — items in each status whatever the status
   filter, so a run's outcome reads as "500 announced: 480 created, 12 rejected, 8 waiting".
 
+### 13.6 As built — EP-32.7, Studio: inbound feed authoring
+
+The **Feeds & Integration** panel lists the channel's inbound feeds (`feed:read` or `feed:admin`);
+**New feed** (`feed:admin`) asks a name, a format and a URL and creates the feed DISABLED — it has
+no mapping yet — then opens it. A feed is an editor tab ([studio-frontend §2](../studio-frontend.md#2-panels-view-containers--their-views)):
+
+- **Definition** — name, format, source URL (the page says a host must be on the deployment's
+  allowlist and never resolves privately), description, schedule (only when asked, or every 5 min to
+  1 day), enabled. Saved whole over the `version` read; a 409 says someone saved in between.
+- **Mapping** — the items path, the item key, and a row per target: source, target (the asset
+  fields suggested; `extended.<key>` typed), and at most one transform with only that kind's
+  parameters. A feed without a mapping offers **Start a mapping** with the three rows every mapping
+  needs; the page names any it still lacks. Integration's 422 is placed under the ROW its path
+  names (`mapping.fields[2]…`), under the control for a field's path, else above the form —
+  Integration's words, unchanged. Studio checks nothing Integration does not.
+- **Preview** (`feed:admin`) — the mapping AS EDITED, over a pasted sample (≤ 512 KiB): each item's
+  values, a lookup shown as the label it will be resolved by, each item's problems. Nothing is saved
+  or fetched.
+- **Runs** — newest first, with **Run now** (`feed:run` or `feed:admin`; offered only to an enabled
+  feed with a saved mapping, as Integration requires), each run's counts and error.
+- **Delivery log** — counts per status, items by status and by run ("Its items" on a run), paged by
+  the cursor; a created item opens its asset. Nothing polls: Refresh reads again.
+
+`integration-feeds.yaml` joined Studio's generated clients (`npm run api:types`), which now project
+a `oneOf` of distinct scalar types (the transform's `value`, text or a number) as a union.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

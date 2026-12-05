@@ -121,9 +121,11 @@ export const PANELS: readonly PanelDefinition[] = [
     id: 'feeds',
     titleKey: 'workbench.panels.feeds',
     icon: '⇅',
-    permission: 'feed:read',
+    // EP-32.7: inbound feeds. `feed:admin` implies reading (configuration §8), so an administrator
+    // without a separate read grant still sees the panel. Keep in step with the route's guard.
+    permission: ['feed:read', 'feed:admin'],
     route: '/feeds',
-    available: false,
+    available: true,
   },
   {
     id: 'admin',

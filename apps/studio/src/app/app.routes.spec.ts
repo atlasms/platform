@@ -63,6 +63,7 @@ describe('routes', () => {
       'search',
       'schedule',
       'ingest',
+      'feeds',
       'workflows',
       'inbox',
       'admin',
