@@ -328,7 +328,8 @@ export function iamStoreConformance(name: string, harness: IamStoreHarness): voi
         'theme.mode',
       ]);
       assert.deepEqual(await keys({ channelId: 'ch12', userId: 'u2' }), ['brand.accentLight']);
-      assert.deepEqual(await keys({ channelId: 'ch99', userId: 'u1' }), []);
+      // A person's own row follows them into another channel; the channel's row does not.
+      assert.deepEqual(await keys({ channelId: 'ch99', userId: 'u1' }), ['theme.mode']);
     } finally {
       await cleanup?.();
     }

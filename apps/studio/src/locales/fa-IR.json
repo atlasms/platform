@@ -43,6 +43,13 @@
     },
     "sideBar": {
       "resize": "تغییر اندازهٔ نوار کناری"
+    },
+    "theme": {
+      "label": "پوسته",
+      "system": "پوستهٔ سیستم",
+      "light": "روشن",
+      "dark": "تیره",
+      "high-contrast": "کنتراست بالا"
     }
   },
   "mediaPanel": {

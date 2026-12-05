@@ -200,3 +200,47 @@ test('over HTTP: /api/v1/settings/studio — 200 to read, 403 and 422 as problem
     await app.close();
   }
 });
+
+test("EP-30.6 — a person's theme is their own: no grant to set it, nobody else's to see, the same in every channel", async () => {
+  const { studio, admin, plain } = await iam();
+  const bo = { userId: plain.id, channelId: 'ch12' };
+  const mode = async (caller: { userId: string; channelId?: string }) =>
+    (await studio.view(caller)).settings.find((s) => s.key === 'theme.mode');
+
+  const before = await mode(bo);
+  assert.equal(before?.resolved.value, 'system', 'the default follows the OS');
+  assert.deepEqual(before?.writable, ['user'], 'a person with no grant still owns their theme');
+
+  const set = await studio.put(
+    bo,
+    'theme.mode',
+    { level: 'user', value: 'high-contrast' },
+    undefined,
+  );
+  assert.equal(set.resolved.value, 'high-contrast');
+  assert.equal(set.resolved.origin, 'user');
+  await assert.rejects(studio.put(bo, 'theme.mode', { level: 'user', value: 'sepia' }, 1), {
+    status: 422,
+  });
+  await assert.rejects(
+    studio.put(bo, 'theme.mode', { level: 'user', scopeId: admin.id, value: 'dark' }, undefined),
+    { status: 403 },
+    "nobody writes another person's",
+  );
+
+  // The same person in another channel: their theme came with them.
+  assert.equal(
+    (await mode({ userId: plain.id, channelId: 'ch99' }))?.resolved.value,
+    'high-contrast',
+  );
+  // Another person in the same channel: the default, and no sight of bo's row.
+  const other = await mode({ userId: admin.id, channelId: 'ch12' });
+  assert.equal(other?.resolved.value, 'system');
+  assert.equal(other?.levels.user, undefined);
+
+  // A channel administrator sets the channel's default; a person's own choice still wins.
+  const ada = { userId: admin.id, channelId: 'ch12' };
+  await studio.put(ada, 'theme.mode', { level: 'channel', value: 'dark' }, undefined);
+  assert.equal((await mode(ada))?.resolved.value, 'dark');
+  assert.equal((await mode(bo))?.resolved.value, 'high-contrast');
+});

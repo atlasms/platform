@@ -43,6 +43,13 @@
     },
     "sideBar": {
       "resize": "تغيير حجم الشريط الجانبي"
+    },
+    "theme": {
+      "label": "المظهر",
+      "system": "مظهر النظام",
+      "light": "فاتح",
+      "dark": "داكن",
+      "high-contrast": "تباين عالٍ"
     }
   },
   "mediaPanel": {

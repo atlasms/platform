@@ -563,7 +563,7 @@ Source: [studio-frontend.md](../architecture/studio-frontend.md) §5, [authoriza
 | 30.3 | ✅ Decision: **one session, a current channel in Studio** — tokens are not channel-bound; services enforce per resource channel as today (decided 2026-10-12, [studio-frontend §3a](../architecture/studio-frontend.md#3a-several-channels-decided-2026-10-12-ep-303)) | 2 |
 | 30.4 | ✅ Channel switching in Studio — the current channel in the status bar, among the channels the user holds a grant in; scopes lists, trees, live subscriptions and creation. As built: IAM re-issues the token (`POST /auth/channel`), only where no unscoped rule would follow the person ([authorization-model §5b](../architecture/authorization-model.md#5b-moving-a-session)) | 5 |
 | 30.5 | ✅ Per-tenant theme — tokens from the channel's settings: an accent per palette in IAM's `studio` settings area, contrast-checked (decided 2026-12-05, [studio-frontend §5.1](../architecture/studio-frontend.md#51-as-built--a-channels-brand-ep-305-decided-2026-12-05)) | 3 |
-| 30.6 | Per-user theme preference | 2 |
+| 30.6 | ✅ Per-user theme preference — `theme.mode` (system/light/dark/high-contrast) as the person's own setting, following them into every channel; a high-contrast palette ([studio-frontend §5.2](../architecture/studio-frontend.md#52-as-built--the-persons-palette-ep-306)) | 2 |
 | 30.7 | Workspace persistence server-side, per user (today: the browser's storage) | 3 |
 
 **Decided 2026-10-12:** 30.3 → one session, a current channel.

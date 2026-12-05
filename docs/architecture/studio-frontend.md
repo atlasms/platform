@@ -230,6 +230,16 @@ accent. Only an exact `#rrggbb` reaches the stylesheet; IAM refuses an accent un
 its palette's background. A failed read keeps Studio's palette. The brand is edited in Admin →
 Settings, generated like every owner's, and applied as soon as it is saved.
 
+### 5.2 As built — the person's palette (EP-30.6)
+
+`theme.mode` in the same area: `system` (no `data-theme` — `prefers-color-scheme` decides),
+`light`, `dark` or `high-contrast`, chosen from the status bar and saved as the person's own
+(`level: user`, compare-and-set on its version) — the same in every channel and on every device.
+`ThemeStore` shows a choice at once; a refusal puts the previous one back, a 409 (another tab chose
+since) re-reads. Signing out returns to the system's palette. **High contrast** is a third token set
+in `styles.scss` — white on black, a yellow accent, every border drawn, every text token ≥ 7:1 — and
+is never branded: the brand's light rule is less specific and its dark rules exclude it.
+
 ## 6. History & Diff
 
 Every versionable entity carries a **History** affordance that opens a **diff editor** — the UI face
