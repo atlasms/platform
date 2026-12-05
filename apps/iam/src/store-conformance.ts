@@ -334,4 +334,33 @@ export function iamStoreConformance(name: string, harness: IamStoreHarness): voi
       await cleanup?.();
     }
   });
+  test(`[${name}] WORKSPACES: one per person per channel, compare-and-set on its version`, async () => {
+    await withService(async (service, store) => {
+      const jo = await service.createUser({
+        username: 'jo',
+        password: PASSWORD,
+        channelId: 'ch12',
+      });
+      const w = (layout: Record<string, unknown>, version: number, channelId = 'ch12') => ({
+        userId: jo.id,
+        channelId,
+        layout,
+        version,
+        updatedAt: '2026-12-05T10:00:00.000Z',
+      });
+      assert.equal(await store.workspace(jo.id, 'ch12'), undefined);
+      assert.equal(await store.transaction((tx) => tx.putWorkspace(w({ tabs: 1 }, 1), 0)), true);
+      // A second first-save loses; so does a stale version; the named one wins.
+      assert.equal(await store.transaction((tx) => tx.putWorkspace(w({ tabs: 9 }, 1), 0)), false);
+      assert.equal(await store.transaction((tx) => tx.putWorkspace(w({ tabs: 9 }, 3), 2)), false);
+      assert.equal(await store.transaction((tx) => tx.putWorkspace(w({ tabs: 2 }, 2), 1)), true);
+      const back = await store.workspace(jo.id, 'ch12');
+      assert.deepEqual(back?.layout, { tabs: 2 }, 'the document round-trips as written');
+      assert.equal(back?.version, 2);
+      // Another channel is another workspace; '' is a session with none.
+      await store.transaction((tx) => tx.putWorkspace(w({ tabs: 5 }, 1, ''), 0));
+      assert.deepEqual((await store.workspace(jo.id, ''))?.layout, { tabs: 5 });
+      assert.equal(await store.workspace(jo.id, 'ch99'), undefined);
+    });
+  });
 }

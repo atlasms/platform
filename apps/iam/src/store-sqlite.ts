@@ -111,6 +111,18 @@ export const sqliteMigrations: Migration[] = [
     up: `CREATE INDEX IF NOT EXISTS assignments_role_idx ON assignments (role_id);`,
   },
   {
+    // EP-30.7: a person's Studio workspace per channel. `channel_id` '' is a session with none.
+    id: 'iam_workspaces',
+    up: `CREATE TABLE IF NOT EXISTS workspaces (
+           user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           channel_id TEXT NOT NULL,
+           layout     TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (user_id, channel_id)
+         );`,
+  },
+  {
     // EP-30.4: the session's current channel, on the refresh token it travels with. Nullable: a
     // token issued before it reads as the user's home channel, as every token then was.
     id: 'iam_refresh_token_channel',
@@ -242,6 +254,24 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     async putSetting(row, ifVersion) {
       settings.put(db, row, ifVersion);
       return configVersion(row.area);
+    },
+    async putWorkspace(w, ifVersion) {
+      const params = [JSON.stringify(w.layout), w.version, w.updatedAt, w.userId, w.channelId];
+      const result =
+        ifVersion === 0
+          ? db
+              .prepare(
+                `INSERT INTO workspaces (layout, version, updated_at, user_id, channel_id)
+                 VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, channel_id) DO NOTHING`,
+              )
+              .run(...params)
+          : db
+              .prepare(
+                `UPDATE workspaces SET layout = ?, version = ?, updated_at = ?
+                 WHERE user_id = ? AND channel_id = ? AND version = ?`,
+              )
+              .run(...params, ifVersion);
+      return Number(result.changes) === 1;
     },
   };
 
@@ -393,6 +423,28 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     },
     async configVersion(area) {
       return configVersion(area);
+    },
+    async workspace(userId, channelId) {
+      const row = db
+        .prepare('SELECT * FROM workspaces WHERE user_id = ? AND channel_id = ?')
+        .get(userId, channelId) as
+        | {
+            user_id: string;
+            channel_id: string;
+            layout: string;
+            version: number;
+            updated_at: string;
+          }
+        | undefined;
+      return row
+        ? {
+            userId: row.user_id,
+            channelId: row.channel_id,
+            layout: JSON.parse(row.layout) as Record<string, unknown>,
+            version: Number(row.version),
+            updatedAt: row.updated_at,
+          }
+        : undefined;
     },
     async close() {
       db.close();

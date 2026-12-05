@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas IAM API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     Identity & Access Management — authentication, tokens, and the administration of users,
     groups, roles and grants (EP-10.4). See ../services/iam.md. Rules are not a collection of
@@ -145,6 +145,36 @@ paths:
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
         '409': { $ref: '#/components/responses/Error' }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /users/me/workspace:
+    # EP-30.7 (FR-UI-3; decided 2026-12-05: per user and channel, not audited) - the caller's own
+    # Studio workspace in the channel of their token: open tabs, editor groups, the side bar. A
+    # document Studio writes and IAM keeps without reading it. No permission, nobody else's;
+    # presentation state, so no audit.recorded and no event. Compare-and-set on `version`.
+    get:
+      operationId: getMyWorkspace
+      tags: [admin]
+      summary: The caller's Studio workspace in their channel - layout null and version 0 until the first save
+      responses:
+        '200': { description: The workspace, content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: putMyWorkspace
+      tags: [admin]
+      summary: Replace the caller's workspace - version is the one read (0 for a first save); a stale one is a 409 whose details name the current
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [layout]
+              properties:
+                layout: { type: object, additionalProperties: true, description: 'At most 64 KiB serialized.' }
+      responses:
+        '200': { description: The workspace as saved, content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
   /users/{id}:
     parameters:
@@ -444,6 +474,14 @@ components:
             properties:
               id: { $ref: '#/components/schemas/Ulid' }
               name: { type: string }
+    Workspace:
+      type: object
+      description: "A person's Studio workspace in one channel (EP-30.7) - opaque to IAM."
+      required: [layout, version]
+      properties:
+        layout: { type: [object, 'null'], additionalProperties: true }
+        version: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
     TokenPair:
       type: object
       # `permVersion`, not `permissionVersion`. This stub said the latter while FR-IAM-14, the JWT

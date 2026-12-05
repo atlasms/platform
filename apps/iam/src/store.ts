@@ -75,6 +75,20 @@ export interface LoginEvent {
   reason?: string;
 }
 
+/**
+ * A person's Studio workspace in one channel (EP-30.7, FR-UI-3): open tabs, editor groups, the
+ * side bar — a document Studio writes and IAM keeps, opaque here. `channelId` is `''` for a session
+ * with no channel. Presentation state, so not audited (decided 2026-12-05).
+ */
+export interface Workspace {
+  userId: string;
+  channelId: string;
+  layout: Record<string, unknown>;
+  /** +1 per write; the compare-and-set token. */
+  version: number;
+  updatedAt: string;
+}
+
 export interface Membership {
   userId: string;
   groupId: string;
@@ -166,6 +180,9 @@ export interface IamStore {
   /** The area's snapshot version — the sum of its rows' versions, as every owner computes it. */
   configVersion(area: string): Promise<number>;
 
+  /** A person's workspace in one channel (EP-30.7). */
+  workspace(userId: string, channelId: string): Promise<Workspace | undefined>;
+
   close(): Promise<void>;
 }
 
@@ -202,4 +219,10 @@ export interface IamTx {
    * version — read on THIS transaction's connection, never the pool's (AGENTS.md §6).
    */
   putSetting(row: StoredSetting, ifVersion?: number): Promise<number>;
+
+  /**
+   * Write a workspace, compare-and-set: `ifVersion` 0 inserts (and loses to a row already there),
+   * otherwise only that version is replaced. False when it lost — the caller's 409.
+   */
+  putWorkspace(workspace: Workspace, ifVersion: number): Promise<boolean>;
 }

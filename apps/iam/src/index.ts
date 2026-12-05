@@ -33,6 +33,7 @@ export {
   studioSettings,
   type StudioSettingsOptions,
 } from './studio-settings.ts';
+export { Workspaces, WORKSPACE_MAX_BYTES, type WorkspaceView } from './workspaces.ts';
 export {
   IamAdmin,
   parseRule,

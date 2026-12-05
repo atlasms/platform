@@ -33,55 +33,29 @@ describe('EditorStore', () => {
     expect(s.hasUnsavedChanges()).toBe(true);
   });
 
-  describe('workspace persistence (FR-UI-3)', () => {
-    it('restores tabs, groups and focus in a new session', () => {
+  describe('workspace persistence (FR-UI-3) — WorkspaceStore, since EP-30.7', () => {
+    it('starts empty whatever the browser holds: the workspace is server-side now', () => {
+      // What an older Studio kept here is whoever used this browser last (workspace.spec.ts).
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ groups: [{ id: 'g', activeTabId: null, tabs: [] }], activeGroupId: 'g' }),
+      );
+      expect(store().isEmpty()).toBe(true);
+    });
+
+    it('replace() puts a restored layout in place as it was saved', () => {
       const first = store();
       first.open({ type: 'asset', resourceId: '1', title: 'One' });
       first.open({ type: 'asset', resourceId: '2', title: 'Two' });
       first.splitTo(first.activeGroupId()!, 'asset:2');
+      const layout = first.layout();
 
-      const restored = store(); // fresh injector, same storage
+      const restored = store();
+      restored.replace(layout);
       expect(restored.groups()).toHaveLength(2);
       expect(restored.groups()[0]?.tabs.map((t) => t.resourceId)).toEqual(['1']);
       expect(restored.groups()[1]?.tabs.map((t) => t.resourceId)).toEqual(['2']);
       expect(restored.activeTab()?.resourceId).toBe('2');
-    });
-
-    it('does NOT restore dirty state', () => {
-      // Unsaved edits do not survive a reload, so a tab still marked dirty would promise changes
-      // that no longer exist.
-      const first = store();
-      first.open({ type: 'asset', resourceId: '1', title: 'One' });
-      first.setDirty('asset:1', true);
-      expect(first.hasUnsavedChanges()).toBe(true);
-
-      expect(store().hasUnsavedChanges()).toBe(false);
-    });
-
-    it('starts clean when storage holds corrupt JSON', () => {
-      localStorage.setItem(STORAGE_KEY, '{not json');
-      expect(store().isEmpty()).toBe(true);
-    });
-
-    it('starts clean when storage holds well-formed but wrong-shaped data', () => {
-      // localStorage is user-writable and survives deploys, so the shape is checked rather than
-      // trusted. Booting into a crash because someone edited devtools is not acceptable.
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ groups: [{ id: 5, tabs: 'nope' }] }));
-      expect(store().isEmpty()).toBe(true);
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ groups: 'not-an-array' }));
-      expect(store().isEmpty()).toBe(true);
-
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(null));
-      expect(store().isEmpty()).toBe(true);
-    });
-
-    it('a closed workspace stays closed', () => {
-      const first = store();
-      first.open({ type: 'asset', resourceId: '1', title: 'One' });
-      first.close(first.activeGroupId()!, 'asset:1');
-
-      expect(store().isEmpty()).toBe(true);
     });
   });
 });

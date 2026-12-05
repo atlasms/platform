@@ -23,6 +23,10 @@ export const IamOperations = {
   listUsers: { method: 'GET', path: '/api/v1/users', params: [] },
   /** Create a user (user:admin in its channel); emits user.created */
   createUser: { method: 'POST', path: '/api/v1/users', params: [] },
+  /** The caller's Studio workspace in their channel - layout null and version 0 until the first save */
+  getMyWorkspace: { method: 'GET', path: '/api/v1/users/me/workspace', params: [] },
+  /** Replace the caller's workspace - version is the one read (0 for a first save); a stale one is a 409 whose details name the current */
+  putMyWorkspace: { method: 'PUT', path: '/api/v1/users/me/workspace', params: [] },
   /** Get a user */
   getUser: { method: 'GET', path: '/api/v1/users/{id}', params: ['id'] },
   /** Update a user's profile, state or password; emits user.updated */

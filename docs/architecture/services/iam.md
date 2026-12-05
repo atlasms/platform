@@ -238,6 +238,19 @@ the row, its `audit.recorded` (entity `setting`, `studio.<key>@<level>[:<scopeId
   — the shared table's `user` rows are no longer filtered by the channel they were written in
   (configuration §11).
 
+## 13d. A person's Studio workspace (EP-30.7, decided 2026-12-05)
+
+`GET`/`PUT /users/me/workspace?version=` — the caller's open tabs, editor groups and side bar
+(FR-UI-3), one per person **per channel** (the token's subject and channel; `''` for a session with
+none), in IAM's `workspaces` table. A document Studio writes and IAM keeps without reading it
+(an object, at most 64 KiB). The caller's own, always: no permission, nobody else's. Compare-and-set
+on `version` (0 for a first save); a stale one is a 409 whose `details.version` is the current.
+
+**Not audited, and no event** — the one write in IAM that is neither (decided 2026-12-05): it is
+presentation state that nothing consumes, and every tab opened would otherwise be a line in the
+audit log. With §13c this is **UserPreferences** (§3) as built: the theme in the `studio` settings
+area, the workspace layout here; locale and timezone stay in the browser for now.
+
 ## 14. Open questions / future
 
 - Explicit deny-rule semantics if a customer requires them ([FR-IAM-11](../../requirements/05-functional-requirements.md#iam)).

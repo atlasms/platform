@@ -292,6 +292,23 @@ read rule, so an empty history is "nothing yet, or nothing you may read" — and
   tabs, editor groups, side-bar layout, theme, and panel state persist server-side, restored at next login.
 - **Accessibility & i18n** — keyboard-navigable, WCAG 2.1 AA on core flows, full i18n incl. **RTL**.
 
+### 7.1 As built — the workspace, server-side (EP-30.7, decided 2026-12-05)
+
+`WorkspaceStore` (started by the workbench) keeps the person's workspace in IAM
+([iam.md §13d](services/iam.md#13d-a-persons-studio-workspace-ep-307-decided-2026-12-05)), one per
+person per channel: the editor groups and tabs (`EditorStore`, which no longer touches
+`localStorage`) and the side bar's panel and width (held by the store, read by the workbench). The
+document is `workspace.ts`'s — `{ v: 1, editors, sideBar }`, `dirty` never kept, checked on the way
+back in. It is read when a session starts and on every channel change, and saved once the workbench
+has been still for a second, compare-and-set; a 409 (another tab of the same person) is re-sent once
+against the version it names — the latest action wins. Three rules: **nothing is saved before the
+read lands** (an empty workbench would overwrite the real one); **a save waiting when the session or
+channel changes is dropped** (the token has moved — it would land in the new channel) and the old
+tabs are cleared at once; **a failed read saves nothing**. Sign-out sends the waiting save first,
+under the token it belongs to. The dashboard opens into an empty workspace once it is read. The
+layout an older Studio left in `localStorage` is removed, not imported: a browser is often a shared
+workstation, and that layout is whoever used it last.
+
 ## 8. Implementation approach (non-binding)
 
 - **Angular** SPA ([A3](../README.md#assumptions-register)); **standalone components** + **signals**
