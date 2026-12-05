@@ -1,0 +1,202 @@
+// EP-30.5 — the `studio` settings area IAM serves: a channel's brand accents. Open to read (every
+// signed-in person needs their channel's look), written by `config:admin` in the channel; a colour
+// that would be illegible where Studio puts it is refused; every write commits its row, its
+// `audit.recorded` and its `config.changed` together.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { validatePayload } from '@atlas/contracts';
+import {
+  brandProblem,
+  buildIamApp,
+  contrastRatio,
+  IamService,
+  KeyRing,
+  sqliteIamStore,
+  StudioSettings,
+} from '../src/index.ts';
+
+async function iam() {
+  const keyRing = await KeyRing.create('k1');
+  const store = sqliteIamStore();
+  const service = new IamService({ keyRing, store, issuer: 'atlas-iam', audience: 'atlas' });
+  const admin = await service.createUser({
+    username: 'ada',
+    password: 'pw-pw-pw-pw',
+    channelId: 'ch12',
+  });
+  const plain = await service.createUser({
+    username: 'bo',
+    password: 'pw-pw-pw-pw',
+    channelId: 'ch12',
+  });
+  await store.transaction((tx) =>
+    tx.putAssignment({
+      id: 'a-config',
+      userId: admin.id,
+      rule: { id: 'c', permissions: ['config:admin'], scope: { channelIds: ['ch12'] } },
+    }),
+  );
+  const outbox = () =>
+    (
+      store.db.prepare('SELECT subject, body FROM outbox ORDER BY rowid').all() as {
+        subject: string;
+        body: string;
+      }[]
+    ).map((r) => ({
+      subject: r.subject,
+      body: JSON.parse(r.body) as { type: string; payload: never },
+    }));
+  const studio = new StudioSettings({ service, store });
+  return { keyRing, service, store, studio, outbox, admin, plain };
+}
+
+const accent = (view: { settings: { key: string; resolved: { value?: unknown } }[] }) =>
+  view.settings.find((s) => s.key === 'brand.accentLight')?.resolved.value;
+
+test('contrast: WCAG ratios, and the brand rule built on them', () => {
+  assert.equal(contrastRatio('#ffffff', '#000000').toFixed(1), '21.0');
+  assert.equal(contrastRatio('#0b5fa5', '#0b5fa5'), 1);
+  assert.equal(brandProblem('brand.accentLight', '#0b5fa5'), undefined, "Studio's own accent");
+  assert.match(brandProblem('brand.accentLight', '#ffd400')!, /contrast against #ffffff/);
+  assert.equal(brandProblem('brand.accentDark', '#ffd400'), undefined, 'yellow reads on dark');
+  assert.match(brandProblem('brand.accentDark', '#0b2a4a')!, /against #1f1f1f/);
+  assert.equal(brandProblem('brand.accentLight', null), undefined, 'a cleared value is no colour');
+});
+
+test('anyone signed in reads the area; only config:admin in the channel writes its brand', async () => {
+  const { studio, admin, plain, outbox } = await iam();
+  const bo = { userId: plain.id, channelId: 'ch12' };
+  const ada = { userId: admin.id, channelId: 'ch12' };
+
+  const before = await studio.view(bo);
+  assert.equal(before.area, 'studio');
+  assert.equal(accent(before), null, "unset: Studio's own palette");
+  assert.deepEqual(before.settings.find((s) => s.key === 'brand.accentLight')?.writable, []);
+
+  await assert.rejects(
+    studio.put(bo, 'brand.accentLight', { level: 'channel', value: '#7a1fa2' }, undefined),
+    { status: 403 },
+  );
+  const set = await studio.put(
+    ada,
+    'brand.accentLight',
+    { level: 'channel', value: '#7a1fa2' },
+    undefined,
+  );
+  assert.equal(set.resolved.value, '#7a1fa2');
+  assert.equal(set.resolved.origin, 'channel');
+  assert.equal(accent(await studio.view(bo)), '#7a1fa2', 'everyone in the channel sees it');
+  assert.equal(accent(await studio.view({ userId: plain.id, channelId: 'ch99' })), null);
+
+  // The row, its audit delta and its config.changed — in the SAME transaction.
+  const [audit, changed] = outbox().slice(-2);
+  assert.equal(audit?.body.type, 'audit.recorded');
+  assert.equal(audit?.subject, 'atlas.ch12.audit.recorded');
+  assert.deepEqual((audit?.body.payload as { delta: unknown }).delta, {
+    value: { after: '#7a1fa2' },
+  });
+  assert.equal(changed?.body.type, 'config.changed');
+  assert.equal(validatePayload('config.changed', changed!.body.payload).valid, true);
+});
+
+test('an illegible accent, a malformed one and a stale version are all refused', async () => {
+  const { studio, admin } = await iam();
+  const ada = { userId: admin.id, channelId: 'ch12' };
+  await assert.rejects(
+    studio.put(ada, 'brand.accentLight', { level: 'channel', value: '#ffd400' }, undefined),
+    (err: { status: number; details?: { problems?: { message: string }[] } }) =>
+      err.status === 422 && /contrast/.test(err.details?.problems?.[0]?.message ?? ''),
+  );
+  await assert.rejects(
+    studio.put(ada, 'brand.accentLight', { level: 'channel', value: 'red; --x: 1' }, undefined),
+    { status: 422 },
+  );
+  await studio.put(ada, 'brand.accentDark', { level: 'channel', value: '#ffd400' }, undefined);
+  await assert.rejects(
+    studio.put(ada, 'brand.accentDark', { level: 'channel', value: '#ffcc00' }, undefined),
+    { status: 409 },
+    'a row that exists is named by its version',
+  );
+  const moved = await studio.put(
+    ada,
+    'brand.accentDark',
+    { level: 'channel', value: '#ffcc00' },
+    1,
+  );
+  assert.equal(moved.resolved.value, '#ffcc00');
+  const reset = await studio.reset(ada, 'brand.accentDark', 'channel', 2);
+  assert.equal(reset.resolved.value, null);
+  assert.equal(reset.resolved.origin, 'default');
+});
+
+test('a session with no channel cannot write a channel value', async () => {
+  const { studio, store, plain } = await iam();
+  await store.transaction((tx) =>
+    tx.putAssignment({
+      id: 'a-p',
+      userId: plain.id,
+      rule: { id: 'p', permissions: ['config:admin'] },
+    }),
+  );
+  await assert.rejects(
+    studio.put(
+      { userId: plain.id },
+      'brand.accentLight',
+      { level: 'channel', value: '#7a1fa2' },
+      undefined,
+    ),
+    { status: 422 },
+  );
+  const platform = await studio.put(
+    { userId: plain.id },
+    'brand.accentLight',
+    { level: 'deployment', value: '#7a1fa2' },
+    undefined,
+  );
+  assert.equal(platform.resolved.origin, 'deployment');
+});
+
+test('over HTTP: /api/v1/settings/studio — 200 to read, 403 and 422 as problems', async () => {
+  const { service, keyRing, plain, admin } = await iam();
+  const app = buildIamApp({ service, keyRing });
+  const as = (userId: string) => ({ 'x-atlas-user': userId, 'x-atlas-channel': 'ch12' });
+  try {
+    const read = await app.inject({
+      method: 'GET',
+      url: '/api/v1/settings/studio',
+      headers: as(plain.id),
+    });
+    assert.equal(read.statusCode, 200, read.body);
+    const refused = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/settings/studio/brand.accentLight',
+      headers: as(plain.id),
+      payload: { level: 'channel', value: '#7a1fa2' },
+    });
+    assert.equal(refused.statusCode, 403);
+    const set = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/settings/studio/brand.accentLight',
+      headers: as(admin.id),
+      payload: { level: 'channel', value: '#7a1fa2' },
+    });
+    assert.equal(set.statusCode, 200, set.body);
+    const badVersion = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/settings/studio/brand.accentLight?level=channel&version=x',
+      headers: as(admin.id),
+    });
+    assert.equal(badVersion.statusCode, 422);
+    const reset = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/settings/studio/brand.accentLight?level=channel&version=1',
+      headers: as(admin.id),
+    });
+    assert.equal(reset.statusCode, 200, reset.body);
+    const anonymous = await app.inject({ method: 'GET', url: '/api/v1/settings/studio' });
+    assert.equal(anonymous.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});

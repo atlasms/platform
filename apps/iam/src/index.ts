@@ -18,6 +18,16 @@ export {
 } from './auth-signals.ts';
 export { buildIamApp, type IamAppOptions } from './app.ts';
 export {
+  brandProblem,
+  contrastRatio,
+  MIN_CONTRAST,
+  PALETTE_BACKGROUNDS,
+  STUDIO_AREA,
+  StudioSettings,
+  studioSettings,
+  type StudioSettingsOptions,
+} from './studio-settings.ts';
+export {
   IamAdmin,
   parseRule,
   PLATFORM,

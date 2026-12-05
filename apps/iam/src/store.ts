@@ -7,6 +7,7 @@
 // work per operation, so the login path — verify, rehash, record the event, mint the token — is
 // atomic on Postgres exactly as it was on a single-threaded Map.
 
+import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { Rule, Role } from '@atlas/policy';
 
@@ -147,6 +148,18 @@ export interface IamStore {
    */
   roleHolders(roleId: string): Promise<{ assignments: Assignment[]; groups: Group[] }>;
 
+  // --- settings (EP-33.2's table, EP-30.5): the areas IAM serves — `studio`, Studio's theme ---
+  /** The rows a reader in `channelId` (and, with `userId`, that user) resolves against. */
+  settings(area: string, filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
+  setting(
+    area: string,
+    key: string,
+    level: string,
+    scopeId: string,
+  ): Promise<StoredSetting | undefined>;
+  /** The area's snapshot version — the sum of its rows' versions, as every owner computes it. */
+  configVersion(area: string): Promise<number>;
+
   close(): Promise<void>;
 }
 
@@ -177,4 +190,10 @@ export interface IamTx {
 
   /** The outbox, in this transaction (EP-10.6): `permissions.changed` rides out with the grant. */
   enqueue(record: OutboxRecord): Promise<void>;
+
+  /**
+   * Write a setting row (compare-and-set as @atlas/data's table does) and return its area's new
+   * version — read on THIS transaction's connection, never the pool's (AGENTS.md §6).
+   */
+  putSetting(row: StoredSetting, ifVersion?: number): Promise<number>;
 }

@@ -18,6 +18,7 @@ import {
   buildIamApp,
   DEFAULT_LOCKOUT,
   IamAdmin,
+  StudioSettings,
   IamService,
   KeyRing,
   pgIamStore,
@@ -259,20 +260,20 @@ if (rivalUser && rivalPassword) {
   );
 }
 
-const admin = new IamAdmin({
-  service,
-  store: service.store,
-  // The trace context is captured where the event is CREATED, inside the request (EP-13.3): the
-  // relay publishes later on a timer with no ambient context at all.
-  traceHeaders: () => {
-    const traceparent = currentTraceparent();
-    return traceparent ? { traceparent } : undefined;
-  },
-});
+// The trace context is captured where the event is CREATED, inside the request (EP-13.3): the
+// relay publishes later on a timer with no ambient context at all.
+const traceHeaders = (): Record<string, string> | undefined => {
+  const traceparent = currentTraceparent();
+  return traceparent ? { traceparent } : undefined;
+};
+const admin = new IamAdmin({ service, store: service.store, traceHeaders });
+// EP-30.5: the `studio` settings area — the channel's brand, the person's theme.
+const studioSettings = new StudioSettings({ service, store: service.store, traceHeaders });
 
 const app = buildIamApp({
   service,
   admin,
+  studioSettings,
   keyRing,
   health,
   tracer,

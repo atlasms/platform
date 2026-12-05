@@ -12,6 +12,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { ThemeStore } from '../core/theme.store.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
@@ -171,6 +172,8 @@ export class Workbench {
    */
   private readonly workflowCatalog = inject(WorkflowCatalogStore);
   private readonly startCatalog = this.workflowCatalog.start();
+  /** The channel's brand (EP-30.5), read on sign-in and on every channel change. */
+  private readonly startTheme = inject(ThemeStore).start();
   protected readonly errors = inject(ErrorReferenceStore);
   protected readonly copied = signal(false);
   private readonly router = inject(Router);
