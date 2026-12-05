@@ -68,6 +68,13 @@ const SPECS = [
   },
   // Admin › Storage targets and the asset editor's file locations (Studio coverage, 2026-11-30).
   { file: 'hsm.yaml', out: 'hsm.types.ts', ops: 'hsm.operations.ts', title: 'HSM' },
+  // The Feeds panel: inbound feed authoring, the mapping preview, runs and the delivery log (EP-32.7).
+  {
+    file: 'integration-feeds.yaml',
+    out: 'integration.types.ts',
+    ops: 'integration.operations.ts',
+    title: 'Integration',
+  },
 ];
 
 /**
@@ -414,11 +421,25 @@ function tsType(schema, where, resolveRef = openApiRef) {
   if (schema.$ref) return resolveRef(schema.$ref, where);
 
   // `allOf` is an intersection — the one composition keyword whose TypeScript projection is exact.
-  // `oneOf`/`anyOf` stay unsupported: a discriminated union needs the discriminator named, and a
-  // bare union of objects is not what a JSON Schema `anyOf` means.
+  // `oneOf`/`anyOf` of OBJECTS stay unsupported: a discriminated union needs the discriminator
+  // named, and a bare union of objects is not what a JSON Schema `anyOf` means.
   if (Array.isArray(schema.allOf)) {
     if (schema.allOf.length === 0) fail(where, 'empty allOf');
     return schema.allOf.map((s, i) => tsType(s, `${where}.allOf[${i}]`, resolveRef)).join(' & ');
+  }
+
+  // A `oneOf` of DIFFERENT scalar types (`string` or `number`: integration-feeds.yaml's transform
+  // `value`) is exact as a union — no value is two of them, so "exactly one" is "either".
+  // Anything else in a `oneOf` (an object, a ref, a type twice) still fails below.
+  if (Array.isArray(schema.oneOf)) {
+    const SCALARS = { string: 'string', number: 'number', integer: 'number', boolean: 'boolean' };
+    const types = schema.oneOf.map((s) =>
+      s && typeof s === 'object' && !s.$ref && typeof s.type === 'string' ? s.type : undefined,
+    );
+    const ts = types.map((t) => (t !== undefined ? SCALARS[t] : undefined));
+    if (ts.length > 1 && ts.every((t) => t !== undefined) && new Set(ts).size === ts.length) {
+      return ts.join(' | ');
+    }
   }
 
   // JSON Schema's own spelling of nullable, `type: [T, "null"]` (OpenAPI 3.0's is `nullable: true`,

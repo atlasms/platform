@@ -49,6 +49,12 @@ export const routes: Routes = [
         loadComponent: () => import('./panels/ingest-panel.ts').then((m) => m.IngestPanel),
       },
       {
+        // EP-32.7: the channel's inbound feeds; each opens as an editor tab.
+        path: 'feeds',
+        canMatch: [requirePermission(['feed:read', 'feed:admin'])],
+        loadComponent: () => import('./panels/feeds-panel.ts').then((m) => m.FeedsPanel),
+      },
+      {
         path: 'workflows',
         canMatch: [requirePermission(['workflow:read', 'workflow:admin'])],
         loadComponent: () => import('./panels/workflows-panel.ts').then((m) => m.WorkflowsPanel),

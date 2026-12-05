@@ -1,0 +1,171 @@
+// GENERATED FROM docs/architecture/openapi/integration-feeds.yaml — DO NOT EDIT.
+//
+// Regenerate with `npm run api:types`. `npm run api:check` fails the build when this file and the
+// contract disagree, which is the whole point: Integration's API shape is decided in the contract
+// and this file is a projection of it, not a second opinion.
+
+export type Ulid = string;
+
+/** An inbound feed as an administrator writes it (EP-32.1). What it becomes — the mapping table (32.3), its schedule (32.4), the target of its items (32.5) — arrives with those stories, additively. A field the service does not know is a 422, not silently dropped. */
+export interface InboundFeedInput {
+  /** Trimmed; not unique — the id is the identity. */
+  name: string;
+  description?: string;
+  /** How the source document is parsed — JSONPath or XPath sources in the mapping (32.3). */
+  format: 'json' | 'xml';
+  source: { url: string };
+  mapping?: FeedMapping;
+  /** Run every so often (EP-32.4); absent, the feed runs only when asked (POST /feeds/{id}/run). */
+  schedule?: { everyMinutes: number };
+  /** false: never run. Feeds are disabled, never deleted. */
+  enabled: boolean;
+}
+
+/** Where the items are and what each becomes (EP-32.3; integration-feeds.md §6.2). Optional while a feed is being defined; a feed without one cannot run (32.4). Paths are Atlas's own restricted grammar — no filters, no functions, nothing evaluated. JSON - $ then .name, ['any name'], [n], [*]. XML - items absolute (/rss/channel/item); a source relative to the item (title, enclosure/@url, @id, or . for the item's own text), names as written with prefix. Checked on save - the paths parse, every target exists and is mapped once, each transform suits its target, and title, mediaType and fileType are mapped (MAM creates no asset without them - a constant row will do, EP-32.5). */
+export interface FeedMapping {
+  /** The path to the items, from the document root. */
+  items: string;
+  /** EP-32.5 - the path, relative to the item, to the source's own stable id (RSS guid, a JSON id). An item is announced once per feed by it. Absent, an item is identified by the SHA-256 of its mapped fields (an edited item is then a new one). */
+  key?: string;
+  fields: MappingRow[];
+}
+
+export interface MappingRow {
+  /** A path, relative to one item. Omitted only with a default transform - the row is then a constant (mediaType document for a wire feed). */
+  source?: string;
+  /** title (required in every mapping), description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM takes when it creates an asset — or extended.<key> for a category's extra field. */
+  target: string;
+  transform?: MappingTransform;
+}
+
+/** At most one per row, from a closed set, each allowed only where it suits the target. trim and case (upper/lower) for text; number (a decimal string to a number); date with a STATED format (iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern of yyyy MM dd HH mm ss read at zone, Z or ±HH:MM); split / join with a separator; default (the value when the source yields nothing); lookup (the value is a LABEL in the target's own vocabulary, resolved when the item is created through MAM). */
+export interface MappingTransform {
+  kind: 'trim' | 'case' | 'number' | 'date' | 'split' | 'join' | 'default' | 'lookup';
+  /** case only. */
+  to?: 'upper' | 'lower';
+  /** date only. */
+  format?: string;
+  /** date only; default Z. */
+  zone?: string;
+  /** split and join only. */
+  separator?: string;
+  /** default only — a number for integer/number targets. */
+  value?: string | number;
+}
+
+/** One fetch of one feed (EP-32.4; integration-feeds.md §13.3). A feed has at most one queued or running run. A transient failure (network, timeout, 5xx, 429) is queued again after 1 then 5 minutes; the third fails the run. Anything else fails it at once. Item problems never fail a run. */
+export interface FeedRun {
+  id: Ulid;
+  channelId: string;
+  feedId: Ulid;
+  feedVersion: number;
+  trigger: 'schedule' | 'manual';
+  /** Who asked for a manual run. */
+  requestedBy?: string;
+  state: 'queued' | 'running' | 'succeeded' | 'failed';
+  attempt: number;
+  notBefore: string;
+  /** The replica running it, while it runs. */
+  leaseHolder?: string;
+  leaseUntil?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  fetched?: { url?: string; status?: number; bytes?: number };
+  itemCount?: number;
+  itemsWithProblems?: number;
+  /** EP-32.5 - items announced (feed.item.received) by this run, at most 500. */
+  itemsNew?: number;
+  /** EP-32.5 - items whose key the feed had already seen. */
+  itemsDuplicate?: number;
+  /** Why the last attempt failed. */
+  error?: string;
+  revision: number;
+}
+
+/** announced - feed.item.received went out and MAM has not answered; created - MAM's asset.created for the minted id; rejected - MAM's feed.item.rejected (EP-32.6). */
+export type DeliveryStatus = 'announced' | 'created' | 'rejected';
+
+/** One item a feed announced, and what it became (EP-32.6; integration-feeds.md §13.5). */
+export interface FeedDelivery {
+  feedId: Ulid;
+  /** The item's key - the mapping's key or the SHA-256 of its fields. */
+  itemKey: string;
+  channelId: string;
+  /** The asset id Integration minted for it. */
+  assetId: Ulid;
+  /** The run that announced it. */
+  runId: Ulid;
+  firstSeenAt: string;
+  status: DeliveryStatus;
+  /** When MAM's answer was recorded. */
+  settledAt?: string;
+  /** Why MAM refused it - rejected only. */
+  problems?: string[];
+}
+
+export interface DeliveryPage {
+  items: FeedDelivery[];
+  /** The feed's items (the run's, with runId) in each status - the status filter aside. */
+  counts: { announced: number; created: number; rejected: number };
+  /** Pass as cursor for the next page; absent on the last. */
+  next?: string;
+}
+
+export interface MappingPreviewRequest {
+  format: 'json' | 'xml';
+  mapping: FeedMapping;
+  /** The document text, pasted — at most 512 KiB. */
+  sample: string;
+}
+
+export interface MappingPreview {
+  /** How many items the items path reached. */
+  itemCount: number;
+  /** How many are answered here — the first 20 at most. */
+  shown: number;
+  items: { index: number; fields: Record<string, unknown>; problems: string[] }[];
+}
+
+export type InboundFeedReplace = InboundFeedInput & { version: number };
+
+export type InboundFeed = InboundFeedInput & {
+  id: Ulid;
+  channelId: string;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** The outbound side's placeholder (EP-37). */
+export interface Feed {
+  id?: Ulid;
+  name: string;
+  format?: 'json' | 'xml';
+  /** cron or trigger */
+  schedule?: string;
+  mapping?: Record<string, unknown>;
+}
+
+/** RFC 9457 Problem Details, served as application/problem+json, with the platform's keys kept: `code` is the machine key (a closed enum — VALIDATION, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL), `message` the text. The RFC members are derived from them: `type` is https://atlas.example/problems/<code>, `title` is constant per code, `detail` equals `message`, `instance` is urn:atlas:correlation:<correlationId>. */
+export interface Error {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance?: string;
+  code:
+    | 'VALIDATION'
+    | 'UNAUTHORIZED'
+    | 'FORBIDDEN'
+    | 'NOT_FOUND'
+    | 'CONFLICT'
+    | 'PAYLOAD_TOO_LARGE'
+    | 'RATE_LIMITED'
+    | 'UNAVAILABLE'
+    | 'INTERNAL';
+  message: string;
+  details?: unknown;
+  correlationId?: string;
+}

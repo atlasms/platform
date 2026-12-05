@@ -567,3 +567,19 @@ declared there but not served yet (EP-41), so they are not offered.
 
 `hsm.yaml` joins `SPECS`. Notifications gained Persian titles, so a notification is titled in
 every interface language.
+
+## Inbound feeds in the Feeds & Integration panel (EP-32.7)
+
+The panel lists the channel's inbound feeds and creates one DISABLED (no mapping yet). A feed opens
+as an editor tab ([`feed-editor.ts`](src/app/editors/feed-editor.ts), deferred), its runs and
+delivery log in [`feed-activity.ts`](src/app/editors/feed-activity.ts).
+[`feed.model.ts`](src/app/editors/feed.model.ts) turns the form into the body Integration replaces:
+each transform carries only its kind's parameters, a `default` on a numeric target is sent as a
+number, a row with no source is a constant, and no mapping is sent until the form has one.
+Integration names each problem's path (`mapping.fields[2].transform.format: …`), so the page puts it
+under that ROW, under the control for a field, or above the form. The preview runs the mapping AS
+EDITED over a pasted sample, and saves nothing. Run now is offered to `feed:run` and only for an
+enabled feed with a mapping — what Integration would otherwise refuse with a 409.
+
+`integration-feeds.yaml` joins `SPECS`; the generator now projects a `oneOf` of distinct scalar types
+(the transform's `value`) as a union, and still refuses one of objects.
