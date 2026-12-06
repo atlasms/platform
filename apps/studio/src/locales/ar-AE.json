@@ -253,7 +253,21 @@
     "storageTarget": "الهدف",
     "replicas": "النسخ المتماثلة",
     "storageForbidden": "لا يحق لك رؤية مكان الملفات.",
-    "storageError": "تعذّر سؤال HSM."
+    "storageError": "تعذّر سؤال HSM.",
+    "workflows": "سير العمل"
+  },
+  "assetWorkflows": {
+    "loading": "جارٍ التحميل…",
+    "none": "هذا الأصل ليس في أي سير عمل.",
+    "open": "فتح سير العمل",
+    "at": "عند",
+    "loadError": "تعذّرت قراءة سير العمل.",
+    "state": {
+      "running": "قيد التشغيل",
+      "waiting": "في الانتظار",
+      "completed": "مكتمل",
+      "failed": "فشل"
+    }
   },
   "editor": {
     "close": "إغلاق",

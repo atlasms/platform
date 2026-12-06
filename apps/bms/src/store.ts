@@ -31,7 +31,14 @@ export interface WorkflowStore {
   /** One channel's instances, newest first (keyset on id descending). */
   instances(
     channelId: string,
-    options: { workflowId?: string; state?: InstanceState; after?: string; limit: number },
+    options: {
+      workflowId?: string;
+      state?: InstanceState;
+      /** EP-34.5: the runs about one asset — where it is in its flows (FR-BMS-6). */
+      assetId?: string;
+      after?: string;
+      limit: number;
+    },
   ): Promise<Instance[]>;
   /** An instance's step history, in order. */
   history(instanceId: string): Promise<HistoryEntry[]>;

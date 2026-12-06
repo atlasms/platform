@@ -5189,3 +5189,29 @@ test('smoke: EP-34.4 — a workflow is duplicated through the gateway as a new d
     version: 1,
   });
 });
+
+test('smoke: EP-34.5 — an asset’s workflow runs, through the gateway', async () => {
+  // The suite's earlier workflow tests run instances about uploaded assets; any one of them is an
+  // asset whose position can be read. Its runs, and only its runs, come back by its id.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}` };
+  const bad = await get('/api/v1/instances?assetId=not-a-ulid', { headers });
+  assert.equal(bad.status, 422, bad.text);
+
+  const recent = json(await get('/api/v1/instances?limit=50', { headers }));
+  const withAsset = recent.items.find((i) => i.assetId);
+  if (!withAsset) return; // a cluster with no asset-bound run yet has nothing to read
+  const res = await get(`/api/v1/instances?assetId=${withAsset.assetId}`, { headers });
+  assert.equal(res.status, 200, res.text);
+  const runs = json(res).items;
+  assert.ok(
+    runs.some((r) => r.id === withAsset.id),
+    `the run is listed by its asset: ${JSON.stringify(runs.map((r) => r.id))}`,
+  );
+  assert.ok(
+    runs.every((r) => r.assetId === withAsset.assetId),
+    'only that asset’s runs',
+  );
+  assert.ok(Array.isArray(withAsset.currentSteps), 'its position is on the run');
+});

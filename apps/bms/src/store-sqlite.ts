@@ -130,6 +130,13 @@ export const sqliteMigrations: Migration[] = [
     id: 'bms_instances_state_idx',
     up: `CREATE INDEX IF NOT EXISTS workflow_instances_state_idx ON workflow_instances (channel_id, state, id);`,
   },
+  // EP-34.5: an asset's runs (`GET /instances?assetId=`) — a column, backfilled from the record.
+  {
+    id: 'bms_instances_asset',
+    up: `ALTER TABLE workflow_instances ADD COLUMN asset_id TEXT;
+         UPDATE workflow_instances SET asset_id = json_extract(data, '$.assetId');
+         CREATE INDEX IF NOT EXISTS workflow_instances_asset_idx ON workflow_instances (channel_id, asset_id, id);`,
+  },
 ];
 
 /** The row's `state` column is the truth for the filter, so it is the truth on the record too. */
@@ -196,10 +203,10 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
     async insertInstance(i) {
       const result = db
         .prepare(
-          `INSERT INTO workflow_instances (id, channel_id, workflow_id, state, data)
-           VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+          `INSERT INTO workflow_instances (id, channel_id, workflow_id, state, asset_id, data)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
         )
-        .run(i.id, i.channelId, i.workflowId, i.state, JSON.stringify(i));
+        .run(i.id, i.channelId, i.workflowId, i.state, i.assetId ?? null, JSON.stringify(i));
       return Number(result.changes) === 1;
     },
     async instanceForUpdate(id) {
@@ -344,12 +351,16 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
         { data: string } | undefined;
       return row ? (JSON.parse(row.data) as Instance) : undefined;
     },
-    async instances(channelId, { workflowId, state, after, limit }) {
+    async instances(channelId, { workflowId, state, assetId, after, limit }) {
       const params: (string | number)[] = [channelId];
       let where = 'channel_id = ?';
       if (workflowId !== undefined) {
         where += ' AND workflow_id = ?';
         params.push(workflowId);
+      }
+      if (assetId !== undefined) {
+        where += ' AND asset_id = ?';
+        params.push(assetId);
       }
       if (state !== undefined) {
         where += ' AND state = ?';

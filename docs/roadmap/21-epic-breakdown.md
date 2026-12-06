@@ -642,7 +642,7 @@ Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architectur
 | 34.2 | Ingest carries a category — an upload, watch folder or recorder may name one; `ingest.accepted` carries it; MAM files the asset there | 5 |
 | 34.3 | Flow selection by scope at trigger time — one flow per asset per event: deepest category, then media type, then the channel default; equally specific active flows refused | 5 |
 | 34.4 | ✅ Duplicate a workflow — a new draft in the channel from a published version or the draft (API + Studio; [bms.md §13l](../architecture/services/bms.md#13l-as-built--ep-344-duplicating-a-workflow)) | 2 |
-| 34.5 | Flow position on the asset — `GET /instances?assetId=` and the asset editor's workflow section | 3 |
+| 34.5 | ✅ Flow position on the asset — `GET /instances?assetId=` and the asset editor's workflow section ([bms.md §13m](../architecture/services/bms.md#13m-as-built--ep-345-an-assets-position-in-its-flows)) | 3 |
 | 34.6 | SLA timers take effect — a human task's `dueIn` and `escalation` notify or reassign; overdue tasks visible | 5 |
 | 34.7 | Step policies in the designer — retry, timeout and onError per step in the property panel | 3 |
 | 34.8 | Scope in the designer — a flow's category and media type set on the canvas, shown in the catalog | 2 |

@@ -87,6 +87,11 @@ export class WorkflowsService {
     return this.api.call(op, { params: { id }, query: { revision } }).as<Workflow>();
   }
 
+  /** An asset's runs, newest first — where it is in its flows (EP-34.5, FR-BMS-6). */
+  instancesOfAsset(assetId: string, limit = 20) {
+    return this.api.call(ops.listInstances, { query: { assetId, limit } }).as<InstancePage>();
+  }
+
   /** A workflow's instances, newest first (`workflow:read`, `:act` or `:admin`). */
   instances(workflowId: string, limit = 20) {
     return this.api.call(ops.listInstances, { query: { workflowId, limit } }).as<InstancePage>();

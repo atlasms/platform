@@ -253,7 +253,21 @@
     "storageTarget": "مقصد",
     "replicas": "رونوشت‌ها",
     "storageForbidden": "اجازهٔ دیدن جای فایل‌ها را ندارید.",
-    "storageError": "پرسیدن از HSM ممکن نشد."
+    "storageError": "پرسیدن از HSM ممکن نشد.",
+    "workflows": "گردش‌های کار"
+  },
+  "assetWorkflows": {
+    "loading": "در حال بارگذاری…",
+    "none": "این دارایی در هیچ گردش کاری نیست.",
+    "open": "باز کردن گردش کار",
+    "at": "در",
+    "loadError": "خواندن گردش‌های کار ممکن نشد.",
+    "state": {
+      "running": "در حال اجرا",
+      "waiting": "در انتظار",
+      "completed": "تکمیل شده",
+      "failed": "ناموفق"
+    }
   },
   "editor": {
     "close": "بستن",
