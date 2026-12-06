@@ -20,5 +20,16 @@
   "devDependencies": {
     "tsx": "^4.23.13",
     "yaml": "^2.9.1"
+  },
+  "nx": {
+    "targets": {
+      "test": {
+        "inputs": [
+          "default",
+          "^production",
+          "{workspaceRoot}/docs/architecture/openapi/*.yaml"
+        ]
+      }
+    }
   }
 }
