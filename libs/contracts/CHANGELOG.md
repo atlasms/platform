@@ -30,6 +30,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`ingest.accepted` carries `categoryId`** (EP-34.2; rim.md §13a, mam.md §13ag): the category the
+  upload, watch folder or recorder named — checked with MAM at intake (`mam-read-keys`), so MAM files
+  the asset there and BMS selects the flow by it. Optional and additive: absent, the asset is
+  uncategorized, as before.
 - **`feed.item.received` carries the item** (EP-32.5; integration-feeds.md §13.4): `runId`, and
   `fields` — the mapped values by target, lookups as `{ lookup, label }` for MAM to resolve. Additive:
   the stub had no producer or consumer. `itemId` is now bounded (512) and documented as the item's
