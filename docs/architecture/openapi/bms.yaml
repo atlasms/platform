@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas BMS API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     The Business Process Management System — workflow definitions (authored, validated, published
     as immutable versions) and, from EP-22.3, their running instances on Temporal (ADR-0010). See
@@ -199,6 +199,31 @@ paths:
         '200': { description: The definition, content: { application/json: { schema: { $ref: '#/components/schemas/WorkflowDefinition' } } } }
         '403': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
+  /workflows/{id}/duplicate:
+    post:
+      operationId: duplicateWorkflow
+      tags: [workflows]
+      summary: >-
+        A copy as a NEW workflow's draft (workflow:admin; FR-BMS-2, EP-34.4): the graph, layout,
+        description, scope and vars of the version named, else the open draft, else the latest
+        published — in the caller's channel under a new id. The copy is a draft: publish gates it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200, description: "The copy's name; default the source's with \" (copy)\"." }
+      responses:
+        '201': { description: The new workflow and its draft, content: { application/json: { schema: { $ref: '#/components/schemas/Workflow' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: "No such workflow in the caller's channel, or no such version.", content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
   /workflows/{id}/export:
     get:
       operationId: exportWorkflow

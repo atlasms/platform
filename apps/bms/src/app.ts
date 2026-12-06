@@ -326,6 +326,31 @@ export async function buildBmsApp(options: BmsAppOptions): Promise<FastifyInstan
     }),
   );
 
+  // A copy as a new workflow's draft (FR-BMS-2, EP-34.4).
+  app.post<{ Params: P; Querystring: Q }>('/api/v1/workflows/:id/duplicate', (req, reply) =>
+    handle(req, reply, 201, (caller) => {
+      const version = req.query['version'];
+      if (version !== undefined && !/^[1-9]\d*$/.test(version))
+        throw new ValidationError('version must be a positive integer');
+      const body = (req.body ?? {}) as unknown;
+      if (typeof body !== 'object' || body === null || Array.isArray(body))
+        throw new ValidationError('the body is { name? }');
+      for (const key of Object.keys(body)) {
+        if (key !== 'name') throw new ValidationError(`${key} is not a duplicate field`);
+      }
+      const name = (body as { name?: unknown }).name;
+      if (
+        name !== undefined &&
+        (typeof name !== 'string' || name.trim() === '' || name.length > 200)
+      )
+        throw new ValidationError('name is 1–200 characters');
+      return service.duplicate(caller, req.params.id, {
+        ...(version !== undefined ? { version: Number(version) } : {}),
+        ...(typeof name === 'string' ? { name: name.trim() } : {}),
+      });
+    }),
+  );
+
   app.get<{ Params: P; Querystring: Q }>('/api/v1/workflows/:id/export', (req, reply) => {
     // Set before the work: a failure's problem document replaces it (handle's catch).
     reply.type('application/xml; charset=utf-8');

@@ -843,6 +843,7 @@
   "workflowsPanel": {
     "import": "استيراد BPMN…",
     "export": "تصدير BPMN",
+    "duplicate": "تكرار",
     "more": "تحميل المزيد",
     "none": "لا توجد مسارات عمل بعد.",
     "draft": "مسودة",
@@ -851,6 +852,7 @@
     "malformed": "هذا الملف ليس مستند BPMN 2.0.",
     "importError": "تعذّر استيراد الملف.",
     "exportError": "تعذّر تصدير مسار العمل.",
+    "duplicateError": "تعذّر تكرار سير العمل.",
     "loadError": "تعذّر تحميل مسارات العمل.",
     "state": {
       "draft": "مسودة",

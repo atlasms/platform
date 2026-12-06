@@ -655,6 +655,17 @@ names the event. Decided with the product owner:
   so a flow scoped by it could never be selected — a field that looks enforced and is not is worse
   than none. It returns as a decision of its own, with the field that supplies it.
 
+## 13l. As built — EP-34.4, duplicating a workflow
+
+`POST /workflows/{id}/duplicate?version=` (`workflow:admin`; FR-BMS-2; [bms.yaml](../openapi/bms.yaml)
+0.3.0) makes a NEW workflow's draft from the version named, else the open draft, else the latest
+published — the same pick as the BPMN export — in the caller's channel under a new id: its graph,
+layout, description, scope and vars, named after the source with " (copy)" unless the body names it
+(`{ name }`). The copy is a draft like any other — never published, never the source's state — and
+publish gates it. Its `workflow.created` audit carries `duplicatedFrom: { workflowId, version }`.
+Another channel's workflow is not found. Studio's Workflows panel offers **Duplicate** to
+`workflow:admin` (UX only) and opens the copy in the designer.
+
 ## 14. Open questions / future
 
 - **Decided:** Studio gets a **visual drag-and-drop designer** ([Foblex Flow](https://flow.foblex.com/))

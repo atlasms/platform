@@ -843,6 +843,7 @@
   "workflowsPanel": {
     "import": "Import BPMN…",
     "export": "Export BPMN",
+    "duplicate": "Duplicate",
     "more": "Load more",
     "none": "No workflows yet.",
     "draft": "draft",
@@ -851,6 +852,7 @@
     "malformed": "That file is not a BPMN 2.0 document.",
     "importError": "The file could not be imported.",
     "exportError": "The workflow could not be exported.",
+    "duplicateError": "The workflow could not be duplicated.",
     "loadError": "Workflows could not be loaded.",
     "state": {
       "draft": "Draft",

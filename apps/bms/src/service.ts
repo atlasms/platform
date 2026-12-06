@@ -197,7 +197,12 @@ export class BmsService {
 
   // --- authoring -----------------------------------------------------------------------------------------
 
-  async create(caller: Caller, input: DraftInput): Promise<WorkflowView> {
+  async create(
+    caller: Caller,
+    input: DraftInput,
+    /** Where the draft came from, for the audit: a duplicate names its source (EP-34.4). */
+    origin?: { duplicatedFrom: { workflowId: string; version: number } },
+  ): Promise<WorkflowView> {
     this.authorizeAdmin(caller);
     const at = this.now().toISOString();
     const workflow: Workflow = {
@@ -219,10 +224,40 @@ export class BmsService {
       if (!(await tx.put(workflow))) throw new Conflict(`workflow ${workflow.id} already exists`);
       await tx.putVersion(draft);
       await tx.enqueue(
-        this.audit(caller, workflow, 'workflow.created', undefined, snapshot(workflow, draft)),
+        this.audit(caller, workflow, 'workflow.created', undefined, {
+          ...snapshot(workflow, draft),
+          ...(origin ?? {}),
+        }),
       );
     });
     return { ...workflow, draft: draft.definition, versions: [] };
+  }
+
+  /**
+   * A copy as a NEW workflow's draft (FR-BMS-2, EP-34.4): the graph, layout, description, scope and
+   * vars of the version named, else the open draft, else the latest published — what the designer
+   * would show — in the caller's channel under a new id. Never a published version and never the
+   * source's state: the copy is judged by the validator like any draft, and publish gates it. The
+   * audit names the source.
+   */
+  async duplicate(
+    caller: Caller,
+    id: string,
+    options: { version?: number; name?: string } = {},
+  ): Promise<WorkflowView> {
+    this.authorizeAdmin(caller);
+    const source = await this.header(caller, id);
+    const v = options.version ?? source.draftVersion ?? source.latestVersion;
+    const row = v > 0 ? await this.store.version(id, v) : undefined;
+    if (!row) throw new NotFound(`workflow ${id} version ${v}`);
+    const { description, scope, vars, steps, transitions } = row.definition;
+    const copyName = `${source.name} (copy)`;
+    const name = options.name ?? (copyName.length <= 200 ? copyName : source.name);
+    return this.create(
+      caller,
+      parseDraftInput({ name, description, scope, vars, steps, transitions }),
+      { duplicatedFrom: { workflowId: id, version: row.version } },
+    );
   }
 
   /**
