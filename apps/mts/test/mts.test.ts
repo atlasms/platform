@@ -74,6 +74,15 @@ test('/metrics is scrapeable and carries the golden signals for this service', a
   await app.close();
 });
 
+test('EP-29.3: /scaling/depth — what KEDA scales on, with no caller, and counts only', async () => {
+  // The depth over real jobs is the store conformance suite's DEPTH case.
+  const { app } = await harness();
+  const empty = await app.inject({ method: 'GET', url: '/scaling/depth' });
+  assert.equal(empty.statusCode, 200, empty.body);
+  assert.deepEqual(empty.json(), { depth: 0, queued: 0, running: 0 });
+  await app.close();
+});
+
 test('a correlation id is a ULID, adopted only when the caller sent a well-formed one', async () => {
   // Behind the gateway the id is not echoed (the gateway does that); it is observable in the
   // access record every non-2xx produces, which is where a forged one would have landed.

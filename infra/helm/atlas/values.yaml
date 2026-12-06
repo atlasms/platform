@@ -228,6 +228,27 @@ scratch:
   mts: 20Gi
   temporal: 256Mi
 
+# --- autoscaling (EP-29.3) ---------------------------------------------------
+#
+# MTS on its queue depth through KEDA (mts.md §6.2) — optional, off by default. It takes effect
+# only where KEDA is installed (the offline bundle carries it with `--with-keda`): the chart then
+# renders a ScaledObject and the Deployment gives up `replicas.mts`; without KEDA, `replicas.mts`
+# stands and nothing else changes. KEDA polls MTS's `/scaling/depth` — jobs waiting plus jobs
+# running — so it holds no database credentials and MTS holds no Kubernetes permissions.
+#
+# A pod KEDA removes drains: its running job goes back on the queue with the attempt returned
+# (EP-16.6), so scale-in costs a restart of that job, never the job. The scale-down window and the
+# one-pod-a-minute rate keep a queue that empties in bursts from paying that cost on every dip.
+autoscaling:
+  mts:
+    enabled: false
+    # At least 1: MTS also serves the API that enqueues the jobs and the endpoint KEDA reads.
+    minReplicas: 1
+    maxReplicas: 8
+    # Jobs one pod is meant to carry — a pod runs one at a time, so 1 is a pod per job.
+    jobsPerReplica: 1
+    scaleDownStabilizationSeconds: 300
+
 # --- the data plane ----------------------------------------------------------
 #
 # `enabled: false` does not install the component and points the services at `host` instead —

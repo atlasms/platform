@@ -119,16 +119,41 @@ opensearch:
 
 ## What is deliberately not configurable
 
-`replicas` lists only the workloads that can scale. IAM, RIM, MTS and the data plane are pinned in
-the manifests, each for a stated reason — IAM generates its signing key ring per process, RIM's
-staging area and MTS's work area are ReadWriteOnce volumes until HSM provides shared storage, the
-data plane is single-writer — and a value that let you raise them would be a value that breaks the
-install. Scaling IAM is [EP-10](../../docs/roadmap/21-epic-breakdown.md)
+`replicas` lists only the workloads that can scale. IAM, RIM and the data plane are pinned in the
+manifests, each for a stated reason — IAM generates its signing key ring per process, RIM's staging
+area is a ReadWriteOnce volume, the data plane is single-writer — and a value that let you raise
+them would be a value that breaks the install. (MTS was pinned too until EP-16.6 made its work area
+per-pod scratch; it now scales, by hand or by KEDA — below.) Scaling IAM is [EP-10](../../docs/roadmap/21-epic-breakdown.md)
 work, not a values change.
 
 A deployment with more than one replica gets a PodDisruptionBudget, by a rule rather than a list;
 one with a single replica must not have one, because a budget over the only pod blocks a node
 drain.
+
+## Autoscaling MTS
+
+MTS can follow its queue instead of a fixed `replicas.mts` (EP-29.3,
+[mts.md §6.2](../../docs/architecture/services/mts.md#62-elasticity)). It needs
+[KEDA](https://keda.sh) in the cluster — the chart does not install it; the offline bundle can
+(`--with-keda`):
+
+```yaml
+autoscaling:
+  mts:
+    enabled: true
+    minReplicas: 1 # at least 1 — MTS serves the API that enqueues jobs and the depth KEDA reads
+    maxReplicas: 8 # the transcode concurrency the nodes can carry
+    jobsPerReplica: 1
+    scaleDownStabilizationSeconds: 300
+```
+
+With KEDA's API served, the chart renders a `ScaledObject` whose `metrics-api` trigger polls
+`http://mts.<namespace>.svc:3000/scaling/depth` (jobs waiting plus running) and the Deployment
+stops carrying `replicas`, so an upgrade never resets what KEDA chose. Without KEDA nothing
+changes: `replicas.mts` stands and the release notes say autoscaling is waiting for KEDA. A pod
+removed on scale-in drains — its running job goes back on the queue — which is why scale-in is
+slow (the window, then a pod a minute). A cluster with a NetworkPolicy default-deny must let the
+`keda` namespace reach MTS on 3000. `minReplicas` above 1 also gets MTS a PodDisruptionBudget.
 
 ## Checks
 

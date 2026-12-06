@@ -17,6 +17,10 @@ Check it came up:
   kubectl -n {{ .Release.Namespace }} rollout status deployment/api-gateway
   kubectl -n {{ .Release.Namespace }} get pods
 
+{{ if and .Values.autoscaling.mts.enabled (not (include "atlas.autoscaled" (dict "ctx" . "name" "mts"))) -}}
+autoscaling.mts is enabled but this cluster does not serve KEDA's ScaledObject API, so MTS runs
+the fixed replicas.mts ({{ .Values.replicas.mts }}). Install KEDA, then upgrade this release.
+{{ end -}}
 {{ if not .Values.postgres.enabled -}}
 PostgreSQL is not installed by this release: the services are pointed at {{ .Values.postgres.host }}:{{ .Values.postgres.port }}.
 {{ end -}}

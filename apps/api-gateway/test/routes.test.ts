@@ -35,6 +35,9 @@ const NOT_ROUTED: Readonly<Record<string, string>> = {
   '/api/v1/reference': 'served by the gateway',
   // The gateway fetches IAM's keys directly to verify tokens; no client verifies one.
   '/.well-known/jwks.json': 'read by the gateway from IAM, not proxied',
+  // MTS's queue depth, polled by KEDA inside the cluster on MTS's own port (EP-29.3, mts.md §6.2).
+  // Unauthenticated like the probes, so the gateway must not route it; asserted below.
+  '/scaling/depth': 'read by KEDA in the cluster, never through the gateway',
 };
 
 const table = productionRoutes({
@@ -93,6 +96,7 @@ test('no /internal/ path is reachable, and only /auth and /media/ are public', (
       assert.equal(matchRoute(table, path), undefined, `${path} must not be routed`);
     }
   }
+  assert.equal(matchRoute(table, '/scaling/depth'), undefined, 'KEDA reads it in the cluster only');
   // `/media/` is public on purpose (ADR-0012): a `<video src>` carries no bearer, so the signed URL
   // is the credential and HSM verifies it on every request. A third public prefix is a decision,
   // not a route added in passing — this list is where it is noticed.
