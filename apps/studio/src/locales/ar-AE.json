@@ -967,6 +967,24 @@
     "startError": "تعذّر بدء نسخة التشغيل.",
     "signalError": "تعذّر تسليم الإشارة."
   },
+  "stepPolicy": {
+    "title": "سياسة التشغيل",
+    "timeout": "المهلة (ISO 8601، مثل PT30M)",
+    "onError": "عند الفشل",
+    "onErrorDefault": "إفشال التشغيل (افتراضي)",
+    "onErrorFail": "إفشال التشغيل",
+    "onErrorCompensate": "التعويض",
+    "onErrorGoTo": "الانتقال إلى",
+    "retry": "إعادة المحاولة",
+    "maxAttempts": "المحاولات",
+    "backoff": "التراجع",
+    "fixed": "ثابت",
+    "exponential": "أُسّي",
+    "initial": "الانتظار الأول",
+    "compensation": "تتراجع عنه",
+    "badDuration": "ليست مدة ISO 8601:",
+    "badAttempts": "عدد المحاولات رقم صحيح لا يقل عن 1."
+  },
   "schemaForm": {
     "key": "الهدف",
     "remove": "إزالة",
