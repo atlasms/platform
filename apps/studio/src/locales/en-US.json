@@ -878,7 +878,8 @@
     },
     "newName": "New workflow name",
     "create": "Create",
-    "createError": "The workflow could not be created."
+    "createError": "The workflow could not be created.",
+    "channelWide": "whole channel"
   },
   "workflowEditor": {
     "save": "Save draft",
@@ -967,7 +968,12 @@
     "badJson": "That is not a JSON object.",
     "runtimeAway": "The workflow runtime is unavailable — try again shortly.",
     "startError": "The instance could not be started.",
-    "signalError": "The signal could not be delivered."
+    "signalError": "The signal could not be delivered.",
+    "scope": "Applies to",
+    "scopeCategory": "Category",
+    "scopeMediaType": "Media type",
+    "scopeAny": "Any",
+    "scopeHint": "For each asset, the most specific active workflow runs: a category beats a media type, which beats one for the whole channel."
   },
   "stepPolicy": {
     "title": "Run-time policy",

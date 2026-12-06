@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
   DraftInput,
@@ -8,6 +8,7 @@ import type {
   WorkflowPage,
   WorkflowSummary,
 } from '../core/generated/bms.types.ts';
+import { CategoriesService } from '../core/categories.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -96,6 +97,12 @@ function setup(permissions = ['workflow:admin']) {
       { provide: WorkflowsService, useValue: fake },
       { provide: LocaleService, useClass: FakeLocale },
       { provide: WebSocketService, useValue: ws },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: () => of([{ id: 'cat-news', key: 'news', labels: { en: 'News' }, path: '/news/' }]),
+        },
+      },
       EditorStore,
     ],
   });
@@ -255,6 +262,24 @@ describe('WorkflowsPanel', () => {
     const reader = setup(['workflow:read']);
     reader.page([summary()]);
     expect(reader.root.textContent).not.toContain('workflowsPanel.duplicate');
+  });
+
+  it('EP-34.8: each workflow says where it applies — its category and media type, or the whole channel', () => {
+    const t = setup(['workflow:read']);
+    t.page([
+      summary({
+        id: '01K00000000000000000000WF1',
+        scope: { categoryId: 'cat-news', mediaType: 'video' },
+      }),
+      summary({ id: '01K00000000000000000000WF2', scope: { categoryId: 'cat-gone' } }),
+      summary({ id: '01K00000000000000000000WF3' }),
+    ]);
+    const metas = [...t.root.querySelectorAll('.items .meta')].map((m) =>
+      m.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(metas[0]).toContain('News · video');
+    expect(metas[1]).toContain('cat-gone');
+    expect(metas[2]).toContain('workflowsPanel.channelWide');
   });
 
   it('a workflow opens in the designer — one tab per workflow', () => {

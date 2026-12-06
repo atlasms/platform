@@ -700,6 +700,14 @@ policy and `setStepPolicy` replaces it — a blank field removes its policy. A d
 count the DSL would refuse is kept out of the definition and said so beside the field; the validator
 (400 ms after the edit) and publish remain the gate.
 
+**Scope (EP-34.8, as built).** With nothing selected, the panel shows where the flow applies: a
+category (the channel's tree, as the asset editor picks one) and a media type (the channel's
+registry), each "any" by default — both "any" is the channel-wide default. `setScope` writes
+`definition.scope`; `usage` is not offered and is dropped (decided 2026-12-06, bms.md §13k). The
+Workflows panel says each flow's scope beside its state — its category and media type, or "whole
+channel" (`WorkflowSummary.scope`, now in the contract as BMS already answered it). Which flow
+runs for an asset — the most specific — is EP-34.3's.
+
 ### 12.4 Live-instance overlay (FR-BMS-6)
 Open an instance → subscribe over [WebSocket](services/websocket.md) to its `step_history`; color
 nodes (done/active/waiting/failed) on the **same** definition graph. Read-only mode.

@@ -216,6 +216,24 @@ export function setStepConfig(
   };
 }
 
+/**
+ * Where a flow applies (EP-34.8; bms.md §13k): a category, a media type, both, or neither — the
+ * channel-wide default. The most specific active flow wins for an asset. Blank fields are absent;
+ * `usage` is not offered (decided 2026-12-06: out until an asset carries one) and is dropped.
+ */
+export function setScope(
+  def: WorkflowDefinition,
+  scope: { categoryId?: string; mediaType?: string },
+): WorkflowDefinition {
+  const { scope: _old, ...rest } = def;
+  void _old;
+  const next = {
+    ...(scope.categoryId ? { categoryId: scope.categoryId } : {}),
+    ...(scope.mediaType ? { mediaType: scope.mediaType } : {}),
+  };
+  return Object.keys(next).length > 0 ? { ...rest, scope: next } : rest;
+}
+
 /** A step's run-time policies (EP-34.7): how long it may take, how it retries, where it fails to. */
 export interface StepPolicy {
   timeout?: Duration;
