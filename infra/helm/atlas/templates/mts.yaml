@@ -18,7 +18,9 @@ spec:
   # One here (a laptop); the dev overlay runs two so smoke proves they share the queue, staging two
   # behind a PDB, and the Helm chart makes it `replicas.mts`. A rolling update is safe: a pod being
   # replaced drains, putting its running job back on the queue with its attempt returned.
+  {{- if not (include "atlas.autoscaled" (dict "ctx" $ "name" "mts")) }}
   replicas: {{ .Values.replicas.mts }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: mts

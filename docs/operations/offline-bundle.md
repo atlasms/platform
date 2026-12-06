@@ -7,7 +7,18 @@ so the bundle is the only artifact an isolated site ever receives. Built by
 ```sh
 npm run bundle -- --version 0.1.0
 # → dist/bundle/atlas-0.1.0/
+
+npm run bundle -- --version 0.1.0 --with-keda 2.21.1   # + MTS autoscaling (EP-29.3)
 ```
+
+`--with-keda <version>` fetches that KEDA release's manifest (`--keda-manifest <file>` takes a copy
+already downloaded), ships its images with the rest, and adds `manifests/keda.yaml` and
+`manifests/mts-scaledobject.yaml` — the chart's own ScaledObject, rendered for the overlay's
+namespace. The MTS Deployment then carries no `replicas`: KEDA owns the count
+([mts.md §6.2](../architecture/services/mts.md#62-elasticity)). `install.sh` applies KEDA first,
+server-side, waits for its API, then Atlas, then the ScaledObject. KEDA's `imagePullPolicy: Always`
+is rewritten to `IfNotPresent`, or the kubelet would ask the registry it cannot reach instead of
+using the image the bundle loaded. Edit min/max in `mts-scaledobject.yaml` before installing.
 
 ```
 atlas-0.1.0/

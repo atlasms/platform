@@ -183,6 +183,19 @@ export function pgJobStore(pool: PgPool): JobStore {
       );
       return rows[0]?.data;
     },
+    async depth(now) {
+      // Served by transcode_jobs_stale_idx (state, updated_at): a range over three states, never a
+      // scan of the completed history.
+      const { rows } = await pool.query<{ queued: string; running: string }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE state = 'queued' OR (state = 'failed' AND retry_at <= $1)) AS queued,
+           COUNT(*) FILTER (WHERE state = 'running') AS running
+         FROM transcode_jobs
+         WHERE state IN ('queued', 'failed', 'running')`,
+        [now],
+      );
+      return { queued: Number(rows[0]?.queued ?? 0), running: Number(rows[0]?.running ?? 0) };
+    },
     async stale(before) {
       const { rows } = await pool.query<{ data: TranscodeJob }>(
         `SELECT data FROM transcode_jobs WHERE state = 'running' AND updated_at < $1 ORDER BY id`,

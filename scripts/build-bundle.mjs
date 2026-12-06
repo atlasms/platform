@@ -2,6 +2,11 @@
 // Build the offline install bundle (EP-01.7) — A9 / FR-PLat-7.
 //
 //   node scripts/build-bundle.mjs --version 0.1.0
+//   node scripts/build-bundle.mjs --version 0.1.0 --with-keda <keda version>   # + MTS autoscaling
+//
+// `--with-keda <version>` downloads that KEDA release's manifest (or `--keda-manifest <file>` takes
+// a copy already fetched), ships its images, and adds the chart's ScaledObject for MTS: installed,
+// MTS scales on its queue depth (EP-29.3, mts.md §6.2). Without it MTS runs the overlay's replicas.
 //
 // Produces a self-contained directory that installs Atlas onto a Kubernetes cluster with NO
 // network access of any kind: no registry, no npm, no chart repository.
@@ -29,6 +34,9 @@ const flag = (name, fallback) => {
 const VERSION = flag('version', readJson('package.json').version);
 const OUT_ROOT = flag('out', join('dist', 'bundle'));
 const OVERLAY = flag('overlay', 'infra/k8s/overlays/dev');
+
+const KEDA_VERSION = flag('with-keda', null);
+const KEDA_MANIFEST = flag('keda-manifest', null);
 
 const BUNDLE = join(OUT_ROOT, `atlas-${VERSION}`);
 
@@ -74,7 +82,60 @@ mkdirSync(join(BUNDLE, 'manifests'), { recursive: true });
 // third-party images (Postgres, NATS, OpenSearch, Temporal) an isolated site cannot otherwise get.
 console.log(`  rendering ${OVERLAY}`);
 let manifests = run('kubectl', ['kustomize', OVERLAY]);
-const { atlas, thirdParty } = partitionImages(imageRefsFromManifests(manifests));
+
+// KEDA, optional (EP-29.3): its release manifest ships as published — an operator in its own
+// namespace, applied server-side for its large CRDs — except that an image pinned `Always` becomes
+// `IfNotPresent`, or the air-gapped kubelet would ask the registry it cannot reach instead of using
+// the image install.sh loaded. Its images join the third-party list like any other.
+let keda = null;
+if (KEDA_VERSION || KEDA_MANIFEST) {
+  if (KEDA_MANIFEST) {
+    keda = readFileSync(KEDA_MANIFEST, 'utf8');
+  } else {
+    const url = `https://github.com/kedacore/keda/releases/download/v${KEDA_VERSION}/keda-${KEDA_VERSION}.yaml`;
+    console.log(`  fetching ${url}`);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`KEDA ${KEDA_VERSION}: ${url} answered ${res.status}`);
+    keda = await res.text();
+  }
+  keda = keda.replace(/imagePullPolicy:[ \t]*Always/g, 'imagePullPolicy: IfNotPresent');
+}
+
+// The ScaledObject is the chart's, rendered as a cluster serving KEDA's API would render it — one
+// definition of the trigger, not a second copy here — in the namespace the overlay deploys MTS to.
+let scaledObject = null;
+if (keda) {
+  // MTS's Deployment gives up its fixed `replicas`, as the chart's does: KEDA owns the count, and a
+  // re-run of install.sh would otherwise reset it to the overlay's until KEDA next corrected it.
+  const docs = manifests.split(/^---$/m);
+  const at = docs.findIndex((d) => /^kind: Deployment$/m.test(d) && /^  name: mts$/m.test(d));
+  if (at === -1) throw new Error(`--with-keda: ${OVERLAY} renders no mts Deployment`);
+  const namespace = /^  namespace: (\S+)$/m.exec(docs[at])?.[1] ?? 'default';
+  docs[at] = docs[at].replace(/^  replicas: \d+\n/m, '');
+  manifests = docs.join('---');
+  scaledObject = run('helm', [
+    'template',
+    'atlas',
+    'infra/helm/atlas',
+    '--namespace',
+    namespace,
+    '--api-versions',
+    'keda.sh/v1alpha1/ScaledObject',
+    '--set',
+    'autoscaling.mts.enabled=true',
+    '--show-only',
+    'templates/scaledobject.yaml',
+  ])
+    .replace(
+      /^# Source: .*\n/m,
+      "# The Atlas chart's templates/scaledobject.yaml. Set min/max here.\n",
+    )
+    .replace(/^metadata:\n/m, `metadata:\n  namespace: ${namespace}\n`);
+}
+
+const { atlas, thirdParty } = partitionImages(
+  imageRefsFromManifests(keda ? `${manifests}\n---\n${keda}` : manifests),
+);
 console.log(`  ${atlas.length} Atlas services + ${thirdParty.length} third-party images\n`);
 
 // --- 2. images ---------------------------------------------------------------
@@ -117,6 +178,13 @@ for (const ref of thirdParty) {
 // were retagged to the bundle version above; third-party refs ship as the overlay named them.
 const manifestFile = join(BUNDLE, 'manifests', 'atlas.yaml');
 writeFileSync(manifestFile, manifests);
+const manifestFiles = ['manifests/atlas.yaml'];
+if (keda && scaledObject) {
+  writeFileSync(join(BUNDLE, 'manifests', 'keda.yaml'), keda);
+  writeFileSync(join(BUNDLE, 'manifests', 'mts-scaledobject.yaml'), scaledObject);
+  manifestFiles.unshift('manifests/keda.yaml');
+  manifestFiles.push('manifests/mts-scaledobject.yaml');
+}
 
 // --- 4. install script -------------------------------------------------------
 writeFileSync(
@@ -159,8 +227,24 @@ for tar in images/*.tar; do
   fi
 done
 
+if [ -f manifests/keda.yaml ]; then
+  # KEDA first, server-side (its CRDs outgrow a client-side apply's annotation), and its API
+  # serving before anything names it.
+  echo "Applying KEDA..."
+  kubectl apply --server-side -f manifests/keda.yaml
+  kubectl wait --for condition=established --timeout=120s crd/scaledobjects.keda.sh
+  # The operator, its metrics server and its admission webhook — which checks every ScaledObject.
+  kubectl -n keda wait --for condition=available --timeout=300s deployment --all
+fi
+
 echo "Applying manifests..."
 kubectl apply -f manifests/atlas.yaml
+
+if [ -f manifests/mts-scaledobject.yaml ]; then
+  # From here KEDA owns MTS's replica count, between the minimum and maximum in this file.
+  echo "Applying MTS autoscaling..."
+  kubectl apply -f manifests/mts-scaledobject.yaml
+fi
 
 echo "Done. Watch rollout with: kubectl get pods -n atlas -w"
 `,
@@ -182,7 +266,8 @@ const bundleManifest = {
     }
   })(),
   images: imageArtifacts,
-  manifests: ['manifests/atlas.yaml'],
+  manifests: manifestFiles,
+  keda: keda ? (KEDA_VERSION ?? 'from --keda-manifest') : null,
   notes: [
     'Contains no Kubernetes distribution: the site provides the cluster.',
     'Integrity is checksums only. Signing is a separate, unimplemented step (see the runbook).',

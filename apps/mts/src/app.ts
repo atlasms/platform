@@ -214,6 +214,10 @@ export async function buildMtsApp(options: MtsAppOptions): Promise<FastifyInstan
     const report = await health.readiness();
     return reply.code(report.status === 'ready' ? 200 : 503).send(report);
   });
+  // EP-29.3: the queue's depth, for KEDA's `metrics-api` trigger — in-cluster and unauthenticated
+  // like `/metrics` beside it (the gateway routes no `/scaling`), and counts only: no job, channel
+  // or asset is named. Any replica answers, because every replica reads the same table.
+  app.get('/scaling/depth', async () => await options.service.queueDepth());
 
   // --- routes ------------------------------------------------------------------------------------------
   //

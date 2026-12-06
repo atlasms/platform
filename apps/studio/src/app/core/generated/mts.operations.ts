@@ -9,6 +9,8 @@
  * parameters. Studio's `ApiClient` builds each request from one of these entries.
  */
 export const MtsOperations = {
+  /** The queue's depth - jobs a worker could lease now plus jobs running; one worker per job */
+  getQueueDepth: { method: 'GET', path: '/scaling/depth', params: [] },
   /** The caller's channel's jobs, oldest first, optionally one asset's */
   listJobs: { method: 'GET', path: '/api/v1/jobs', params: [] },
   /** Enqueue a transcode job (normally a broker command from BMS/RIM) */
