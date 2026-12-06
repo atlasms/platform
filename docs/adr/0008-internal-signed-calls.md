@@ -79,6 +79,23 @@ This is the "caller outside the service" case below for the second time (Schedul
 first). Each has been a narrow READ with its own key, which keeps the blast radius small, but a third
 reader should bring option 3 — IAM service principals — back to the table rather than a third key.
 
+## Amendment — a reader of MAM (EP-34.2, 2026-12-06)
+
+Ingest carries a category (decided by the product owner, 2026-12-06): an upload, a watch folder or a
+recorder may name the category its assets are filed in. Filing in a category is an `asset:write` on
+its path that only MAM can judge, so RIM asks before any bytes —
+`POST /internal/v1/ingest-category { channelId, categoryId, userId }` → 204 / 403 / 422 — signed with
+a SEPARATE Secret, **`mam-read-keys`**, mounted into MAM (verifier) and RIM (signer) only, which MAM
+accepts on that route ALONE. A leaked key tells someone whether a user may file in a category; it
+writes nothing and reads no asset. MAM answers from the category and the named user's OWN policy.
+
+**This is the third reader**, the point at which the paragraph above said option 3 should come back
+to the table. It was weighed and NOT taken here: the product owner chose the intake check
+(2026-12-06), and each reader is still one route, one read, one key, so the blast radius stays as
+small as before. The cost is operational — five internal Secrets to create and rotate. The next
+reader should not add a sixth key without that decision being made again explicitly; service
+principals (option 3) remain the alternative.
+
 ## Revisit when
 
 - A caller outside the service needs internal access (→ option 3).

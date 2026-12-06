@@ -21,7 +21,7 @@ BMS registers its namespace at start-up, and the frontend's namespace cache answ
 
 ## The internal signing-key Secrets are OPTIONAL to the chart
 
-`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys` and `iam-read-keys` (ADR-0008), and `media-url-keys` (ADR-0012), are referenced `optional: true`, so an install without them STARTS — and then refuses every placement in HSM, every recording hand-off, availability checks, role/group inbox resolution and every media URL Studio would play. The dev overlay generates them; a site creates them before the first install ([helm README](../../infra/helm/README.md)). A new signed pair adds its Secret there, to the dev overlay and to that table.
+`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys`, `iam-read-keys` and `mam-read-keys` (ADR-0008), and `media-url-keys` (ADR-0012), are referenced `optional: true`, so an install without them STARTS — and then refuses every placement in HSM, every recording hand-off, availability checks, role/group inbox resolution, every ingest that names a category and every media URL Studio would play. The dev overlay generates them; a site creates them before the first install ([helm README](../../infra/helm/README.md)). A new signed pair adds its Secret there, to the dev overlay and to that table.
 
 ## `rollout status` returning is not "reachable through the Service"
 

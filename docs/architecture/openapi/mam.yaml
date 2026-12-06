@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas MAM API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Stub contract for Metadata & Asset Management — assets, versions, approval, faceted search,
     field schemas, taxonomies, and the people register. See ../services/mam.md.
@@ -668,6 +668,37 @@ paths:
   # EP-33.2 — Tier-3 settings MAM acts on (configuration-and-reference-data.md §2.4–2.5, §8). The
   # area is in the PATH: every owning service serves /settings/<its area>, so the gateway routes a
   # prefix to its owner and no two services claim one path.
+  /internal/v1/ingest-category:
+    servers:
+      - url: http://mam:3000
+    post:
+      operationId: checkIngestCategory
+      tags: [internal]
+      summary: "May this person file what they ingest in this category? (signed; read-only — EP-34.2)"
+      description: >-
+        RIM asks before any bytes — an upload's start, a watch folder or recorder saved — signed with
+        a READ key (`mam-read-keys`, ADR-0008), which opens this route and no other. MAM answers
+        from the category (a live category of `channelId` that takes media) and from `userId`'s own
+        IAM policy (`asset:write` on the category's path, as filing an asset there by hand). 204:
+        yes. 422: not a category that can take media here. 403: not this person. Nothing is
+        written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channelId, categoryId, userId]
+              additionalProperties: false
+              properties:
+                channelId: { type: string, description: "The channel of RIM's own resource — the upload, watcher or recorder." }
+                categoryId: { type: string }
+                userId: { type: string, description: Who named the category. }
+      responses:
+        '204': { description: Allowed }
+        '401': { description: Not a correctly signed request }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /settings/mam:
     get:
       operationId: getMamSettings

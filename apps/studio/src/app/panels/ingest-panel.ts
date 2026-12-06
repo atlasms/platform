@@ -7,6 +7,9 @@ import {
   viewChild,
   type ElementRef,
 } from '@angular/core';
+import { CategoriesService } from '../core/categories.service.ts';
+import { pickerOptions } from '../core/category-tree.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { IngestService } from '../core/ingest.service.ts';
 import type { IngestJob, Recorder, RecorderStatus, Watcher } from '../core/generated/rim.types.ts';
 import { IfCanDirective } from '../core/if-can.directive.ts';
@@ -147,6 +150,17 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
     />
     @if (current() === 'queue') {
       <div class="actions">
+        <!-- EP-34.2: where the uploaded assets are filed, and which workflow takes them. RIM asks
+             MAM before any bytes, so a category this person may not file in fails at once. -->
+        <label class="category" *atlasIfCan="'ingest:write'">
+          {{ locale.t('ingest.category') }}
+          <select [value]="categoryId()" (change)="categoryId.set($any($event.target).value)">
+            <option value="">{{ locale.t('ingest.noCategory') }}</option>
+            @for (o of categoryOptions(); track o.id) {
+              <option [value]="o.id" [disabled]="!o.choosable">{{ o.label }}</option>
+            }
+          </select>
+        </label>
         <button type="button" *atlasIfCan="'ingest:write'" (click)="picker.click()">
           {{ locale.t('ingest.upload') }}
         </button>
@@ -339,6 +353,7 @@ export class IngestPanel {
   private readonly watchersApi = inject(WatchersService);
   private readonly recordersApi = inject(RecordersService);
   private readonly uploads = inject(UploadService);
+  private readonly categoriesApi = inject(CategoriesService);
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
   protected readonly locale = inject(LocaleService);
@@ -346,6 +361,12 @@ export class IngestPanel {
   private readonly picker = viewChild<ElementRef<HTMLInputElement>>('picker');
 
   protected readonly jobs = signal<IngestJob[]>([]);
+  /** EP-34.2: the channel's categories, for the upload's; '' is none. */
+  private readonly categories = signal<Category[]>([]);
+  protected readonly categoryId = signal('');
+  protected readonly categoryOptions = computed(() =>
+    pickerOptions(this.categories(), this.locale.locale()),
+  );
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly watchers = signal<Watcher[]>([]);
@@ -376,6 +397,13 @@ export class IngestPanel {
 
   constructor() {
     this.load();
+    // The upload's category picker (EP-34.2). Unreadable leaves it with "none" only.
+    if (this.permissions.can('ingest:write')) {
+      this.categoriesApi.list().subscribe({
+        next: (all) => this.categories.set(all),
+        error: () => undefined,
+      });
+    }
     if (this.canAdmin()) {
       this.loadWatchers();
       this.loadRecorders();
@@ -451,8 +479,9 @@ export class IngestPanel {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
+    const categoryId = this.categoryId();
     for (const file of files) {
-      void this.uploads.start(file).then((transfer) => {
+      void this.uploads.start(file, categoryId ? { categoryId } : {}).then((transfer) => {
         if (transfer.state === 'done' && transfer.job) this.upsert(transfer.job);
       });
     }

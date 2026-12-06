@@ -492,6 +492,8 @@ export interface IngestAcceptedPayload {
   fileType?: string;
   /** Who brought the file in (the ingest job's createdBy); the asset's createdBy. */
   createdBy?: string;
+  /** EP-34.2 (decided 2026-12-06): the category the ingest named — the upload's, or its watch folder's or recorder's. MAM checked at intake that it is a live category of the channel taking media and that the person who named it may file assets there; MAM files the asset in it, and BMS selects the flow by it (EP-34.3). Absent: the asset is uncategorized. */
+  categoryId?: string;
 }
 
 /** Emitted by RIM when new incoming content is detected, before acceptance. */

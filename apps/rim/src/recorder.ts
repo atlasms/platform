@@ -36,6 +36,7 @@ export interface RecorderInput {
   fileMinutes?: number;
   padSeconds?: number;
   enabled?: boolean;
+  categoryId?: string;
 }
 
 export interface Recorder {
@@ -48,6 +49,8 @@ export interface Recorder {
   fileMinutes: number;
   padSeconds: number;
   enabled: boolean;
+  /** EP-34.2: the category its assets are filed in — checked with MAM when it was named. */
+  categoryId?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -344,5 +347,6 @@ export function parseRecorderInput(body: unknown): RecorderInput {
     ...(b['fileMinutes'] !== undefined ? { fileMinutes: b['fileMinutes'] as number } : {}),
     ...(b['padSeconds'] !== undefined ? { padSeconds: b['padSeconds'] as number } : {}),
     ...(b['enabled'] !== undefined ? { enabled: b['enabled'] as boolean } : {}),
+    ...(b['categoryId'] !== undefined ? { categoryId: b['categoryId'] as string } : {}),
   };
 }

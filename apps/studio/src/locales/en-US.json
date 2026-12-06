@@ -95,6 +95,8 @@
     "loading": "Loading queue…",
     "empty": "No ingest jobs in queue",
     "upload": "Upload",
+    "category": "Category",
+    "noCategory": "No category",
     "accept": "Accept",
     "reject": "Reject",
     "rejectPrompt": "Reason for rejection:",

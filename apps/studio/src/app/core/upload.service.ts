@@ -56,6 +56,8 @@ export class UploadService {
 
   /** The File behind each transfer — never in the store: a File is not state, it is a handle. */
   private readonly files = new Map<string, File>();
+  /** EP-34.2: the category each transfer's upload names, if any — RIM asks MAM at the start. */
+  private readonly categories = new Map<string, string>();
   private readonly cancels = new Map<string, AbortController>();
   private options: Required<UploadOptions> = {
     backoffMs: (attempt) => 1000 * 2 ** (attempt - 1),
@@ -67,10 +69,15 @@ export class UploadService {
     this.options = { ...this.options, ...options };
   }
 
-  /** Enqueue a file and run it. Resolves with the transfer as it ended — done, failed or cancelled. */
-  start(file: File): Promise<Transfer> {
+  /**
+   * Enqueue a file and run it. Resolves with the transfer as it ended — done, failed or cancelled.
+   * `categoryId` files the asset there and selects its workflow (EP-34.2): RIM checks it with MAM
+   * before any bytes, so a category the person may not file in fails the transfer at once.
+   */
+  start(file: File, options: { categoryId?: string } = {}): Promise<Transfer> {
     const transfer = this.transfers.add({ name: file.name, sizeBytes: file.size });
     this.files.set(transfer.id, file);
+    if (options.categoryId) this.categories.set(transfer.id, options.categoryId);
     return this.run(transfer.id);
   }
 
@@ -91,6 +98,7 @@ export class UploadService {
     if (!transfer) return;
     this.transfers.update(id, { state: 'cancelled' });
     this.files.delete(id);
+    this.categories.delete(id);
     if (transfer.uploadId && transfer.state !== 'validating' && transfer.state !== 'done') {
       // Best effort: the sweeper takes an abandoned upload anyway (ATLAS_UPLOAD_TTL_MS).
       await firstValueFrom(
@@ -117,6 +125,7 @@ export class UploadService {
       const settled = await this.awaitVerdict(job, controller.signal);
       this.transfers.update(id, { state: 'done', job: settled });
       this.files.delete(id);
+      this.categories.delete(id);
     } catch (err) {
       if (!(err instanceof Cancelled)) {
         this.transfers.update(id, { state: 'failed', error: describe(err) });
@@ -142,6 +151,7 @@ export class UploadService {
         this.transfers.update(id, { uploadId: undefined, sentBytes: 0 });
       }
     }
+    const categoryId = this.categories.get(id);
     const upload = await firstValueFrom(
       this.api
         .call(ops.startUpload, {
@@ -149,6 +159,7 @@ export class UploadService {
             filename: file.name,
             sizeBytes: file.size,
             ...(file.type ? { contentType: file.type } : {}),
+            ...(categoryId ? { categoryId } : {}),
           },
         })
         .as<Upload>(),

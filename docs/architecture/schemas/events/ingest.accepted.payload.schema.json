@@ -19,6 +19,7 @@
     "title": { "type": "string", "minLength": 1, "description": "What MAM names the new asset: the filename without its extension, until an editor changes it." },
     "mediaType": { "type": "string", "description": "video when the probe found a video stream, audio when only audio — MAM's mediaType." },
     "fileType": { "type": "string", "description": "The file's extension, lowercased — MAM's fileType." },
-    "createdBy": { "type": "string", "description": "Who brought the file in (the ingest job's createdBy); the asset's createdBy." }
+    "createdBy": { "type": "string", "description": "Who brought the file in (the ingest job's createdBy); the asset's createdBy." },
+    "categoryId": { "type": "string", "description": "EP-34.2 (decided 2026-12-06): the category the ingest named — the upload's, or its watch folder's or recorder's. MAM checked at intake that it is a live category of the channel taking media and that the person who named it may file assets there; MAM files the asset in it, and BMS selects the flow by it (EP-34.3). Absent: the asset is uncategorized." }
   }
 }

@@ -47,8 +47,10 @@ import {
   Forbidden,
   NotFound,
   PayloadTooLarge,
+  Unavailable,
   ValidationError,
 } from '@atlas/service-kit';
+import type { CategoryCheck } from './category-check.ts';
 import {
   evaluate,
   newRuleSet,
@@ -80,6 +82,7 @@ import {
   type WatcherInput,
 } from './watcher.ts';
 import {
+  checkCategoryId,
   expectedPartSize,
   missingParts,
   newUpload,
@@ -136,6 +139,11 @@ export interface RimServiceOptions {
   files?: FileStore;
   /** How far ahead recorders' captures are planned (EP-39). */
   planHorizonMs?: number;
+  /**
+   * EP-34.2: MAM, asked whether a person may file ingested assets in a category
+   * (category-check.ts). Absent, naming a category is a 503 — never an unchecked yes.
+   */
+  categories?: CategoryCheck;
 }
 
 /** What one planning pass did — main.ts logs it when anything happened. */
@@ -201,6 +209,7 @@ export class RimService {
   private readonly holder: string;
   private readonly watchLeaseMs: number;
   private readonly planHorizonMs: number;
+  private readonly categories: CategoryCheck | undefined;
   /**
    * What each watched file looked like when first seen, and since when — the settle clock. In
    * memory on purpose: it only matters to the process holding the lease, and a new holder simply
@@ -226,6 +235,7 @@ export class RimService {
     this.holder = options.holder ?? `${hostname()}:${process.pid}`;
     this.watchLeaseMs = options.watchLeaseMs ?? DEFAULT_WATCH_LEASE_MS;
     this.planHorizonMs = options.planHorizonMs ?? DEFAULT_PLAN_HORIZON_MS;
+    this.categories = options.categories;
     this.defer =
       options.defer ??
       ((task) => {
@@ -242,6 +252,7 @@ export class RimService {
 
   async start(caller: Caller, input: StartUploadInput): Promise<UploadStatus> {
     this.authorize(caller, 'ingest:write');
+    await this.checkCategory(caller, input.categoryId);
     const upload = newUpload(input, caller, {
       partSizeBytes: this.partSizeBytes,
       ttlMs: this.uploadTtlMs,
@@ -325,6 +336,10 @@ export class RimService {
       upload.captureId !== undefined ? await this.store.capture(upload.captureId) : undefined;
     if (upload.captureId !== undefined && !capture)
       throw new NotFound(`capture ${upload.captureId}`);
+    // EP-34.2: a recorder's file goes where its recorder says; a person's upload where they said.
+    const categoryId = capture
+      ? (await this.store.recorder(capture.recorderId))?.categoryId
+      : upload.categoryId;
     const at = this.now().toISOString();
     const job: IngestJob = {
       id: ulid(),
@@ -337,6 +352,7 @@ export class RimService {
       checksum: assembled.sha256,
       ...(upload.contentType !== undefined ? { contentType: upload.contentType } : {}),
       receivedPath: assembled.path,
+      ...(categoryId !== undefined ? { categoryId } : {}),
       createdBy: upload.createdBy,
       createdAt: at,
       updatedAt: at,
@@ -563,6 +579,7 @@ export class RimService {
           ...(job.technicalMetadata !== undefined
             ? { technicalMetadata: job.technicalMetadata }
             : {}),
+          ...(job.categoryId !== undefined ? { categoryId: job.categoryId } : {}),
         } satisfies EventPayloads['ingest.accepted']),
       );
       await tx.enqueue(this.audit(origin, next, job, next, 'ingest.registered'));
@@ -848,6 +865,7 @@ export class RimService {
       version: 1,
     });
     await this.checkWatcher(watcher);
+    await this.checkCategory(caller, watcher.categoryId);
     const origin = this.originOf(caller);
     await this.store.transaction(async (tx) => {
       await tx.putWatcher(watcher);
@@ -868,6 +886,7 @@ export class RimService {
       version: before.version + 1,
     });
     await this.checkWatcher(watcher);
+    await this.checkCategory(caller, watcher.categoryId);
     const origin = this.originOf(caller);
     await this.store.transaction(async (tx) => {
       await tx.putWatcher(watcher);
@@ -998,6 +1017,7 @@ export class RimService {
       sizeBytes: staged.sizeBytes,
       checksum: staged.sha256,
       receivedPath: staged.path,
+      ...(watcher.categoryId !== undefined ? { categoryId: watcher.categoryId } : {}),
       createdBy: 'rim',
       createdAt: at,
       updatedAt: at,
@@ -1049,6 +1069,7 @@ export class RimService {
   ): Watcher {
     const errors = watcherErrors(input);
     if (errors.length > 0) throw new ValidationError(errors.join('; '));
+    const categoryId = checkCategoryId(input.categoryId);
     // Field by field, not a spread: the body is the caller's, and a stray key must not be kept.
     return {
       id: meta.id,
@@ -1061,6 +1082,7 @@ export class RimService {
         : {}),
       afterPickup: input.afterPickup ?? 'delete',
       enabled: input.enabled ?? true,
+      ...(categoryId !== undefined ? { categoryId } : {}),
       createdBy: meta.createdBy,
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
@@ -1136,6 +1158,7 @@ export class RimService {
       updatedAt: at,
       version: 1,
     });
+    await this.checkCategory(caller, recorder.categoryId);
     const origin = this.originOf(caller);
     await this.store.transaction(async (tx) => {
       await tx.putRecorder(recorder);
@@ -1162,6 +1185,7 @@ export class RimService {
       updatedAt: this.now().toISOString(),
       version: before.version + 1,
     });
+    await this.checkCategory(caller, recorder.categoryId);
     const origin = this.originOf(caller);
     const now = this.now().toISOString();
     await this.store.transaction(async (tx) => {
@@ -1305,6 +1329,7 @@ export class RimService {
   ): Recorder {
     const errors = recorderErrors(input);
     if (errors.length > 0) throw new ValidationError(errors.join('; '));
+    const categoryId = checkCategoryId(input.categoryId);
     // Field by field: the body is the caller's, and a stray key must not be kept.
     return {
       id: meta.id,
@@ -1321,6 +1346,7 @@ export class RimService {
       fileMinutes: input.fileMinutes ?? DEFAULT_FILE_MINUTES,
       padSeconds: input.padSeconds ?? DEFAULT_PAD_SECONDS,
       enabled: input.enabled ?? true,
+      ...(categoryId !== undefined ? { categoryId } : {}),
       createdBy: meta.createdBy,
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
@@ -1355,6 +1381,18 @@ export class RimService {
   }
 
   // --- internals -------------------------------------------------------------------------------------
+
+  /**
+   * EP-34.2: the person naming a category may file ingested assets in it — MAM's to say, asked
+   * before anything is written (category-check.ts). Nothing named, nothing asked.
+   */
+  private async checkCategory(caller: Caller, categoryId: string | undefined): Promise<void> {
+    if (categoryId === undefined) return;
+    if (!this.categories) {
+      throw new Unavailable('a category cannot be checked: MAM is not configured');
+    }
+    await this.categories.check(caller.channelId, categoryId, caller.userId);
+  }
 
   private authorize(caller: Caller, permission: string): void {
     const decision = canEnforce(caller.policy, permission, {

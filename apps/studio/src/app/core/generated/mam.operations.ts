@@ -117,6 +117,8 @@ export const MamOperations = {
   createMediaType: { method: 'POST', path: '/api/v1/registries/media-type', params: [] },
   /** Replace an entry's labels, icon, enabled and sortOrder over its version - a built-in not yet overridden is version 0. Not its key, not its kind (config:admin; audited) */
   replaceMediaType: { method: 'PUT', path: '/api/v1/registries/media-type/{key}', params: ['key'] },
+  /** May this person file what they ingest in this category? (signed; read-only — EP-34.2) */
+  checkIngestCategory: { method: 'POST', path: '/internal/v1/ingest-category', params: [] },
   /** Every MAM setting — its descriptor, what it resolves to for the caller (their channel, then their own user value) and from which level, the rows behind it at the levels the caller sees, and the levels the caller may write (scope config:read or config:admin in the channel). A sensitive value is never shown. */
   getMamSettings: { method: 'GET', path: '/api/v1/settings/mam', params: [] },
   /** Set the value at one level (EP-33.2). config:admin scoped to the level — the caller's channel for `channel`, an UNSCOPED grant for `deployment`; a `user` value is the caller's own and needs no permission. Validated from the descriptor (422 with details.problems). Compare-and-set: a first value at a level sends no version, and a row that exists must be named by its version (409 otherwise, with details.version). Commits the row, audit.recorded (entity `setting`) and config.changed in one transaction. */

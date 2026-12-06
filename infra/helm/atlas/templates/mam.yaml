@@ -74,6 +74,14 @@ spec:
                   name: media-url-keys
                   key: keys
                   optional: true
+            # Readers sign with these (mam-read-keys; ADR-0008 amended, EP-34.2: RIM asking whether a
+            # person may ingest into a category). They open that read-only route ONLY. Optional.
+            - name: ATLAS_MAM_READ_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: mam-read-keys
+                  key: keys
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

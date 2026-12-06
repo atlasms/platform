@@ -13,6 +13,8 @@ export interface StartUpload {
   sizeBytes: number;
   /** The client's idea of the media type; acceptance (EP-15.3) decides from the bytes, not from this. */
   contentType?: string;
+  /** EP-34.2: the category the assets this brings in are filed in, and that selects their workflow (EP-34.3). MAM is asked first — a live category of the channel that takes media, and one the caller may file assets in — so a refusal (403/422) comes before any bytes; MAM unreachable is a 503. */
+  categoryId?: string;
 }
 
 export interface Upload {
@@ -29,6 +31,8 @@ export interface Upload {
   received: number[];
   state: 'open' | 'completed';
   jobId?: Ulid;
+  /** EP-34.2: the category the upload named, checked with MAM when it started; its job carries it. */
+  categoryId?: string;
   createdBy?: string;
   createdAt?: string;
   /** An open upload not completed by then is swept, parts and all (ATLAS_UPLOAD_TTL_MS). */
@@ -48,6 +52,8 @@ export interface IngestJob {
   checksum?: string;
   contentType?: string;
   technicalMetadata?: TechnicalMetadata;
+  /** EP-34.2: the category its upload, watch folder or recorder named; ingest.accepted carries it. */
+  categoryId?: string;
   assetId?: Ulid;
   /** Why it is quarantined or rejected: the failed rule's reason, or the operator's. Cleared when an operator accepts; the history keeps it. */
   reason?: string;
@@ -142,6 +148,8 @@ export interface RecorderInput {
   padSeconds?: number;
   /** A disabled recorder is kept and records nothing; captures not yet started are cancelled. */
   enabled?: boolean;
+  /** EP-34.2: the category the assets this brings in are filed in, and that selects their workflow (EP-34.3). MAM is asked first — a live category of the channel that takes media, and one the caller may file assets in — so a refusal (403/422) comes before any bytes; MAM unreachable is a 503. */
+  categoryId?: string;
 }
 
 export type Recorder = RecorderInput & {
@@ -200,6 +208,8 @@ export interface WatcherInput {
   afterPickup?: 'delete' | 'keep';
   /** A disabled watcher is kept and not scanned. */
   enabled?: boolean;
+  /** EP-34.2: the category the assets this brings in are filed in, and that selects their workflow (EP-34.3). MAM is asked first — a live category of the channel that takes media, and one the caller may file assets in — so a refusal (403/422) comes before any bytes; MAM unreachable is a 503. */
+  categoryId?: string;
 }
 
 export type Watcher = WatcherInput & {

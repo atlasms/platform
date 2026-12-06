@@ -30,6 +30,7 @@ import {
   DEFAULT_VALIDATE_AFTER_MS,
   ffprobeProbe,
   fsStaging,
+  mamCategoryCheck,
   pgMigrations,
   pgRimStore,
   RimService,
@@ -78,6 +79,10 @@ const config = loadConfig({
   // internal key. Unset — accepted jobs wait in staging, registered once a key is configured.
   hsmOrigin: { env: 'ATLAS_HSM_ORIGIN', type: 'string', default: 'http://hsm:3000' },
   hsmKeys: { env: 'ATLAS_HSM_INTERNAL_KEYS', type: 'string', default: '' },
+  // EP-34.2: MAM, asked whether a person may file what they ingest in a category, signed with the
+  // first of MAM's READ keys (mam-read-keys). Unset: naming a category is a 503.
+  mamOrigin: { env: 'ATLAS_MAM_ORIGIN', type: 'string', default: 'http://mam:3000' },
+  mamReadKeys: { env: 'ATLAS_MAM_READ_KEYS', type: 'string', default: '' },
   // A job still `detected` after this long is one whose validation was lost with the process
   // (EP-15.3); the sweep tick runs it. Longer than any request, shorter than an operator notices.
   validateAfterMs: {
@@ -154,10 +159,23 @@ const probe = ffprobeProbe({ binary: config.ffprobeBin, timeoutMs: config.probeT
 const hsmKey = internalKeys(config.hsmKeys)[0];
 if (!hsmKey)
   log.warn('no HSM key: accepted files wait in staging and are not registered as assets');
+const [mamKey] = internalKeys(config.mamReadKeys);
 const service = new RimService({
   store,
   staging: fsStaging(config.stagingDir),
   probe,
+  ...(mamKey !== undefined
+    ? {
+        categories: mamCategoryCheck({
+          origin: config.mamOrigin,
+          key: mamKey,
+          onUnavailable: (err) =>
+            log.error('MAM ingest-category check unavailable', {
+              error: (err as Error).message,
+            }),
+        }),
+      }
+    : {}),
   ...(hsmKey !== undefined
     ? { files: hsmFileStore({ origin: config.hsmOrigin, key: hsmKey }) }
     : {}),

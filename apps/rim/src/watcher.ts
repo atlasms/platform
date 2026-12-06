@@ -22,6 +22,7 @@ export interface WatcherInput {
   extensions?: string[];
   afterPickup?: AfterPickup;
   enabled?: boolean;
+  categoryId?: string;
 }
 
 export interface Watcher {
@@ -33,6 +34,8 @@ export interface Watcher {
   extensions?: string[];
   afterPickup: AfterPickup;
   enabled: boolean;
+  /** EP-34.2: the category its assets are filed in — checked with MAM when it was named. */
+  categoryId?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -170,5 +173,6 @@ export function parseWatcherInput(body: unknown): WatcherInput {
     ...(b['extensions'] !== undefined ? { extensions: b['extensions'] as string[] } : {}),
     ...(b['afterPickup'] !== undefined ? { afterPickup: b['afterPickup'] as AfterPickup } : {}),
     ...(b['enabled'] !== undefined ? { enabled: b['enabled'] as boolean } : {}),
+    ...(b['categoryId'] !== undefined ? { categoryId: b['categoryId'] as string } : {}),
   };
 }
