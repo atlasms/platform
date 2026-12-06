@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { buildEnvelope, subjectFor, ulid, type Envelope } from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type Message, type OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
+import { audienceKey } from './inbox.ts';
 import { fakePrincipals } from './principals.ts';
 import { NotificationPipeline } from './pipeline.ts';
 import { NotificationsService } from './service.ts';
@@ -294,6 +295,35 @@ export function inboxStoreConformance(name: string, harness: InboxStoreHarness):
       assert.equal(await store.sharedUnread(CH, ['ops:read'], 'ops2'), 2, 'their own state');
       assert.deepEqual(await store.sharedFor(CH, [], 'ops1', 10), []);
       assert.deepEqual(await store.sharedFor('ch99', ['ops:read'], 'ops1', 10), []);
+    });
+  });
+
+  test(`[${name}] EP-34.6: a shared notification to a ROLE is stored under its audience key and read by it`, async () => {
+    await withFixture(async ({ store }) => {
+      const id = ulid();
+      await store.transaction((tx) =>
+        tx.insertShared({
+          id,
+          channelId: CH,
+          type: 'task.escalated',
+          severity: 'warning',
+          title: 'escalated',
+          createdAt: '2026-12-06T10:00:00.000Z',
+          audience: { principal: { kind: 'role', id: 'chief-editor' } },
+        }),
+      );
+      const key = audienceKey({ principal: { kind: 'role', id: 'chief-editor' } });
+      assert.equal(key, '@role:chief-editor');
+      assert.deepEqual(
+        (await store.sharedFor(CH, [key], 'chief', 10)).map((n) => n.id),
+        [id],
+      );
+      assert.deepEqual(await store.sharedFor(CH, ['@role:editor', 'ops:read'], 'ed', 10), []);
+      assert.equal(
+        await store.transaction((tx) => tx.markSharedRead(CH, 'chief', id, true, [key])),
+        true,
+      );
+      assert.equal(await store.sharedUnread(CH, [key], 'chief'), 0);
     });
   });
 

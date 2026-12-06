@@ -380,7 +380,10 @@ export async function buildNotificationsApp(
   app.get('/api/v1/inbox', async (req) => {
     const caller = callerOf(req.headers);
     if (!options.service) throw new Unavailable('the inbox store is not configured');
-    return await options.service.inbox(caller);
+    const overdue = (req.query as Record<string, string | undefined>)['overdue'];
+    if (overdue !== undefined && overdue !== 'true' && overdue !== 'false')
+      throw new ValidationError('overdue must be true or false');
+    return await options.service.inbox(caller, { overdue: overdue === 'true' });
   });
 
   return app;

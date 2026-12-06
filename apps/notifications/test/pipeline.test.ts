@@ -200,6 +200,7 @@ test('the registry: every user reads the types; config:admin changes one — com
     'asset.re-review-due',
     'asset.rejected',
     'message.mention',
+    'task.escalated',
     'transcode.failed',
   ]);
   assert.equal(types.find((t) => t.key === 'asset.re-review-due')?.mandatory, true);
