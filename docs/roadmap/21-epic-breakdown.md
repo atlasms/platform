@@ -632,6 +632,23 @@ Source: [configuration-and-reference-data.md](../architecture/configuration-and-
 | **EP-41 Analytics** | Reports (ingest volume, transcode throughput, restore times, user activity) · charts · permission-filtered log views · **change-history/diff read model + git-style viewer** |
 | **EP-42 HA** | ≥2 replicas across the critical path · broker clustering · DB replication + failover · GPU transcoding · cloud burst |
 
+### EP-34 — BMS v2 (refined 2026-12-06)
+
+Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architecture/services/bms.md#13k-decided--ep-341-flow-selection-by-scope-2026-12-06); FR-BMS-2, 3, 6.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 34.1 | ✅ Decision: flow selection by scope — the most specific flow wins; ingest carries a category; `usage` out until defined (decided 2026-12-06, [bms.md §13k](../architecture/services/bms.md#13k-decided--ep-341-flow-selection-by-scope-2026-12-06)) | 1 |
+| 34.2 | Ingest carries a category — an upload, watch folder or recorder may name one; `ingest.accepted` carries it; MAM files the asset there | 5 |
+| 34.3 | Flow selection by scope at trigger time — one flow per asset per event: deepest category, then media type, then the channel default; equally specific active flows refused | 5 |
+| 34.4 | Duplicate a workflow — a new draft in the channel from a published version or the draft (API + Studio) | 2 |
+| 34.5 | Flow position on the asset — `GET /instances?assetId=` and the asset editor's workflow section | 3 |
+| 34.6 | SLA timers take effect — a human task's `dueIn` and `escalation` notify or reassign; overdue tasks visible | 5 |
+| 34.7 | Step policies in the designer — retry, timeout and onError per step in the property panel | 3 |
+| 34.8 | Scope in the designer — a flow's category and media type set on the canvas, shown in the catalog | 2 |
+
+**Decided 2026-12-06:** 34.1 → the most specific flow wins; ingest carries a category.
+
 ---
 
 # GA — Hardening (S29–S31)

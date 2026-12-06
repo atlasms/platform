@@ -630,6 +630,31 @@ approved again), the preset validating clean, and smoke on kind (with EP-24.5's)
 expire in seconds is swept, its approver notified, the re-review opens in the inbox at `re-review`,
 and approving it there ends the instance at `s_end_yes`.
 
+## 13k. Decided — EP-34.1, flow selection by scope (2026-12-06)
+
+FR-BMS-3 asks for flows "scoped to a category, type, or asset usage". The definition has carried a
+`scope` since the DSL was drawn, and nothing read it: §13g starts EVERY active workflow whose start
+names the event. Decided with the product owner:
+
+- **The most specific flow wins.** For one trigger event and one asset, BMS starts exactly ONE of
+  the channel's active workflows whose start names that event and whose scope matches. A flow scoped
+  to a category beats one scoped to a media type, which beats the channel-wide default (an empty
+  scope); between two category flows, the DEEPER category wins — a flow for `news/sport` takes a
+  sport asset from a flow for `news`. A scoped flow therefore REPLACES the default for its assets
+  rather than running beside it. `trigger.filter` still applies, to the flow selected: a selected
+  flow whose filter is false starts nothing, and the next one down is NOT tried — the filter refines
+  a flow's own assets; it does not hand them to another flow. (EP-34.3.)
+- **Two equally specific flows cannot both be active.** Activating (or publishing into an active
+  workflow) a flow whose start event and scope equal another active one's is refused (409, naming
+  it) — the choice is never left to an order nobody sees.
+- **The category comes with the ingest.** `ingest.accepted` knows the media type but not the
+  category, which MAM assigns later. So an upload, a watch folder or a recorder may name a category,
+  `ingest.accepted` carries it, MAM files the asset there, and BMS selects by it (EP-34.2). An
+  ingest that names none selects by media type, then the default.
+- **`usage` leaves the scope** until someone defines what an asset's usage is: no asset carries one,
+  so a flow scoped by it could never be selected — a field that looks enforced and is not is worse
+  than none. It returns as a decision of its own, with the field that supplies it.
+
 ## 14. Open questions / future
 
 - **Decided:** Studio gets a **visual drag-and-drop designer** ([Foblex Flow](https://flow.foblex.com/))
