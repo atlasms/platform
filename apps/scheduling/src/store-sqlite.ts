@@ -16,6 +16,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import type { MediaApproval } from './approvals.ts';
+import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
@@ -78,6 +79,18 @@ export const sqliteMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS rights_windows_asset_idx ON rights_windows (channel_id, asset_id);
          CREATE INDEX IF NOT EXISTS rights_windows_category_idx ON rights_windows (channel_id, category_id);`,
+  },
+  {
+    // EP-31.10: how a channel's playlist leaves for its control room (export-profiles.ts).
+    id: 'scheduling_export_profiles',
+    up: `CREATE TABLE IF NOT EXISTS export_profiles (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           name       TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL,
+           UNIQUE (channel_id, name)
+         );`,
   },
 ];
 
@@ -206,6 +219,30 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
         .run(id, ifVersion);
       return Number(result.changes) === 1;
     },
+    async putExportProfile(p, ifVersion) {
+      const params = [p.channelId, p.name, p.version, JSON.stringify(p)];
+      const result =
+        ifVersion !== undefined
+          ? db
+              .prepare(
+                `UPDATE export_profiles SET channel_id = ?, name = ?, version = ?, data = ?
+                 WHERE id = ? AND version = ?`,
+              )
+              .run(...params, p.id, ifVersion)
+          : db
+              .prepare(
+                `INSERT INTO export_profiles (channel_id, name, version, data, id)
+                 VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+              )
+              .run(...params, p.id);
+      return Number(result.changes) === 1;
+    },
+    async deleteExportProfile(id, ifVersion) {
+      const result = db
+        .prepare('DELETE FROM export_profiles WHERE id = ? AND version = ?')
+        .run(id, ifVersion);
+      return Number(result.changes) === 1;
+    },
   };
 
   return {
@@ -300,6 +337,17 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
         .prepare(`SELECT data FROM rights_windows WHERE ${where} ORDER BY valid_from, id`)
         .all(...params) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as RightsWindow);
+    },
+    async exportProfile(id) {
+      const row = db.prepare('SELECT data FROM export_profiles WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as ExportProfile) : undefined;
+    },
+    async exportProfiles(channelId) {
+      const rows = db
+        .prepare('SELECT data FROM export_profiles WHERE channel_id = ? ORDER BY name, id')
+        .all(channelId) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as ExportProfile);
     },
     async close() {
       db.close();

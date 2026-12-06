@@ -116,6 +116,8 @@ const store = pgHsmStore(pool);
 const service = new HsmService({
   store,
   drivers: driverFactory({ credentialsDir: config.credentialsDir }),
+  // An export destination's root must lie under this pod's storage mount (EP-31.10).
+  fsBase: config.fsBase,
   // Captured where the event is created, inside the request (EP-13.3).
   traceHeaders: () => {
     const traceparent = currentTraceparent();

@@ -6,6 +6,7 @@
 // (asset, kind, variant), or replaces it only at the version it read; a worker leases an operation
 // only in the state it saw. Nothing reads back inside a transaction (AGENTS.md §6).
 
+import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { FileEntry, FileKind, Replica, Tier } from './file.ts';
 import type { Operation, OperationState } from './operation.ts';
@@ -40,6 +41,11 @@ export interface HsmStore {
    * is no longer this holder's, and the worker must stop.
    */
   progress(id: string, holder: string, bytesDone: number, leaseUntil: string): Promise<boolean>;
+  /** HSM's settings rows (EP-33.2's table) that reach a caller in this channel. */
+  settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
+  setting(key: string, level: string, scopeId: string): Promise<StoredSetting | undefined>;
+  /** The area's config version: the sum of its rows' versions. */
+  configVersion(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -58,4 +64,6 @@ export interface HsmTx {
   /** Write an operation only if it is in `ifState` (and, when given, held by `ifHolder`). */
   putOperation(op: Operation, ifState: OperationState, ifHolder?: string): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
+  /** Write a settings row (compare-and-set on `ifVersion`); the area's config version after it. */
+  putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

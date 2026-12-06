@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Scheduling API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Scheduling — program tables (v0, EP-18: the reel model and its CRUD), validation, send-to-air
     and export profiles (v1). See ../services/scheduling.md and data-model.md §3.
@@ -220,8 +220,61 @@ paths:
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
   /export-profiles:
-    get: { operationId: listExportProfiles, tags: [admin], summary: List export profiles, responses: { '200': { description: Profiles } } }
-    post: { operationId: createExportProfile, tags: [admin], summary: Create an export profile (format + destination + path-rewrite), responses: { '201': { description: Created } } }
+    get:
+      operationId: listExportProfiles
+      tags: [export]
+      summary: The channel's export profiles, by name (schedule:read)
+      responses:
+        '200': { description: Profiles, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ExportProfile' } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createExportProfile
+      tags: [export]
+      summary: 'Define how a playlist leaves for the control room: format, destination, path rewrite (schedule:admin; audited)'
+      description: >-
+        The destination must be one HSM allow-lists for this channel (EP-31.10); it is asked at the
+        save. 503 when HSM cannot be asked — a profile naming a destination nobody checked is not
+        saved. 409 when the channel already has a profile of that name.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExportProfileInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ExportProfile' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /export-profiles/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getExportProfile
+      tags: [export]
+      summary: One export profile (schedule:read)
+      responses:
+        '200': { description: The profile, content: { application/json: { schema: { $ref: '#/components/schemas/ExportProfile' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: updateExportProfile
+      tags: [export]
+      summary: Replace a profile over the version read (schedule:admin; compare-and-set; audited)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExportProfileInput' } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/ExportProfile' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteExportProfile
+      tags: [export]
+      summary: Remove a profile at the version read (schedule:admin; compare-and-set; audited)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Removed }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -404,6 +457,51 @@ components:
     RightsWindow:
       allOf:
         - $ref: '#/components/schemas/RightsWindowInput'
+        - type: object
+          required: [id, channelId, version, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1, description: The audit revision and the compare-and-set token. }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    PathRewrite:
+      type: object
+      description: >-
+        How a file HSM copied to the destination is named in the playlist (EP-31.10; the rewrite
+        itself is EP-31.8). The playout host's view of the destination's root, joined to the file's
+        path under it with that style's separator. Nothing is evaluated.
+      required: [playoutRoot, pathStyle]
+      additionalProperties: false
+      properties:
+        playoutRoot:
+          type: string
+          minLength: 1
+          maxLength: 260
+          description: 'windows: a UNC share (\\host\share[\dir]) or a drive (D:\dir). posix: an absolute path. No `..`, no trailing separator.'
+        pathStyle:
+          type: string
+          enum: [windows, posix]
+          description: Tier 0 — the separator and the root's grammar.
+    ExportProfileInput:
+      type: object
+      required: [name, format, destination, pathRewrite]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120, description: Unique in the channel. }
+        format:
+          type: string
+          enum: [mcrlist]
+          description: Tier 0 — the serializer (EP-31.6). Cinegy Air MCRList first.
+        destination:
+          type: string
+          pattern: '^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$'
+          description: A destination HSM allow-lists for this channel (the deployment's export allow-list), by name.
+        pathRewrite: { $ref: '#/components/schemas/PathRewrite' }
+    ExportProfile:
+      allOf:
+        - $ref: '#/components/schemas/ExportProfileInput'
         - type: object
           required: [id, channelId, version, createdBy, createdAt, updatedAt]
           properties:

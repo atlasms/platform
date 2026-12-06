@@ -17,6 +17,7 @@ import {
 } from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type Message, type OutboxStore } from '@atlas/messaging';
 import { compile, type EffectivePolicy } from '@atlas/policy';
+import { fakeDestinations, type ExportProfileInput } from './export-profiles.ts';
 import { SchedulingService, type Caller } from './service.ts';
 import type { ScheduleItemInput } from './schedule.ts';
 import type { ScheduleStore } from './store.ts';
@@ -114,6 +115,34 @@ const librarian = (channelId = CH): Caller => ({
   }),
 });
 
+/** The channel's playout admin: export profiles written (EP-31.10). */
+const playoutAdmin = (channelId = CH): Caller => ({
+  userId: 'user-admin',
+  channelId,
+  correlationId: ulid(),
+  policy: compile({
+    subjectId: 'user-admin',
+    permVersion: 1,
+    rules: [{ id: 'r', permissions: ['schedule:read', 'schedule:admin'] }],
+    roles: [],
+    groups: [],
+  }),
+});
+
+/** HSM's allow-list in the suite: mcr-a for ch12, mcr-b for ch99 only. */
+const DESTINATIONS = [
+  { name: 'mcr-a', channels: [CH] },
+  { name: 'mcr-b', channels: ['ch99'] },
+];
+
+const profile = (extra: Partial<ExportProfileInput> = {}): ExportProfileInput => ({
+  name: 'Main control room',
+  format: 'mcrlist',
+  destination: 'mcr-a',
+  pathRewrite: { playoutRoot: '\\\\PLAYOUT01\\media', pathStyle: 'windows' },
+  ...extra,
+});
+
 export function scheduleStoreConformance(name: string, harness: ScheduleStoreHarness): void {
   async function withFixture(
     fn: (f: {
@@ -125,7 +154,7 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
     const { store, outbox, cleanup } = await harness.make();
     const broker = new InMemoryBroker();
     const relay = new OutboxRelay(outbox, broker);
-    const service = new SchedulingService({ store });
+    const service = new SchedulingService({ store, destinations: fakeDestinations(DESTINATIONS) });
     const drain = async (): Promise<Envelope[]> => {
       await relay.drain();
       return broker.published.map((m) => m.body as Envelope);
@@ -723,6 +752,118 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
         'a delete records what went',
       );
     });
+  });
+
+  // --- EP-31.10: export profiles ------------------------------------------------------------------
+
+  test(`[${name}] EXPORT PROFILES: schedule:admin writes, HSM's allow-list decides the destination, audited, compare-and-set, channel-scoped`, async () => {
+    await withFixture(async ({ service, store, drain }) => {
+      const p = await service.createExportProfile(playoutAdmin(), profile());
+      assert.equal(p.version, 1);
+      assert.equal(p.channelId, CH);
+      assert.deepEqual(p.pathRewrite, {
+        playoutRoot: '\\\\PLAYOUT01\\media',
+        pathStyle: 'windows',
+      });
+
+      // A name is unique in its channel — and only there.
+      await assert.rejects(service.createExportProfile(playoutAdmin(), profile()), /already has/);
+      // A destination not on the list, or on it for another channel only, reads the same.
+      await assert.rejects(
+        service.createExportProfile(playoutAdmin(), profile({ name: 'B', destination: 'nope' })),
+        /not an export destination for this channel/,
+      );
+      await assert.rejects(
+        service.createExportProfile(playoutAdmin(), profile({ name: 'B', destination: 'mcr-b' })),
+        /not an export destination for this channel/,
+      );
+      const other = await service.createExportProfile(
+        playoutAdmin('ch99'),
+        profile({ destination: 'mcr-b' }),
+      );
+
+      // Read under schedule:read; another channel's is not found and not listed.
+      assert.deepEqual(
+        (await service.listExportProfiles(caller())).map((x) => x.id),
+        [p.id],
+      );
+      await assert.rejects(
+        service.getExportProfile(caller(), other.id),
+        /not found|export profile/i,
+      );
+      // A scheduler without schedule:admin writes nothing here.
+      await assert.rejects(
+        service.createExportProfile(caller(), profile({ name: 'C' })),
+        /schedule:admin/,
+      );
+
+      const moved = await service.updateExportProfile(playoutAdmin(), p.id, 1, {
+        ...profile(),
+        pathRewrite: { playoutRoot: '/mnt/playout', pathStyle: 'posix' },
+      });
+      assert.equal(moved.version, 2);
+      assert.equal(moved.createdAt, p.createdAt);
+      // Renaming to its own name is not a clash; a stale version is a 409.
+      await assert.rejects(
+        service.updateExportProfile(playoutAdmin(), p.id, 1, profile()),
+        /not at version 1/,
+      );
+      await assert.rejects(
+        service.deleteExportProfile(playoutAdmin(), p.id, 1),
+        /not at version 1/,
+      );
+      assert.equal((await store.exportProfile(p.id))?.version, 2, 'nothing written by a 409');
+
+      await service.deleteExportProfile(playoutAdmin(), p.id, 2);
+      assert.deepEqual(await service.listExportProfiles(caller()), []);
+      // The name is free again once its profile is gone.
+      await service.createExportProfile(playoutAdmin(), profile());
+
+      const audits = (await drain())
+        .filter((e) => e.type === 'audit.recorded' && e.channelId === CH)
+        .map((e) => e.payload as unknown as EventPayloads['audit.recorded'])
+        .filter((a) => a.entityType === 'export-profile' && a.entityId === p.id);
+      assert.deepEqual(
+        audits.map((a) => [a.action, a.revision]),
+        [
+          ['export-profile.created', 1],
+          ['export-profile.updated', 2],
+          ['export-profile.deleted', 3],
+        ],
+      );
+      assert.deepEqual(audits[1]!.delta['pathRewrite'], {
+        before: { playoutRoot: '\\\\PLAYOUT01\\media', pathStyle: 'windows' },
+        after: { playoutRoot: '/mnt/playout', pathStyle: 'posix' },
+      });
+      assert.deepEqual(
+        audits[2]!.delta['destination'],
+        { before: 'mcr-a' },
+        'a delete records what went',
+      );
+    });
+  });
+
+  test(`[${name}] EXPORT PROFILES: HSM that cannot be asked is a 503 — nothing is saved unchecked`, async () => {
+    const { store, cleanup } = await harness.make();
+    try {
+      const away = new SchedulingService({
+        store,
+        destinations: { list: () => Promise.reject(new Error('connect ECONNREFUSED')) },
+      });
+      await assert.rejects(away.createExportProfile(playoutAdmin(), profile()), (err: unknown) => {
+        assert.equal((err as { status?: number }).status, 503);
+        return true;
+      });
+      const unconfigured = new SchedulingService({ store });
+      await assert.rejects(
+        unconfigured.createExportProfile(playoutAdmin(), profile()),
+        /HSM is not configured/,
+      );
+      assert.deepEqual(await store.exportProfiles(CH), []);
+    } finally {
+      await cleanup?.();
+      await store.close().catch(() => undefined);
+    }
   });
 
   test(`[${name}] VALIDATE: rights — the asset's windows govern, else its category's, else none; wholly inside one`, async () => {

@@ -5,17 +5,23 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSettingsTable,
+  settingsMigration,
   withTransaction,
   type PgPool,
 } from '@atlas/data-pg';
 import type { FileEntry, Replica } from './file.ts';
 import type { Operation } from './operation.ts';
+import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
 
 export const pgMigrations: Migration[] = [
   outboxMigration,
   outboxHeadersMigration,
+  // The Tier-3 settings table every service with an outbox is given (EP-33.2) — EP-31.10's
+  // export destinations are its first (settings.ts).
+  settingsMigration,
   {
     id: 'hsm_storage_targets',
     up: `CREATE TABLE IF NOT EXISTS storage_targets (
@@ -73,6 +79,8 @@ export const pgMigrations: Migration[] = [
 
 export function pgHsmStore(pool: PgPool): HsmStore {
   const outbox = new PgOutboxStore(pool);
+  const settings = new PgSettingsTable();
+  const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
   const opParams = (op: Operation): unknown[] => [
     op.channelId,
@@ -173,6 +181,12 @@ export function pgHsmStore(pool: PgPool): HsmStore {
           async enqueue(record) {
             await outbox.enqueue(client, record);
           },
+          async putSetting(row, ifVersion) {
+            await settings.put(client, { ...row, area: HSM_SETTINGS_AREA }, ifVersion);
+            // On THIS client: the sum includes the row just written, in the transaction that wrote it.
+            const { rows } = await client.query<{ v: string }>(sumVersions, [HSM_SETTINGS_AREA]);
+            return Number(rows[0]?.v ?? 0);
+          },
         };
         return fn(tx);
       });
@@ -270,6 +284,16 @@ export function pgHsmStore(pool: PgPool): HsmStore {
         [leaseUntil, bytesDone, id, holder, leaseUntil],
       );
       return r.rowCount === 1;
+    },
+    async settings(filter) {
+      return settings.list(pool, { area: HSM_SETTINGS_AREA, ...filter });
+    },
+    async setting(key, level, scopeId) {
+      return settings.get(pool, HSM_SETTINGS_AREA, key, level, scopeId);
+    },
+    async configVersion() {
+      const { rows } = await pool.query<{ v: string }>(sumVersions, [HSM_SETTINGS_AREA]);
+      return Number(rows[0]?.v ?? 0);
     },
     async close() {
       await pool.end();

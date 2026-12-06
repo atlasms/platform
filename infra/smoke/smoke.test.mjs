@@ -5099,3 +5099,43 @@ test('smoke: EP-33.4 — the media-type registry through the gateway: built-ins,
     assert.equal(off.status, 200, `registry cleanup failed: ${off.text}`);
   }
 });
+
+test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-list, over the signed read', async () => {
+  // The allow-list is HSM's deployment setting `export.destinations`: the dev account's
+  // config:admin is CHANNEL-scoped, so it reads HSM's settings but cannot add a destination. A
+  // profile naming a destination that is not on the list is then a 422 — which needs Scheduling to
+  // have ASKED HSM over the signed read-only route; HSM unreachable, or a key it refuses, is a 503.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+
+  const settings = await get('/api/v1/settings/hsm', { headers });
+  assert.equal(settings.status, 200, settings.text);
+  assert.deepEqual(
+    json(settings).settings.map((v) => v.key),
+    ['export.destinations'],
+  );
+  const added = await get('/api/v1/settings/hsm/export.destinations', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ level: 'deployment', value: 'smoke /storage/export/smoke ch12' }),
+  });
+  assert.equal(added.status, 403, `a channel's admin must not add a destination: ${added.text}`);
+
+  const listed = await get('/api/v1/export-profiles', { headers });
+  assert.equal(listed.status, 200, listed.text);
+  assert.ok(Array.isArray(json(listed)), listed.text);
+
+  const refused = await get('/api/v1/export-profiles', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: `smoke ${Date.now()}`,
+      format: 'mcrlist',
+      destination: 'smoke-not-allowed',
+      pathRewrite: { playoutRoot: '\\\\PLAYOUT01\\media', pathStyle: 'windows' },
+    }),
+  });
+  assert.equal(refused.status, 422, `HSM must have been asked (503 if not): ${refused.text}`);
+  assert.match(json(refused).message, /not an export destination for this channel/);
+});

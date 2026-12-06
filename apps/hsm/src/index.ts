@@ -8,6 +8,13 @@ export {
   type StorageDriver,
   type Written,
 } from './driver.ts';
+export {
+  destinationViews,
+  parseExportDestinations,
+  type ExportDestination,
+  type ExportDestinationView,
+} from './export-destinations.ts';
+export { HSM_SETTINGS_AREA, hsmSettings, hsmSettingsAdmin } from './settings.ts';
 export { loggablePath, parseRange, SANDBOX_CSP, type RangeAnswer } from './media.ts';
 export { fsDriver } from './driver-fs.ts';
 export { s3Driver, type S3DriverOptions } from './driver-s3.ts';

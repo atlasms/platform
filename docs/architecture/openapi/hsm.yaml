@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas HSM API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     The Hierarchical Storage Manager (EP-14; ADR-0009) — the file ledger and every operation on
     stored bytes. The public surface is reached through the gateway; the internal surface is called
@@ -244,6 +244,73 @@ paths:
                         status: { type: string, enum: [available, restoring, missing, quarantined] }
         '401': { description: Not a correctly signed request }
         '422': { $ref: '#/components/responses/Error' }
+  /settings/hsm:
+    # EP-31.10 — HSM's settings, through EP-33.2's machinery (the same shapes as MAM's, referenced
+    # from mam.yaml). Today one key - export.destinations, deployment scope, written only by an
+    # UNSCOPED config:admin; a root outside HSM's storage mount is refused at the write (422).
+    get:
+      operationId: getHsmSettings
+      tags: [settings]
+      summary: Every HSM setting, resolved for the caller, with the rows behind it (config:read or config:admin)
+      responses:
+        '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /settings/hsm/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: 'The setting key, e.g. export.destinations.' }
+    put:
+      operationId: putHsmSetting
+      tags: [settings]
+      summary: >-
+        Set one level — compare-and-set on version, validated from the descriptor (and each export
+        destination's root against the storage mount), audited and announced (config.changed) in one
+        transaction. export.destinations is deployment-only.
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingWriteInput' } } } }
+      responses:
+        '200': { description: The setting after the write, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: resetHsmSetting
+      tags: [settings]
+      summary: Reset one level to inherited — the same permission and compare-and-set as a write
+      parameters:
+        - { name: level, in: query, required: true, schema: { $ref: './mam.yaml#/components/schemas/SettingLevel' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /internal/v1/export-destinations:
+    servers:
+      - url: http://hsm:3000
+    get:
+      operationId: exportDestinations
+      tags: [internal]
+      summary: "The control-room export allow-list: each destination's name and channels (signed; read-only)"
+      description: >-
+        For Scheduling's export profiles (EP-31.10). The list is the deployment setting
+        `export.destinations` (/settings/hsm, written only by an unscoped config:admin); this names
+        each entry and the channels that may export there, and never the directory HSM writes to.
+        Read fresh on every request. Accepts a READ key as well as a producer's.
+      responses:
+        '200':
+          description: The allow-list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [destinations]
+                properties:
+                  destinations:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, channels]
+                      properties:
+                        name: { type: string }
+                        channels: { type: array, items: { type: string } }
+        '401': { description: Not a correctly signed request }
   /internal/v1/files/operations:
     servers:
       - url: http://hsm:3000

@@ -53,6 +53,21 @@ export {
   type RenditionQuery,
   type RenditionState,
 } from './availability.ts';
+export {
+  EXPORT_FORMATS,
+  fakeDestinations,
+  hsmDestinations,
+  parseExportProfileInput,
+  PATH_STYLES,
+  playoutRootProblem,
+  type DestinationSource,
+  type DestinationView,
+  type ExportFormat,
+  type ExportProfile,
+  type ExportProfileInput,
+  type PathRewrite,
+  type PathStyle,
+} from './export-profiles.ts';
 export { ASSET_EVENTS_PATTERN, startApprovalConsumer } from './consumer.ts';
 export {
   parseCopyRequest,

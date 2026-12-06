@@ -23,6 +23,7 @@ import {
 import {
   buildSchedulingApp,
   hsmAvailability,
+  hsmDestinations,
   pgMigrations,
   pgScheduleStore,
   SchedulingService,
@@ -132,8 +133,15 @@ if (hsmKey === undefined) {
 const service = new SchedulingService({
   store,
   ...(hsmKey !== undefined
-    ? { availability: hsmAvailability({ origin: config.hsmOrigin, key: hsmKey }) }
+    ? {
+        availability: hsmAvailability({ origin: config.hsmOrigin, key: hsmKey }),
+        // EP-31.10: export profiles are checked against HSM's allow-list with the same read key.
+        destinations: hsmDestinations({ origin: config.hsmOrigin, key: hsmKey }),
+      }
     : {}),
+  // Logged where it happens: a 503 reaches the caller, and the cause is the operator's.
+  onDestinationsError: (err) =>
+    log.error('HSM export destinations unavailable', { error: (err as Error).message }),
   // HSM away is not a verdict — the report says unchecked; the cause is the operator's.
   onAvailabilityError: (err, ctx) =>
     log.warn('HSM availability unavailable', { ...ctx, error: (err as Error).message }),

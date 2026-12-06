@@ -7,6 +7,7 @@
 
 import type { OutboxRecord } from '@atlas/messaging';
 import type { MediaApproval } from './approvals.ts';
+import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 
@@ -34,6 +35,9 @@ export interface ScheduleStore {
     channelId: string,
     subjects?: { assetIds?: readonly string[]; categoryIds?: readonly string[] },
   ): Promise<RightsWindow[]>;
+  exportProfile(id: string): Promise<ExportProfile | undefined>;
+  /** A channel's export profiles, by name (EP-31.10). */
+  exportProfiles(channelId: string): Promise<ExportProfile[]>;
   close(): Promise<void>;
 }
 
@@ -62,4 +66,11 @@ export interface ScheduleTx {
   putRightsWindow(window: RightsWindow, ifVersion?: number): Promise<boolean>;
   /** Remove a window, only at that version; `false` if it moved or is gone. */
   deleteRightsWindow(id: string, ifVersion: number): Promise<boolean>;
+  /**
+   * Write an export profile; with `ifVersion`, only over that version (`false`: someone wrote
+   * first). A name is unique in its channel — the caller checks it; the constraint backs it.
+   */
+  putExportProfile(profile: ExportProfile, ifVersion?: number): Promise<boolean>;
+  /** Remove a profile, only at that version; `false` if it moved or is gone. */
+  deleteExportProfile(id: string, ifVersion: number): Promise<boolean>;
 }

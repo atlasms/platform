@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { isUlid, ulid } from '@atlas/contracts';
 import type { EffectivePolicy } from '@atlas/policy';
 import { parseCopyRequest } from './copy.ts';
+import { parseExportProfileInput } from './export-profiles.ts';
 import { parseRightsWindowInput } from './rights.ts';
 import {
   parseCreateSchedule,
@@ -408,6 +409,34 @@ export async function buildSchedulingApp(options: SchedulingAppOptions): Promise
   app.delete<{ Params: P; Querystring: Q }>('/api/v1/rights-windows/:id', (req, reply) =>
     handle(req, reply, 204, (caller) =>
       service.deleteRightsWindow(caller, req.params.id, versionOf(req.query)),
+    ),
+  );
+
+  // Export profiles (EP-31.10): read by whoever sends to air, written by the channel's admin.
+  app.get('/api/v1/export-profiles', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.listExportProfiles(caller)),
+  );
+  app.post('/api/v1/export-profiles', (req, reply) =>
+    handle(req, reply, 201, (caller) =>
+      service.createExportProfile(caller, parseExportProfileInput(req.body)),
+    ),
+  );
+  app.get<{ Params: P }>('/api/v1/export-profiles/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.getExportProfile(caller, req.params.id)),
+  );
+  app.put<{ Params: P; Querystring: Q }>('/api/v1/export-profiles/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) =>
+      service.updateExportProfile(
+        caller,
+        req.params.id,
+        versionOf(req.query),
+        parseExportProfileInput(req.body),
+      ),
+    ),
+  );
+  app.delete<{ Params: P; Querystring: Q }>('/api/v1/export-profiles/:id', (req, reply) =>
+    handle(req, reply, 204, (caller) =>
+      service.deleteExportProfile(caller, req.params.id, versionOf(req.query)),
     ),
   );
 

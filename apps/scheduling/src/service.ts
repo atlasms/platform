@@ -28,7 +28,7 @@ import {
 } from '@atlas/contracts';
 import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, compile, type EffectivePolicy } from '@atlas/policy';
-import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
+import { Conflict, Forbidden, NotFound, Unavailable, ValidationError } from '@atlas/service-kit';
 import {
   checkReel,
   endOf,
@@ -41,6 +41,7 @@ import {
 } from './schedule.ts';
 import { APPROVAL_EVENTS, applyAssetEvent, assetOf, type MediaApproval } from './approvals.ts';
 import { planCopy, type CopyRequest } from './copy.ts';
+import type { DestinationSource, ExportProfile, ExportProfileInput } from './export-profiles.ts';
 import type { RightsWindow, RightsWindowInput } from './rights.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
 import {
@@ -91,6 +92,10 @@ export interface SchedulingServiceOptions {
   availability?: AvailabilitySource;
   /** Why HSM could not be asked — the log's business; the report only says `unchecked`. */
   onAvailabilityError?: (err: unknown, context: { scheduleId: string }) => void;
+  /** HSM's export allow-list (export-profiles.ts). Omit and every profile save is a 503. */
+  destinations?: DestinationSource;
+  /** Why HSM's allow-list could not be read — the log's business; the caller sees a 503. */
+  onDestinationsError?: (err: unknown) => void;
 }
 
 export class SchedulingService {
@@ -99,6 +104,8 @@ export class SchedulingService {
   private readonly traceHeaders: () => Record<string, string> | undefined;
   private readonly availability: AvailabilitySource | undefined;
   private readonly onAvailabilityError: (err: unknown, context: { scheduleId: string }) => void;
+  private readonly destinations: DestinationSource | undefined;
+  private readonly onDestinationsError: (err: unknown) => void;
 
   constructor(options: SchedulingServiceOptions) {
     this.store = options.store;
@@ -106,6 +113,8 @@ export class SchedulingService {
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
     this.availability = options.availability;
     this.onAvailabilityError = options.onAvailabilityError ?? (() => undefined);
+    this.destinations = options.destinations;
+    this.onDestinationsError = options.onDestinationsError ?? (() => undefined);
   }
 
   // --- reads ---------------------------------------------------------------------------------------------
@@ -475,6 +484,147 @@ export class SchedulingService {
       origin: { service: 'scheduling' },
       delta: deleted
         ? delta(before as unknown as Record<string, unknown>, {}) // every field: before, no after
+        : delta(
+            before as unknown as Record<string, unknown> | undefined,
+            after as unknown as Record<string, unknown>,
+          ),
+    } satisfies EventPayloads['audit.recorded']);
+  }
+
+  // --- export profiles (EP-31.10; export-profiles.ts) ---------------------------------------------------
+  //
+  // Read under `schedule:read` — whoever sends a schedule to air picks one — and written under
+  // `schedule:admin`, the channel's playout configuration. Every save asks HSM whether the
+  // destination is on the deployment's allow-list FOR THIS CHANNEL; one it cannot ask is a 503,
+  // never a profile saved unchecked. Audited (`export-profile`) in the transaction of the change.
+
+  async listExportProfiles(caller: Caller): Promise<ExportProfile[]> {
+    this.authorize(caller, 'schedule:read');
+    return this.store.exportProfiles(caller.channelId);
+  }
+
+  async getExportProfile(caller: Caller, id: string): Promise<ExportProfile> {
+    this.authorize(caller, 'schedule:read');
+    return this.exportProfileIn(caller, id);
+  }
+
+  async createExportProfile(caller: Caller, input: ExportProfileInput): Promise<ExportProfile> {
+    this.authorize(caller, 'schedule:admin');
+    await this.checkProfile(caller, input, undefined);
+    const at = this.now().toISOString();
+    const profile: ExportProfile = {
+      id: ulid(),
+      channelId: caller.channelId,
+      ...input,
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    await this.store.transaction(async (tx) => {
+      await tx.putExportProfile(profile);
+      await tx.enqueue(this.profileAudit(caller, 'export-profile.created', profile, undefined));
+    });
+    return profile;
+  }
+
+  /** Replace a profile over the version the caller read (409 if it moved). */
+  async updateExportProfile(
+    caller: Caller,
+    id: string,
+    version: number,
+    input: ExportProfileInput,
+  ): Promise<ExportProfile> {
+    this.authorize(caller, 'schedule:admin');
+    const current = await this.exportProfileIn(caller, id);
+    await this.checkProfile(caller, input, id);
+    const next: ExportProfile = {
+      ...current,
+      ...input,
+      version: version + 1,
+      updatedAt: this.now().toISOString(),
+    };
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putExportProfile(next, version))) {
+        throw new Conflict(`export profile ${id} is not at version ${version}; reload it`);
+      }
+      await tx.enqueue(this.profileAudit(caller, 'export-profile.updated', next, current));
+    });
+    return next;
+  }
+
+  async deleteExportProfile(caller: Caller, id: string, version: number): Promise<void> {
+    this.authorize(caller, 'schedule:admin');
+    const current = await this.exportProfileIn(caller, id);
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.deleteExportProfile(id, version))) {
+        throw new Conflict(`export profile ${id} is not at version ${version}; reload it`);
+      }
+      await tx.enqueue(
+        this.profileAudit(
+          caller,
+          'export-profile.deleted',
+          { ...current, version: current.version + 1 },
+          current,
+          true,
+        ),
+      );
+    });
+  }
+
+  /** The name is free in the channel, and HSM allow-lists the destination for it. */
+  private async checkProfile(
+    caller: Caller,
+    input: ExportProfileInput,
+    self: string | undefined,
+  ): Promise<void> {
+    const taken = (await this.store.exportProfiles(caller.channelId)).find(
+      (p) => p.name === input.name && p.id !== self,
+    );
+    if (taken) throw new Conflict(`this channel already has an export profile named ${input.name}`);
+    if (!this.destinations) {
+      throw new Unavailable('export destinations cannot be checked: HSM is not configured');
+    }
+    let allowed;
+    try {
+      allowed = await this.destinations.list();
+    } catch (err) {
+      this.onDestinationsError(err);
+      throw new Unavailable('export destinations cannot be checked now; try again');
+    }
+    const destination = allowed.find((d) => d.name === input.destination);
+    // Not on the list and not this channel's read the same: the caller learns no other channel's.
+    if (!destination || !destination.channels.includes(caller.channelId)) {
+      throw new ValidationError(
+        `destination ${input.destination} is not an export destination for this channel`,
+      );
+    }
+  }
+
+  private async exportProfileIn(caller: Caller, id: string): Promise<ExportProfile> {
+    const profile = await this.store.exportProfile(id);
+    // Another channel's profile is not found, not forbidden: a 403 would confirm it exists.
+    if (!profile || profile.channelId !== caller.channelId) {
+      throw new NotFound(`export profile ${id}`);
+    }
+    return profile;
+  }
+
+  private profileAudit(
+    caller: Caller,
+    action: string,
+    after: ExportProfile,
+    before: ExportProfile | undefined,
+    deleted = false,
+  ): OutboxRecord {
+    return this.record(caller, after.channelId, 'audit.recorded', {
+      entityType: 'export-profile',
+      entityId: after.id,
+      revision: after.version,
+      action,
+      origin: { service: 'scheduling' },
+      delta: deleted
+        ? delta(before as unknown as Record<string, unknown>, {})
         : delta(
             before as unknown as Record<string, unknown> | undefined,
             after as unknown as Record<string, unknown>,
