@@ -37,7 +37,9 @@
       "errorRef": "error ref",
       "refCopied": "copied",
       "copyRef": "Copy this reference into a bug report — it finds the request in the logs",
-      "dismissRef": "Dismiss the error reference"
+      "dismissRef": "Dismiss the error reference",
+      "channelUnsaved": "Save or revert your changes before switching channel — the open tabs belong to this one.",
+      "channelRefused": "Could not switch to that channel."
     },
     "sideBar": {
       "resize": "Resize side bar"

@@ -3,7 +3,13 @@
 // EP-10.8 — the login-event audit trail.
 
 import { ulid } from '@atlas/contracts';
-import { MetricRegistry, NotFound, Unauthorized } from '@atlas/service-kit';
+import {
+  Forbidden,
+  MetricRegistry,
+  NotFound,
+  Unauthorized,
+  ValidationError,
+} from '@atlas/service-kit';
 import { compile, type EffectivePolicy, type Rule, type Role } from '@atlas/policy';
 import { authSignals, type AuthSignals, type LoginOutcome } from './auth-signals.ts';
 import {
@@ -52,6 +58,39 @@ export interface TokenPair {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** A channel id as IAM accepts one to switch to: what grants and rows name channels by. */
+const CHANNEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/**
+ * Why a person may NOT move their session into `channelId` — or `undefined` when they may
+ * (EP-30.4; authorization-model §5b). The token's channel IS tenant isolation: every service
+ * compares a resource's channel with it, and a rule with no `channelIds` (every role assignment
+ * and group role today) matches whatever channel that is. So a switch must never carry such a
+ * rule somewhere new:
+ *
+ * - the HOME channel is always allowed — the session's first channel, nothing changes;
+ * - a principal with NO home channel is platform-wide by intent: its unscoped rules already reach
+ *   every channel, and a token for one of them widens nothing;
+ * - otherwise only a channel a rule NAMES, and only when NONE of the person's rules is unscoped —
+ *   an unscoped role assigned for ch12 would otherwise become a grant in ch99.
+ *
+ * Scopes are read exactly as @atlas/policy matches them: `channelIds: []` names no channel.
+ */
+export function channelSwitchRefusal(
+  home: string | undefined,
+  rules: readonly Rule[],
+  channelId: string,
+): string | undefined {
+  if (channelId === home || home === undefined) return undefined;
+  if (rules.some((r) => r.scope?.channelIds === undefined)) {
+    return `your grants are not bounded to channels — an unscoped rule would apply in ${channelId} too; ask an administrator to scope them by channel`;
+  }
+  if (!rules.some((r) => r.scope?.channelIds?.includes(channelId))) {
+    return `no grant in channel ${channelId}`;
+  }
+  return undefined;
+}
 
 export class IamService {
   readonly store: IamStore;
@@ -202,7 +241,8 @@ export class IamService {
         await tx.putCredential({ userId: user.id, hash: rehash, updatedAt: now });
       }
       await this.#audit(tx, { username, userId: user.id, result: 'success', ctx });
-      return this.#issue(tx, user, ulid());
+      // A session starts in the user's home channel (studio-frontend §3a).
+      return this.#issue(tx, user, ulid(), undefined, user.channelId);
     });
   }
 
@@ -214,6 +254,40 @@ export class IamService {
    * is to invalidate every descendant of that login rather than guess which holder is genuine.
    */
   async refresh(refreshToken: string): Promise<TokenPair> {
+    return this.#rotate(refreshToken);
+  }
+
+  /**
+   * Move the session to another channel (EP-30.4; decided 2026-12-05): a refresh that mints the new
+   * access token for `channelId` — same session, same refresh family, the token rotated as a
+   * refresh rotates it. Only where {@link channelSwitchRefusal} allows — never by carrying an
+   * unscoped rule into a channel it was not granted for; refused BEFORE the token is consumed, so
+   * a refused switch leaves the session as it was. The gateway keeps trusting only signed claims:
+   * nothing a client sends names a channel.
+   */
+  async switchChannel(refreshToken: string, channelId: unknown): Promise<TokenPair> {
+    if (typeof channelId !== 'string' || !CHANNEL_ID.test(channelId)) {
+      throw new ValidationError(
+        'channelId: is required — letters, digits, dot, dash or underscore, at most 64',
+      );
+    }
+    return this.#rotate(refreshToken, async (user) => {
+      const policy = await this.#compile(user);
+      const refused = channelSwitchRefusal(user.channelId, policy.rules, channelId);
+      if (refused !== undefined) throw new Forbidden(refused);
+      return channelId;
+    });
+  }
+
+  /**
+   * Rotate a refresh token: refuse a reused, expired or inactive one (a reuse revokes the family),
+   * claim it, and issue the next pair — in the session's channel, or in the one `chooseChannel`
+   * returns (which may refuse, before anything is claimed).
+   */
+  async #rotate(
+    refreshToken: string,
+    chooseChannel?: (user: User) => Promise<string>,
+  ): Promise<TokenPair> {
     const hash = hashRefreshToken(refreshToken);
     const record = await this.store.refreshTokenByHash(hash);
 
@@ -255,10 +329,14 @@ export class IamService {
     // Claim the token by revoking it, and let the database count. Two concurrent refreshes with
     // the same token both read it unrevoked above; only one UPDATE lands, and the other sees 0 —
     // which is a reuse, and is handled as one.
+    // The session's channel, carried forward — or the one asked for, checked before the claim.
+    const channelId = chooseChannel
+      ? await chooseChannel(user)
+      : (record.channelId ?? user.channelId);
     const pair = await this.store.transaction(async (tx) => {
       const claimed = await tx.revokeTokens([record.id], new Date(this.#now()).toISOString());
       if (claimed === 0) return undefined;
-      return this.#issue(tx, user, record.familyId, record.id);
+      return this.#issue(tx, user, record.familyId, record.id, channelId);
     });
     if (pair === undefined) return revokeFamily();
     this.#signals.refresh('success');
@@ -392,7 +470,13 @@ export class IamService {
 
   // --- internals -----------------------------------------------------------
 
-  async #issue(tx: IamTx, user: User, familyId: string, rotatedFrom?: string): Promise<TokenPair> {
+  async #issue(
+    tx: IamTx,
+    user: User,
+    familyId: string,
+    rotatedFrom: string | undefined,
+    channelId: string | undefined,
+  ): Promise<TokenPair> {
     const policy = await this.#compile(user);
     const permissions = [...new Set(policy.rules.flatMap((r) => r.permissions))].sort();
 
@@ -401,7 +485,7 @@ export class IamService {
       permissions,
       permVersion: user.permVersion,
       expiresIn: this.#opts.accessTokenTtl,
-      ...(user.channelId !== undefined ? { channelId: user.channelId } : {}),
+      ...(channelId !== undefined ? { channelId } : {}),
       ...(this.#opts.issuer !== undefined ? { issuer: this.#opts.issuer } : {}),
       ...(this.#opts.audience !== undefined ? { audience: this.#opts.audience } : {}),
     });
@@ -416,6 +500,7 @@ export class IamService {
       createdAt: new Date(this.#now()).toISOString(),
       expiresAt: new Date(this.#now() + this.#opts.refreshTokenTtlMs).toISOString(),
       ...(rotatedFrom !== undefined ? { rotatedFrom } : {}),
+      ...(channelId !== undefined ? { channelId } : {}),
     });
 
     // Both grants land here, and `rotatedFrom` is what distinguishes them — a rotation always

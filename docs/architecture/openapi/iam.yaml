@@ -64,6 +64,34 @@ paths:
       responses:
         '200': { description: Tokens, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
         '401': { $ref: '#/components/responses/Error' }
+  /auth/channel:
+    servers: [{ url: 'https://{host}', variables: { host: { default: atlas.example } } }]
+    post:
+      operationId: switchChannel
+      tags: [auth]
+      summary: Move the session to another channel - a refresh whose access token is for channelId
+      description: >-
+        EP-30.4 (studio-frontend.md §3a, decided 2026-12-05). Rotates the refresh token exactly as
+        /auth/refresh does - same session, same family, reuse revokes it - and the new access token's
+        channelId claim is the one asked for. Only a channel where the person holds a grant (a rule
+        naming it, or one naming no channel). A refusal consumes nothing. Later refreshes stay in
+        that channel.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken, channelId]
+              properties:
+                refreshToken: { type: string }
+                channelId: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' }
+      responses:
+        '200': { description: Tokens for the channel, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { description: 'No grant in that channel - nothing consumed', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { $ref: '#/components/responses/Error' }
   /auth/logout:
     servers: [{ url: 'https://{host}', variables: { host: { default: atlas.example } } }]
     post:

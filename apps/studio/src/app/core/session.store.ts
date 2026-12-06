@@ -17,10 +17,14 @@ export class SessionStore {
   private readonly _policy = signal<EffectivePolicy | null>(null);
   private readonly _userId = signal<string | null>(null);
   private readonly _channelId = signal<string | null>(null);
+  private readonly _homeChannelId = signal<string | null>(null);
 
   readonly policy = this._policy.asReadonly();
   readonly userId = this._userId.asReadonly();
+  /** The CURRENT channel (EP-30.4): what lists, trees, subscriptions and creation are scoped to. */
   readonly channelId = this._channelId.asReadonly();
+  /** Where the session started — the channel a switch can always return to. */
+  readonly homeChannelId = this._homeChannelId.asReadonly();
 
   /** Signed in *and* carrying a policy. A session without one can do nothing. */
   readonly isAuthenticated = computed(() => this._policy() !== null && this._userId() !== null);
@@ -38,12 +42,22 @@ export class SessionStore {
     // group-derived grants, which look exactly like "the user has no permission".
     this._userId.set(input.userId);
     this._channelId.set(input.channelId);
+    this._homeChannelId.set(input.channelId);
     this._policy.set(compile(input.policy));
+  }
+
+  /**
+   * The session moved to another channel (EP-30.4) — after IAM issued a token for it; never on a
+   * client's say-so alone. The policy is the person's, not the channel's: it does not change.
+   */
+  moveTo(channelId: string): void {
+    this._channelId.set(channelId);
   }
 
   signOut(): void {
     this._policy.set(null);
     this._userId.set(null);
     this._channelId.set(null);
+    this._homeChannelId.set(null);
   }
 }

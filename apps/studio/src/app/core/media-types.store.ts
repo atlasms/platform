@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiClient } from './api-client.ts';
 import { MamOperations as mam } from './generated/mam.operations.ts';
+import { SessionStore } from './session.store.ts';
 
 /** A media type as the reference snapshot carries it — the channel's ENABLED ones. */
 export interface MediaTypeRef {
@@ -27,20 +28,26 @@ interface Aggregate {
 @Injectable({ providedIn: 'root' })
 export class MediaTypesStore {
   private readonly api = inject(ApiClient);
-  private requested = false;
+  private readonly session = inject(SessionStore);
+  /** The channel the entries are for: a switch (EP-30.4) reads the new channel's. */
+  private requestedFor: string | null | undefined;
 
   readonly entries = signal<readonly MediaTypeRef[]>([]);
 
-  /** Load the snapshot's media types, once. */
+  /** Load the snapshot's media types — once per channel. */
   ensure(): void {
-    if (this.requested) return;
-    this.requested = true;
+    const channel = this.session.channelId();
+    if (this.requestedFor === channel) return;
+    this.requestedFor = channel;
+    this.entries.set([]);
     this.api
       .call(mam.getReferenceSnapshot)
       .as<Aggregate>()
       .subscribe({
-        next: (snapshot) =>
-          this.entries.set(snapshot.services?.mam?.registries?.['media-type'] ?? []),
+        next: (snapshot) => {
+          if (this.requestedFor !== channel) return; // switched while it was in flight
+          this.entries.set(snapshot.services?.mam?.registries?.['media-type'] ?? []);
+        },
         error: () => this.entries.set([]),
       });
   }
