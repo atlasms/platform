@@ -45,12 +45,15 @@ import {
   removeSelection,
   renameStep,
   setScope,
+  setStepPolicy,
   setDefaultEdge,
   setEdge,
   setStepConfig,
   stepOfConnector,
   toGraph,
 } from './workflow-graph.ts';
+import type { StepPolicy } from './workflow-graph.ts';
+import { StepPolicyPanel } from './step-policy.ts';
 import { FeelInput } from './feel-input.ts';
 import { OVERLAY_REFRESH_MS, isLive, stepStatuses } from './instance-overlay.model.ts';
 import { SchemaField } from './schema-field.ts';
@@ -81,7 +84,7 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
 @Component({
   selector: 'atlas-workflow-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput],
+  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel],
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
@@ -367,6 +370,13 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
               <h3>{{ locale.t('workflowEditor.config') }}</h3>
               <pre class="json">{{ jsonOf(s.config) }}</pre>
             }
+            <!-- EP-34.7: the step's timeout, error path, retry and compensation. -->
+            <atlas-step-policy
+              [step]="s"
+              [steps]="def()?.steps ?? []"
+              [readOnly]="!canEdit()"
+              (policyChange)="setPolicy(s.id, $event)"
+            />
           } @else if (selectedEdge(); as e) {
             <label>
               {{ locale.t('workflowEditor.edgeName') }}
@@ -985,6 +995,13 @@ export class WorkflowEditor implements OnInit {
         ...patch,
       }),
     );
+  }
+
+  /** EP-34.7: the step's whole policy after an edit in the panel. */
+  setPolicy(stepId: string, policy: StepPolicy): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.edit(setStepPolicy(d, stepId, policy));
   }
 
   editEdge(id: string, patch: { name?: string; when?: string }): void {

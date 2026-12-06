@@ -975,6 +975,24 @@
     "scopeAny": "هر",
     "scopeHint": "برای هر دارایی، دقیق‌ترین گردش کار فعال اجرا می‌شود: دسته بر نوع رسانه مقدم است و آن بر گردش کار کل کانال."
   },
+  "stepPolicy": {
+    "title": "سیاست اجرا",
+    "timeout": "مهلت (ISO 8601، مثلاً PT30M)",
+    "onError": "هنگام شکست",
+    "onErrorDefault": "شکست اجرا (پیش‌فرض)",
+    "onErrorFail": "شکست اجرا",
+    "onErrorCompensate": "جبران",
+    "onErrorGoTo": "رفتن به",
+    "retry": "تلاش دوباره",
+    "maxAttempts": "تعداد تلاش",
+    "backoff": "فاصله‌گذاری",
+    "fixed": "ثابت",
+    "exponential": "نمایی",
+    "initial": "نخستین انتظار",
+    "compensation": "لغو شده توسط",
+    "badDuration": "مدت ISO 8601 نیست:",
+    "badAttempts": "تعداد تلاش عدد صحیحی دست‌کم ۱ است."
+  },
   "schemaForm": {
     "key": "مقصد",
     "remove": "حذف",

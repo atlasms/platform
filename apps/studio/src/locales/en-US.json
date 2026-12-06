@@ -975,6 +975,24 @@
     "scopeAny": "Any",
     "scopeHint": "For each asset, the most specific active workflow runs: a category beats a media type, which beats one for the whole channel."
   },
+  "stepPolicy": {
+    "title": "Run-time policy",
+    "timeout": "Timeout (ISO 8601, e.g. PT30M)",
+    "onError": "When it fails",
+    "onErrorDefault": "Fail the run (default)",
+    "onErrorFail": "Fail the run",
+    "onErrorCompensate": "Compensate",
+    "onErrorGoTo": "Go to",
+    "retry": "Retry",
+    "maxAttempts": "Attempts",
+    "backoff": "Backoff",
+    "fixed": "Fixed",
+    "exponential": "Exponential",
+    "initial": "First wait",
+    "compensation": "Undone by",
+    "badDuration": "Not an ISO 8601 duration:",
+    "badAttempts": "Attempts is a whole number of at least 1."
+  },
   "schemaForm": {
     "key": "target",
     "remove": "Remove",
