@@ -13,6 +13,9 @@ import { merge } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import type { WorkflowSummary } from '../core/generated/bms.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import { categoryLabel } from '../core/category-tree.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -126,6 +129,8 @@ export function fileNameOf(name: string): string {
             @if (w.draftVersion !== undefined) {
               · {{ locale.t('workflowsPanel.draft') }} v{{ w.draftVersion }}
             }
+            <!-- EP-34.8: where it applies — channel-wide unless scoped. -->
+            · {{ scopeOf(w) }}
           </span>
           <button
             type="button"
@@ -255,6 +260,7 @@ export function fileNameOf(name: string): string {
 })
 export class WorkflowsPanel implements OnInit {
   private readonly api = inject(WorkflowsService);
+  private readonly categoriesApi = inject(CategoriesService);
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
@@ -273,6 +279,20 @@ export class WorkflowsPanel implements OnInit {
   protected readonly refused = signal<Refused[]>([]);
   protected readonly notice = signal<string | null>(null);
   protected readonly newName = signal('');
+  /** EP-34.8: the channel's categories, to name a flow's scope; unreadable leaves the ids. */
+  private readonly categories = signal<ReadonlyMap<string, Category>>(new Map());
+
+  /** A flow's scope, as a reader says it: category and media type, or the channel. */
+  protected scopeOf(w: WorkflowSummary): string {
+    const parts: string[] = [];
+    const category = w.scope?.categoryId;
+    if (category) {
+      const c = this.categories().get(category);
+      parts.push(c ? categoryLabel(c, this.locale.locale()) : category);
+    }
+    if (w.scope?.mediaType) parts.push(w.scope.mediaType);
+    return parts.length > 0 ? parts.join(' · ') : this.locale.t('workflowsPanel.channelWide');
+  }
 
   /** UX only — BMS enforces `workflow:admin` on an import. */
   protected readonly canAdmin = computed(() => {
@@ -282,6 +302,10 @@ export class WorkflowsPanel implements OnInit {
 
   ngOnInit(): void {
     this.refresh();
+    this.categoriesApi.list().subscribe({
+      next: (all) => this.categories.set(new Map(all.map((c) => [c.id, c]))),
+      error: () => undefined,
+    });
     // The catalog store holds the subscription to `workflow.changed` (EP-22.11); the panel only
     // listens. A resync means something may have been missed.
     merge(

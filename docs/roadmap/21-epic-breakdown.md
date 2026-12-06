@@ -645,7 +645,7 @@ Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architectur
 | 34.5 | ✅ Flow position on the asset — `GET /instances?assetId=` and the asset editor's workflow section ([bms.md §13m](../architecture/services/bms.md#13m-as-built--ep-345-an-assets-position-in-its-flows)) | 3 |
 | 34.6 | SLA timers take effect — a human task's `dueIn` and `escalation` notify or reassign; overdue tasks visible | 5 |
 | 34.7 | Step policies in the designer — retry, timeout and onError per step in the property panel | 3 |
-| 34.8 | Scope in the designer — a flow's category and media type set on the canvas, shown in the catalog | 2 |
+| 34.8 | ✅ Scope in the designer — a flow's category and media type set on the canvas, shown in the catalog ([DSL §12.3](../architecture/bms-workflow-dsl-and-designer.md#123-property-forms-from-json-schema)) | 2 |
 
 **Decided 2026-12-06:** 34.1 → the most specific flow wins; ingest carries a category.
 

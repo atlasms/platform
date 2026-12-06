@@ -75,6 +75,8 @@ export interface WorkflowSummary {
   name: string;
   state: WorkflowState;
   description?: string;
+  /** Where it applies (EP-34.8) — empty, channel-wide; the most specific active flow wins (bms.md §13k). */
+  scope?: { categoryId?: string; mediaType?: string; usage?: string };
   revision: number;
   latestVersion: number;
   draftVersion?: number;
