@@ -5139,3 +5139,53 @@ test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-lis
   assert.equal(refused.status, 422, `HSM must have been asked (503 if not): ${refused.text}`);
   assert.match(json(refused).message, /not an export destination for this channel/);
 });
+
+test('smoke: EP-34.4 — a workflow is duplicated through the gateway as a new draft naming its source', async () => {
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const draft = {
+    name: `smoke duplicate ${Date.now()}`,
+    steps: [{ id: 's_start', kind: 'start', name: 'Start', position: { x: 0, y: 0 }, config: {} }],
+    transitions: [],
+  };
+  const created = await get('/api/v1/workflows', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(draft),
+  });
+  assert.equal(created.status, 201, created.text);
+  const source = json(created);
+
+  const copied = await get(`/api/v1/workflows/${source.id}/duplicate`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  assert.equal(copied.status, 201, copied.text);
+  const copy = json(copied);
+  assert.notEqual(copy.id, source.id);
+  assert.equal(copy.name, `${draft.name} (copy)`);
+  assert.equal(copy.state, 'draft');
+  assert.deepEqual(
+    copy.draft.steps.map((s) => s.id),
+    ['s_start'],
+  );
+
+  // The audit names where it came from.
+  let revisions = [];
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const res = await get(`/api/v1/history/workflow/${copy.id}`, { headers });
+    if (res.status === 200 && json(res).revisions.length > 0) {
+      revisions = json(res).revisions;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(revisions[0]?.action, 'workflow.created', JSON.stringify(revisions));
+  assert.deepEqual(revisions[0]?.delta?.duplicatedFrom?.after, {
+    workflowId: source.id,
+    version: 1,
+  });
+});

@@ -131,6 +131,19 @@ export class WorkflowsService {
       .as<Workflow>();
   }
 
+  /**
+   * A copy as a NEW workflow's draft (EP-34.4; `workflow:admin`): the open draft's graph, else the
+   * latest published's, under a new id — named after the source with " (copy)" unless named here.
+   */
+  duplicate(id: string, name?: string) {
+    return this.api
+      .call(ops.duplicateWorkflow, {
+        params: { id },
+        body: name !== undefined ? { name } : {},
+      })
+      .as<Workflow>();
+  }
+
   /** A version as BPMN 2.0 with its layout — the open draft, else the latest published. */
   exportBpmn(id: string, version?: number) {
     return this.api.call(ops.exportWorkflow, { params: { id }, query: { version } }).asText();

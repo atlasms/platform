@@ -135,6 +135,16 @@ export function fileNameOf(name: string): string {
           >
             {{ locale.t('workflowsPanel.export') }}
           </button>
+          @if (canAdmin()) {
+            <button
+              type="button"
+              [disabled]="busy()"
+              [attr.aria-label]="locale.t('workflowsPanel.duplicate') + ' ' + w.name"
+              (click)="duplicate(w)"
+            >
+              {{ locale.t('workflowsPanel.duplicate') }}
+            </button>
+          }
         </li>
       }
     </ul>
@@ -361,6 +371,25 @@ export class WorkflowsPanel implements OnInit {
       error: (err: unknown) => {
         this.busy.set(false);
         this.error.set(reasonOf(err) ?? this.locale.t('workflowsPanel.createError'));
+      },
+    });
+  }
+
+  /** A copy as a new draft (EP-34.4), opened in the designer; publish gates it like any draft. */
+  protected duplicate(w: WorkflowSummary): void {
+    this.busy.set(true);
+    this.error.set(null);
+    this.refused.set([]);
+    this.notice.set(null);
+    this.api.duplicate(w.id).subscribe({
+      next: (copy) => {
+        this.busy.set(false);
+        this.refresh();
+        this.open(copy);
+      },
+      error: (err: unknown) => {
+        this.busy.set(false);
+        this.error.set(reasonOf(err) ?? this.locale.t('workflowsPanel.duplicateError'));
       },
     });
   }

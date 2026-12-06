@@ -843,6 +843,7 @@
   "workflowsPanel": {
     "import": "درون‌بُرد BPMN…",
     "export": "برون‌بُرد BPMN",
+    "duplicate": "تکثیر",
     "more": "بیشتر",
     "none": "هنوز گردش کاری نیست.",
     "draft": "پیش‌نویس",
@@ -851,6 +852,7 @@
     "malformed": "این فایل سند BPMN 2.0 نیست.",
     "importError": "درون‌بُرد فایل ممکن نشد.",
     "exportError": "برون‌بُرد گردش کار ممکن نشد.",
+    "duplicateError": "تکثیر گردش کار ممکن نشد.",
     "loadError": "بارگذاری گردش‌های کار ممکن نشد.",
     "state": {
       "draft": "پیش‌نویس",

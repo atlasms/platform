@@ -33,6 +33,12 @@ class FakeWorkflows {
   readonly imports: Array<{ xml: string; result: Subject<Workflow> }> = [];
   readonly exports: Array<{ id: string; result: Subject<string> }> = [];
   readonly creates: Array<{ input: DraftInput; result: Subject<Workflow> }> = [];
+  readonly duplicates: Array<{ id: string; result: Subject<Workflow> }> = [];
+  duplicate(id: string) {
+    const result = new Subject<Workflow>();
+    this.duplicates.push({ id, result });
+    return result;
+  }
   create(input: DraftInput) {
     const result = new Subject<Workflow>();
     this.creates.push({ input, result });
@@ -69,6 +75,7 @@ class FakeLocale {
 interface Internal {
   import(xml: string): void;
   export(w: WorkflowSummary): void;
+  duplicate(w: WorkflowSummary): void;
   more(): void;
   download: (filename: string, text: string, type: string) => void;
   error: () => string | null;
@@ -217,6 +224,37 @@ describe('WorkflowsPanel', () => {
     expect(t.downloads).toEqual([
       { filename: 'Ingest-to-air.bpmn', text: '<bpmn:definitions/>', type: 'application/xml' },
     ]);
+  });
+
+  it('an admin duplicates a workflow: the copy is listed and opens in the designer; a reader is not offered it', () => {
+    const t = setup();
+    const w = summary();
+    t.page([w]);
+    const button = [...t.root.querySelectorAll<HTMLButtonElement>('.items button')].find(
+      (b) => b.textContent?.trim() === 'workflowsPanel.duplicate',
+    );
+    expect(button).toBeDefined();
+    button!.click();
+    expect(t.fake.duplicates[0]?.id).toBe(w.id);
+    t.fake.duplicates[0]?.result.next({ ...summary({ id: 'copy1', name: 'Copy' }) } as Workflow);
+    expect(
+      t.editors
+        .layout()
+        .groups.flatMap((g) => g.tabs)
+        .map((x) => x.id),
+    ).toEqual(['workflow:copy1']);
+    expect(t.fake.lists.length).toBe(2);
+
+    t.component.duplicate(w);
+    t.fake.duplicates[1]?.result.error(
+      new HttpErrorResponse({ status: 404, error: { detail: 'workflow gone' } }),
+    );
+    expect(t.component.error()).toBe('workflow gone');
+
+    TestBed.resetTestingModule();
+    const reader = setup(['workflow:read']);
+    reader.page([summary()]);
+    expect(reader.root.textContent).not.toContain('workflowsPanel.duplicate');
   });
 
   it('a workflow opens in the designer — one tab per workflow', () => {

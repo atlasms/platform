@@ -39,6 +39,8 @@ export const BmsOperations = {
     path: '/api/v1/workflows/{id}/versions/{version}',
     params: ['id', 'version'],
   },
+  /** A copy as a NEW workflow's draft (workflow:admin; FR-BMS-2, EP-34.4): the graph, layout, description, scope and vars of the version named, else the open draft, else the latest published — in the caller's channel under a new id. The copy is a draft: publish gates it. */
+  duplicateWorkflow: { method: 'POST', path: '/api/v1/workflows/{id}/duplicate', params: ['id'] },
   /** A version as BPMN 2.0 XML with DI layout (workflow:read or :admin; FR-BMS-10, EP-23.8, DSL §11) — the version named, else the open draft, else the latest published. */
   exportWorkflow: { method: 'GET', path: '/api/v1/workflows/{id}/export', params: ['id'] },
   /** The channel's workflow instances, newest first (workflow:read, :act or :admin) */
