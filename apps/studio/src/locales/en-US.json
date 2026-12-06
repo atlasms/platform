@@ -969,6 +969,24 @@
     "startError": "The instance could not be started.",
     "signalError": "The signal could not be delivered."
   },
+  "stepPolicy": {
+    "title": "Run-time policy",
+    "timeout": "Timeout (ISO 8601, e.g. PT30M)",
+    "onError": "When it fails",
+    "onErrorDefault": "Fail the run (default)",
+    "onErrorFail": "Fail the run",
+    "onErrorCompensate": "Compensate",
+    "onErrorGoTo": "Go to",
+    "retry": "Retry",
+    "maxAttempts": "Attempts",
+    "backoff": "Backoff",
+    "fixed": "Fixed",
+    "exponential": "Exponential",
+    "initial": "First wait",
+    "compensation": "Undone by",
+    "badDuration": "Not an ISO 8601 duration:",
+    "badAttempts": "Attempts is a whole number of at least 1."
+  },
   "schemaForm": {
     "key": "target",
     "remove": "Remove",
