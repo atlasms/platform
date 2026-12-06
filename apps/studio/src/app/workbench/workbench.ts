@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service.ts';
+import { switchableChannels } from '../core/channels.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -60,7 +61,11 @@ import { WorkspaceStore } from './workspace.store.ts';
       </nav>
 
       <aside class="side-bar" aria-label="Primary side bar">
-        <router-outlet />
+        <!-- Keyed by the channel (EP-30.4): a switch re-creates the panel, so every list and tree
+             it loaded is read again in the new channel rather than shown from the old one. -->
+        @for (channel of [session.channelId()]; track channel) {
+          <router-outlet />
+        }
       </aside>
 
       <!-- Drag to resize. Keyboard-operable too: a mouse-only divider is unusable for anyone
@@ -91,7 +96,29 @@ import { WorkspaceStore } from './workspace.store.ts';
       <footer class="status-bar">
         <span>{{ session.userId() ?? '—' }}</span>
         <span class="sep">·</span>
-        <span>{{ locale.t('workbench.statusBar.channel') }} {{ session.channelId() ?? '—' }}</span>
+        <!-- The current channel (EP-30.4; studio-frontend §3a): a picker where IAM would grant
+             another, else the channel as text. -->
+        @if (channels(); as options) {
+          <label class="channel">
+            <span>{{ locale.t('workbench.statusBar.channel') }}</span>
+            <select
+              [value]="session.channelId() ?? ''"
+              [disabled]="switching()"
+              (change)="switchTo($any($event.target), $any($event.target).value)"
+            >
+              @for (c of options; track c) {
+                <option [value]="c" [selected]="c === session.channelId()">{{ c }}</option>
+              }
+            </select>
+          </label>
+        } @else {
+          <span
+            >{{ locale.t('workbench.statusBar.channel') }} {{ session.channelId() ?? '—' }}</span
+          >
+        }
+        @if (channelError(); as message) {
+          <span class="channel-error" role="alert">{{ message }}</span>
+        }
         @if (session.isAuthenticated()) {
           <span class="sep">·</span>
           <!-- Live updates, or the polling fallback while the socket is down (NFR-AVAIL-7). -->
@@ -204,6 +231,55 @@ export class Workbench {
       setTimeout(() => this.copied.set(false), 2_000);
     } catch {
       // Left on screen to be read off.
+    }
+  }
+
+  /** The channels to offer: more than one, else none — a single channel is just shown. */
+  protected readonly channels = computed(() => {
+    const policy = this.session.policy();
+    if (!policy) return null;
+    const options = switchableChannels(this.session.homeChannelId(), policy.rules);
+    const current = this.session.channelId();
+    const all = options && current && !options.includes(current) ? [...options, current] : options;
+    return all && all.length > 1 ? all : null;
+  });
+  protected readonly switching = signal(false);
+  protected readonly channelError = signal<string | null>(null);
+
+  /**
+   * Move to another channel (EP-30.4). Refused while a tab has unsaved changes — the tabs belong to
+   * the channel being left, and closing them would discard the work. Otherwise the old channel's
+   * workspace is saved, IAM issues the new token, every tab closes (its resource is the old
+   * channel's) and the new channel's workspace is read (EP-30.7); the panel is re-created and the
+   * live connection re-opened under the new token.
+   */
+  protected async switchTo(select: HTMLSelectElement, channelId: string): Promise<void> {
+    const current = this.session.channelId();
+    if (channelId === current) return;
+    this.channelError.set(null);
+    if (this.editors.hasUnsavedChanges()) {
+      select.value = current ?? '';
+      this.channelError.set(this.locale.t('workbench.statusBar.channelUnsaved'));
+      return;
+    }
+    this.switching.set(true);
+    // EP-30.7: the channel being left keeps its workspace — its waiting save goes out now, under
+    // the token it belongs to. After the switch, WorkspaceStore reads the new channel's.
+    this.workspace.flush();
+    try {
+      await this.auth.switchChannel(channelId);
+      this.editors.reset();
+      this.ws.disconnect();
+      this.ws.connect();
+    } catch (err) {
+      select.value = this.session.channelId() ?? '';
+      this.channelError.set(
+        (err as { error?: { detail?: string; message?: string } }).error?.detail ??
+          (err as { error?: { message?: string } }).error?.message ??
+          this.locale.t('workbench.statusBar.channelRefused'),
+      );
+    } finally {
+      this.switching.set(false);
     }
   }
 

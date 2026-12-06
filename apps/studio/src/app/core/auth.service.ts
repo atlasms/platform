@@ -131,6 +131,46 @@ export class AuthService {
     });
   }
 
+  /**
+   * Move the session to another channel (EP-30.4; studio-frontend §3a): IAM rotates the refresh
+   * token into a pair for `channelId` — only where the person's grants allow it. It takes the SAME
+   * single-flight slot as a refresh: a refresh in flight is awaited first, and a refresh asked for
+   * during the switch shares it — two rotations of one token would be a reuse, and IAM would end
+   * every session. A refusal (403, 422) consumed nothing and leaves the session as it was; a 401
+   * means it is over.
+   */
+  async switchChannel(channelId: string): Promise<void> {
+    while (this.inFlight) await this.inFlight;
+    const token = this.refreshToken;
+    if (token === null) throw new Error('no session');
+    let refusal: unknown;
+    const run = (async (): Promise<string | null> => {
+      try {
+        const pair = await firstValueFrom(
+          this.api
+            .call(ops.switchChannel, {
+              body: { refreshToken: token, channelId },
+              context: skipAuth(),
+            })
+            .as<TokenPair>(),
+        );
+        this.accessToken = pair.accessToken;
+        this.refreshToken = pair.refreshToken;
+        this.session.moveTo(readClaims(pair.accessToken)?.channelId ?? channelId);
+        return pair.accessToken;
+      } catch (err) {
+        if ((err as { status?: number }).status === 401) this.clear();
+        refusal = err;
+        return this.accessToken;
+      }
+    })();
+    this.inFlight = run.finally(() => {
+      this.inFlight = null;
+    });
+    await this.inFlight;
+    if (refusal !== undefined) throw refusal;
+  }
+
   async signOut(): Promise<void> {
     const token = this.refreshToken;
     this.clear();

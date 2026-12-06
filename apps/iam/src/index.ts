@@ -1,4 +1,10 @@
-export { IamService, type IamOptions, type TokenPair, type LoginContext } from './service.ts';
+export {
+  channelSwitchRefusal,
+  IamService,
+  type IamOptions,
+  type TokenPair,
+  type LoginContext,
+} from './service.ts';
 export {
   clearFailures,
   clearLock,

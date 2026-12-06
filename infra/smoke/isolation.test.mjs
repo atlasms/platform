@@ -86,6 +86,7 @@ async function signIn({ username, password }) {
     });
   return {
     token,
+    refreshToken: login.body.refreshToken,
     channelId: claims.channelId,
     userId: claims.sub,
     get: (path) => send('GET', path, undefined, { 'cache-control': 'no-cache' }),
@@ -851,6 +852,33 @@ test('isolation: Integration — another channel’s inbound feed is not found, 
   const after = await owner.get(`/api/v1/feeds/in/${feed.id}`);
   assert.equal(after.body.version, 1);
   assert.equal(after.body.enabled, false);
+});
+
+// --- the session's channel (EP-30.4) ---------------------------------------------------------------
+
+test('isolation: a session cannot move into a channel its grants do not name', async (t) => {
+  if (!present(t)) return;
+  // The token's channel IS the isolation (authorization-model §5b): IAM re-issues one only where
+  // the person's grants name the channel and none is unscoped. The rival's way into ch12 is refused
+  // — and the refusal spends nothing: its refresh token still works, in its own channel.
+  const moved = await call('/auth/channel', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: rival.refreshToken, channelId: owner.channelId }),
+  });
+  assert.equal(moved.status, 403, `a switch into ${owner.channelId}: ${moved.text}`);
+  const home = await call('/auth/channel', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: rival.refreshToken, channelId: rival.channelId }),
+  });
+  assert.equal(home.status, 200, `the rival's own channel: ${home.text}`);
+  const claims = JSON.parse(
+    Buffer.from(home.body.accessToken.split('.')[1], 'base64url').toString('utf8'),
+  );
+  assert.equal(claims.channelId, rival.channelId);
+  // The rival's other tests still hold its original (now rotated) token for the API — but its
+  // REFRESH token is spent; nothing after this needs it.
 });
 
 // --- logging, and the final sweep ------------------------------------------------------------------
