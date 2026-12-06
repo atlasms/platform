@@ -10,8 +10,14 @@ name: CI
 # `sharedGlobals`, which makes a schema change affect every project. Verified:
 #
 #   docs/architecture/schemas/common.schema.json  -> all projects affected
+#   docs/architecture/openapi/mts.yaml            -> api-gateway (+ walking-skeleton)
 #   libs/contracts/src/registry.ts                -> contracts only
 #   docs/README.md (prose)                        -> nothing
+#
+# The OpenAPI stubs are read at test time by ONE project: the gateway's routes test holds every
+# path a contract declares to a route (or a written exception). api-gateway's own package.json
+# names them as its test inputs. Without that, a contract-only PR affected nothing and #643 merged
+# a path the gateway test rejects on the next full run.
 #
 # So no separate schema job is needed; re-check with:
 #   npx nx show projects --affected --files=<path>
