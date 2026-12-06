@@ -108,10 +108,10 @@ if (keda) {
   // MTS's Deployment gives up its fixed `replicas`, as the chart's does: KEDA owns the count, and a
   // re-run of install.sh would otherwise reset it to the overlay's until KEDA next corrected it.
   const docs = manifests.split(/^---$/m);
-  const at = docs.findIndex((d) => /^kind: Deployment$/m.test(d) && /^  name: mts$/m.test(d));
+  const at = docs.findIndex((d) => /^kind: Deployment$/m.test(d) && /^ {2}name: mts$/m.test(d));
   if (at === -1) throw new Error(`--with-keda: ${OVERLAY} renders no mts Deployment`);
-  const namespace = /^  namespace: (\S+)$/m.exec(docs[at])?.[1] ?? 'default';
-  docs[at] = docs[at].replace(/^  replicas: \d+\n/m, '');
+  const namespace = /^ {2}namespace: (\S+)$/m.exec(docs[at])?.[1] ?? 'default';
+  docs[at] = docs[at].replace(/^ {2}replicas: \d+\n/m, '');
   manifests = docs.join('---');
   scaledObject = run('helm', [
     'template',
