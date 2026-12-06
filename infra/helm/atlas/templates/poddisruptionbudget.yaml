@@ -5,6 +5,10 @@ available through a node drain or a rollout — and a PDB over a SINGLE-replica 
 block the drain outright, which is why this is a rule over the replica counts rather than a list.
 */}}
 {{- range $name, $count := .Values.replicas }}
+{{- /* An autoscaled workload's floor is its minimum: above one, it is never a single pod. */}}
+{{- if include "atlas.autoscaled" (dict "ctx" $ "name" $name) }}
+{{- $count = (index $.Values.autoscaling $name).minReplicas }}
+{{- end }}
 {{- if gt (int $count) 1 }}
 ---
 apiVersion: policy/v1

@@ -126,6 +126,30 @@ relies on what EP-16.6 built: a terminated worker drains, its job requeued with 
 returned. Which KEDA trigger reads the depth (a Postgres query, or the Prometheus metric when the
 observability overlay is on) is EP-29.3's.
 
+**As built (EP-29.3): KEDA's `metrics-api` trigger, reading MTS.** `GET /scaling/depth` (internal,
+unauthenticated like the probes, [mts.yaml](../openapi/mts.yaml)) answers
+`{ depth, queued, running }` — jobs a worker could lease now (queued, or failed with their retry
+due) plus jobs running — in one indexed count. The trigger was chosen over the other two because
+it needs nothing extra: a `postgresql` trigger would hand KEDA database credentials, and the
+Prometheus one would make autoscaling depend on the observability overlay. Counting the running
+jobs is deliberate: the target is `jobsPerReplica` (default 1 — a pod runs one job), so a pod busy
+with the last job is still wanted, and the queue emptying does not scale in under it.
+
+In the chart ([`infra/helm`](../../../infra/helm/README.md#autoscaling-mts)): `autoscaling.mts`
+(`enabled`, `minReplicas` ≥ 1, `maxReplicas`, `jobsPerReplica`, `scaleDownStabilizationSeconds`),
+effective only where the cluster serves `keda.sh/v1alpha1/ScaledObject`. Then the chart renders
+the `ScaledObject` AND drops `replicas` from the Deployment, so exactly one of them owns the count
+and an upgrade never resets KEDA's; without KEDA, `replicas.mts` stands and NOTES says why. The
+minimum is at least 1 because MTS serves both the API that enqueues jobs and the endpoint KEDA
+reads — at zero nothing could wake it. Scale-out is immediate; scale-in waits out the window
+(300 s) and then removes a pod a minute, because a removed pod's running job drains back to the
+queue and restarts elsewhere. Kubernetes counts pods added within the same minute against that
+limit, so a window shorter than a minute can drop several at once (seen in kind with 30 s). The
+offline bundle carries KEDA with `--with-keda <version>`
+([offline-bundle](../../operations/offline-bundle.md)). Proved in kind against KEDA 2.21.1: 30
+proxy jobs took MTS from 2 pods to the maximum within one HPA sync, and back to the minimum once
+the queue drained.
+
 ### 6.3 Editor render
 The Studio editor's operations (trim/merge/titles/overlay/audio/image —
 [FR-EDT](../../requirements/05-functional-requirements.md#editor)) compile to an FFmpeg/filter

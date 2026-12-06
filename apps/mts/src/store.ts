@@ -47,6 +47,13 @@ export interface JobStore {
   stale(before: string): Promise<TranscodeJob[]>;
 
   /**
+   * The queue's depth as of `now` (EP-29.3): jobs a worker could lease now — `queued`, or `failed`
+   * with its backoff passed, exactly what {@link nextQueued} picks from — and jobs `running`.
+   * Every channel's: the workers are shared, so the scaler sees the platform's backlog.
+   */
+  depth(now: string): Promise<{ queued: number; running: number }>;
+
+  /**
    * One profile, in exactly one scope: a channel's (`channelId`), or the platform-wide one
    * (`null`). The same id may exist in both — the channel's redefines the platform's for that
    * channel — so the scope is part of the key, never inferred.

@@ -546,7 +546,7 @@ Source: [mts-plan](services/mts-plan.md) §2 steps 4–5.
 |----|-------|:---:|
 | 29.1 | ✅ Per-channel / per-type profiles (#354 (EP-16.6)) | 3 |
 | 29.2 | ✅ Decision: **optional KEDA** — a `ScaledObject` from the chart when KEDA is installed, fixed `replicas.mts` otherwise; MTS holds no Kubernetes permissions (decided 2026-10-12, [mts.md §6.2](../architecture/services/mts.md#62-elasticity)) | 2 |
-| 29.3 | Autoscale workers on queue depth through KEDA (the chart's `ScaledObject`, its trigger, min/max, the offline bundle carrying KEDA), draining on scale-in | 5 |
+| 29.3 | ✅ Autoscale workers on queue depth through KEDA (the chart's `ScaledObject`, its trigger, min/max, the offline bundle carrying KEDA), draining on scale-in — `metrics-api` on MTS's `/scaling/depth` ([mts.md §6.2](../architecture/services/mts.md#62-elasticity)) | 5 |
 | 29.4 | VTT filmstrip rendition (sprite + WebVTT) | 3 |
 | 29.5 | Hover-preview rendition | 3 |
 

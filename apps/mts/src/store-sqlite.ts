@@ -189,6 +189,18 @@ export function sqliteJobStore(path = ':memory:'): JobStore & { db: Db } {
           .get(now) as never,
       );
     },
+    async depth(now) {
+      const row = db
+        .prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN state = 'queued' OR (state = 'failed' AND retry_at <= ?) THEN 1 ELSE 0 END), 0) AS queued,
+             COALESCE(SUM(CASE WHEN state = 'running' THEN 1 ELSE 0 END), 0) AS running
+           FROM transcode_jobs
+           WHERE state IN ('queued', 'failed', 'running')`,
+        )
+        .get(now) as { queued: number; running: number };
+      return { queued: Number(row.queued), running: Number(row.running) };
+    },
     async stale(before) {
       const rows = db
         .prepare(

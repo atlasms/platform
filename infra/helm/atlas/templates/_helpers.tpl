@@ -21,6 +21,19 @@ bumps one number rather than seven.
 {{- if $registry }}{{ $registry }}/{{ end }}{{ $image.repository }}:{{ $tag }}
 {{- end -}}
 
+{{/*
+"true" when a workload's replica count is KEDA's (EP-29.3): its autoscaling is enabled AND the
+cluster serves KEDA's ScaledObject API. Otherwise empty — the Deployment keeps `replicas.<name>`,
+so enabling autoscaling on a cluster without KEDA changes nothing rather than breaking the install.
+Call with (dict "ctx" $ "name" "mts").
+*/}}
+{{- define "atlas.autoscaled" -}}
+{{- $scaling := index (.ctx.Values.autoscaling | default dict) .name | default dict -}}
+{{- if and $scaling.enabled (.ctx.Capabilities.APIVersions.Has "keda.sh/v1alpha1/ScaledObject") -}}
+true
+{{- end -}}
+{{- end -}}
+
 {{/* The Secret the database credentials come from: the site's, or the one this chart creates. */}}
 {{- define "atlas.postgresSecretName" -}}
 {{- if .Values.postgres.auth.existingSecret -}}

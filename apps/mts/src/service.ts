@@ -161,6 +161,19 @@ export class MtsService {
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
   }
 
+  // --- the scaler's number (EP-29.3) ----------------------------------------
+
+  /**
+   * How many workers the queue wants: one per job that could be leased now or is running — each
+   * worker runs one job at a time. KEDA reads it (`metrics-api`, `GET /scaling/depth`) to set the
+   * replica count between the chart's min and max; MTS itself holds no Kubernetes permission.
+   * Counting the RUNNING jobs is what keeps scale-in from aiming below the work in hand.
+   */
+  async queueDepth(): Promise<{ depth: number; queued: number; running: number }> {
+    const { queued, running } = await this.options.store.depth(this.now().toISOString());
+    return { depth: queued + running, queued, running };
+  }
+
   // --- enqueue ---------------------------------------------------------------
 
   /**

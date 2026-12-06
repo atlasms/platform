@@ -210,6 +210,28 @@ export function jobStoreConformance(name: string, harness: JobStoreHarness): voi
     });
   });
 
+  test(`[${name}] DEPTH: what a worker could lease now, and what is running — the scaler's number`, async () => {
+    await withService(async ({ service, store, input, clock }) => {
+      const now = () => new Date(clock.now).toISOString();
+      assert.deepEqual(await store.depth(now()), { queued: 0, running: 0 });
+      const path = await input('d.wav');
+      for (let i = 0; i < 3; i++) {
+        await service.enqueue(caller, {
+          assetId: ulid(),
+          presetIds: ['audio-proxy'],
+          inputPath: path,
+        });
+      }
+      assert.deepEqual(await store.depth(now()), { queued: 3, running: 0 });
+      await service.runNext();
+      assert.deepEqual(
+        await store.depth(now()),
+        { queued: 2, running: 0 },
+        'a completed job is gone from it',
+      );
+    });
+  });
+
   test(`[${name}] priority first, then age`, async () => {
     await withService(async ({ service, store, input, clock }) => {
       const path = await input('p.mxf');
