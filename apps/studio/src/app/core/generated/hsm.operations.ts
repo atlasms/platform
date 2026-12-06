@@ -39,6 +39,14 @@ export const HsmOperations = {
   readMedia: { method: 'GET', path: '/media/v1/{assetId}/{kind}', params: ['assetId', 'kind'] },
   /** Where each asked-for rendition is: its channel, tier and status, or none (signed; read-only) */
   fileAvailability: { method: 'POST', path: '/internal/v1/availability', params: [] },
+  /** Every HSM setting, resolved for the caller, with the rows behind it (config:read or config:admin) */
+  getHsmSettings: { method: 'GET', path: '/api/v1/settings/hsm', params: [] },
+  /** Set one level — compare-and-set on version, validated from the descriptor (and each export destination's root against the storage mount), audited and announced (config.changed) in one transaction. export.destinations is deployment-only. */
+  putHsmSetting: { method: 'PUT', path: '/api/v1/settings/hsm/{key}', params: ['key'] },
+  /** Reset one level to inherited — the same permission and compare-and-set as a write */
+  resetHsmSetting: { method: 'DELETE', path: '/api/v1/settings/hsm/{key}', params: ['key'] },
+  /** The control-room export allow-list: each destination's name and channels (signed; read-only) */
+  exportDestinations: { method: 'GET', path: '/internal/v1/export-destinations', params: [] },
   /** Queue a copy, move or delete (signed; idempotent by the caller's id) */
   requestFileOperation: { method: 'POST', path: '/internal/v1/files/operations', params: [] },
   /** An operation's state and progress (signed) */

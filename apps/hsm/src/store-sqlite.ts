@@ -5,19 +5,25 @@ import {
   openDb,
   outboxHeadersMigration,
   outboxMigration,
+  settingsMigration,
   SqliteOutboxStore,
+  SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
 } from '@atlas/data';
 import type { FileEntry, Replica } from './file.ts';
 import type { Operation } from './operation.ts';
+import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
 
 export const sqliteMigrations: Migration[] = [
   outboxMigration,
   outboxHeadersMigration,
+  // The Tier-3 settings table every service with an outbox is given (EP-33.2) — EP-31.10's
+  // export destinations are its first (settings.ts).
+  settingsMigration,
   {
     id: 'hsm_storage_targets',
     up: `CREATE TABLE IF NOT EXISTS storage_targets (
@@ -82,6 +88,15 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const settings = new SqliteSettingsTable();
+  const configVersion = (): number =>
+    Number(
+      (
+        db
+          .prepare('SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = ?')
+          .get(HSM_SETTINGS_AREA) as { v: number }
+      ).v,
+    );
 
   const writeOp = (op: Operation): unknown[] => [
     op.channelId,
@@ -193,6 +208,10 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
     async enqueue(record) {
       outbox.enqueue(record);
     },
+    async putSetting(row, ifVersion) {
+      settings.put(db, { ...row, area: HSM_SETTINGS_AREA }, ifVersion);
+      return configVersion();
+    },
   };
 
   return {
@@ -295,6 +314,15 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
         )
         .run(leaseUntil, JSON.stringify(next), id, holder);
       return Number(r.changes) === 1;
+    },
+    async settings(filter) {
+      return settings.list(db, { area: HSM_SETTINGS_AREA, ...filter });
+    },
+    async setting(key, level, scopeId) {
+      return settings.get(db, HSM_SETTINGS_AREA, key, level, scopeId);
+    },
+    async configVersion() {
+      return configVersion();
     },
     async close() {
       db.close();

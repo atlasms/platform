@@ -583,7 +583,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.7 | Send-to-air export through HSM ◆ | 5 |
 | 31.8 | Control-room path rewrite ◆ | 3 |
 | 31.9 | Export verification ◆ | 3 |
-| 31.10 | Export profiles registry (`/export-profiles`: format, destination, rewrite rule) | 3 |
+| 31.10 | ✅ Export profiles registry (`/export-profiles`: format, destination, rewrite rule) — destination a name on HSM's deployment allow-list (`export.destinations`), rewrite `{ playoutRoot, pathStyle }` (decided 2026-12-06, [scheduling.md §13b](../architecture/services/scheduling.md#13b-as-built--ep-3110-export-profiles)) | 3 |
 
 **Not AI-fast-tracked (◆):** 31.5, 31.6, 31.7, 31.8, 31.9 — 2 reviewers + pairing.
 

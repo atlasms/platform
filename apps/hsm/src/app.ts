@@ -19,6 +19,7 @@ import {
   parsePlacement,
   type FileKind,
 } from './file.ts';
+import { destinationViews } from './export-destinations.ts';
 import { loggablePath, parseRange, SANDBOX_CSP } from './media.ts';
 import { operationView, OPERATION_KINDS, type OperationKind } from './operation.ts';
 import type { Caller as ServiceCaller, HsmService } from './service.ts';
@@ -56,8 +57,8 @@ export interface HsmAppOptions {
   internalKeys?: readonly string[];
   /**
    * Keys a READER signs with (EP-31: Scheduling asking what is online). Accepted on the read-only
-   * availability route ONLY, alongside `internalKeys` — so a reader's leaked key places, moves and
-   * deletes nothing.
+   * routes ONLY — availability and the export destinations — alongside `internalKeys`, so a
+   * reader's leaked key places, moves and deletes nothing.
    */
   readKeys?: readonly string[];
   /**
@@ -597,6 +598,56 @@ export async function buildHsmApp(options: HsmAppOptions): Promise<FastifyInstan
       async () => ({ files: await service.availability(parseAvailability(req.body)) }),
       availabilityKeys,
     ),
+  );
+
+  /**
+   * The control-room export destinations (EP-31.10): each name and the channels that may use it,
+   * for Scheduling to check a profile against. Never the root — where HSM writes stays here. A
+   * READ key is enough. The caller holds a profile's channel to the answer (authority from the
+   * resource), so nothing here is filtered by a channel in the request.
+   */
+  app.get('/internal/v1/export-destinations', (req, reply) =>
+    handleInternal(
+      req,
+      reply,
+      200,
+      async () => ({ destinations: destinationViews(await service.exportDestinations()) }),
+      availabilityKeys,
+    ),
+  );
+
+  // HSM's settings (EP-33.2's machinery): `export.destinations` (EP-31.10) is the first.
+  const settingVersion = (q: Q): number | undefined => {
+    const v = q['version'];
+    if (v === undefined) return undefined;
+    if (!/^[1-9]\d*$/.test(v)) throw new ValidationError('version must be a positive integer');
+    return Number(v);
+  };
+  app.get('/api/v1/settings/hsm', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.settingsView(caller)),
+  );
+  app.put<{ Params: { key: string }; Querystring: Q }>('/api/v1/settings/hsm/:key', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const body = req.body;
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        throw new ValidationError('the body is { level, scopeId?, value }');
+      }
+      return service.putSetting(
+        caller,
+        req.params.key,
+        body as Record<string, unknown>,
+        settingVersion(req.query),
+      );
+    }),
+  );
+  app.delete<{ Params: { key: string }; Querystring: Q }>(
+    '/api/v1/settings/hsm/:key',
+    (req, reply) =>
+      handle(req, reply, 200, (caller) => {
+        const level = req.query['level'];
+        if (level === undefined) throw new ValidationError('level is required');
+        return service.resetSetting(caller, req.params.key, level, settingVersion(req.query));
+      }),
   );
 
   /** Copy, move or delete (EP-14.3), queued; the caller's `id` makes a retry the same request. */

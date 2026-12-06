@@ -416,7 +416,8 @@ _Related: [Data Model §5](data-model.md#5-the-configuration--reference-data-agg
 [FR-CFG](../requirements/05-functional-requirements.md#configuration)._
 
 **Owners as built:** MAM (`/settings/mam`, mam.md §13ad), Integration (`/settings/integration`,
-integration-feeds §13.3) and **IAM, for Studio** (`/settings/studio`, iam.md §13c — EP-30.5). The
+integration-feeds §13.3), **HSM** (`/settings/hsm`, hsm.md §13b — the control-room export
+destinations, EP-31.10) and **IAM, for Studio** (`/settings/studio`, iam.md §13c — EP-30.5). The
 `studio` area is the first **open-read** area: its values are presentation everyone signed in needs,
 so `SettingsAdmin`'s `openRead` lets any policy read it while writes keep §8's rules; an area holding
 a `sensitive` descriptor cannot be opened.

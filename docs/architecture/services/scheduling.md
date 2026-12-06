@@ -76,7 +76,7 @@ stateDiagram-v2
 | `POST` | `/schedules/{id}/copy` | **Copy a time-range (or whole day) to another date** at a target offset; `mode=merge\|overwrite` ([FR-SCH-13](../../requirements/05-functional-requirements.md#scheduling)). | `schedule:write` |
 | `POST` | `/schedules/{id}/validate` | **On-demand** validation (gaps/overlaps/**fixed anchors**/rights/availability) — advisory; writes are **not** gated by it. | `schedule:write` |
 | `POST` | `/schedules/{id}/send-to-air` | Serialize playlist + trigger HSM delivery. | `schedule:send` |
-| `GET/POST` | `/export-profiles` | Format + destination + path-rewrite config per channel. | `schedule:admin` |
+| `GET/POST/PUT/DELETE` | `/export-profiles[/{id}]` | Format + destination + path-rewrite config per channel ([§13b](#13b-as-built--ep-3110-export-profiles)). | read `schedule:read`; write `schedule:admin` |
 
 ## 5. Messaging
 
@@ -281,6 +281,35 @@ otherwise empty.
 Studio's schedule editor has a **Validate** button (the stored reel only — disabled with unsaved
 edits), the report above the reel, each issue flagged on its row, and the report hidden once the
 version on screen moves past it.
+
+## 13b. As built — EP-31.10 export profiles
+
+**Decided 2026-12-06** (product owner): a profile's `destination` is a **name** on a
+deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playoutRoot, pathStyle }`.
+
+- **The registry** — `/export-profiles` ([scheduling.yaml](../openapi/scheduling.yaml) 0.2.0): a
+  profile is `{ name, format, destination, pathRewrite }` per channel (`export_profiles`, both
+  adapters, one conformance suite). `name` is unique in the channel (409); `format` is Tier 0
+  (`mcrlist` — the serializer EP-31.6 builds). Read under `schedule:read` — whoever sends a schedule
+  to air picks one — and written under `schedule:admin`. CAS on `version`; every write audited
+  (`export-profile`) in its transaction.
+- **The destination** is never a path in Scheduling. HSM keeps the allow-list as its deployment
+  setting `export.destinations` ([hsm.md §13b](hsm.md#13b-as-built--ep-3110-the-export-allow-list)):
+  a name, the directory HSM copies into, and the channels that may use it. At **every save**
+  Scheduling asks HSM — `GET /internal/v1/export-destinations`, signed with the same READ key as
+  availability — and refuses (422) a name that is not on the list for the profile's channel. Not on
+  the list and another channel's read the same, so the caller learns nothing of other channels. HSM
+  away, or no read key configured, is a **503**: a profile naming a destination nobody checked is
+  not saved (unlike validation, where HSM away is `unchecked` — a validation report is advisory; a
+  profile is what send-to-air will trust).
+- **The path rewrite** is the playout host's view of the destination's root and whose separator
+  joins it to a file's path under it — nothing evaluated. `windows`: a share (`\\host\share[\dir]`)
+  or a drive (`D:\dir`); `posix`: an absolute path. No `.`/`..` segment, no trailing separator,
+  at most 260 characters, refused at the wire. Applying it to each file is EP-31.8 (◆); validating
+  that the result resolves on the playout host (§9) is 31.9 (◆).
+
+**Not here:** Studio's editor for profiles (the API is complete; the send-to-air UI that picks one
+comes with the ◆ stories), and the copy itself (31.7, ◆).
 
 ## 14. Open questions / future
 

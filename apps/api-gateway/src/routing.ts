@@ -175,7 +175,13 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       stream: true,
       rateLimit: { limit: 6_000, windowMs: 60_000 },
     },
-    ...to('hsm', ['/api/v1/operations', '/api/v1/storage-targets', '/api/v1/playout']),
+    ...to('hsm', [
+      '/api/v1/operations',
+      '/api/v1/storage-targets',
+      '/api/v1/playout',
+      // EP-31.10: HSM's settings — the control-room export destinations.
+      '/api/v1/settings/hsm',
+    ]),
     // NEVER a route for `/internal/`: those are services calling each other, signed (ADR-0008),
     // and must be unreachable from outside. Each refuses them unsigned anyway.
     // MTS (EP-16): enqueue a transcode and poll it; the profile registry; the worker pool.

@@ -187,6 +187,33 @@ export type RightsWindow = RightsWindowInput & {
   updatedAt: string;
 };
 
+/** How a file HSM copied to the destination is named in the playlist (EP-31.10; the rewrite itself is EP-31.8). The playout host's view of the destination's root, joined to the file's path under it with that style's separator. Nothing is evaluated. */
+export interface PathRewrite {
+  /** windows: a UNC share (\\host\share[\dir]) or a drive (D:\dir). posix: an absolute path. No `..`, no trailing separator. */
+  playoutRoot: string;
+  /** Tier 0 — the separator and the root's grammar. */
+  pathStyle: 'windows' | 'posix';
+}
+
+export interface ExportProfileInput {
+  /** Unique in the channel. */
+  name: string;
+  /** Tier 0 — the serializer (EP-31.6). Cinegy Air MCRList first. */
+  format: 'mcrlist';
+  /** A destination HSM allow-lists for this channel (the deployment's export allow-list), by name. */
+  destination: string;
+  pathRewrite: PathRewrite;
+}
+
+export type ExportProfile = ExportProfileInput & {
+  id: Ulid;
+  channelId: string;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export interface SchedulePage {
   items: Schedule[];
   nextCursor?: Ulid;

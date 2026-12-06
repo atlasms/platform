@@ -12,6 +12,7 @@ import {
   type PgPool,
 } from '@atlas/data-pg';
 import type { MediaApproval } from './approvals.ts';
+import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
@@ -73,6 +74,18 @@ export const pgMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS rights_windows_asset_idx ON rights_windows (channel_id, asset_id);
          CREATE INDEX IF NOT EXISTS rights_windows_category_idx ON rights_windows (channel_id, category_id);`,
+  },
+  {
+    // EP-31.10: how a channel's playlist leaves for its control room (export-profiles.ts).
+    id: 'scheduling_export_profiles',
+    up: `CREATE TABLE IF NOT EXISTS export_profiles (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           name       text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL,
+           UNIQUE (channel_id, name)
+         );`,
   },
 ];
 
@@ -211,6 +224,29 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
             );
             return result.rowCount === 1;
           },
+          async putExportProfile(p, ifVersion) {
+            const params = [p.channelId, p.name, p.version, JSON.stringify(p), p.id];
+            const result =
+              ifVersion !== undefined
+                ? await client.query(
+                    `UPDATE export_profiles SET channel_id = $1, name = $2, version = $3, data = $4
+                     WHERE id = $5 AND version = $6`,
+                    [...params, ifVersion],
+                  )
+                : await client.query(
+                    `INSERT INTO export_profiles (channel_id, name, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  );
+            return result.rowCount === 1;
+          },
+          async deleteExportProfile(id, ifVersion) {
+            const result = await client.query(
+              'DELETE FROM export_profiles WHERE id = $1 AND version = $2',
+              [id, ifVersion],
+            );
+            return result.rowCount === 1;
+          },
         };
         return fn(tx);
       });
@@ -273,6 +309,20 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
       const { rows } = await pool.query<{ data: MediaApproval }>(
         'SELECT data FROM media_approvals WHERE channel_id = $1 AND asset_id = ANY($2::text[])',
         [channelId, [...assetIds]],
+      );
+      return rows.map((r) => r.data);
+    },
+    async exportProfile(id) {
+      const { rows } = await pool.query<{ data: ExportProfile }>(
+        'SELECT data FROM export_profiles WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async exportProfiles(channelId) {
+      const { rows } = await pool.query<{ data: ExportProfile }>(
+        'SELECT data FROM export_profiles WHERE channel_id = $1 ORDER BY name, id',
+        [channelId],
       );
       return rows.map((r) => r.data);
     },

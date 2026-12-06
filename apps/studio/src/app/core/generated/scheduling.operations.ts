@@ -51,10 +51,16 @@ export const SchedulingOperations = {
   updateRightsWindow: { method: 'PUT', path: '/api/v1/rights-windows/{id}', params: ['id'] },
   /** Remove a window at the version read (compare-and-set; audited) */
   deleteRightsWindow: { method: 'DELETE', path: '/api/v1/rights-windows/{id}', params: ['id'] },
-  /** List export profiles */
+  /** The channel's export profiles, by name (schedule:read) */
   listExportProfiles: { method: 'GET', path: '/api/v1/export-profiles', params: [] },
-  /** Create an export profile (format + destination + path-rewrite) */
+  /** Define how a playlist leaves for the control room: format, destination, path rewrite (schedule:admin; audited) */
   createExportProfile: { method: 'POST', path: '/api/v1/export-profiles', params: [] },
+  /** One export profile (schedule:read) */
+  getExportProfile: { method: 'GET', path: '/api/v1/export-profiles/{id}', params: ['id'] },
+  /** Replace a profile over the version read (schedule:admin; compare-and-set; audited) */
+  updateExportProfile: { method: 'PUT', path: '/api/v1/export-profiles/{id}', params: ['id'] },
+  /** Remove a profile at the version read (schedule:admin; compare-and-set; audited) */
+  deleteExportProfile: { method: 'DELETE', path: '/api/v1/export-profiles/{id}', params: ['id'] },
 } as const;
 
 export type SchedulingOperation = keyof typeof SchedulingOperations;

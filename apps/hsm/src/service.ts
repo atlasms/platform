@@ -19,9 +19,12 @@ import {
   validatePayload,
   type EventPayloads,
 } from '@atlas/contracts';
+import { StaleSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
+import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
+import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
 import { StorageMissing, type ByteRange } from './driver.ts';
 import {
   keyFor,
@@ -41,6 +44,8 @@ import {
   type Operation,
   type OperationKind,
 } from './operation.ts';
+import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
+import { hsmSettingsAdmin } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { DriverFactory, StorageTarget, StorageTargetInput } from './targets.ts';
 
@@ -61,6 +66,11 @@ export interface HsmServiceOptions {
   /** How long a worker's lease lasts without progress; renewed as bytes move. */
   leaseMs?: number;
   traceHeaders?: () => Record<string, string> | undefined;
+  /**
+   * Where this pod's storage is mounted (`ATLAS_HSM_FS_BASE`): an export destination's root must
+   * lie under it (EP-31.10). Default `/storage`.
+   */
+  fsBase?: string;
 }
 
 export interface OperationRequest {
@@ -77,6 +87,7 @@ export class HsmService {
   private readonly now: () => Date;
   private readonly leaseMs: number;
   private readonly traceHeaders: () => Record<string, string> | undefined;
+  private readonly fsBase: string;
 
   constructor(options: HsmServiceOptions) {
     this.store = options.store;
@@ -84,6 +95,112 @@ export class HsmService {
     this.now = options.now ?? (() => new Date());
     this.leaseMs = options.leaseMs ?? 60_000;
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
+    this.fsBase = options.fsBase ?? '/storage';
+  }
+
+  // --- export destinations (EP-31.10; export-destinations.ts) -------------------------------------
+
+  /** The deployment's allow-list, read fresh: a change applies at the next ask. */
+  async exportDestinations(): Promise<ExportDestination[]> {
+    // Deployment rows are every channel's; any channel id reads them.
+    const rows = await this.store.settings({ channelId: '' });
+    const value = hsmSettingsAdmin.resolve('export.destinations', rows, {}).value;
+    return parseExportDestinations(typeof value === 'string' ? value : '', this.fsBase);
+  }
+
+  // --- settings (EP-33.2's machinery) --------------------------------------------------------------
+
+  /** `GET /settings/hsm`: every setting, resolved, with the rows behind it. */
+  async settingsView(caller: Caller): Promise<SettingsView> {
+    hsmSettingsAdmin.authorizeRead(caller);
+    const [rows, configVersion] = await Promise.all([
+      this.store.settings({ channelId: caller.channelId, userId: caller.userId }),
+      this.store.configVersion(),
+    ]);
+    return hsmSettingsAdmin.view(caller, rows, configVersion);
+  }
+
+  /** `PUT /settings/hsm/{key}`: set one level, compare-and-set on `version`. */
+  async putSetting(
+    caller: Caller,
+    key: string,
+    input: { level?: unknown; scopeId?: unknown; value?: unknown },
+    version: number | undefined,
+  ): Promise<SettingView> {
+    if (typeof input.level !== 'string') throw new ValidationError('level is required');
+    if (input.scopeId !== undefined && typeof input.scopeId !== 'string') {
+      throw new ValidationError('scopeId must be a string');
+    }
+    if (!('value' in input)) throw new ValidationError('value is required');
+    const scope = hsmSettingsAdmin.scopeOf(caller, input.level, input.scopeId);
+    // Read BEFORE the transaction (AGENTS.md §6) — the compare-and-set catches a write in between.
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const write = hsmSettingsAdmin.planSet(
+      caller,
+      key,
+      scope,
+      input.value as SettingValue,
+      existing,
+      version,
+      this.now(),
+    );
+    // The descriptor checks the shape; only HSM knows its storage mount. A root outside it is a
+    // 422 at the write — never a destination that fails when a schedule goes to air.
+    if (key === 'export.destinations' && typeof input.value === 'string') {
+      try {
+        parseExportDestinations(input.value, this.fsBase);
+      } catch (err) {
+        throw new ValidationError((err as Error).message);
+      }
+    }
+    await this.commitSetting(caller, write);
+    return this.settingOf(caller, key);
+  }
+
+  /** `DELETE /settings/hsm/{key}?level=`: reset one level to inherited. */
+  async resetSetting(
+    caller: Caller,
+    key: string,
+    level: string,
+    version: number | undefined,
+  ): Promise<SettingView> {
+    const scope = hsmSettingsAdmin.scopeOf(caller, level);
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const write = hsmSettingsAdmin.planReset(caller, key, scope, existing, version, this.now());
+    if (write) await this.commitSetting(caller, write);
+    return this.settingOf(caller, key);
+  }
+
+  private async commitSetting(caller: Caller, write: SettingWrite): Promise<void> {
+    const actor = { kind: 'user' as const, id: caller.userId };
+    try {
+      await this.store.transaction(async (tx) => {
+        const configVersion = await tx.putSetting(write.row, write.ifVersion);
+        await tx.enqueue(
+          this.record('audit.recorded', caller.channelId, caller.correlationId, write.audit, actor),
+        );
+        await tx.enqueue(
+          this.record(
+            'config.changed',
+            caller.channelId,
+            caller.correlationId,
+            write.changed(configVersion),
+            actor,
+          ),
+        );
+      });
+    } catch (err) {
+      // Another write reached this level between the read and the commit.
+      if (err instanceof StaleSetting) throw new Conflict(err.message);
+      throw err;
+    }
+  }
+
+  private async settingOf(caller: Caller, key: string): Promise<SettingView> {
+    const view = await this.settingsView(caller);
+    const one = view.settings.find((v) => v.key === key);
+    if (!one) throw new NotFound(`no setting "${key}" in hsm`);
+    return one;
   }
 
   // --- placement (EP-14.3, EP-14.4) ---------------------------------------------------------------

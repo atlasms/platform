@@ -143,6 +143,34 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
 
   const types = (events: Envelope[]) => events.map((e) => e.type);
 
+  test(`[${name}] SETTINGS (EP-31.10): the area version is the sum of its rows — written with the row; deployment rows reach every channel`, async () => {
+    await withFixture(async ({ store }) => {
+      assert.equal(await store.configVersion(), 0);
+      const row = {
+        key: 'export.destinations',
+        level: 'deployment',
+        scopeId: '',
+        channelId: null,
+        value: 'mcr-a /storage/export/mcr-a ch12',
+        set: true,
+        version: 1,
+        updatedBy: 'op',
+        updatedAt: '2026-12-06T10:00:00.000Z',
+      };
+      assert.equal(await store.transaction((tx) => tx.putSetting(row)), 1);
+      assert.equal(
+        await store.transaction((tx) =>
+          tx.putSetting({ ...row, set: false, value: undefined, version: 2 }, 1),
+        ),
+        2,
+        'a reset keeps the row and raises its version',
+      );
+      assert.equal(await store.configVersion(), 2);
+      assert.equal((await store.setting(row.key, 'deployment', ''))?.set, false);
+      assert.equal((await store.settings({ channelId: 'any' })).length, 1);
+    });
+  });
+
   test(`[${name}] PLACE: bytes written and verified, then referenced — the checksum HSM's own, with the event and the audit`, async () => {
     await withFixture(async ({ service, store, base, drain }) => {
       await drain();

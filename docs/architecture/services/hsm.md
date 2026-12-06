@@ -258,6 +258,28 @@ port: fs reads `start`/`end`, S3 sends `Range`, and the conformance suite holds 
 `atlas_hsm_media_bytes_total`. **Owed:** the paired review of §5.7, as for the rest of HSM
 (ADR-0009).
 
+## 13b. As built — EP-31.10, the export allow-list
+
+**Decided 2026-12-06** (product owner): the control-room destinations send-to-air may copy to are a
+**deployment-level allow-list HSM owns**; Scheduling's export profiles name an entry
+([scheduling.md §13b](scheduling.md#13b-as-built--ep-3110-export-profiles)).
+
+- **A setting, not an env var** — `export.destinations` in HSM's settings area (`/settings/hsm`,
+  EP-33.2's machinery; HSM's store gains the shared `settings` table). Deployment scope: only an
+  **unscoped** `config:admin` writes it, so no channel adds a destination for itself — the same rule
+  as Integration's egress allowlist. Every write is audited and announced (`config.changed`).
+- **One destination per line** — `name root channel[,channel…]`, e.g.
+  `mcr-a /storage/export/mcr-a ch12,ch13`. The descriptor's pattern checks the shape; HSM checks at
+  the WRITE that each root, normalised, lies under its storage mount (`ATLAS_HSM_FS_BASE`) — a
+  control-room share is mounted into HSM like any fs target — and refuses (422) one outside it,
+  including by `..` or a sibling sharing the prefix. Empty (the default): nothing may be exported.
+- **What leaves HSM** — `GET /internal/v1/export-destinations` (signed; a READ key is enough, as
+  for availability) answers each name and its channels, read fresh from the setting on every
+  request. **Never the root**: where HSM writes stays in HSM. The caller holds its own resource's
+  channel to the answer.
+
+The copy to a destination, its checksum at the far end and the path rewrite are EP-31.7–31.9 (◆).
+
 ## 14. Open questions / future
 
 - Partial-file/growing-file operations for edit-while-ingest.
