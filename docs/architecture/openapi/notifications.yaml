@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Notifications & Messaging API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Stub contract for Notifications & Messaging — inbox, tasks, messages, notifications, and
     per-user delivery preferences. See ../services/notifications.md.
@@ -28,7 +28,10 @@ paths:
         the caller by name, to a group they are in, or to a role they hold — resolved when the inbox
         is READ (EP-25.3, decided 2026-10-16), so a new holder sees an open task and someone who
         left does not. IAM away is not a failed read: the tasks offered by name, and `partial`.
-        Messages are EP-25.4.
+        Messages are EP-25.4. A shared notification addressed to a role or a group (an escalation,
+        EP-34.6) reaches whoever is in it when the inbox is read, as its tasks do.
+      parameters:
+        - { name: overdue, in: query, required: false, schema: { type: boolean }, description: 'EP-34.6: only the tasks past their dueAt (`overdue: true`); the notifications are unchanged.' }
       responses:
         '200': { description: Inbox, content: { application/json: { schema: { $ref: '#/components/schemas/Inbox' } } } }
   /messages:
@@ -293,6 +296,7 @@ components:
         reviewPointId: { type: string, description: "A workflow review step's task (EP-22.6): the point to name when giving the verdict in MAM (POST /assets/{id}/approve or /reject). The verdict closes it; it is never completed here." }
         approving: { type: boolean, description: "A review task's (EP-24.7): true when this point's approval approves the asset; false when it only passes it on — approve it in MAM with final: false. Absent on any other task." }
         dueAt: { type: string, format: date-time }
+        overdue: { type: boolean, description: 'EP-34.6: past its dueAt and still open — computed when the inbox is read, never stored. Absent otherwise.' }
         title: { type: string }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }

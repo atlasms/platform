@@ -362,6 +362,25 @@ unchanged, CAS, audited, back on; mandatory and unknown refused with nothing wri
 `defaultOn: false` and an optional alert turned off by its reader — hidden and uncounted), the store
 conformance case on sqlite and Postgres, and smoke on kind.
 
+## 13h. As built — EP-34.6, escalations and overdue tasks
+
+**`workflow.task.escalated` → `task.escalated`** (decided 2026-12-06: notify only). A new built-in
+type (warning, on by default, not mandatory), to the escalation's target, else the task's own
+assignee: a person directly — through the pipeline, preferences and the read re-check like every
+personal notification (an asset named by id only, so a reader narrowed to categories is not told,
+as for a failed transcode) — and a role or a group as ONE shared notification, resolved when an
+inbox is read exactly as their tasks are. A shared notification's audience is therefore a
+permission (an alert) OR a principal, stored under a key — the permission itself, or
+`@role:<id>` / `@group:<id>`, the `@` keeping it apart from every `resource:action`; a reader's
+audiences are the permissions they hold plus the roles and groups IAM says they are in (marking
+one read resolves them too). A task closed meanwhile tells nobody; one not here yet goes back to the
+broker, as `workflow.task.resolved` does.
+
+**Overdue** is computed when the inbox is read — an open task past its `dueAt` carries
+`overdue: true`, never stored — and `GET /inbox?overdue=true` lists only those tasks
+([notifications.yaml](../openapi/notifications.yaml) 0.2.0). Studio's Inbox marks them and has
+*Only overdue*.
+
 ## 14. Open questions / future
 
 - Threaded conversations / read receipts depth.

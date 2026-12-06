@@ -72,7 +72,18 @@ export function inProcessRunner(runtime: BmsRuntime): InProcessRunner {
           inbox.put({ stepId: spec.stepId, correlationId: taskId, payload: early });
         inbox.expect(spec.stepId, taskId);
       },
-      escalate: async () => undefined,
+      escalate: async (stepId, to, action) => {
+        const taskId = taskOf.get(stepId);
+        if (taskId === undefined) return;
+        await runtime.escalateTask({
+          key: key(),
+          instanceId,
+          taskId,
+          stepId,
+          action,
+          ...(to !== undefined ? { to } : {}),
+        });
+      },
       runChild: async (stepId, workflowId, version, input) => {
         const { childId, definition: child } = await runtime.prepareChild({
           key: `${key()}:${stepId}`,

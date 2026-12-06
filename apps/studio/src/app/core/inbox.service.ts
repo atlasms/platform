@@ -31,9 +31,14 @@ export interface NewTask {
 export class InboxService {
   private readonly api = inject(ApiClient);
 
-  /** Open tasks offered to the caller (by name, group or role), and their newest notifications. */
-  inbox() {
-    return this.api.call(ops.getInbox).as<Inbox>();
+  /**
+   * Open tasks offered to the caller (by name, group or role), and their newest notifications.
+   * `overdue` (EP-34.6) lists only the tasks past their dueAt — the server's flag, computed at read.
+   */
+  inbox(options: { overdue?: boolean } = {}) {
+    return this.api
+      .call(ops.getInbox, options.overdue ? { query: { overdue: true } } : {})
+      .as<Inbox>();
   }
 
   /** Take a task offered to a group or role the caller is in — first claim wins (409 after). */

@@ -325,6 +325,49 @@ export class BmsRuntime {
   }
 
   /**
+   * A human step's escalation fired (EP-34.6, decided 2026-12-06): its `after` passed with the task
+   * still open. `workflow.task.escalated` tells Notifications, which NOTIFIES the target — `to`, or
+   * the task's assignee — whichever action the author named (reassign is deferred). Once: the key
+   * is the workflow's, so a retried activity announces nothing twice.
+   */
+  async escalateTask(input: {
+    key: string;
+    instanceId: string;
+    taskId: string;
+    stepId: string;
+    action: string;
+    to?: { userId?: string; role?: string };
+  }): Promise<void> {
+    const instance = await this.store.instance(input.instanceId);
+    if (!instance) throw new NotFound(`instance ${input.instanceId}`);
+    const to =
+      input.to?.userId !== undefined
+        ? { kind: 'user' as const, id: input.to.userId }
+        : input.to?.role !== undefined
+          ? { kind: 'role' as const, id: input.to.role }
+          : undefined;
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(input.key))) return;
+      await tx.enqueue(
+        outboxRecord(
+          'workflow.task.escalated',
+          instance.channelId,
+          {
+            taskId: input.taskId,
+            workflowInstanceId: instance.id,
+            stepId: input.stepId,
+            action: input.action,
+            ...(to !== undefined ? { to } : {}),
+            ...(instance.assetId !== undefined ? { assetId: instance.assetId } : {}),
+            at: this.now().toISOString(),
+          } satisfies EventPayloads['workflow.task.escalated'],
+          { ...SELF, correlationId: instance.id },
+        ),
+      );
+    });
+  }
+
+  /**
    * Close a step's await (EP-22.9): every event await under its correlation id, and — for a human
    * step — its task's await, the task CANCELLED with why (`workflow.task.resolved`, which
    * Notifications applies), all in one transaction. Once only: if the task was completed or

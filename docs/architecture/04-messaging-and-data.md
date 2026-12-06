@@ -173,6 +173,7 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `workflow.step.requested` | BMS | instanceId, stepId, stepKind, target | target service, Logging |
 | `workflow.task.created` | BMS | taskId, assignee, assetId, reviewPointId | Notifications |
 | `workflow.task.resolved` | BMS | taskId, workflowInstanceId, outcome, by | Notifications |
+| `workflow.task.escalated` | BMS | taskId, workflowInstanceId, stepId, action, to?, at (EP-34.6) | Notifications |
 | `workflow.completed` | BMS | instanceId, outcome | Notifications, Logging |
 | `editor.render.requested` (cmd) | MAM (the editor's render) | editProjectId, sourceAssetId, outputAssetId, targetAssetId?, timeline, outputProfile | MTS — answered `transcode.completed`/`failed` with `editProjectId`, which MAM consumes |
 | `schedule.updated` | Scheduling | scheduleId, items | Integration (EPG), WebSocket |

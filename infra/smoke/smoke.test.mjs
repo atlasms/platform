@@ -5215,3 +5215,94 @@ test('smoke: EP-34.5 — an asset’s workflow runs, through the gateway', async
   );
   assert.ok(Array.isArray(withAsset.currentSteps), 'its position is on the run');
 });
+
+test('smoke: EP-34.6 — an escalation that fires notifies the assignee; the task is overdue in the inbox', async () => {
+  // A human step for the smoke user, due and escalating in seconds, on the cluster's Temporal: BMS
+  // announces the escalation, Notifications notifies (no `to`: the assignee), and the inbox flags
+  // the task overdue and lists it under ?overdue=true. The step is signalled so the run ends.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const me = json(await get('/api/v1/users/me/effective-permissions', { headers })).subjectId;
+  const created = await get('/api/v1/workflows', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: `smoke escalation ${Date.now()}`,
+      steps: [
+        { id: 's_start', kind: 'start' },
+        {
+          id: 's_review',
+          kind: 'human-task',
+          config: {
+            taskType: 'review',
+            assignee: { userId: me },
+            dueIn: 'PT1S',
+            escalation: { after: 'PT2S', action: 'notify' },
+          },
+        },
+        { id: 's_end', kind: 'end' },
+      ],
+      transitions: [
+        { id: 't1', from: 's_start', to: 's_review' },
+        { id: 't2', from: 's_review', to: 's_end' },
+      ],
+    }),
+  });
+  assert.equal(created.status, 201, created.text);
+  const w = json(created);
+  const published = await get(`/api/v1/workflows/${w.id}/publish?revision=1`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(published.status, 200, published.text);
+  let started;
+  const startBy = Date.now() + 60_000;
+  for (;;) {
+    started = await get('/api/v1/instances', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workflowId: w.id }),
+    });
+    if (started.status !== 503 || Date.now() > startBy) break;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  assert.equal(started.status, 201, started.text);
+  const instanceId = json(started).id;
+
+  const deadline = Date.now() + 60_000;
+  let task;
+  let escalated;
+  for (;;) {
+    const inbox = json(
+      await get('/api/v1/inbox', { headers: { ...headers, 'cache-control': 'no-cache' } }),
+    );
+    task = inbox.tasks.find((t) => t.workflowInstanceId === instanceId);
+    escalated =
+      task &&
+      inbox.notifications.find(
+        (n) => n.type === 'task.escalated' && n.subjectRef?.entityId === task.id,
+      );
+    if (escalated && task.overdue) break;
+    if (Date.now() > deadline) {
+      assert.fail(`never escalated: ${JSON.stringify({ task, escalated })}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const overdue = json(await get('/api/v1/inbox?overdue=true', { headers })).tasks;
+  assert.ok(
+    overdue.some((t) => t.id === task.id),
+    'listed under ?overdue=true',
+  );
+  assert.ok(
+    overdue.every((t) => t.overdue === true),
+    'and only overdue tasks',
+  );
+
+  const signalled = await get(`/api/v1/instances/${instanceId}/signal`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ stepId: 's_review', payload: { outcome: 'done' } }),
+  });
+  assert.equal(signalled.status, 202, signalled.text);
+});

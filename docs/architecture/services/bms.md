@@ -681,6 +681,21 @@ catalog of active workflows that every signed-in user holds (EP-22.11) — a run
 longer active shows step ids. **Open workflow** takes it to the designer, whose live overlay
 (EP-23.9) paints the run.
 
+## 13n. As built — EP-34.6, SLA timers take effect (decided 2026-12-06)
+
+A human step's `escalation { after, action, to? }` armed a timer since EP-22.3 and, when it won the
+race with the task, recorded `escalated` in the run's history — and told nobody. Decided with the
+product owner: **both actions NOTIFY for now**; `reassign` moving the task is deferred.
+
+When the escalation fires, the `escalate` effect runs a new activity, `escalateTask`, which commits
+`workflow.task.escalated { taskId, workflowInstanceId, stepId, action, to?, assetId?, at }` behind
+the workflow's own seen-mark key — once per task, whatever the retries. `to` is the step's target as
+`{ kind: user | role, id }`; absent, Notifications tells the task's assignee
+([notifications.md §13h](notifications.md#13h-as-built--ep-346-escalations-and-overdue-tasks)).
+The Temporal workflow guards the new call with `patched('ep-34.6-escalation-notifies')`: a run that
+escalated before this was deployed recorded no activity there, and replaying its history must
+neither schedule one nor take a key (which would shift every later one).
+
 ## 14. Open questions / future
 
 - **Decided:** Studio gets a **visual drag-and-drop designer** ([Foblex Flow](https://flow.foblex.com/))
