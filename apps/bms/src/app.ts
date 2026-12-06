@@ -416,8 +416,12 @@ export async function buildBmsApp(options: BmsAppOptions): Promise<FastifyInstan
       const state = req.query['state'];
       if (state !== undefined && !INSTANCE_STATES.includes(state as InstanceState))
         throw new ValidationError(`state must be one of ${INSTANCE_STATES.join(', ')}`);
+      const assetId = req.query['assetId'];
+      if (assetId !== undefined && !isUlid(assetId))
+        throw new ValidationError('assetId must be a ULID');
       return service.listInstances(caller, {
         ...(req.query['workflowId'] !== undefined ? { workflowId: req.query['workflowId'] } : {}),
+        ...(assetId !== undefined ? { assetId } : {}),
         ...(state !== undefined ? { state: state as InstanceState } : {}),
         ...(req.query['after'] !== undefined ? { after: req.query['after'] } : {}),
         ...(limit !== undefined ? { limit: Number(limit) } : {}),

@@ -253,7 +253,21 @@
     "storageTarget": "Target",
     "replicas": "Replicas",
     "storageForbidden": "Where the files are is not yours to see.",
-    "storageError": "HSM could not be asked."
+    "storageError": "HSM could not be asked.",
+    "workflows": "Workflows"
+  },
+  "assetWorkflows": {
+    "loading": "Loading…",
+    "none": "This asset is in no workflow.",
+    "open": "Open workflow",
+    "at": "At",
+    "loadError": "The workflows could not be read.",
+    "state": {
+      "running": "running",
+      "waiting": "waiting",
+      "completed": "completed",
+      "failed": "failed"
+    }
   },
   "editor": {
     "close": "Close",
