@@ -17,6 +17,7 @@ export const NOTIFYING_PATTERNS = {
   transcodeFailed: 'atlas.*.transcode.failed',
   messageSent: 'atlas.*.message.sent',
   alertRaised: 'atlas.*.alert.raised',
+  taskEscalated: 'atlas.*.workflow.task.escalated',
 } as const;
 
 export interface ConsumerOptions {
@@ -96,6 +97,11 @@ export function startConsumers(options: ConsumerOptions): Subscription[] {
     options.broker.subscribe(
       NOTIFYING_PATTERNS.alertRaised,
       handle((m) => options.pipeline.consumeAlertRaised(m)),
+      retry,
+    ),
+    options.broker.subscribe(
+      NOTIFYING_PATTERNS.taskEscalated,
+      handle((m) => options.pipeline.consumeTaskEscalated(m)),
       retry,
     ),
     options.broker.subscribe(

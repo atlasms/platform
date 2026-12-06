@@ -12,6 +12,7 @@ import {
   condition,
   defineSignal,
   executeChild,
+  patched,
   proxyActivities,
   setHandler,
   sleep,
@@ -113,9 +114,25 @@ export async function atlasWorkflow(
       // Only this task's completion completes the step (EP-25.8) — a person's signal still does.
       inbox.expect(spec.stepId, taskId);
     },
-    // A notification to the escalation target is Notifications' (EP-25); the instance records the
-    // escalation in its history (the interpreter's `escalated`), which the overlay shows.
-    escalate: async () => undefined,
+    // EP-34.6: the instance records `escalated` in its history (the interpreter's), and BMS tells
+    // Notifications, which notifies the target (`workflow.task.escalated`).
+    escalate: async (stepId, to, action) => {
+      // A run that escalated before this was deployed recorded no activity here; replaying its
+      // history must not schedule one (nor take a key, which would shift every later one).
+      if (!patched('ep-34.6-escalation-notifies')) return;
+      const taskId = taskOf.get(stepId);
+      if (taskId === undefined) return;
+      await unwrapped(
+        act.escalateTask({
+          key: key(),
+          instanceId,
+          taskId,
+          stepId,
+          action,
+          ...(to !== undefined ? { to } : {}),
+        }),
+      );
+    },
     runChild: async (stepId, workflowId, version, input) => {
       const { childId, definition: child } = await act.prepareChild({
         key: `${key()}:${stepId}`,

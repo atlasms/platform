@@ -160,6 +160,55 @@ test('a human step that times out goes to its onError path — and its task is c
   assert.ok(history.some((e) => e.stepId === 's_review' && e.event === 'failed'));
 });
 
+test('EP-34.6: an escalation that fires is announced once — to its target, or (none named) to the assignee', async () => {
+  const h = await harness();
+  const workflowId = await h.publish(
+    linear(
+      'Escalate when slow',
+      [
+        {
+          id: 's_review',
+          kind: 'human-task',
+          timeout: 'PT2S',
+          onError: { transitionTo: 's_late' },
+          config: {
+            taskType: 'review',
+            assignee: { role: 'editor' },
+            escalation: { after: 'PT1S', action: 'reassign', to: { role: 'chief-editor' } },
+          },
+        },
+      ],
+      [{ id: 's_late', kind: 'end', config: { status: 'late' } }],
+      [
+        { id: 't0', from: 's_start', to: 's_review' },
+        { id: 't1', from: 's_review', to: 's_end' },
+      ],
+    ),
+  );
+  const assetId = ulid();
+  const id = await h.start({ workflowId, assetId });
+  const result = await h.runner.settled(id);
+  assert.equal(result.endStepId, 's_late');
+
+  const [task] = await h.published('workflow.task.created');
+  const escalated = await h.published('workflow.task.escalated');
+  assert.equal(escalated.length, 1, 'once');
+  assert.deepEqual(
+    { ...(escalated[0]!.payload as Record<string, unknown>), at: undefined },
+    {
+      taskId: (task!.payload as { taskId: string }).taskId,
+      workflowInstanceId: id,
+      stepId: 's_review',
+      action: 'reassign',
+      to: { kind: 'role', id: 'chief-editor' },
+      assetId,
+      at: undefined,
+    },
+  );
+  const history = await h.store.history(id);
+  assert.ok(history.some((e) => e.stepId === 's_review' && e.event === 'escalated'));
+});
+
 test('a wait-event that times out with no error path fails the run: alerted, listed as failed, its wait closed', async () => {
   const h = await harness();
   const workflowId = await h.publish(

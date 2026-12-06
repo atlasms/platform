@@ -32,6 +32,11 @@ export interface Task {
    */
   approving?: boolean;
   dueAt?: string;
+  /**
+   * EP-34.6: past its `dueAt` and still open — computed when the inbox is read, never stored. On
+   * the wire only.
+   */
+  overdue?: boolean;
   /** What a person wrote when assigning it by hand. */
   title?: string;
   createdBy: string;
@@ -83,7 +88,22 @@ export interface Notification {
  * reader's read state is their own.
  */
 export interface SharedNotification extends Omit<Notification, 'userId' | 'read'> {
-  audience: { permission: string };
+  /**
+   * Who reads it: the holders of a permission (an alert), or — EP-34.6 — everyone in a role or a
+   * group (an escalation to one), resolved when the inbox is read, as a role's task is.
+   */
+  audience: { permission: string } | { principal: { kind: 'role' | 'group'; id: string } };
+}
+
+/**
+ * The key a shared notification is stored under, and a reader's audiences are matched by: the
+ * permission itself, or `@<kind>:<id>` for a role or a group — the `@` keeps it apart from every
+ * permission (`resource:action`).
+ */
+export function audienceKey(audience: SharedNotification['audience']): string {
+  return 'permission' in audience
+    ? audience.permission
+    : `@${audience.principal.kind}:${audience.principal.id}`;
 }
 
 export interface Inbox {

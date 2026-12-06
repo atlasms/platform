@@ -111,6 +111,24 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
     mandatory: true,
     title: { en: '{{message}}', ar: '{{message}}', fa: '{{message}}' },
   },
+  // EP-34.6 (decided 2026-12-06): a human step's escalation fired with its task still open. Both
+  // actions notify for now; reassign moving the task is deferred.
+  'task.escalated': {
+    key: 'task.escalated',
+    event: 'workflow.task.escalated',
+    recipients:
+      "the escalation's target — a user, or everyone in a role or group — else the task's assignee",
+    vars: ['task'],
+    severity: 'warning',
+    enabled: true,
+    defaultOn: true,
+    mandatory: false,
+    title: {
+      en: 'A task is overdue and was escalated: {{task}}',
+      ar: 'مهمة متأخرة وتم تصعيدها: {{task}}',
+      fa: 'وظیفه‌ای دیر شده و ارجاع داده شد: {{task}}',
+    },
+  },
   'message.mention': {
     key: 'message.mention',
     event: 'message.sent',

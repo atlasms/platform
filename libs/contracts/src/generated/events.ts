@@ -894,6 +894,19 @@ export interface WorkflowTaskCreatedPayload {
   approving?: boolean;
 }
 
+/** EP-34.6 (decided 2026-12-06): emitted by BMS when a human step's `escalation.after` passes with its task still open — once per task. Consumed by Notifications, which NOTIFIES the escalation's target (`task.escalated`): `to` when the step names one, else the task's own assignee. Both actions notify for now; `reassign` moving the task is deferred, and `action` says which the author asked for. */
+export interface WorkflowTaskEscalatedPayload {
+  taskId: Ulid;
+  workflowInstanceId: Ulid;
+  stepId: string;
+  /** What the step's escalation asked for — `notify` or `reassign` (the DSL's `HumanTaskConfig.escalation.action`). Both notify today. */
+  action: string;
+  /** Who to tell, as the step named them; absent: the task's assignee. */
+  to?: { kind: PrincipalKind; id: string };
+  assetId?: Ulid;
+  at: string;
+}
+
 /** Emitted by BMS when something other than its completion in Notifications ends a workflow's task: a review step's verdict in MAM (EP-22.6) closes it DONE with the verdict as its outcome; the step timing out, or its workflow failing while the task is open, closes it CANCELLED (EP-22.9). Consumed by Notifications, which closes the task. */
 export interface WorkflowTaskResolvedPayload {
   taskId: Ulid;
@@ -972,6 +985,7 @@ export interface EventPayloads {
   'workflow.completed': WorkflowCompletedPayload;
   'workflow.step.requested': WorkflowStepRequestedPayload;
   'workflow.task.created': WorkflowTaskCreatedPayload;
+  'workflow.task.escalated': WorkflowTaskEscalatedPayload;
   'workflow.task.resolved': WorkflowTaskResolvedPayload;
 }
 

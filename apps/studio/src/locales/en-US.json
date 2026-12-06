@@ -808,6 +808,8 @@
       "role": "Offered to role"
     },
     "due": "due",
+    "overdue": "Overdue",
+    "onlyOverdue": "Only overdue",
     "claim": "Claim",
     "reviewInMam": "Approve or reject the asset in the asset editor, at review point",
     "openAsset": "Open asset",

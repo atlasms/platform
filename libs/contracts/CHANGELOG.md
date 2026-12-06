@@ -30,6 +30,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`workflow.task.escalated`** (EP-34.6; bms.md §13n, notifications.md §13h): BMS announces a human
+  step's escalation once per task — `taskId`, `workflowInstanceId`, `stepId`, `action`, `to?`
+  (`{ kind, id }`), `assetId?`, `at`. Notifications notifies the target, else the assignee. A new
+  event; nothing changes for existing consumers.
 - **`feed.item.received` carries the item** (EP-32.5; integration-feeds.md §13.4): `runId`, and
   `fields` — the mapped values by target, lookups as `{ lookup, label }` for MAM to resolve. Additive:
   the stub had no producer or consumer. `itemId` is now bounded (512) and documented as the item's

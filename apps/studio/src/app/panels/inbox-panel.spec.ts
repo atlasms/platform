@@ -60,9 +60,11 @@ class FakeInbox {
     result: Subject<Preferences>;
   }> = [];
 
-  inbox() {
+  readonly inboxOptions: Array<{ overdue?: boolean }> = [];
+  inbox(options: { overdue?: boolean } = {}) {
     const s = new Subject<Inbox>();
     this.inboxes.push(s);
+    this.inboxOptions.push(options);
     return s;
   }
   claim(id: string) {
@@ -201,6 +203,29 @@ describe('InboxPanel', () => {
     // Another domain's event is not the inbox's business.
     t.ws.events$.next({ subject: 'atlas.ch12.asset.updated', payload: {} });
     expect(t.fake.inboxes.length).toBe(before + 1);
+  });
+
+  it('EP-34.6: an overdue task is flagged; "only overdue" asks the server for those alone', () => {
+    const t = setup();
+    t.deliver({
+      tasks: [
+        task({
+          id: '01K0000000000000000000LATE',
+          dueAt: '2026-12-06T11:00:00.000Z',
+          overdue: true,
+        }),
+        task({ id: '01K000000000000000000ONTIM', dueAt: '2026-12-06T13:00:00.000Z' }),
+      ],
+    });
+    const rows = [...t.root.querySelectorAll('.task')];
+    expect(rows.map((r) => r.classList.contains('overdue'))).toEqual([true, false]);
+    expect(rows[0]?.textContent).toContain('inboxPanel.overdue');
+    expect(t.fake.inboxOptions.at(-1)).toEqual({ overdue: false });
+
+    const box = t.root.querySelector('.only-overdue input') as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    expect(t.fake.inboxOptions.at(-1)).toEqual({ overdue: true });
   });
 
   it('a task offered to a role is claimed first — and someone else’s claim is said so', () => {

@@ -13,6 +13,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import {
+  audienceKey,
   normalizeTask,
   type Message,
   type Notification,
@@ -187,7 +188,7 @@ export function sqliteInboxStore(path = ':memory:'): InboxStore & { db: Db } {
     async insertShared(n) {
       db.prepare(
         'INSERT INTO shared_notifications (id, channel_id, permission, data) VALUES (?, ?, ?, ?)',
-      ).run(n.id, n.channelId, n.audience.permission, JSON.stringify(n));
+      ).run(n.id, n.channelId, audienceKey(n.audience), JSON.stringify(n));
     },
     async markSharedRead(channelId, userId, id, read, permissions) {
       if (permissions.length === 0) return false;
