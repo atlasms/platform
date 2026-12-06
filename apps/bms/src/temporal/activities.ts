@@ -38,6 +38,9 @@ export function createActivities(runtime: BmsRuntime) {
     createTask: settled((input: Parameters<BmsRuntime['createTask']>[0]) =>
       runtime.createTask(input),
     ),
+    escalateTask: settled((input: Parameters<BmsRuntime['escalateTask']>[0]) =>
+      runtime.escalateTask(input),
+    ),
     prepareChild: settled((input: Parameters<BmsRuntime['prepareChild']>[0]) =>
       runtime.prepareChild(input),
     ),

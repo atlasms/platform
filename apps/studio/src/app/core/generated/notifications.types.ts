@@ -54,6 +54,8 @@ export interface InboxTask {
   /** A review task's (EP-24.7): true when this point's approval approves the asset; false when it only passes it on — approve it in MAM with final: false. Absent on any other task. */
   approving?: boolean;
   dueAt?: string;
+  /** EP-34.6: past its dueAt and still open — computed when the inbox is read, never stored. Absent otherwise. */
+  overdue?: boolean;
   title?: string;
   createdBy?: string;
   createdAt: string;
