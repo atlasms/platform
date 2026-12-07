@@ -696,6 +696,35 @@ The Temporal workflow guards the new call with `patched('ep-34.6-escalation-noti
 escalated before this was deployed recorded no activity there, and replaying its history must
 neither schedule one nor take a key (which would shift every later one).
 
+## 13o. As built — EP-34.3, flow selection by scope (decided 2026-12-06)
+
+§13k as built. A trigger event now starts ONE workflow (`trigger.ts`, `scope.ts`): of the channel's
+active workflows whose start names the event, the most specific whose scope matches the event's
+asset — `[category depth, names a media type]`, compared in that order, the channel-wide default
+`[0, 0]`. The asset is as the event says: `ingest.accepted` carries `categoryId` (EP-34.2) and
+`mediaType`; `asset.expired` carries `categoryPath`. The selected flow's `trigger.filter` then
+decides, and a false starts nothing — the next one down is not tried. The trigger's outcome names
+the others `outranked`.
+
+**A category scope takes its whole subtree, by path** (decided 2026-12-06: subtree, via MAM's
+category events). BMS keeps each channel's category id → path map (`category_paths`, both adapters)
+from MAM's `taxonomy.updated` (kind `category`), which now carries the category's `version`
+(`categories.ts`, an idempotent durable consumer): a create, update or deprecation writes the path
+unless what is held is newer; a MOVE — announced for the moved node only — rewrites the prefix of
+every category held under its old path; a delete forgets it. A scope's category matches an asset
+whose path starts with the scope's path. A category BMS has not heard of yet (made before this was
+deployed and never changed since) matches by id alone — the asset filed exactly there — at the
+deepest rank.
+
+**Twins are refused**: publishing into, or activating, a workflow whose start event and scope equal
+another active one's is a 409 naming it (`noTwin`). A flow no trigger starts competes with nothing.
+`usage` left the scope: the definition schema no longer has it (Breaking), BPMN import ignores an
+older file's, and the designer never offered it (EP-34.8).
+
+Smoke on kind: a fresh category, a flow scoped to it, an upload filed there — the scoped flow
+starts for the asset, and a second flow for the same scope is refused. The EP-22.7 and EP-22.10
+smoke flows deactivate themselves at the end, so a re-run can publish its own.
+
 ## 14. Open questions / future
 
 - **Decided:** Studio gets a **visual drag-and-drop designer** ([Foblex Flow](https://flow.foblex.com/))

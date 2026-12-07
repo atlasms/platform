@@ -2787,6 +2787,12 @@ test('smoke: EP-22.7 — the canonical preset, end to end: an upload starts it, 
     ended.vars?.renditions?.some((r) => r.kind === 'broadcast'),
     `no broadcast rendition in the instance's vars: ${JSON.stringify(ended.vars)}`,
   );
+  // EP-34.3: one active flow per trigger and scope — this run's goes, so the next run's can publish.
+  const off = await get(`/api/v1/workflows/${w.id}/deactivate?revision=2`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(off.status, 200, off.text);
 });
 
 test('smoke: EP-22.9 — a human step out of time takes its error path and its task is cancelled; a run nothing catches is listed failed', async () => {
@@ -3065,6 +3071,12 @@ test('smoke: EP-24.5/22.10 — a lapsed approval is swept to expired, its approv
     ['completed', 's_end_yes'],
     JSON.stringify(ended),
   );
+  // EP-34.3: one active flow per trigger and scope — this run's goes, so the next run's can publish.
+  const off = await get(`/api/v1/workflows/${reReview.id}/deactivate?revision=2`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(off.status, 200, off.text);
 });
 
 test('smoke: EP-25.4 — a message to a group is read by its members through the gateway; a role is not a recipient', async () => {
@@ -5360,4 +5372,81 @@ test('smoke: EP-34.6 — an escalation that fires notifies the assignee; the tas
     body: JSON.stringify({ stepId: 's_review', payload: { outcome: 'done' } }),
   });
   assert.equal(signalled.status, 202, signalled.text);
+});
+
+test('smoke: EP-34.3 — an upload filed in a category starts the flow scoped to it; a same-scope twin is refused', async () => {
+  // A fresh category, a flow scoped to it (start → end, on ingest.accepted), and an upload that
+  // names the category: BMS selects the scoped flow — more specific than any channel-wide one on
+  // the cluster — and starts it for the asset. A second active flow for the same scope is a 409.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const key = `smoke-scope-${Date.now()}`;
+  const made = await get('/api/v1/categories', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ key, labels: { en: 'Smoke scope' } }),
+  });
+  assert.equal(made.status, 201, made.text);
+  const categoryId = json(made).id;
+  const definition = (name) => ({
+    name,
+    scope: { categoryId },
+    steps: [
+      { id: 's_start', kind: 'start', config: { trigger: { event: 'ingest.accepted' } } },
+      { id: 's_end', kind: 'end' },
+    ],
+    transitions: [{ id: 't1', from: 's_start', to: 's_end' }],
+  });
+  const publish = async (name) => {
+    const created = json(
+      await get('/api/v1/workflows', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(definition(name)),
+      }),
+    );
+    return {
+      id: created.id,
+      res: await get(`/api/v1/workflows/${created.id}/publish?revision=1`, {
+        method: 'POST',
+        headers,
+      }),
+    };
+  };
+  const scoped = await publish(`smoke scoped ${key}`);
+  assert.equal(scoped.res.status, 200, scoped.res.text);
+  const twin = await publish(`smoke twin ${key}`);
+  assert.equal(twin.res.status, 409, twin.res.text);
+
+  const wav = silentWav(1);
+  const upload = json(
+    await get('/api/v1/uploads', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ filename: `${key}.wav`, sizeBytes: wav.length, categoryId }),
+    }),
+  );
+  const put = await get(`/api/v1/uploads/${upload.uploadId}/parts/1`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: wav,
+  });
+  assert.equal(put.status, 204, put.text);
+  const completed = await get(`/api/v1/uploads/${upload.uploadId}/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(completed.status, 202, completed.text);
+
+  const deadline = Date.now() + 60_000;
+  let runs = [];
+  for (;;) {
+    runs = json(await get(`/api/v1/instances?workflowId=${scoped.id}`, { headers })).items;
+    if (runs.length > 0) break;
+    assert.ok(Date.now() < deadline, 'the scoped flow never started');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  const job = json(await get(`/api/v1/ingest/${json(completed).id}`, { headers }));
+  assert.equal(runs[0].assetId, job.assetId, 'started for the uploaded asset');
 });

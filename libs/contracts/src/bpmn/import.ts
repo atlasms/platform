@@ -189,7 +189,8 @@ export async function importBpmn(xml: string, options: ImportOptions): Promise<W
           clean({
             categoryId: str(scope, 'categoryId'),
             mediaType: str(scope, 'mediaType'),
-            usage: str(scope, 'usage'),
+            // `usage` left the scope (EP-34.3, decided 2026-12-06): an older file's is ignored —
+            // the descriptor keeps the attribute so such a file still parses.
           }),
         )
       : undefined,

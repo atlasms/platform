@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas BMS API
-  version: 0.5.0
+  version: 0.6.0
   description: >-
     The Business Process Management System — workflow definitions (authored, validated, published
     as immutable versions) and, from EP-22.3, their running instances on Temporal (ADR-0010). See
@@ -315,7 +315,7 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 2000 }
-        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string }, usage: { type: string } } }
+        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string } } }
         vars: { type: array, maxItems: 100, items: { type: object } }
         steps: { type: array, maxItems: 500, items: { type: object } }
         transitions: { type: array, maxItems: 1000, items: { type: object } }
@@ -333,7 +333,7 @@ components:
         id: { $ref: '#/components/schemas/Ulid' }
         name: { type: string }
         description: { type: string }
-        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string }, usage: { type: string } } }
+        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string } } }
         revision: { type: integer }
         version: { type: integer, description: The published version a new instance runs. }
         definition: { $ref: '#/components/schemas/WorkflowDefinition' }
@@ -359,7 +359,7 @@ components:
         state: { $ref: '#/components/schemas/WorkflowState' }
         name: { type: string, description: "The draft's name while one is open, else the latest published version's." }
         description: { type: string }
-        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string }, usage: { type: string } } }
+        scope: { type: object, properties: { categoryId: { type: string }, mediaType: { type: string } } }
         revision: { type: integer, minimum: 1, description: "Every write bumps it; `?revision=` on a write is compare-and-set." }
         latestVersion: { type: integer, minimum: 0, description: The newest PUBLISHED version; 0 before the first publish. }
         draftVersion: { type: integer, minimum: 1, description: The open draft's version — always latestVersion + 1. Absent when there is none. }
@@ -377,7 +377,7 @@ components:
         name: { type: string }
         state: { $ref: '#/components/schemas/WorkflowState' }
         description: { type: string }
-        scope: { type: object, description: "Where it applies (EP-34.8) — empty, channel-wide; the most specific active flow wins (bms.md §13k).", properties: { categoryId: { type: string }, mediaType: { type: string }, usage: { type: string } } }
+        scope: { type: object, description: "Where it applies (EP-34.8) — empty, channel-wide; the most specific active flow wins (bms.md §13k).", properties: { categoryId: { type: string }, mediaType: { type: string } } }
         revision: { type: integer }
         latestVersion: { type: integer }
         draftVersion: { type: integer }

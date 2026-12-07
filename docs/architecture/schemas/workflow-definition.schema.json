@@ -13,12 +13,11 @@
     "description": { "type": "string" },
     "scope": {
       "type": "object",
-      "description": "Where this flow applies. Empty = channel-wide default.",
+      "description": "Where this flow applies (bms.md §13k, EP-34.3): a category — its whole subtree — and/or a media type; the most specific active flow wins. Empty = channel-wide default. `usage` was removed 2026-12-06: no asset carries one.",
       "additionalProperties": false,
       "properties": {
         "categoryId": { "type": "string" },
-        "mediaType": { "type": "string" },
-        "usage": { "type": "string" }
+        "mediaType": { "type": "string" }
       }
     },
     "version": { "type": "integer", "minimum": 1 },

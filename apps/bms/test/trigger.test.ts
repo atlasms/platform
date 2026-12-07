@@ -18,6 +18,7 @@ import {
   inProcessRunner,
   sqliteWorkflowStore,
   TriggerStarter,
+  applyCategoryEvent,
 } from '../src/index.ts';
 import { presetInput } from '../src/store-conformance.ts';
 import { policyOf } from './helpers.ts';
@@ -106,8 +107,16 @@ const approved = (assetId: string, reviewPointId?: string) =>
   });
 
 /** start (on ingest.accepted) → [a short timer] → wait asset.ready → review → end. */
-const flow = (options: { filter?: string; settle?: boolean; points?: string[] } = {}) => ({
+const flow = (
+  options: {
+    filter?: string;
+    settle?: boolean;
+    points?: string[];
+    scope?: { categoryId?: string; mediaType?: string };
+  } = {},
+) => ({
   name: 'On ingest',
+  ...(options.scope ? { scope: options.scope } : {}),
   vars: [
     { name: 'assetId', type: 'string' },
     ...(options.points ?? ['pre-schedule']).map((p) => ({ name: v(p), type: 'string' })),
@@ -157,9 +166,9 @@ const flow = (options: { filter?: string; settle?: boolean; points?: string[] } 
 });
 const v = (point: string): string => `verdict_${point.replace(/-/g, '_')}`;
 
-test('a trigger starts every matching ACTIVE workflow of the channel, once per event, as BMS', async () => {
+test('EP-34.3: a trigger starts the MOST SPECIFIC matching active workflow — once per event, as BMS', async () => {
   const h = await harness();
-  const video = await h.publish(flow({ filter: '= incoming.mediaType = "video"' }));
+  const video = await h.publish(flow({ scope: { mediaType: 'video' } }));
   const any = await h.publish(flow());
   // A draft, never published, starts nothing.
   await h.app.inject({
@@ -169,35 +178,128 @@ test('a trigger starts every matching ACTIVE workflow of the channel, once per e
     payload: flow(),
   });
 
-  const audio = accepted(ulid(), { mediaType: 'audio' });
-  const first = await h.triggers.handle(audio);
-  assert.deepEqual(first.filtered, [video], 'the filter said no');
-  assert.equal(first.started.length, 1);
+  // Audio: the video flow's scope misses — the channel-wide one takes it.
+  const audio = await h.triggers.handle(accepted(ulid(), { mediaType: 'audio' }));
+  assert.equal(audio.started.length, 1);
+  assert.equal((await h.store.instance(audio.started[0]!))?.workflowId, any);
+  assert.deepEqual(audio.outranked, [video]);
 
+  // Video: the video flow is more specific than the channel-wide one, which does not run too.
   const assetId = ulid();
   const msg = accepted(assetId);
   const out = await h.triggers.handle(msg);
-  assert.equal(out.started.length, 2);
-  const instances = await Promise.all(out.started.map((id) => h.store.instance(id)));
-  for (const i of instances) {
-    assert.equal(i?.startedBy, 'bms');
-    assert.deepEqual(i?.triggeredBy, {
-      event: 'ingest.accepted',
-      messageId: (msg.body as Envelope).messageId,
-    });
-    assert.equal(i?.assetId, assetId, 'the event’s asset is the instance’s');
-  }
-  assert.deepEqual(instances.map((i) => i?.workflowId).sort(), [video, any].sort());
-  // Redelivered: the same instances, asked again — never a second one.
+  assert.equal(out.started.length, 1);
+  assert.deepEqual(out.outranked, [any]);
+  const instance = await h.store.instance(out.started[0]!);
+  assert.equal(instance?.workflowId, video);
+  assert.equal(instance?.startedBy, 'bms');
+  assert.deepEqual(instance?.triggeredBy, {
+    event: 'ingest.accepted',
+    messageId: (msg.body as Envelope).messageId,
+  });
+  assert.equal(instance?.assetId, assetId, 'the event’s asset is the instance’s');
+  // Redelivered: the same instance, asked again — never a second one.
   const again = await h.triggers.handle(msg);
-  assert.deepEqual(again.started.sort(), out.started.sort());
+  assert.deepEqual(again.started, out.started);
   assert.equal(
     (await h.store.instances(CH, { limit: 50 })).filter((i) => i.assetId === assetId).length,
-    2,
+    1,
   );
   // trigger.output put the asset in vars: the wait is keyed on it.
   await h.waiting(out.started[0]!, 's_ready');
   assert.equal(await h.router.routeEvent(ready(assetId)), 'delivered');
+});
+
+test('EP-34.3: the selected flow’s filter decides — false starts nothing, and the next one down is not tried', async () => {
+  const h = await harness();
+  const video = await h.publish(
+    flow({ scope: { mediaType: 'video' }, filter: '= incoming.filename = "keep.mov"' }),
+  );
+  await h.publish(flow());
+  const out = await h.triggers.handle(accepted(ulid(), { filename: 'drop.mov' }));
+  assert.deepEqual(out.filtered, [video]);
+  assert.deepEqual(out.started, [], 'the channel-wide flow is not handed the asset');
+});
+
+test('EP-34.3: a category scope takes its whole SUBTREE by path, the deepest wins; an unknown category matches by id', async () => {
+  const h = await harness();
+  const news = await h.publish(flow({ scope: { categoryId: 'cat-news' } }));
+  const sport = await h.publish(flow({ scope: { categoryId: 'cat-sport' } }));
+  const byVideo = await h.publish(flow({ scope: { mediaType: 'video' } }));
+  // BMS's copy of MAM's tree: /news/ and /news/sport/ (and /news/sport/football/, unscoped).
+  for (const [id, path, version] of [
+    ['cat-news', '/news/', 1],
+    ['cat-sport', '/news/sport/', 1],
+    ['cat-football', '/news/sport/football/', 1],
+  ] as const) {
+    await applyCategoryEvent(
+      h.store,
+      event('taxonomy.updated', { kind: 'category', action: 'created', id, path, version }),
+    );
+  }
+  const startedIn = async (categoryId: string, mediaType = 'video') => {
+    const out = await h.triggers.handle(accepted(ulid(), { categoryId, mediaType }));
+    return (await h.store.instance(out.started[0]!))?.workflowId;
+  };
+  assert.equal(await startedIn('cat-football'), sport, 'the deepest scope over the subtree');
+  assert.equal(await startedIn('cat-news'), news);
+  assert.equal(await startedIn('cat-elsewhere'), byVideo, 'no category scope matches: media type');
+
+  // Moved: /news/sport/ → /sport/ — its subtree goes with it, and football is no longer news.
+  await applyCategoryEvent(
+    h.store,
+    event('taxonomy.updated', {
+      kind: 'category',
+      action: 'moved',
+      id: 'cat-sport',
+      path: '/sport/',
+      version: 2,
+    }),
+  );
+  const paths = new Map(
+    (await h.store.categoryPaths(CH)).map((p) => [p.categoryId, p.path] as const),
+  );
+  assert.equal(paths.get('cat-football'), '/sport/football/');
+  assert.equal(await startedIn('cat-football'), sport);
+  // A stale redelivery of an older change never moves a path back.
+  assert.equal(
+    await applyCategoryEvent(
+      h.store,
+      event('taxonomy.updated', {
+        kind: 'category',
+        action: 'updated',
+        id: 'cat-sport',
+        path: '/news/sport/',
+        version: 1,
+      }),
+    ),
+    'stale',
+  );
+
+  // A category BMS never heard of: its flow takes the assets filed exactly there.
+  const legacy = await h.publish(flow({ scope: { categoryId: 'cat-legacy' } }));
+  assert.equal(await startedIn('cat-legacy', 'audio'), legacy);
+});
+
+test('EP-34.3: a second active flow for the same event and scope is refused — at publish and at activate', async () => {
+  const h = await harness();
+  await h.publish(flow({ scope: { mediaType: 'video' } }));
+  const created = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/workflows',
+    headers: h.headers,
+    payload: flow({ scope: { mediaType: 'video' } }),
+  });
+  const { id } = created.json<{ id: string }>();
+  const refused = await h.app.inject({
+    method: 'POST',
+    url: `/api/v1/workflows/${id}/publish?revision=1`,
+    headers: h.headers,
+  });
+  assert.equal(refused.statusCode, 409, refused.body);
+  assert.match(refused.json<{ message: string }>().message, /same scope/);
+  // A different scope is a different flow.
+  await h.publish(flow({ scope: { mediaType: 'audio' } }));
 });
 
 test('another channel’s event starts nothing here; an inactive workflow is not started', async () => {

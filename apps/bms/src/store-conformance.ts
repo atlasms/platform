@@ -509,6 +509,29 @@ export function workflowStoreConformance(name: string, harness: WorkflowStoreHar
     });
   });
 
+  test(`[${name}] EP-34.3: category paths — one row per channel and category, replaced, forgotten`, async () => {
+    await withFixture(async ({ store }) => {
+      await store.transaction(async (tx) => {
+        await tx.putCategoryPath({ channelId: CH, categoryId: 'c1', path: '/news/', version: 1 });
+        await tx.putCategoryPath({ channelId: CH, categoryId: 'c2', path: '/news/sport/' });
+        await tx.putCategoryPath({ channelId: 'ch99', categoryId: 'c1', path: '/other/' });
+      });
+      await store.transaction((tx) =>
+        tx.putCategoryPath({ channelId: CH, categoryId: 'c1', path: '/headlines/', version: 2 }),
+      );
+      assert.deepEqual(await store.categoryPaths(CH), [
+        { channelId: CH, categoryId: 'c1', path: '/headlines/', version: 2 },
+        { channelId: CH, categoryId: 'c2', path: '/news/sport/' },
+      ]);
+      await store.transaction((tx) => tx.deleteCategoryPath(CH, 'c2'));
+      assert.deepEqual(
+        (await store.categoryPaths(CH)).map((p) => p.categoryId),
+        ['c1'],
+      );
+      assert.equal((await store.categoryPaths('ch99'))[0]?.path, '/other/');
+    });
+  });
+
   test(`[${name}] EP-34.5: an asset's runs — by asset, in the channel, newest first`, async () => {
     await withFixture(async ({ store }) => {
       const asset = ulid();

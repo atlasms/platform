@@ -23,6 +23,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Breaking
 
+- **A workflow's `scope` has no `usage`** (EP-34.3; bms.md §13k/§13o, decided 2026-12-06): no asset
+  carries a usage, so a flow scoped by one could never be selected. `workflow-definition` refuses
+  it; BPMN import ignores an older file's `atlas:usage`.
+
 - **`outputAssetId` is required on `editor.render.requested`** (EP-26.6): the id of the asset the
   render becomes, minted by MAM when the render is requested (media-editor.md §5.1). MAM is the only
   producer and MTS the only consumer, and both change in the same release; a command without it
@@ -30,6 +34,8 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`taxonomy.updated` carries `version`** (EP-34.3): a category's own version after the change, so
+  a consumer keeping categories' paths (BMS) applies a change only over an older one. Optional.
 - **`ingest.accepted` carries `categoryId`** (EP-34.2; rim.md §13a, mam.md §13ag): the category the
   upload, watch folder or recorder named — checked with MAM at intake (`mam-read-keys`), so MAM files
   the asset there and BMS selects the flow by it. Optional and additive: absent, the asset is

@@ -30,6 +30,7 @@ import {
 import { CompletionRouter, startCompletionRouter } from './router.ts';
 import { EVENT_BUFFER_DAYS } from './instance.ts';
 import { TriggerStarter, triggerPatterns } from './trigger.ts';
+import { applyCategoryEvent, TAXONOMY_UPDATED_PATTERN } from './categories.ts';
 import { connectTemporal, type TemporalRuntime } from './temporal/runner.ts';
 
 const config = loadConfig({
@@ -238,7 +239,25 @@ async function startBroker(): Promise<void> {
       }),
   });
 
-  // EP-22.7: an event that starts workflows — every matching active one of its channel, once.
+  // EP-34.3: MAM's category tree as paths, for flows scoped to a category's subtree.
+  broker.subscribe(
+    TAXONOMY_UPDATED_PATTERN,
+    async (msg) => {
+      try {
+        await applyCategoryEvent(store, msg);
+      } catch (err) {
+        log.warn('category change not applied', {
+          subject: msg.subject,
+          messageId: msg.id,
+          error: (err as Error).message,
+        });
+        throw err;
+      }
+    },
+    { maxAttempts: 10 },
+  );
+
+  // EP-22.7 / EP-34.3: an event that starts a workflow — the most specific active one, once.
   const triggers = new TriggerStarter({ store, service, runner });
   for (const pattern of triggerPatterns())
     broker.subscribe(

@@ -2407,6 +2407,8 @@ export class MamService {
       id: category.id,
       label: labelOf(category),
       path: category.path,
+      // EP-34.3: BMS keeps categories' paths from this event and orders changes by it.
+      version: category.version,
       ...defined({ parentId: category.parentId }),
     } satisfies EventPayloads['taxonomy.updated']);
   }

@@ -137,6 +137,17 @@ export const sqliteMigrations: Migration[] = [
          UPDATE workflow_instances SET asset_id = json_extract(data, '$.assetId');
          CREATE INDEX IF NOT EXISTS workflow_instances_asset_idx ON workflow_instances (channel_id, asset_id, id);`,
   },
+  // EP-34.3: MAM's category tree, as paths — what scopes a flow to a category's subtree.
+  {
+    id: 'bms_category_paths',
+    up: `CREATE TABLE IF NOT EXISTS category_paths (
+           channel_id  TEXT NOT NULL,
+           category_id TEXT NOT NULL,
+           path        TEXT NOT NULL,
+           version     INTEGER,
+           PRIMARY KEY (channel_id, category_id)
+         );`,
+  },
 ];
 
 /** The row's `state` column is the truth for the filter, so it is the truth on the record too. */
@@ -233,6 +244,18 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
     },
     async markSeen(key) {
       return seen.mark(db, key);
+    },
+    async putCategoryPath(r) {
+      db.prepare(
+        `INSERT INTO category_paths (channel_id, category_id, path, version) VALUES (?, ?, ?, ?)
+         ON CONFLICT (channel_id, category_id) DO UPDATE SET path = excluded.path, version = excluded.version`,
+      ).run(r.channelId, r.categoryId, r.path, r.version ?? null);
+    },
+    async deleteCategoryPath(channelId, categoryId) {
+      db.prepare('DELETE FROM category_paths WHERE channel_id = ? AND category_id = ?').run(
+        channelId,
+        categoryId,
+      );
     },
     async insertAwait(a) {
       const result = db
@@ -448,6 +471,19 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
               .all(channelId, eventType, assetId)
       ) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as EventAwait);
+    },
+    async categoryPaths(channelId) {
+      const rows = db
+        .prepare(
+          'SELECT category_id, path, version FROM category_paths WHERE channel_id = ? ORDER BY path',
+        )
+        .all(channelId) as { category_id: string; path: string; version: number | null }[];
+      return rows.map((r) => ({
+        channelId,
+        categoryId: r.category_id,
+        path: r.path,
+        ...(r.version !== null ? { version: Number(r.version) } : {}),
+      }));
     },
     async close() {
       db.close();
