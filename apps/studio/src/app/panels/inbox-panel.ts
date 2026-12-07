@@ -153,12 +153,21 @@ export const INBOX_REFRESH_MS = 30_000;
             </form>
           </details>
         }
+        <!-- EP-34.6: tasks past their due time, flagged by the server when the inbox is read. -->
+        <label class="only-overdue">
+          <input
+            type="checkbox"
+            [checked]="onlyOverdue()"
+            (change)="onlyOverdue.set($any($event.target).checked); refresh()"
+          />
+          {{ locale.t('inboxPanel.onlyOverdue') }}
+        </label>
         @if (tasks().length === 0) {
           <p class="muted">{{ locale.t('inboxPanel.noTasks') }}</p>
         }
         <ul class="items">
           @for (task of tasks(); track task.id) {
-            <li class="task">
+            <li class="task" [class.overdue]="task.overdue">
               <span class="title">{{
                 task.title ?? locale.t('inboxPanel.kind.' + task.kind)
               }}</span>
@@ -168,6 +177,9 @@ export const INBOX_REFRESH_MS = 30_000;
                 }
                 @if (task.dueAt) {
                   · {{ locale.t('inboxPanel.due') }} {{ task.dueAt.slice(0, 16).replace('T', ' ') }}
+                }
+                @if (task.overdue) {
+                  · <strong class="overdue-badge">{{ locale.t('inboxPanel.overdue') }}</strong>
                 }
               </span>
               <span class="actions">
@@ -322,6 +334,17 @@ export const INBOX_REFRESH_MS = 30_000;
     }
   `,
   styles: `
+    .task.overdue {
+      border-inline-start: 3px solid var(--color-danger);
+    }
+    .overdue-badge {
+      color: var(--color-danger);
+    }
+    .only-overdue {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+    }
     .panel-title {
       margin: 0 0 var(--space-2);
       font-size: 0.75rem;
@@ -463,6 +486,8 @@ export class InboxPanel implements OnInit {
   ];
   protected readonly view = signal<InboxView>('tasks');
   protected readonly tasks = signal<InboxTask[]>([]);
+  /** EP-34.6: only the tasks past their due time. */
+  protected readonly onlyOverdue = signal(false);
   protected readonly notifications = signal<Notification[]>([]);
   protected readonly unread = signal(0);
   protected readonly partial = signal(false);
@@ -543,7 +568,7 @@ export class InboxPanel implements OnInit {
 
   /** The inbox, and whatever the open view also shows. */
   protected refresh(): void {
-    this.api.inbox().subscribe({
+    this.api.inbox({ overdue: this.onlyOverdue() }).subscribe({
       next: (inbox) => {
         this.tasks.set(inbox.tasks);
         this.notifications.set(inbox.notifications);

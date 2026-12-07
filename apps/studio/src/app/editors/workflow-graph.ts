@@ -3,6 +3,9 @@
 // each returning a NEW definition, so the editor holds one signal and Foblex Flow only renders.
 // Swapping the canvas library would re-map `toGraph`, never the definition.
 import type {
+  Duration,
+  OnError,
+  Retry,
   Step,
   StepConfig,
   StepKind,
@@ -210,6 +213,79 @@ export function setStepConfig(
   return {
     ...def,
     steps: def.steps.map((s) => (s.id === id ? { ...s, config } : s)),
+  };
+}
+
+/**
+ * Where a flow applies (EP-34.8; bms.md §13k): a category, a media type, both, or neither — the
+ * channel-wide default. The most specific active flow wins for an asset. Blank fields are absent;
+ * `usage` is not offered (decided 2026-12-06: out until an asset carries one) and is dropped.
+ */
+export function setScope(
+  def: WorkflowDefinition,
+  scope: { categoryId?: string; mediaType?: string },
+): WorkflowDefinition {
+  const { scope: _old, ...rest } = def;
+  void _old;
+  const next = {
+    ...(scope.categoryId ? { categoryId: scope.categoryId } : {}),
+    ...(scope.mediaType ? { mediaType: scope.mediaType } : {}),
+  };
+  return Object.keys(next).length > 0 ? { ...rest, scope: next } : rest;
+}
+
+/** A step's run-time policies (EP-34.7): how long it may take, how it retries, where it fails to. */
+export interface StepPolicy {
+  timeout?: Duration;
+  retry?: Retry;
+  onError?: OnError;
+  compensation?: string;
+}
+
+/**
+ * Which policies a kind of step takes — offered only where publish would accept them: a timeout
+ * and an error path on the steps that WAIT (a command, a person, an event); a retry and a
+ * compensating step on a command only (`RETRY_NOT_COMMAND`, EP-22.9).
+ */
+export function policiesOf(kind: StepKind): Record<keyof StepPolicy, boolean> {
+  const waits = kind === 'command' || kind === 'human-task' || kind === 'wait-event';
+  return {
+    timeout: waits,
+    onError: waits,
+    retry: kind === 'command',
+    compensation: kind === 'command',
+  };
+}
+
+/** A step's policies replaced whole — each one absent from `policy` is removed from the step. */
+export function setStepPolicy(
+  def: WorkflowDefinition,
+  id: string,
+  policy: StepPolicy,
+): WorkflowDefinition {
+  return {
+    ...def,
+    steps: def.steps.map((s) => {
+      if (s.id !== id) return s;
+      const {
+        timeout: _t,
+        retry: _r,
+        onError: _o,
+        compensation: _c,
+        ...rest
+      } = s as Step & StepPolicy;
+      void _t;
+      void _r;
+      void _o;
+      void _c;
+      return {
+        ...rest,
+        ...(policy.timeout !== undefined ? { timeout: policy.timeout } : {}),
+        ...(policy.retry !== undefined ? { retry: policy.retry } : {}),
+        ...(policy.onError !== undefined ? { onError: policy.onError } : {}),
+        ...(policy.compensation !== undefined ? { compensation: policy.compensation } : {}),
+      } as Step;
+    }),
   };
 }
 

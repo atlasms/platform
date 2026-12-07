@@ -11,6 +11,7 @@ import {
   type PgPool,
 } from '@atlas/data-pg';
 import {
+  audienceKey,
   normalizeTask,
   type Message,
   type Notification,
@@ -184,7 +185,7 @@ export function pgInboxStore(pool: PgPool): InboxStore {
           async insertShared(n) {
             await client.query(
               'INSERT INTO shared_notifications (id, channel_id, permission, data) VALUES ($1, $2, $3, $4)',
-              [n.id, n.channelId, n.audience.permission, JSON.stringify(n)],
+              [n.id, n.channelId, audienceKey(n.audience), JSON.stringify(n)],
             );
           },
           async markSharedRead(channelId, userId, id, read, permissions) {

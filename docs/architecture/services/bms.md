@@ -666,6 +666,36 @@ publish gates it. Its `workflow.created` audit carries `duplicatedFrom: { workfl
 Another channel's workflow is not found. Studio's Workflows panel offers **Duplicate** to
 `workflow:admin` (UX only) and opens the copy in the designer.
 
+## 13m. As built — EP-34.5, an asset's position in its flows
+
+FR-BMS-6 ("show each asset's current position in its flow"): `GET /instances?assetId=`
+([bms.yaml](../openapi/bms.yaml) 0.4.0) lists the runs about one asset in the caller's channel,
+newest first, under the same grants as any instance read (`workflow:read`, `:act` or `:admin` —
+the Editor holds `:act`). A run's `currentSteps` IS its position. The mirror gained an `asset_id`
+column with its index (`bms_instances_asset`, both adapters, backfilled from the record), written
+when the run is inserted — an instance's asset never changes.
+
+Studio's asset editor has a **Workflows** tab (shown to a holder of any workflow grant, UX only):
+each run's workflow, pinned version and state, and the steps it waits in, named from the channel's
+catalog of active workflows that every signed-in user holds (EP-22.11) — a run of a workflow no
+longer active shows step ids. **Open workflow** takes it to the designer, whose live overlay
+(EP-23.9) paints the run.
+
+## 13n. As built — EP-34.6, SLA timers take effect (decided 2026-12-06)
+
+A human step's `escalation { after, action, to? }` armed a timer since EP-22.3 and, when it won the
+race with the task, recorded `escalated` in the run's history — and told nobody. Decided with the
+product owner: **both actions NOTIFY for now**; `reassign` moving the task is deferred.
+
+When the escalation fires, the `escalate` effect runs a new activity, `escalateTask`, which commits
+`workflow.task.escalated { taskId, workflowInstanceId, stepId, action, to?, assetId?, at }` behind
+the workflow's own seen-mark key — once per task, whatever the retries. `to` is the step's target as
+`{ kind: user | role, id }`; absent, Notifications tells the task's assignee
+([notifications.md §13h](notifications.md#13h-as-built--ep-346-escalations-and-overdue-tasks)).
+The Temporal workflow guards the new call with `patched('ep-34.6-escalation-notifies')`: a run that
+escalated before this was deployed recorded no activity there, and replaying its history must
+neither schedule one nor take a key (which would shift every later one).
+
 ## 14. Open questions / future
 
 - **Decided:** Studio gets a **visual drag-and-drop designer** ([Foblex Flow](https://flow.foblex.com/))

@@ -509,6 +509,32 @@ export function workflowStoreConformance(name: string, harness: WorkflowStoreHar
     });
   });
 
+  test(`[${name}] EP-34.5: an asset's runs — by asset, in the channel, newest first`, async () => {
+    await withFixture(async ({ store }) => {
+      const asset = ulid();
+      const first = instance({ assetId: asset });
+      const second = instance({ assetId: asset });
+      const other = instance({ assetId: ulid() });
+      const none = instance();
+      const elsewhere = instance({ assetId: asset, channelId: 'ch99' });
+      for (const i of [first, second, other, none, elsewhere]) {
+        await store.transaction((tx) => tx.insertInstance(i));
+      }
+      assert.deepEqual(
+        (await store.instances(CH, { assetId: asset, limit: 10 })).map((x) => x.id),
+        [first.id, second.id].sort().reverse(),
+      );
+      // The state still updates a run found by its asset.
+      await store.transaction((tx) => tx.putInstance({ ...second, state: 'completed' }));
+      assert.deepEqual(
+        (await store.instances(CH, { assetId: asset, state: 'completed', limit: 10 })).map(
+          (x) => x.id,
+        ),
+        [second.id],
+      );
+    });
+  });
+
   test(`[${name}] a start racing a deactivation: never both — no instance runs on an inactive workflow`, async () => {
     await withFixture(async ({ store }) => {
       // A runner that accepts and does nothing: the instance stays `running` in the mirror, which

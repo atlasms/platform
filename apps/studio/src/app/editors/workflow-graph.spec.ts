@@ -15,6 +15,7 @@ import {
   setStepConfig,
   stepOfConnector,
   toGraph,
+  setScope,
 } from './workflow-graph.ts';
 
 // The canonical preset's shape (docs/architecture/workflows/presets), inlined: Studio's specs run
@@ -203,5 +204,21 @@ describe('edit operations', () => {
     expect(none.steps.find((s) => s.id === 's_gate')?.config).toEqual({});
     // An edge that does not leave a branch has no default to be.
     expect(setDefaultEdge(canonical(), 't1', true)).toEqual(canonical());
+  });
+});
+
+describe('EP-34.8: setScope', () => {
+  const base = { name: 'w', steps: [], transitions: [] } as unknown as WorkflowDefinition;
+  it('sets the scope from what is given; blank fields are absent; nothing given is channel-wide', () => {
+    expect(setScope(base, { categoryId: 'cat-news', mediaType: '' }).scope).toEqual({
+      categoryId: 'cat-news',
+    });
+    const both = setScope(base, { categoryId: 'cat-news', mediaType: 'video' });
+    expect(both.scope).toEqual({ categoryId: 'cat-news', mediaType: 'video' });
+    expect('scope' in setScope(both, {})).toBe(false);
+  });
+  it('drops `usage` — out of the scope until an asset carries one (decided 2026-12-06)', () => {
+    const old = { ...base, scope: { usage: 'promo', mediaType: 'video' } } as WorkflowDefinition;
+    expect(setScope(old, { mediaType: 'video' }).scope).toEqual({ mediaType: 'video' });
   });
 });

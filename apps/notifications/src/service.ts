@@ -24,7 +24,7 @@ import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { Conflict, NotFound, ValidationError } from '@atlas/service-kit';
 import { ALERT_AUDIENCE } from './notification-types.ts';
 import { channelTypes, isOn } from './preferences.ts';
-import { isClosed, type EntityRef, type Inbox, type Task } from './inbox.ts';
+import { audienceKey, isClosed, type EntityRef, type Inbox, type Task } from './inbox.ts';
 import { inboxChanged, outboxRecord } from './record.ts';
 import type { Principal, PrincipalSource } from './principals.ts';
 import type { InboxStore } from './store.ts';
@@ -75,14 +75,28 @@ export class NotificationsService {
     this.now = options.now ?? (() => new Date());
   }
 
-  /** The audiences of shared notifications this reader belongs to NOW — by their own policy. */
-  private async audiencesOf(caller: Caller): Promise<string[]> {
-    if (!this.policyFor) return [];
+  /**
+   * The audiences of shared notifications this reader belongs to NOW: the permissions they hold, by
+   * their own policy — and (EP-34.6) the roles and groups they are in, as resolved for their tasks.
+   */
+  private async audiencesOf(
+    caller: Caller,
+    principals: readonly Principal[] = [],
+  ): Promise<string[]> {
+    const held: string[] = principals
+      .filter(
+        (p): p is Principal & { kind: 'role' | 'group' } => p.kind === 'role' || p.kind === 'group',
+      )
+      .map((p) => audienceKey({ principal: { kind: p.kind, id: p.id } }));
+    if (!this.policyFor) return held;
     const policy = await this.policyFor(caller.userId);
-    if (!policy) return [];
-    return SHARED_AUDIENCES.filter(
-      (p) => canEnforce(policy, p, { channelId: caller.channelId }).allowed,
-    );
+    if (!policy) return held;
+    return [
+      ...SHARED_AUDIENCES.filter(
+        (p) => canEnforce(policy, p, { channelId: caller.channelId }).allowed,
+      ),
+      ...held,
+    ];
   }
 
   // --- the inbox -----------------------------------------------------------------------------------
@@ -93,7 +107,7 @@ export class NotificationsService {
    * (decided 2026-10-16), so a new holder sees an open task and someone who left does not. IAM
    * away is not a failed read: the inbox holds what is theirs by name and says it is `partial`.
    */
-  async inbox(caller: Caller): Promise<Inbox> {
+  async inbox(caller: Caller, options: { overdue?: boolean } = {}): Promise<Inbox> {
     const principals: Principal[] = [{ kind: 'user', id: caller.userId }];
     let partial = this.principals === undefined;
     if (this.principals) {
@@ -104,8 +118,8 @@ export class NotificationsService {
         this.onPrincipalsUnavailable?.(err, caller.userId);
       }
     }
-    const audiences = await this.audiencesOf(caller);
-    const [tasks, own, unread, shared, sharedUnread] = await Promise.all([
+    const audiences = await this.audiencesOf(caller, principals);
+    const [open, own, unread, shared, sharedUnread] = await Promise.all([
       this.store.openTasks(caller.channelId, principals, INBOX_TASKS),
       this.store.notifications(caller.channelId, caller.userId, INBOX_NOTIFICATIONS),
       this.store.unreadCount(caller.channelId, caller.userId),
@@ -130,6 +144,13 @@ export class NotificationsService {
       .slice(0, INBOX_NOTIFICATIONS);
     // The unread count of shared ones is the store's; one the reader turned off is not counted.
     const hiddenUnread = shared.filter((n) => !n.read && !wanted(n)).length;
+    // EP-34.6: overdue is computed at read — past its `dueAt`, and open (the store lists only open).
+    const now = this.now().getTime();
+    const tasks = open
+      .map((t) =>
+        t.dueAt !== undefined && Date.parse(t.dueAt) < now ? { ...t, overdue: true } : t,
+      )
+      .filter((t) => !options.overdue || t.overdue === true);
     return {
       tasks,
       notifications,
@@ -140,7 +161,14 @@ export class NotificationsService {
 
   /** Mark one of the caller's notifications read (or unread) — theirs only; another's is not found. */
   async markRead(caller: Caller, id: string, read: boolean): Promise<void> {
-    const audiences = await this.audiencesOf(caller);
+    // The roles and groups too (EP-34.6): an escalation to a role is that role's to mark read.
+    let principals: Principal[] = [];
+    try {
+      principals = (await this.principals?.principalsOf(caller.userId)) ?? [];
+    } catch (err) {
+      this.onPrincipalsUnavailable?.(err, caller.userId);
+    }
+    const audiences = await this.audiencesOf(caller, principals);
     const done = await this.store.transaction(
       async (tx) =>
         (await tx.markRead(caller.channelId, caller.userId, id, read)) ||

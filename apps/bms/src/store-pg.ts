@@ -128,6 +128,13 @@ export const pgMigrations: Migration[] = [
     id: 'bms_instances_state_idx',
     up: `CREATE INDEX IF NOT EXISTS workflow_instances_state_idx ON workflow_instances (channel_id, state, id);`,
   },
+  // EP-34.5: an asset's runs (`GET /instances?assetId=`) — a column, backfilled from the record.
+  {
+    id: 'bms_instances_asset',
+    up: `ALTER TABLE workflow_instances ADD COLUMN IF NOT EXISTS asset_id text;
+         UPDATE workflow_instances SET asset_id = data->>'assetId' WHERE asset_id IS NULL;
+         CREATE INDEX IF NOT EXISTS workflow_instances_asset_idx ON workflow_instances (channel_id, asset_id, id);`,
+  },
 ];
 
 /** The row's `state` column is the truth for the filter, so it is the truth on the record too. */
@@ -188,9 +195,9 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
           },
           async insertInstance(i) {
             const result = await client.query(
-              `INSERT INTO workflow_instances (id, channel_id, workflow_id, state, data)
-               VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
-              [i.id, i.channelId, i.workflowId, i.state, JSON.stringify(i)],
+              `INSERT INTO workflow_instances (id, channel_id, workflow_id, state, asset_id, data)
+               VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
+              [i.id, i.channelId, i.workflowId, i.state, i.assetId ?? null, JSON.stringify(i)],
             );
             return result.rowCount === 1;
           },
@@ -334,12 +341,16 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
       );
       return rows[0]?.data;
     },
-    async instances(channelId, { workflowId, state, after, limit }) {
+    async instances(channelId, { workflowId, state, assetId, after, limit }) {
       const params: (string | number)[] = [channelId];
       let where = 'channel_id = $1';
       if (workflowId !== undefined) {
         params.push(workflowId);
         where += ` AND workflow_id = $${params.length}`;
+      }
+      if (assetId !== undefined) {
+        params.push(assetId);
+        where += ` AND asset_id = $${params.length}`;
       }
       if (state !== undefined) {
         params.push(state);

@@ -255,7 +255,21 @@
     "storageTarget": "مقصد",
     "replicas": "رونوشت‌ها",
     "storageForbidden": "اجازهٔ دیدن جای فایل‌ها را ندارید.",
-    "storageError": "پرسیدن از HSM ممکن نشد."
+    "storageError": "پرسیدن از HSM ممکن نشد.",
+    "workflows": "گردش‌های کار"
+  },
+  "assetWorkflows": {
+    "loading": "در حال بارگذاری…",
+    "none": "این دارایی در هیچ گردش کاری نیست.",
+    "open": "باز کردن گردش کار",
+    "at": "در",
+    "loadError": "خواندن گردش‌های کار ممکن نشد.",
+    "state": {
+      "running": "در حال اجرا",
+      "waiting": "در انتظار",
+      "completed": "تکمیل شده",
+      "failed": "ناموفق"
+    }
   },
   "editor": {
     "close": "بستن",
@@ -796,6 +810,8 @@
       "role": "پیشنهادشده به نقش"
     },
     "due": "سررسید",
+    "overdue": "دیرکرد",
+    "onlyOverdue": "فقط دیرکردها",
     "claim": "برداشتن",
     "reviewInMam": "رسانه را در ویرایشگر رسانه تأیید یا رد کنید، در نقطهٔ بازبینی",
     "openAsset": "باز کردن رسانه",
@@ -864,7 +880,8 @@
     },
     "newName": "نام گردش کار تازه",
     "create": "ایجاد",
-    "createError": "ایجاد گردش کار ممکن نشد."
+    "createError": "ایجاد گردش کار ممکن نشد.",
+    "channelWide": "کل کانال"
   },
   "workflowEditor": {
     "save": "ذخیرهٔ پیش‌نویس",
@@ -953,7 +970,30 @@
     "badJson": "این شیء JSON نیست.",
     "runtimeAway": "محیط اجرای گردش کار در دسترس نیست — کمی بعد دوباره تلاش کنید.",
     "startError": "آغاز نمونه ممکن نشد.",
-    "signalError": "تحویل نشانک ممکن نشد."
+    "signalError": "تحویل نشانک ممکن نشد.",
+    "scope": "اعمال روی",
+    "scopeCategory": "دسته",
+    "scopeMediaType": "نوع رسانه",
+    "scopeAny": "هر",
+    "scopeHint": "برای هر دارایی، دقیق‌ترین گردش کار فعال اجرا می‌شود: دسته بر نوع رسانه مقدم است و آن بر گردش کار کل کانال."
+  },
+  "stepPolicy": {
+    "title": "سیاست اجرا",
+    "timeout": "مهلت (ISO 8601، مثلاً PT30M)",
+    "onError": "هنگام شکست",
+    "onErrorDefault": "شکست اجرا (پیش‌فرض)",
+    "onErrorFail": "شکست اجرا",
+    "onErrorCompensate": "جبران",
+    "onErrorGoTo": "رفتن به",
+    "retry": "تلاش دوباره",
+    "maxAttempts": "تعداد تلاش",
+    "backoff": "فاصله‌گذاری",
+    "fixed": "ثابت",
+    "exponential": "نمایی",
+    "initial": "نخستین انتظار",
+    "compensation": "لغو شده توسط",
+    "badDuration": "مدت ISO 8601 نیست:",
+    "badAttempts": "تعداد تلاش عدد صحیحی دست‌کم ۱ است."
   },
   "schemaForm": {
     "key": "مقصد",

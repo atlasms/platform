@@ -688,7 +688,25 @@ component reads them all.
   `config.default` move together, as BPMN keeps them on the gateway).
 - The palette is `workflow:admin`'s (EP-23.1), so a reader sees a step's configuration as JSON.
   Step-level policy (`timeout`, `retry`, `onError`, `compensation`) is not in the kinds' config
-  schemas and has no panel yet.
+  schemas; it has a panel of its own since EP-34.7 (below).
+
+**Step policies (EP-34.7, as built).** Beneath a selected step's configuration the panel edits its
+run-time policy — the step-level fields the palette's config schema does not hold — offered only
+where publish accepts them (`policiesOf` in `workflow-graph.ts`): a `timeout` (an ISO 8601
+duration) and an `onError` (fail the run, compensate, or go to a named step) on the steps that WAIT
+(command, human task, wait-event); a `retry` (attempts, backoff type, first wait) and a
+`compensation` step on a command only (`RETRY_NOT_COMMAND`). Every edit emits the step's WHOLE
+policy and `setStepPolicy` replaces it — a blank field removes its policy. A duration or an attempt
+count the DSL would refuse is kept out of the definition and said so beside the field; the validator
+(400 ms after the edit) and publish remain the gate.
+
+**Scope (EP-34.8, as built).** With nothing selected, the panel shows where the flow applies: a
+category (the channel's tree, as the asset editor picks one) and a media type (the channel's
+registry), each "any" by default — both "any" is the channel-wide default. `setScope` writes
+`definition.scope`; `usage` is not offered and is dropped (decided 2026-12-06, bms.md §13k). The
+Workflows panel says each flow's scope beside its state — its category and media type, or "whole
+channel" (`WorkflowSummary.scope`, now in the contract as BMS already answered it). Which flow
+runs for an asset — the most specific — is EP-34.3's.
 
 ### 12.4 Live-instance overlay (FR-BMS-6)
 Open an instance → subscribe over [WebSocket](services/websocket.md) to its `step_history`; color

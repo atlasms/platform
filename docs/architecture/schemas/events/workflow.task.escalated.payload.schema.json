@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.example/schemas/events/workflow.task.escalated.payload.schema.json",
+  "title": "workflow.task.escalated payload",
+  "description": "EP-34.6 (decided 2026-12-06): emitted by BMS when a human step's `escalation.after` passes with its task still open — once per task. Consumed by Notifications, which NOTIFIES the escalation's target (`task.escalated`): `to` when the step names one, else the task's own assignee. Both actions notify for now; `reassign` moving the task is deferred, and `action` says which the author asked for.",
+  "type": "object",
+  "required": ["taskId", "workflowInstanceId", "stepId", "action", "at"],
+  "additionalProperties": false,
+  "properties": {
+    "taskId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "workflowInstanceId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "stepId": { "type": "string" },
+    "action": { "type": "string", "description": "What the step's escalation asked for — `notify` or `reassign` (the DSL's `HumanTaskConfig.escalation.action`). Both notify today." },
+    "to": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "description": "Who to tell, as the step named them; absent: the task's assignee.",
+      "properties": {
+        "kind": { "$ref": "../common.schema.json#/$defs/PrincipalKind" },
+        "id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "assetId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

@@ -253,6 +253,67 @@ export class NotificationPipeline {
     return outcome;
   }
 
+  /**
+   * `workflow.task.escalated` → `task.escalated` (EP-34.6, decided 2026-12-06): to the escalation's
+   * target, else to the task's own assignee — a person directly, a role or a group as ONE shared
+   * notification resolved when an inbox is read, as their tasks are. Both actions notify; nothing
+   * moves the task. A task not here YET is thrown to the broker (its `workflow.task.created` rides
+   * another durable); one already closed is skipped — nobody is to work on it.
+   */
+  async consumeTaskEscalated(msg: BrokerMessage): Promise<RaiseOutcome> {
+    const e = this.envelopeOf<EventPayloads['workflow.task.escalated']>(
+      msg,
+      'workflow.task.escalated',
+    );
+    const p = e.payload;
+    const task = await this.store.task(p.taskId);
+    if (!task || task.channelId !== e.channelId) {
+      throw new Error(`task ${p.taskId} is not here yet`);
+    }
+    if (task.state === 'done' || task.state === 'cancelled') return 'skipped';
+    const to = p.to ?? { kind: task.assigneeKind, id: task.assignee };
+    const ref: EntityRef = { entityType: 'task', entityId: task.id };
+    const vars = { task: task.title ?? task.kind };
+    const kind = to.kind;
+    if (kind === 'user') {
+      // The asset is named by id only; reading it is the strict check, as for a failed transcode —
+      // BMS does not know its category, so a reader narrowed to categories is not told.
+      return this.raise(
+        msg,
+        e,
+        'task.escalated',
+        [to.id],
+        ref,
+        p.assetId !== undefined
+          ? { permission: 'asset:read', resource: { channelId: e.channelId, type: 'asset' } }
+          : undefined,
+        vars,
+      );
+    }
+    const type = await this.type(e.channelId, 'task.escalated');
+    if (!type?.enabled) return 'skipped';
+    const titles = Object.fromEntries(LOCALES.map((l) => [l, render(type.title[l], vars)]));
+    let outcome: RaiseOutcome = 'applied';
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(msg.id))) {
+        outcome = 'duplicate';
+        return;
+      }
+      await tx.insertShared({
+        id: ulid(),
+        channelId: e.channelId,
+        type: 'task.escalated',
+        severity: type.severity,
+        subjectRef: ref,
+        title: titles['en']!,
+        titles,
+        createdAt: this.now().toISOString(),
+        audience: { principal: { kind, id: to.id } },
+      });
+    });
+    return outcome;
+  }
+
   /** `@<userId>` in a message → that person, when the message is theirs to read. */
   async consumeMessageSent(msg: BrokerMessage): Promise<RaiseOutcome> {
     const e = this.envelopeOf<EventPayloads['message.sent']>(msg, 'message.sent');

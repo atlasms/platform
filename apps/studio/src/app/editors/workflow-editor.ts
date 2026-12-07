@@ -27,6 +27,10 @@ import type {
   WorkflowInstance,
 } from '../core/generated/bms.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import { pickerOptions } from '../core/category-tree.ts';
+import type { Category } from '../core/generated/mam.types.ts';
+import { MediaTypesStore } from '../core/media-types.store.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -40,12 +44,16 @@ import {
   nextFreePoint,
   removeSelection,
   renameStep,
+  setScope,
+  setStepPolicy,
   setDefaultEdge,
   setEdge,
   setStepConfig,
   stepOfConnector,
   toGraph,
 } from './workflow-graph.ts';
+import type { StepPolicy } from './workflow-graph.ts';
+import { StepPolicyPanel } from './step-policy.ts';
 import { FeelInput } from './feel-input.ts';
 import { OVERLAY_REFRESH_MS, isLive, stepStatuses } from './instance-overlay.model.ts';
 import { SchemaField } from './schema-field.ts';
@@ -76,7 +84,7 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
 @Component({
   selector: 'atlas-workflow-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput],
+  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel],
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
@@ -362,6 +370,13 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
               <h3>{{ locale.t('workflowEditor.config') }}</h3>
               <pre class="json">{{ jsonOf(s.config) }}</pre>
             }
+            <!-- EP-34.7: the step's timeout, error path, retry and compensation. -->
+            <atlas-step-policy
+              [step]="s"
+              [steps]="def()?.steps ?? []"
+              [readOnly]="!canEdit()"
+              (policyChange)="setPolicy(s.id, $event)"
+            />
           } @else if (selectedEdge(); as e) {
             <label>
               {{ locale.t('workflowEditor.edgeName') }}
@@ -393,6 +408,46 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
               </label>
             }
             <p class="muted">{{ e.from }} → {{ e.to }} · {{ e.id }}</p>
+          } @else if (def(); as d) {
+            <!-- EP-34.8: where this flow applies; the most specific active flow wins (bms.md §13k). -->
+            <section class="scope">
+              <h3>{{ locale.t('workflowEditor.scope') }}</h3>
+              <label>
+                {{ locale.t('workflowEditor.scopeCategory') }}
+                <select
+                  class="scope-category"
+                  [disabled]="!canEdit()"
+                  (change)="editScope({ categoryId: $any($event.target).value })"
+                >
+                  <option value="" [selected]="!d.scope?.categoryId">
+                    {{ locale.t('workflowEditor.scopeAny') }}
+                  </option>
+                  @for (o of categoryOptions(); track o.id) {
+                    <option [value]="o.id" [selected]="d.scope?.categoryId === o.id">
+                      {{ o.label }}
+                    </option>
+                  }
+                </select>
+              </label>
+              <label>
+                {{ locale.t('workflowEditor.scopeMediaType') }}
+                <select
+                  class="scope-media-type"
+                  [disabled]="!canEdit()"
+                  (change)="editScope({ mediaType: $any($event.target).value })"
+                >
+                  <option value="" [selected]="!d.scope?.mediaType">
+                    {{ locale.t('workflowEditor.scopeAny') }}
+                  </option>
+                  @for (m of mediaTypes.entries(); track m.key) {
+                    <option [value]="m.key" [selected]="d.scope?.mediaType === m.key">
+                      {{ m.labels?.[locale.locale()] ?? m.labels?.['en'] ?? m.key }}
+                    </option>
+                  }
+                </select>
+              </label>
+              <p class="muted">{{ locale.t('workflowEditor.scopeHint') }}</p>
+            </section>
           }
           <h3>{{ locale.t('workflowEditor.issues') }}</h3>
           @if (validating()) {
@@ -660,6 +715,13 @@ export class WorkflowEditor implements OnInit {
   private readonly ws = inject(WebSocketService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly locale = inject(LocaleService);
+  /** EP-34.8: the scope's choices — the channel's categories and media types. */
+  private readonly categoriesApi = inject(CategoriesService);
+  protected readonly mediaTypes = inject(MediaTypesStore);
+  private readonly categories = signal<Category[]>([]);
+  protected readonly categoryOptions = computed(() =>
+    pickerOptions(this.categories(), this.locale.locale()),
+  );
 
   protected readonly workflow = signal<Workflow | null>(null);
   /** The definition being edited — the one source of truth the canvas projects. */
@@ -791,6 +853,12 @@ export class WorkflowEditor implements OnInit {
   }
 
   ngOnInit(): void {
+    // The scope's choices (EP-34.8): a failed read leaves "any" only.
+    this.mediaTypes.ensure();
+    this.categoriesApi.list().subscribe({
+      next: (all) => this.categories.set(all),
+      error: () => undefined,
+    });
     this.load();
   }
 
@@ -914,6 +982,26 @@ export class WorkflowEditor implements OnInit {
     const d = this.def();
     if (!d || !this.canEdit()) return;
     this.edit(setStepConfig(d, stepId, (config ?? {}) as StepConfig));
+  }
+
+  /** EP-34.8: a change to one of the scope's fields; the other is kept. */
+  editScope(patch: { categoryId?: string; mediaType?: string }): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.edit(
+      setScope(d, {
+        ...(d.scope?.categoryId ? { categoryId: d.scope.categoryId } : {}),
+        ...(d.scope?.mediaType ? { mediaType: d.scope.mediaType } : {}),
+        ...patch,
+      }),
+    );
+  }
+
+  /** EP-34.7: the step's whole policy after an edit in the panel. */
+  setPolicy(stepId: string, policy: StepPolicy): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.edit(setStepPolicy(d, stepId, policy));
   }
 
   editEdge(id: string, patch: { name?: string; when?: string }): void {

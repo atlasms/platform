@@ -255,7 +255,21 @@
     "storageTarget": "الهدف",
     "replicas": "النسخ المتماثلة",
     "storageForbidden": "لا يحق لك رؤية مكان الملفات.",
-    "storageError": "تعذّر سؤال HSM."
+    "storageError": "تعذّر سؤال HSM.",
+    "workflows": "سير العمل"
+  },
+  "assetWorkflows": {
+    "loading": "جارٍ التحميل…",
+    "none": "هذا الأصل ليس في أي سير عمل.",
+    "open": "فتح سير العمل",
+    "at": "عند",
+    "loadError": "تعذّرت قراءة سير العمل.",
+    "state": {
+      "running": "قيد التشغيل",
+      "waiting": "في الانتظار",
+      "completed": "مكتمل",
+      "failed": "فشل"
+    }
   },
   "editor": {
     "close": "إغلاق",
@@ -796,6 +810,8 @@
       "role": "معروضة على الدور"
     },
     "due": "الاستحقاق",
+    "overdue": "متأخرة",
+    "onlyOverdue": "المتأخرة فقط",
     "claim": "استلام",
     "reviewInMam": "وافق على المادة أو ارفضها في محرر المادة، عند نقطة المراجعة",
     "openAsset": "فتح المادة",
@@ -864,7 +880,8 @@
     },
     "newName": "اسم مسار العمل الجديد",
     "create": "إنشاء",
-    "createError": "تعذّر إنشاء مسار العمل."
+    "createError": "تعذّر إنشاء مسار العمل.",
+    "channelWide": "القناة كلها"
   },
   "workflowEditor": {
     "save": "حفظ المسودة",
@@ -953,7 +970,30 @@
     "badJson": "هذا ليس كائن JSON.",
     "runtimeAway": "بيئة تشغيل سير العمل غير متاحة — حاول بعد قليل.",
     "startError": "تعذّر بدء نسخة التشغيل.",
-    "signalError": "تعذّر تسليم الإشارة."
+    "signalError": "تعذّر تسليم الإشارة.",
+    "scope": "ينطبق على",
+    "scopeCategory": "الفئة",
+    "scopeMediaType": "نوع الوسائط",
+    "scopeAny": "أي",
+    "scopeHint": "لكل أصل يُشغَّل سير العمل النشط الأكثر تحديدًا: الفئة تتقدم على نوع الوسائط، وهو يتقدم على سير عمل القناة كلها."
+  },
+  "stepPolicy": {
+    "title": "سياسة التشغيل",
+    "timeout": "المهلة (ISO 8601، مثل PT30M)",
+    "onError": "عند الفشل",
+    "onErrorDefault": "إفشال التشغيل (افتراضي)",
+    "onErrorFail": "إفشال التشغيل",
+    "onErrorCompensate": "التعويض",
+    "onErrorGoTo": "الانتقال إلى",
+    "retry": "إعادة المحاولة",
+    "maxAttempts": "المحاولات",
+    "backoff": "التراجع",
+    "fixed": "ثابت",
+    "exponential": "أُسّي",
+    "initial": "الانتظار الأول",
+    "compensation": "تتراجع عنه",
+    "badDuration": "ليست مدة ISO 8601:",
+    "badAttempts": "عدد المحاولات رقم صحيح لا يقل عن 1."
   },
   "schemaForm": {
     "key": "الهدف",

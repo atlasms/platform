@@ -44,10 +44,19 @@ import { AssetReview } from './asset-review.ts';
 import { AssetShotList } from './asset-shotlist.ts';
 import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
+import { AssetWorkflows } from './asset-workflows.ts';
 import { FieldOrigin } from './field-origin.ts';
 
 type EditorSection =
-  'basic' | 'metadata' | 'files' | 'review' | 'shotlist' | 'versions' | 'edits' | 'history';
+  | 'basic'
+  | 'metadata'
+  | 'files'
+  | 'review'
+  | 'shotlist'
+  | 'versions'
+  | 'edits'
+  | 'workflows'
+  | 'history';
 
 /** After a transcode completes: how often, and how many times, to look for its rows in MAM. */
 const RENDITION_WAIT_MS = 1_000;
@@ -104,6 +113,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
     HistoryView,
     AssetStorage,
     AssetMetadata,
+    AssetWorkflows,
   ],
   template: `
     @if (loading()) {
@@ -190,6 +200,17 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         >
           {{ locale.t('assetEditor.edits') }}
         </button>
+        @if (canReadRuns()) {
+          <button
+            type="button"
+            role="tab"
+            [attr.aria-selected]="section() === 'workflows'"
+            [class.active]="section() === 'workflows'"
+            (click)="section.set('workflows')"
+          >
+            {{ locale.t('assetEditor.workflows') }}
+          </button>
+        }
         @if (canReadLog()) {
           <button
             type="button"
@@ -734,6 +755,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         <atlas-history entityType="asset" [entityId]="current.id" />
       } @else if (section() === 'edits') {
         <atlas-asset-edits [asset]="current" [canEdit]="canEdit('core')" />
+      } @else if (section() === 'workflows') {
+        <!-- EP-34.5: where this asset is in its flows (FR-BMS-6). -->
+        <atlas-asset-workflows [assetId]="current.id" />
       } @else if (section() === 'files') {
         <section class="files">
           <div class="file-summary">
@@ -853,6 +877,10 @@ export class AssetEditor implements OnInit {
   protected readonly section = signal<EditorSection>('basic');
   /** UX only: logging enforces `logs:read` and the asset's own read rule on the history. */
   protected readonly canReadLog = computed(() => this.permissions.can('logs:read'));
+  /** Any workflow grant reads runs (BMS); the Editor holds `workflow:act`. UX only. */
+  protected readonly canReadRuns = computed(() =>
+    ['workflow:read', 'workflow:act', 'workflow:admin'].some((p) => this.permissions.can(p)),
+  );
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly loadError = signal<string | null>(null);
