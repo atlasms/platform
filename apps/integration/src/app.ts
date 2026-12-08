@@ -34,6 +34,7 @@ import {
   PREVIEW_ITEMS,
 } from './feed.ts';
 import { DELIVERY_STATUSES, type DeliveryStatus } from './run.ts';
+import { parseKeyRequest, parseOutboundFeedInput, parseOutboundFeedReplace } from './outbound.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
 export interface IntegrationAppOptions {
@@ -288,6 +289,48 @@ export async function buildIntegrationApp(
     handle(req, reply, 200, (caller) =>
       service.previewMapping(caller, parsePreviewRequest(req.body), PREVIEW_ITEMS),
     ),
+  );
+
+  // --- the outbound feed registry and its keys (EP-37.4; §13.8) --------------------------------
+
+  app.get('/api/v1/feeds/out', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.listOutboundFeeds(caller)),
+  );
+
+  app.post('/api/v1/feeds/out', (req, reply) =>
+    handle(req, reply, 201, (caller) =>
+      service.createOutboundFeed(caller, parseOutboundFeedInput(req.body)),
+    ),
+  );
+
+  app.get<{ Params: P }>('/api/v1/feeds/out/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.getOutboundFeed(caller, req.params.id)),
+  );
+
+  app.put<{ Params: P }>('/api/v1/feeds/out/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) =>
+      service.replaceOutboundFeed(caller, req.params.id, parseOutboundFeedReplace(req.body)),
+    ),
+  );
+
+  app.get<{ Params: P }>('/api/v1/feeds/out/:id/keys', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.listFeedKeys(caller, req.params.id)),
+  );
+
+  // The one answer that carries a secret: no cache, no proxy, no browser may keep it.
+  app.post<{ Params: P }>('/api/v1/feeds/out/:id/keys', (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return handle(req, reply, 201, (caller) =>
+      service.issueFeedKey(caller, req.params.id, parseKeyRequest(req.body)),
+    );
+  });
+
+  app.post<{ Params: P & { keyId: string } }>(
+    '/api/v1/feeds/out/:id/keys/:keyId/revoke',
+    (req, reply) =>
+      handle(req, reply, 200, (caller) =>
+        service.revokeFeedKey(caller, req.params.id, req.params.keyId),
+      ),
   );
 
   // --- runs (EP-32.4; §13.3) ---------------------------------------------------------------------

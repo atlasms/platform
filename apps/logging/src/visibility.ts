@@ -96,6 +96,9 @@ export function entityRule(entityType: string): ReadRule {
   // revision, read by whoever may read the feed. `feed` itself needs no line — `feed:read` is the
   // default — but `feed-run:read` exists nowhere.
   if (entityType === 'feed-run') return { permission: 'feed:read' };
+  // An outbound feed's key (EP-37.4) reads under feed:admin — what listing the keys needs: who
+  // holds a key, and its prefix, are the administrator's, not every reader's of the feed.
+  if (entityType === 'feed-key') return { permission: 'feed:admin' };
   // A workflow's change log — its audit history, its instances' (`workflow-instance`), and every
   // `workflow.*` entry in the log — is read under a DEDICATED permission (EP-22.11, decided by the
   // product owner 2026-10-13): active workflows are visible to everyone, who changed them is not.
