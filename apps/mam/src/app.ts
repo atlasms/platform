@@ -9,6 +9,7 @@ import type { EffectivePolicy } from '@atlas/policy';
 import {
   accessRecord,
   goldenSignals,
+  INTERNAL_SIGNATURE_HEADER,
   isTraceable,
   HealthRegistry,
   MetricRegistry,
@@ -19,6 +20,7 @@ import {
   toProblem,
   Unauthorized,
   ValidationError,
+  verifyInternal,
   type AccessLogPolicy,
   type AccessRecord,
   type Span,
@@ -58,6 +60,14 @@ export interface MamAppOptions {
    * unexpected failure in a deployed service is a bare "Internal error" and nothing to search for.
    */
   onError?: (err: unknown, context: { correlationId: string; method: string; url: string }) => void;
+  /**
+   * Keys a READER signs with (`mam-read-keys`; ADR-0008, EP-34.2: RIM asking whether a person may
+   * ingest into a category). They open `/internal/v1/ingest-category` and nothing else. None: the
+   * route refuses everything.
+   */
+  readKeys?: readonly string[];
+  /** Why an internal request was refused — the log's business, never the caller's. */
+  onInternalRefused?: (reason: string, context: { correlationId: string; url: string }) => void;
 }
 
 export function buildMamApp(options: MamAppOptions): FastifyInstance {
@@ -69,7 +79,9 @@ export function buildMamApp(options: MamAppOptions): FastifyInstance {
   // Lifecycle transitions legitimately carry no body — `POST /assets/{id}/approve` with nothing to
   // say is the normal case. Fastify's default JSON parser rejects an empty body outright, which
   // would surface as a confusing 400 from the framework instead of the service's own answer.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    // The bytes as sent: an internal request's signature covers them, not the parsed object.
+    (req as FastifyRequest & { rawBody?: string }).rawBody = typeof body === 'string' ? body : '';
     const raw = typeof body === 'string' ? body.trim() : '';
     if (raw === '') return done(null, {});
     try {
@@ -708,6 +720,49 @@ export function buildMamApp(options: MamAppOptions): FastifyInstance {
         req.body,
       ),
     ),
+  );
+
+  // EP-34.2: may a person file what they ingest in a category? RIM asks, signed with a READ key —
+  // never through the gateway (`/internal/` is not routed). 204 yes, 403 not this person, 422 not
+  // a category that takes media here. Nothing is written.
+  app.post('/internal/v1/ingest-category', async (req, reply) =>
+    handle(req, reply, async () => {
+      const signature = req.headers[INTERNAL_SIGNATURE_HEADER];
+      const verdict = verifyInternal(
+        options.readKeys ?? [],
+        {
+          method: req.method,
+          path: req.url,
+          body: (req as FastifyRequest & { rawBody?: string }).rawBody ?? '',
+        },
+        typeof signature === 'string' ? signature : undefined,
+      );
+      if (!verdict.ok) {
+        options.onInternalRefused?.(verdict.reason, {
+          correlationId: req.correlationId,
+          url: req.url,
+        });
+        throw new Unauthorized('not an internal request');
+      }
+      const body = req.body as Record<string, unknown> | undefined;
+      const field = (name: string): string => {
+        const v = body?.[name];
+        if (typeof v !== 'string' || v === '' || v.length > 200) {
+          throw new ValidationError(`${name} is required`);
+        }
+        return v;
+      };
+      const input = {
+        channelId: field('channelId'),
+        categoryId: field('categoryId'),
+        userId: field('userId'),
+      };
+      for (const key of Object.keys(body ?? {})) {
+        if (!(key in input)) throw new ValidationError(`${key} is not an ingest-category field`);
+      }
+      await options.service.checkIngestCategory(input, await options.policyFor(input.userId));
+      return reply.code(204).send();
+    }),
   );
 
   app.get('/api/v1/settings/mam', async (req, reply) =>

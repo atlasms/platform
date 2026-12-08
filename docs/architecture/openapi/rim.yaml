@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas RIM API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
     Recording & Ingest Management — the chunked upload (EP-15.1), acceptance rules (EP-15.3) and
     the ingest queue with its quarantine review (EP-15.6) are built; watchers and recorders are
@@ -37,7 +37,9 @@ paths:
         '201':
           description: Upload created; the client slices the file as the response says
           content: { application/json: { schema: { $ref: '#/components/schemas/Upload' } } }
+        '403': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
   /uploads/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
@@ -336,6 +338,13 @@ components:
           description: The client's file name, kept as the received file's name after sanitising (no path, no control characters).
         sizeBytes: { type: integer, minimum: 1, description: The whole file's length. What the parts must add up to. }
         contentType: { type: string, description: 'The client''s idea of the media type; acceptance (EP-15.3) decides from the bytes, not from this.' }
+        categoryId:
+          type: string
+          description: >-
+            EP-34.2: the category the assets this brings in are filed in, and that selects their
+            workflow (EP-34.3). MAM is asked first — a live category of the channel that takes
+            media, and one the caller may file assets in — so a refusal (403/422) comes before any
+            bytes; MAM unreachable is a 503.
     Upload:
       type: object
       required: [uploadId, channelId, filename, sizeBytes, partSizeBytes, partCount, received, state, expiresAt]
@@ -350,6 +359,7 @@ components:
         received: { type: array, items: { type: integer }, description: 'The part numbers the server holds, ascending. Resume by sending the rest.' }
         state: { type: string, enum: [open, completed] }
         jobId: { $ref: '#/components/schemas/Ulid' }
+        categoryId: { type: string, description: 'EP-34.2: the category the upload named, checked with MAM when it started; its job carries it.' }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
         expiresAt: { type: string, format: date-time, description: 'An open upload not completed by then is swept, parts and all (ATLAS_UPLOAD_TTL_MS).' }
@@ -372,6 +382,7 @@ components:
         checksum: { type: string, description: 'sha256 of the received bytes, lowercase hex — computed while the parts were assembled, so it is the checksum of what was actually written.' }
         contentType: { type: string }
         technicalMetadata: { $ref: '#/components/schemas/TechnicalMetadata' }
+        categoryId: { type: string, description: 'EP-34.2: the category its upload, watch folder or recorder named; ingest.accepted carries it.' }
         assetId: { $ref: '#/components/schemas/Ulid' }
         reason: { type: string, description: 'Why it is quarantined or rejected: the failed rule''s reason, or the operator''s. Cleared when an operator accepts; the history keeps it.' }
         ruleId: { $ref: '#/components/schemas/Ulid', description: The acceptance rule that quarantined or rejected it (EP-15.3). }
@@ -480,6 +491,13 @@ components:
         fileMinutes: { type: integer, minimum: 1, maximum: 1440, default: 60, description: 'The length of a file, on a grid from local midnight — it must divide a day. An hour is the norm; a minute is for testing a recorder end to end.' }
         padSeconds: { type: integer, minimum: 0, maximum: 60, default: 5, description: 'Each file is captured from this long before its start to this long after its end.' }
         enabled: { type: boolean, default: true, description: A disabled recorder is kept and records nothing; captures not yet started are cancelled. }
+        categoryId:
+          type: string
+          description: >-
+            EP-34.2: the category the assets this brings in are filed in, and that selects their
+            workflow (EP-34.3). MAM is asked first — a live category of the channel that takes
+            media, and one the caller may file assets in — so a refusal (403/422) comes before any
+            bytes; MAM unreachable is a 503.
     Recorder:
       allOf:
         - $ref: '#/components/schemas/RecorderInput'
@@ -564,6 +582,13 @@ components:
         extensions: { type: array, maxItems: 50, items: { type: string, pattern: '^[a-z0-9]{1,10}$' }, description: 'Only these (lowercase, without the dot). Absent or empty is every file. Hidden files and partial-transfer names (.part, .tmp, .crdownload, ~) are always ignored.' }
         afterPickup: { type: string, enum: [delete, keep], default: delete, description: 'What happens to the source file once its job is committed. `keep` leaves it; the pickup ledger stops it being taken twice, and a changed file (new checksum) is taken again.' }
         enabled: { type: boolean, default: true, description: A disabled watcher is kept and not scanned. }
+        categoryId:
+          type: string
+          description: >-
+            EP-34.2: the category the assets this brings in are filed in, and that selects their
+            workflow (EP-34.3). MAM is asked first — a live category of the channel that takes
+            media, and one the caller may file assets in — so a refusal (403/422) comes before any
+            bytes; MAM unreachable is a 503.
     Watcher:
       allOf:
         - $ref: '#/components/schemas/WatcherInput'

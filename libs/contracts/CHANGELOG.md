@@ -30,6 +30,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`ingest.accepted` carries `categoryId`** (EP-34.2; rim.md §13a, mam.md §13ag): the category the
+  upload, watch folder or recorder named — checked with MAM at intake (`mam-read-keys`), so MAM files
+  the asset there and BMS selects the flow by it. Optional and additive: absent, the asset is
+  uncategorized, as before.
 - **`workflow.task.escalated`** (EP-34.6; bms.md §13n, notifications.md §13h): BMS announces a human
   step's escalation once per task — `taskId`, `workflowInstanceId`, `stepId`, `action`, `to?`
   (`{ kind, id }`), `assetId?`, `at`. Notifications notifies the target, else the assignee. A new

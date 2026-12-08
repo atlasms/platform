@@ -211,6 +211,23 @@ describe('UploadService', () => {
     http.verify();
   });
 
+  it('EP-34.2: a category rides the upload’s start; refused by MAM, the transfer fails with its words', async () => {
+    const { uploads, http } = setup();
+    const done = uploads.start(file('news.mxf', PART), { categoryId: 'cat-news' });
+    await tick();
+    const start = http.expectOne({ method: 'POST', url: '/gateway/api/v1/uploads' });
+    expect(start.request.body).toMatchObject({ filename: 'news.mxf', categoryId: 'cat-news' });
+    start.flush(
+      { code: 'FORBIDDEN', message: 'you may not file assets in /news/' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    await tick();
+    const failed = await done;
+    expect(failed.state).toBe('failed');
+    expect(failed.error).toBe('you may not file assets in /news/');
+    http.verify();
+  });
+
   it('a resumed upload that was swept starts over rather than failing forever', async () => {
     const { uploads, http, store } = setup();
     const first = uploads.start(file('a.mxf', PART));

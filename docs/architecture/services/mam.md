@@ -789,6 +789,20 @@ overrides one (labels, icon, enabled, order) or adds its own (`promo` → `video
 - **The snapshot** carries the ENABLED entries as `registries['media-type']` — what Studio's pickers
   offer.
 
+## 13ag. As built — EP-34.2, ingest into a category
+
+RIM asks before any bytes whether a person may file what they ingest in a category
+(`POST /internal/v1/ingest-category { channelId, categoryId, userId }`, [mam.yaml](../openapi/mam.yaml)
+0.2.0) — MAM's FIRST internal route, signed with a READ key (`mam-read-keys`, ADR-0008 amended)
+that opens it alone. The question is the one `POST /assets` asks a person creating an asset in a
+category (#260): a live category of the channel that takes media (422 otherwise) and `asset:write`
+on its path — for the core field groups a file arrives with — from the named person's OWN policy,
+fetched from IAM like a request's (403 otherwise; no policy is no). 204 is yes; nothing is written.
+
+`ingest.accepted` then names the category, and MAM files the asset there. It does not re-authorize
+— the job carries the decision made at intake — but it does re-check the category: one retired in
+between files nothing, the asset is created uncategorized rather than lost, and the log says why.
+
 ## 14. Open questions / future
 
 - Vocabulary governance/merge tooling as taxonomies grow.

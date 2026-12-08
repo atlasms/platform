@@ -67,6 +67,9 @@ const config = loadConfig({
   // ADR-0012: the keys media URLs are signed with (media-url-keys; the first one signs) and how long
   // a URL lives. No key: a media URL is a 503 and Studio plays nothing.
   mediaUrlKeys: { env: 'ATLAS_MEDIA_URL_KEYS', type: 'string', default: '' },
+  // EP-34.2: the keys READERS sign with (mam-read-keys; ADR-0008) — RIM asking whether a person may
+  // ingest into a category. They open /internal/v1/ingest-category alone. None: it refuses all.
+  readKeys: { env: 'ATLAS_MAM_READ_KEYS', type: 'string', default: '' },
   mediaUrlTtlS: {
     env: 'ATLAS_MEDIA_URL_TTL_S',
     type: 'number',
@@ -142,6 +145,11 @@ const service = new MamService({
     ? { mediaUrls: { key: mediaUrlKey, ttlSeconds: config.mediaUrlTtlS } }
     : {}),
   onCacheRead: (family, outcome) => cacheReads.inc({ family, outcome }),
+  onIngestCategoryDropped: (reason, ctx) =>
+    log.warn('ingest category no longer takes media; asset created uncategorized', {
+      ...ctx,
+      reason,
+    }),
 });
 const policies = new PolicyClient({ origin: config.iamOrigin, ttlMs: config.policyTtlMs });
 
@@ -163,6 +171,8 @@ const health = new HealthRegistry()
 const app = buildMamApp({
   service,
   policyFor: (userId) => policies.policyFor(userId),
+  readKeys: internalKeys(config.readKeys),
+  onInternalRefused: (reason, ctx) => log.warn('internal request refused', { ...ctx, reason }),
   health,
   metrics,
   tracer,

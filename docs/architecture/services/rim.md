@@ -304,6 +304,19 @@ probe), fileType (the extension), createdBy (who brought it in) — and what MTS
 renditions by. MAM creates the asset under that id; MTS queues the first renditions from HSM's
 original. Studio's queue links a registered job to its asset.
 
+**Ingest carries a category (EP-34.2, decided 2026-12-06).** An upload's start, a watch folder and a
+recorder may name `categoryId` ([rim.yaml](../openapi/rim.yaml) 0.2.0): the category the assets are
+filed in, and the one BMS selects their workflow by ([bms.md §13k](bms.md#13k-decided--ep-341-flow-selection-by-scope-2026-12-06)).
+Filing in a category is an `asset:write` on its path, which only MAM can judge — RIM knows an id,
+never a path — so RIM **asks MAM before anything is written**: `POST /internal/v1/ingest-category`
+on MAM, signed with `mam-read-keys` ([ADR-0008](../../adr/0008-internal-signed-calls.md) amended),
+naming the channel, the category and the person — the uploader, or whoever saves the watcher or
+recorder (a replace asks again, as the person saving it now). MAM's 403 or 422 is relayed as it
+said it; MAM away, or no key configured, is a 503 — never an unchecked yes. The category then rides
+the upload, the job (a recorder's file takes its recorder's; a watcher's pickup its watcher's) and
+`ingest.accepted`. Studio's upload has a category picker; the watcher and recorder forms do not
+yet (their API does).
+
 ## 14. Open questions / future
 
 - Growing-file / while-recording ingest (edit-while-ingest) — Post-v1.0.

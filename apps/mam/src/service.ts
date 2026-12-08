@@ -198,6 +198,14 @@ export interface MamOptions {
    * `config.changed` for area `mam` (main.ts subscribes in broadcast mode). Omit for a fresh one.
    */
   settingsCache?: SettingsCache;
+  /**
+   * EP-34.2: an ingest named a category that no longer takes media by the time its asset is
+   * created — the asset goes in uncategorized; why is the log's.
+   */
+  onIngestCategoryDropped?: (
+    reason: string,
+    context: { assetId: string; categoryId: string },
+  ) => void;
 }
 
 export type CacheOutcome = 'hit' | 'miss' | 'bypass';
@@ -603,6 +611,31 @@ export class MamService {
     }
 
     return { items, ...defined({ nextCursor: more && cursor !== undefined ? cursor : undefined }) };
+  }
+
+  // --- ingest into a category (EP-34.2) ---------------------------------------
+
+  /**
+   * May `userId` file what they ingest in `categoryId`? RIM asks before any bytes (an upload's
+   * start, a watch folder or recorder saved), signed with a READ key (`/internal/v1/ingest-category`).
+   * The same question `POST /assets` asks of a person creating an asset in a category (#260): a
+   * live category of the channel that takes media (422 otherwise), and `asset:write` on its path
+   * from the person's OWN policy (403 otherwise; no policy is no). A media file arrives with a
+   * title, a media type and a file type, so those are the field groups asked for, as for a create.
+   * Read-only: nothing is written.
+   */
+  async checkIngestCategory(
+    input: { channelId: string; categoryId: string; userId: string },
+    policy: EffectivePolicy | undefined,
+  ): Promise<void> {
+    const category = await this.requireCategory(input.channelId, input.categoryId);
+    if (!policy) throw new Forbidden(`${input.userId} holds no policy in this platform`);
+    this.authorizeGroups(
+      { userId: input.userId, channelId: input.channelId, policy },
+      'asset:write',
+      { categoryPath: category.path },
+      groupsForCoreFields(['title', 'mediaType', 'fileType', 'categoryId']),
+    );
   }
 
   // --- writes ----------------------------------------------------------------
@@ -1750,10 +1783,26 @@ export class MamService {
       }
       return 'duplicate';
     }
+    // EP-34.2: the category the ingest named — checked at intake (`checkIngestCategory`), so this is
+    // the decision being carried out, not made. A category retired since then still files nothing
+    // there: the asset is created uncategorized rather than lost, and the log says why.
+    let categoryId: string | undefined;
+    if (accepted.categoryId !== undefined) {
+      try {
+        categoryId = (await this.requireCategory(envelope.channelId, accepted.categoryId)).id;
+      } catch (err) {
+        if (!(err instanceof ValidationError)) throw err;
+        this.options.onIngestCategoryDropped?.(err.message, {
+          assetId: accepted.assetId,
+          categoryId: accepted.categoryId,
+        });
+      }
+    }
     const at = this.now().toISOString();
     const received: Asset = {
       id: accepted.assetId,
       channelId: envelope.channelId,
+      ...defined({ categoryId }),
       title: accepted.title ?? accepted.filename ?? accepted.assetId,
       mediaType: accepted.mediaType ?? 'other',
       fileType: accepted.fileType ?? 'bin',

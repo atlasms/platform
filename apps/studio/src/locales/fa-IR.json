@@ -95,6 +95,8 @@
     "loading": "در حال بارگذاری صف…",
     "empty": "هیچ کار دریافتی در صف نیست",
     "upload": "بارگذاری",
+    "category": "دسته",
+    "noCategory": "بدون دسته",
     "accept": "پذیرش",
     "reject": "رد",
     "rejectPrompt": "دلیل رد:",

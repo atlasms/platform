@@ -1,5 +1,6 @@
 // The service's public surface — what a test imports, and what `main.ts` wires.
 export { buildRimApp, callerOf, INTERNAL_HEADERS, type Caller, type RimAppOptions } from './app.ts';
+export { fakeCategoryCheck, mamCategoryCheck, type CategoryCheck } from './category-check.ts';
 export {
   DEFAULT_PART_BYTES,
   DEFAULT_UPLOAD_TTL_MS,

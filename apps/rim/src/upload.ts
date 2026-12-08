@@ -27,6 +27,8 @@ export interface Upload {
    * recorder's, not a person's.
    */
   captureId?: string;
+  /** EP-34.2: the category its assets are filed in — checked with MAM when it was named. */
+  categoryId?: string;
   createdBy: string;
   createdAt: string;
   expiresAt: string;
@@ -76,6 +78,8 @@ export interface IngestJob {
   /** The acceptance rule and set that quarantined or rejected it (EP-15.3). */
   ruleId?: string;
   ruleSetId?: string;
+  /** EP-34.2: the category its upload, watcher or recorder named; `ingest.accepted` carries it. */
+  categoryId?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -86,6 +90,16 @@ export interface StartUploadInput {
   filename: string;
   sizeBytes: number;
   contentType?: string;
+  categoryId?: string;
+}
+
+/** A category id as named on the wire (EP-34.2): MAM decides whether it is one. */
+export function checkCategoryId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value === '' || value.length > 200 || CONTROL.test(value)) {
+    throw new ValidationError('categoryId must be a category id when given');
+  }
+  return value;
 }
 
 /** `Upload.received` on the wire — the row plus the part numbers the server holds. */
@@ -128,10 +142,12 @@ export function parseStartUpload(body: unknown): StartUploadInput {
   if (contentType !== undefined && (typeof contentType !== 'string' || contentType === '')) {
     throw new ValidationError('contentType must be a non-empty string when given');
   }
+  const categoryId = checkCategoryId(b['categoryId']);
   return {
     filename,
     sizeBytes,
     ...(contentType !== undefined ? { contentType: contentType as string } : {}),
+    ...(categoryId !== undefined ? { categoryId } : {}),
   };
 }
 
@@ -171,6 +187,7 @@ export function newUpload(
     filename: input.filename,
     sizeBytes: input.sizeBytes,
     ...(input.contentType !== undefined ? { contentType: input.contentType } : {}),
+    ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
     partSizeBytes,
     partCount: partCountOf(input.sizeBytes, partSizeBytes),
     state: 'open',

@@ -89,6 +89,16 @@ spec:
                   name: hsm-internal-keys
                   key: keys
                   optional: true
+            # EP-34.2: MAM's READ key, to ask whether a person may file what they ingest in a
+            # category. Optional: without it an upload, watcher or recorder naming one is a 503.
+            - name: ATLAS_MAM_ORIGIN
+              value: http://mam:3000
+            - name: ATLAS_MAM_READ_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: mam-read-keys
+                  key: keys
+                  optional: true
           volumeMounts:
             - name: staging
               mountPath: /var/lib/atlas/rim

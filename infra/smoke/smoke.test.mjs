@@ -5190,6 +5190,61 @@ test('smoke: EP-34.4 — a workflow is duplicated through the gateway as a new d
   });
 });
 
+test('smoke: EP-34.2 — an upload naming a category is checked with MAM first, and its asset is filed there', async () => {
+  // RIM asks MAM over the signed read (mam-read-keys) before any bytes: a category of the channel
+  // the dev account may file in is a yes; a made-up one is MAM's 422, relayed. The asset MAM then
+  // creates from ingest.accepted is in the category the upload named.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const categoryId = await categoryFor(token);
+
+  const refused = await get('/api/v1/uploads', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ filename: 'x.wav', sizeBytes: 10, categoryId: 'no-such-category' }),
+  });
+  assert.equal(refused.status, 422, `MAM must have been asked (503 if not): ${refused.text}`);
+
+  const wav = silentWav(1);
+  const started = await get('/api/v1/uploads', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ filename: 'Smoke Category.wav', sizeBytes: wav.length, categoryId }),
+  });
+  assert.equal(started.status, 201, started.text);
+  const upload = json(started);
+  assert.equal(upload.categoryId, categoryId);
+  const put = await get(`/api/v1/uploads/${upload.uploadId}/parts/1`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: wav,
+  });
+  assert.equal(put.status, 204, put.text);
+  const completed = await get(`/api/v1/uploads/${upload.uploadId}/complete`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(completed.status, 202, completed.text);
+
+  const deadline = Date.now() + 60_000;
+  let asset;
+  for (;;) {
+    const job = json(await get(`/api/v1/ingest/${json(completed).id}`, { headers }));
+    assert.ok(!['rejected', 'quarantined'].includes(job.state), JSON.stringify(job));
+    if (job.state === 'registered') {
+      const res = await get(`/api/v1/assets/${job.assetId}`, { headers });
+      if (res.status === 200) {
+        asset = json(res);
+        break;
+      }
+    }
+    assert.ok(Date.now() < deadline, `never became an asset: ${JSON.stringify(job)}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(asset.categoryId, categoryId, JSON.stringify(asset));
+});
+
 test('smoke: EP-34.5 — an asset’s workflow runs, through the gateway', async () => {
   // The suite's earlier workflow tests run instances about uploaded assets; any one of them is an
   // asset whose position can be read. Its runs, and only its runs, come back by its id.
