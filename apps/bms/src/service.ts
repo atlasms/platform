@@ -23,6 +23,7 @@ import {
   type ValidationResult,
   type WorkflowDefinition,
 } from '@atlas/contracts/workflow';
+import { sameScope } from './scope.ts';
 import { exportBpmn, importBpmn, ImportFailure } from '@atlas/contracts/bpmn';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, Unavailable, ValidationError } from '@atlas/service-kit';
@@ -415,6 +416,10 @@ export class BmsService {
     const { draftVersion: _closed, ...rest } = before;
     // A first publish makes the workflow active; a later one leaves its state alone — publishing a
     // new version of an inactive workflow does not quietly reactivate it.
+    // EP-34.3: an active flow with the same trigger and the same scope would compete for the same
+    // assets at the same specificity — never left to an order nobody sees.
+    if (before.state === 'draft' || before.state === 'active')
+      await this.noTwin(caller, id, definition);
     const after: Workflow = {
       ...rest,
       state: before.state === 'draft' ? 'active' : before.state,
@@ -467,6 +472,7 @@ export class BmsService {
     const latest =
       current.latestVersion > 0 ? await this.store.version(id, current.latestVersion) : undefined;
     if (latest) this.vouch(caller, latest.definition);
+    if (latest) await this.noTwin(caller, id, latest.definition);
     return this.transition(caller, id, revision, 'activated', (w) => {
       if (w.state !== 'inactive')
         throw new Conflict(
@@ -476,6 +482,34 @@ export class BmsService {
         );
       return 'active';
     });
+  }
+
+  /**
+   * EP-34.3 (bms.md §13k): refuse a flow that would start on the same event, for the same scope, as
+   * another ACTIVE one of the channel — which of two equally specific flows runs is never left to
+   * an order nobody sees. A flow no trigger starts competes with nothing.
+   */
+  private async noTwin(caller: Caller, id: string, definition: WorkflowDefinition): Promise<void> {
+    const event = (
+      definition.steps.find((s) => s.kind === 'start')?.config as
+        { trigger?: { event?: string } } | undefined
+    )?.trigger?.event;
+    if (event === undefined) return;
+    const { items } = await this.catalog(caller);
+    const twin = items.find(
+      (e) =>
+        e.id !== id &&
+        (
+          e.definition.steps.find((s) => s.kind === 'start')?.config as
+            { trigger?: { event?: string } } | undefined
+        )?.trigger?.event === event &&
+        sameScope(e.scope ?? e.definition.scope, definition.scope),
+    );
+    if (twin) {
+      throw new Conflict(
+        `workflow "${twin.name}" (${twin.id}) already starts on ${event} for the same scope; change one's scope or deactivate it first`,
+      );
+    }
   }
 
   /** active → inactive: out of the catalog, no new instances. Refused while instances run. */

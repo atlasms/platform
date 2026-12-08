@@ -760,6 +760,8 @@ export interface TaxonomyUpdatedPayload {
   replacedById?: string;
   /** Snapshot version after this change; consumers may revalidate their cached reference snapshot. */
   configVersion?: number;
+  /** EP-34.3: a category's own version after this change — a consumer keeping categories' paths (BMS) applies a change only over an older one, so a redelivery never moves a path back. */
+  version?: number;
 }
 
 /** Emitted by MTS when all renditions for a job are produced and checksummed. Consumed by MAM and HSM. */

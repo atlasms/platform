@@ -15,7 +15,7 @@ export type WorkflowDefinition = WorkflowDefinitionContract;
 export interface DraftInput {
   name: string;
   description?: string;
-  scope?: { categoryId?: string; mediaType?: string; usage?: string };
+  scope?: { categoryId?: string; mediaType?: string };
   vars?: Record<string, unknown>[];
   steps: Record<string, unknown>[];
   transitions: Record<string, unknown>[];
@@ -28,7 +28,7 @@ export interface CatalogEntry {
   id: Ulid;
   name: string;
   description?: string;
-  scope?: { categoryId?: string; mediaType?: string; usage?: string };
+  scope?: { categoryId?: string; mediaType?: string };
   revision: number;
   /** The published version a new instance runs. */
   version: number;
@@ -54,7 +54,7 @@ export interface Workflow {
   /** The draft's name while one is open, else the latest published version's. */
   name: string;
   description?: string;
-  scope?: { categoryId?: string; mediaType?: string; usage?: string };
+  scope?: { categoryId?: string; mediaType?: string };
   /** Every write bumps it; `?revision=` on a write is compare-and-set. */
   revision: number;
   /** The newest PUBLISHED version; 0 before the first publish. */
@@ -76,7 +76,7 @@ export interface WorkflowSummary {
   state: WorkflowState;
   description?: string;
   /** Where it applies (EP-34.8) — empty, channel-wide; the most specific active flow wins (bms.md §13k). */
-  scope?: { categoryId?: string; mediaType?: string; usage?: string };
+  scope?: { categoryId?: string; mediaType?: string };
   revision: number;
   latestVersion: number;
   draftVersion?: number;

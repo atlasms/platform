@@ -16,6 +16,19 @@ import type {
 } from './instance.ts';
 import type { Workflow, WorkflowState, WorkflowVersion } from './workflow.ts';
 
+/**
+ * Where a category of a channel is (EP-34.3): BMS's copy of MAM's tree, kept from `taxonomy.updated`
+ * (categories.ts), so a flow scoped to a category takes its whole subtree.
+ */
+export interface CategoryPath {
+  channelId: string;
+  categoryId: string;
+  /** `/news/sport/` — leading and trailing slash. */
+  path: string;
+  /** The category's own version when this was learned — a change applies only over an older one. */
+  version?: number;
+}
+
 export interface WorkflowStore {
   transaction<T>(fn: (tx: WorkflowTx) => Promise<T>): Promise<T>;
   get(id: string): Promise<Workflow | undefined>;
@@ -66,6 +79,8 @@ export interface WorkflowStore {
   eventAwaitsFor(correlationId: string): Promise<EventAwait[]>;
   /** The message ids that already answered one of this instance's event awaits. */
   eventsUsedBy(instanceId: string): Promise<string[]>;
+  /** Every category path BMS knows in a channel (EP-34.3). */
+  categoryPaths(channelId: string): Promise<CategoryPath[]>;
   close(): Promise<void>;
 }
 
@@ -103,6 +118,9 @@ export interface WorkflowTx {
    * `false` means a previous attempt already committed them, and the retry writes nothing.
    */
   markSeen(key: string): Promise<boolean>;
+  /** Write a category's path (insert or replace) — EP-34.3. */
+  putCategoryPath(row: CategoryPath): Promise<void>;
+  deleteCategoryPath(channelId: string, categoryId: string): Promise<void>;
   /** Record a command BMS issued and will hear back about; `false` if the id exists. */
   insertAwait(entry: CommandAwait): Promise<boolean>;
   /**

@@ -127,7 +127,8 @@ export interface WorkflowDefinition {
   channelId: string;
   name: string;
   description?: string;
-  scope?: { categoryId?: string; mediaType?: string; usage?: string };
+  /** EP-34.3: a category's subtree and/or a media type; `usage` was removed 2026-12-06. */
+  scope?: { categoryId?: string; mediaType?: string };
   version: number;
   status: 'draft' | 'published';
   vars?: VarDecl[];

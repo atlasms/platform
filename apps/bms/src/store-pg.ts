@@ -135,6 +135,17 @@ export const pgMigrations: Migration[] = [
          UPDATE workflow_instances SET asset_id = data->>'assetId' WHERE asset_id IS NULL;
          CREATE INDEX IF NOT EXISTS workflow_instances_asset_idx ON workflow_instances (channel_id, asset_id, id);`,
   },
+  // EP-34.3: MAM's category tree, as paths — what scopes a flow to a category's subtree.
+  {
+    id: 'bms_category_paths',
+    up: `CREATE TABLE IF NOT EXISTS category_paths (
+           channel_id  text NOT NULL,
+           category_id text NOT NULL,
+           path        text NOT NULL,
+           version     integer,
+           PRIMARY KEY (channel_id, category_id)
+         );`,
+  },
 ];
 
 /** The row's `state` column is the truth for the filter, so it is the truth on the record too. */
@@ -224,6 +235,19 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
           },
           async markSeen(key) {
             return seen.mark(client, key);
+          },
+          async putCategoryPath(r) {
+            await client.query(
+              `INSERT INTO category_paths (channel_id, category_id, path, version) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (channel_id, category_id) DO UPDATE SET path = EXCLUDED.path, version = EXCLUDED.version`,
+              [r.channelId, r.categoryId, r.path, r.version ?? null],
+            );
+          },
+          async deleteCategoryPath(channelId, categoryId) {
+            await client.query(
+              'DELETE FROM category_paths WHERE channel_id = $1 AND category_id = $2',
+              [channelId, categoryId],
+            );
           },
           async insertAwait(a) {
             const result = await client.query(
@@ -430,6 +454,22 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
         assetId === undefined ? [channelId, eventType] : [channelId, eventType, assetId],
       );
       return rows.map((r) => r.data);
+    },
+    async categoryPaths(channelId) {
+      const { rows } = await pool.query<{
+        category_id: string;
+        path: string;
+        version: number | null;
+      }>(
+        'SELECT category_id, path, version FROM category_paths WHERE channel_id = $1 ORDER BY path',
+        [channelId],
+      );
+      return rows.map((r) => ({
+        channelId,
+        categoryId: r.category_id,
+        path: r.path,
+        ...(r.version !== null ? { version: Number(r.version) } : {}),
+      }));
     },
     async close() {
       // The pool is main.ts's to end.

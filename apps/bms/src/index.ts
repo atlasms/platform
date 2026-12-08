@@ -30,3 +30,9 @@ export {
   type RouteOutcome,
 } from './router.ts';
 export { StepInbox, CommandFailed, type StepSignal } from './engine/inbox.ts';
+export {
+  applyCategoryEvent,
+  TAXONOMY_UPDATED_PATTERN,
+  type CategoryOutcome,
+} from './categories.ts';
+export { sameScope, selectFlow, specificity, type AssetContext, type Scope } from './scope.ts';

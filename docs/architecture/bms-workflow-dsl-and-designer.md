@@ -706,7 +706,7 @@ registry), each "any" by default — both "any" is the channel-wide default. `se
 `definition.scope`; `usage` is not offered and is dropped (decided 2026-12-06, bms.md §13k). The
 Workflows panel says each flow's scope beside its state — its category and media type, or "whole
 channel" (`WorkflowSummary.scope`, now in the contract as BMS already answered it). Which flow
-runs for an asset — the most specific — is EP-34.3's.
+runs for an asset — the most specific, a category over its whole subtree — is bms.md §13o.
 
 ### 12.4 Live-instance overlay (FR-BMS-6)
 Open an instance → subscribe over [WebSocket](services/websocket.md) to its `step_history`; color
