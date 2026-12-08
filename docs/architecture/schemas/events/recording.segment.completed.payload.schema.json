@@ -18,7 +18,7 @@
     "endedAt": { "type": "string", "format": "date-time" },
     "sizeBytes": { "type": "integer", "minimum": 0 },
     "checksum": { "$ref": "../common.schema.json#/$defs/Checksum" },
-    "tcIn": { "type": "string", "description": "Start timecode HH:MM:SS:FF." },
-    "tcOut": { "type": "string", "description": "End timecode HH:MM:SS:FF." }
+    "tcIn": { "type": "string", "description": "Start timecode HH:MM:SS:FF — since EP-39.3 the TIME OF DAY of the file's first frame (`startedAt`, the worker's clock) in the recorder's zone, at the file's probed frame rate, non-drop-frame at the nominal rate (29.97 counts 0–29). Absent when the file's frame rate could not be read." },
+    "tcOut": { "type": "string", "description": "End timecode HH:MM:SS:FF — the time of day of the last frame (`endedAt`), as tcIn." }
   }
 }
