@@ -12,6 +12,9 @@ import type { Watcher, WatcherInput } from '../core/generated/rim.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import { pickerOptions } from '../core/category-tree.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { WatchersService } from '../core/watchers.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
@@ -24,9 +27,19 @@ interface WatcherDraft {
   extensions: string;
   afterPickup: 'delete' | 'keep';
   enabled: boolean;
+  /** EP-39.8: '' is none. */
+  categoryId: string;
 }
 
-const FIELDS = new Set(['name', 'path', 'settleSeconds', 'extensions', 'afterPickup', 'enabled']);
+const FIELDS = new Set([
+  'name',
+  'path',
+  'settleSeconds',
+  'extensions',
+  'afterPickup',
+  'enabled',
+  'categoryId',
+]);
 
 export function draftOf(w: Watcher): WatcherDraft {
   return {
@@ -36,6 +49,7 @@ export function draftOf(w: Watcher): WatcherDraft {
     extensions: (w.extensions ?? []).join(', '),
     afterPickup: w.afterPickup,
     enabled: w.enabled,
+    categoryId: w.categoryId ?? '',
   };
 }
 
@@ -55,6 +69,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
     extensions,
     afterPickup: d.afterPickup,
     enabled: d.enabled,
+    ...(d.categoryId ? { categoryId: d.categoryId } : {}),
   };
 }
 
@@ -151,6 +166,24 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               </select>
               <small class="muted">{{ locale.t('watchers.afterHint.' + d().afterPickup) }}</small>
             </label>
+            <!-- EP-34.2 / EP-39.8: where its files are filed, and which workflow takes them. RIM asks
+                 MAM when this is saved, so a category the saver may not file in is refused then. -->
+            <label>
+              <span>{{ locale.t('ingest.category') }}</span>
+              <select
+                name="categoryId"
+                [ngModel]="d().categoryId"
+                (ngModelChange)="set('categoryId', $event)"
+              >
+                <option value="">{{ locale.t('ingest.noCategory') }}</option>
+                @for (o of categoryOptions(); track o.id) {
+                  <option [value]="o.id" [disabled]="!o.choosable">{{ o.label }}</option>
+                }
+              </select>
+              @for (m of problemsFor('categoryId'); track m) {
+                <small class="error">{{ m }}</small>
+              }
+            </label>
             <label class="check">
               <input
                 type="checkbox"
@@ -223,6 +256,12 @@ export class WatcherEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  /** EP-39.8: the category picker's choices; a failed read leaves "none" only. */
+  private readonly categoriesApi = inject(CategoriesService);
+  private readonly categories = signal<Category[]>([]);
+  protected readonly categoryOptions = computed(() =>
+    pickerOptions(this.categories(), this.locale.locale()),
+  );
 
   protected readonly watcher = signal<Watcher | null>(null);
   private readonly draft = signal<WatcherDraft | null>(null);
@@ -243,6 +282,10 @@ export class WatcherEditor implements OnInit {
   });
 
   ngOnInit(): void {
+    this.categoriesApi.list().subscribe({
+      next: (all) => this.categories.set(all),
+      error: () => undefined,
+    });
     this.api.get(this.watcherId()).subscribe({
       next: (w) => this.adopt(w),
       error: () => this.loadError.set(this.locale.t('admin.loadError')),

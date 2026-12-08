@@ -134,6 +134,7 @@ export class RecordersView {
       fileMinutes: 60,
       padSeconds: 5,
       enabled: false,
+      categoryId: '',
     });
     this.api.create(body).subscribe({
       next: (recorder) => {

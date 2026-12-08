@@ -314,8 +314,8 @@ naming the channel, the category and the person — the uploader, or whoever sav
 recorder (a replace asks again, as the person saving it now). MAM's 403 or 422 is relayed as it
 said it; MAM away, or no key configured, is a 503 — never an unchecked yes. The category then rides
 the upload, the job (a recorder's file takes its recorder's; a watcher's pickup its watcher's) and
-`ingest.accepted`. Studio's upload has a category picker; the watcher and recorder forms do not
-yet (their API does).
+`ingest.accepted`. Studio's upload, watcher and recorder forms each have a category picker (the
+channel's tree; a category that takes no media is shown but not choosable — EP-39.8).
 
 **Timecode on a recorded file (EP-39.3; ADR-0007 decision 13).** When a recorder's file is handed
 over, RIM probes it (the header only) for its frame rate and stamps `recording.segment.completed`

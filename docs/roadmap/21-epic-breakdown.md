@@ -646,7 +646,7 @@ Most of EP-39 was built ahead of the epic, under ADR-0007's slices (STATUS, EP-1
 | 39.5 | The unicast relay (slice 2b) — waits on how a site's unicast feeds reach the cluster | 3 |
 | 39.6 | SDI capture helper (decision 12) — for people, with a capture card and its SDK | 8 |
 | 39.7 | ✅ FTP ingest through folder watchers — FR-ING-1's FTP is a watched, mounted FTP drop; no FTP client or server in Atlas (decided 2026-12-08, [rim.md](../architecture/services/rim.md)) | 1 |
-| 39.8 | Category in the watcher and recorder forms (EP-34.2 follow-up) | 2 |
+| 39.8 | ✅ Category in the watcher and recorder forms (EP-34.2 follow-up) | 2 |
 
 **Decided 2026-12-08:** 39.4 → Scheduling's live items drive recording; 39.7 → FTP through folder watchers.
 
