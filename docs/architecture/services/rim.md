@@ -12,8 +12,8 @@ per-source **acceptance rules**, extracts technical metadata, computes an initia
 proxy+thumbnail from [MTS](mts.md). It also **records** live streams/broadcasts and segments
 them into files.
 
-**In scope:** web/chunked upload endpoints; FTP and folder-watch sources; stream/broadcast
-recording + segmentation; acceptance-rule evaluation; technical-metadata extraction (ffprobe);
+**In scope:** web/chunked upload endpoints; folder-watch sources — which is how FTP arrives
+(below); stream/broadcast recording + segmentation; acceptance-rule evaluation; technical-metadata extraction (ffprobe);
 initial checksum; ingest queue + quarantine; the Ingest/Import page's backing API.
 
 **Out of scope:** where bytes physically live and integrity over time ([HSM](hsm.md)); the
@@ -316,6 +316,16 @@ said it; MAM away, or no key configured, is a 503 — never an unchecked yes. Th
 the upload, the job (a recorder's file takes its recorder's; a watcher's pickup its watcher's) and
 `ingest.accepted`. Studio's upload has a category picker; the watcher and recorder forms do not
 yet (their API does).
+
+**FTP is a watched folder (EP-39.7, decided 2026-12-08).** FR-ING-1's "via FTP" is met by the
+folder watcher (EP-15.2), not by an FTP client or server in Atlas: the site's FTP (or SFTP) drop is
+mounted into RIM as a volume — under the watch root, in the channel's directory — and a watcher on
+it takes each settled file like any dropped one (`sourceKind: watch`). No FTP credentials are held
+by Atlas, no FTP port is exposed, and the watcher's guarantees carry over unchanged: files are taken
+only once they have settled, the pickup ledger stops a file being taken twice, and `afterPickup`
+decides whether the source is deleted or kept. A site whose FTP server cannot be mounted (a remote
+host with no shared storage) syncs it onto a mounted volume with its own tooling; pulling from a
+remote server is not built, and would come back as its own decision.
 
 ## 14. Open questions / future
 

@@ -69,7 +69,7 @@
 
 | ID | Requirement | Pri | Release |
 |----|-------------|:---:|:-------:|
-| FR-ING-1 | The system SHALL accept media via web upload, FTP, and folder watch. | M | MVP |
+| FR-ING-1 | The system SHALL accept media via web upload, FTP, and folder watch. FTP is met through folder watch: the site's FTP drop mounted and watched (decided 2026-12-08, [rim.md](../architecture/services/rim.md)). | M | MVP |
 | FR-ING-2 | Uploads SHALL be resumable/chunked for large files. | M | MVP |
 | FR-ING-3 | The system SHALL record streams/broadcasts and segment recordings into files of a configurable duration (e.g. 24h → 1h files). | S | v1.0 |
 | FR-ING-4 | Each source SHALL enforce configurable acceptance rules (container/format, minimum size, aspect-ratio match, and others). | M | MVP |
