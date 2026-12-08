@@ -44,6 +44,8 @@ export interface RecorderDraft {
   enabled: boolean;
   /** EP-39.8: '' is none. */
   categoryId: string;
+  /** EP-39.4: also record the channel's live schedule items. */
+  followsSchedule: boolean;
 }
 
 /** Every day, all day — what a new recorder starts with, and what "always on" is. */
@@ -60,6 +62,7 @@ export function draftOf(r: Recorder): RecorderDraft {
     padSeconds: r.padSeconds,
     enabled: r.enabled,
     categoryId: r.categoryId ?? '',
+    followsSchedule: r.followsSchedule ?? false,
   };
 }
 
@@ -79,6 +82,7 @@ export function inputOf(d: RecorderDraft): RecorderInput {
     ...(d.padSeconds !== null ? { padSeconds: d.padSeconds } : {}),
     enabled: d.enabled,
     ...(d.categoryId ? { categoryId: d.categoryId } : {}),
+    followsSchedule: d.followsSchedule,
   };
 }
 

@@ -75,8 +75,8 @@ stateDiagram-v2
 - **Emits:** `ingest.detected` (source, path, size), `ingest.accepted` (assetId, tech metadata,
   checksum — the fan-out that triggers MAM/MTS/AI), `ingest.rejected` (reason, rule),
   `recording.segment.completed` (recorderId, segment).
-- **Consumes:** `acceptance-rules.updated` (reload rules). Recording schedules may be driven by
-  [Scheduling](scheduling.md)/[BMS](bms.md) commands.
+- **Consumes:** `acceptance-rules.updated` (reload rules); `schedule.updated` — a schedule's live
+  items, for recorders that follow the schedule (EP-39.4, below).
 - **Commands issued (sync/async):** HSM place-file; MAM create-asset; MTS
   `transcode.job.create` for the initial proxy+thumbnail.
 
@@ -323,6 +323,18 @@ with `tcIn`/`tcOut`: the time of day of the capture's start and end by the worke
 recorder's zone, `HH:MM:SS:FF` at the file's rate — non-drop-frame, counted at the nominal rate, as a
 time-of-day stamp is. A file the probe cannot read gets no timecode rather than a guessed one; it is
 judged by validation like any file. Embedded SMPTE timecode remains later work.
+
+**Live schedule items drive recording (EP-39.4, decided 2026-12-08).** A recorder with
+`followsSchedule` ([rim.yaml](../openapi/rim.yaml) 0.3.0) records, besides its own windows, every
+LIVE item of its channel's schedules: each item's span is one more window, merged with any it
+touches, padded and cut on the file grid like the others, slots alternating straight through. Such a
+recorder may have no windows of its own. Scheduling announces a schedule's top-level live items with
+every `schedule.updated` — the whole set as it is after the change, with the schedule's `version` —
+and RIM keeps them (`live_spans`, `live_schedules`), replacing a schedule's set only over an older
+version, so a redelivery or a late message changes nothing. A change then replans the following
+recorders' captures that have NOT started (`deletePlanned` + plan): a live item moved or removed
+moves or drops its files before they begin; a capture already running finishes as planned. Studio's
+recorder form has *Also record the channel's live schedule items*.
 
 **FTP is a watched folder (EP-39.7, decided 2026-12-08).** FR-ING-1's "via FTP" is met by the
 folder watcher (EP-15.2), not by an FTP client or server in Atlas: the site's FTP (or SFTP) drop is

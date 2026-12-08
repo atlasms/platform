@@ -125,6 +125,25 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS captures_recorder_idx ON captures (recorder_id, file_start);
          CREATE INDEX IF NOT EXISTS captures_state_idx ON captures (state, capture_to)`,
   },
+  // EP-39.4: Scheduling's live items, as RIM last heard them — what schedule-following recorders
+  // capture. A schedule's set is replaced whole, over the version it was told.
+  {
+    id: 'rim_live_spans',
+    up: `CREATE TABLE IF NOT EXISTS live_schedules (
+           schedule_id TEXT PRIMARY KEY,
+           channel_id  TEXT NOT NULL,
+           version     INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS live_spans (
+           schedule_id TEXT NOT NULL,
+           item_id     TEXT NOT NULL,
+           channel_id  TEXT NOT NULL,
+           start_at    TEXT NOT NULL,
+           end_at      TEXT NOT NULL,
+           PRIMARY KEY (schedule_id, item_id)
+         );
+         CREATE INDEX IF NOT EXISTS live_spans_channel_idx ON live_spans (channel_id, start_at)`,
+  },
 ];
 
 export function sqliteRimStore(path = ':memory:'): RimStore & { db: Db } {
@@ -220,6 +239,17 @@ export function sqliteRimStore(path = ':memory:'): RimStore & { db: Db } {
           ifState,
         );
       return Number(result.changes) === 1;
+    },
+    async replaceLiveSpans(channelId, scheduleId, version, spans) {
+      db.prepare(
+        `INSERT INTO live_schedules (schedule_id, channel_id, version) VALUES (?, ?, ?)
+         ON CONFLICT (schedule_id) DO UPDATE SET version = excluded.version`,
+      ).run(scheduleId, channelId, version);
+      db.prepare('DELETE FROM live_spans WHERE schedule_id = ?').run(scheduleId);
+      const insert = db.prepare(
+        'INSERT INTO live_spans (schedule_id, item_id, channel_id, start_at, end_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      for (const s of spans) insert.run(scheduleId, s.itemId, channelId, s.start, s.end);
     },
     async deletePlanned(recorderId, after) {
       const result = db
@@ -459,6 +489,32 @@ export function sqliteRimStore(path = ':memory:'): RimStore & { db: Db } {
         )
         .all(now, limit) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as Upload);
+    },
+    async liveSpans(channelId, from, to) {
+      const rows = db
+        .prepare(
+          `SELECT schedule_id, item_id, start_at, end_at FROM live_spans
+            WHERE channel_id = ? AND end_at > ? AND start_at < ? ORDER BY start_at`,
+        )
+        .all(channelId, from, to) as {
+        schedule_id: string;
+        item_id: string;
+        start_at: string;
+        end_at: string;
+      }[];
+      return rows.map((r) => ({
+        channelId,
+        scheduleId: r.schedule_id,
+        itemId: r.item_id,
+        start: r.start_at,
+        end: r.end_at,
+      }));
+    },
+    async liveScheduleVersion(scheduleId) {
+      const row = db
+        .prepare('SELECT version FROM live_schedules WHERE schedule_id = ?')
+        .get(scheduleId) as { version: number } | undefined;
+      return row ? Number(row.version) : undefined;
     },
     async close() {
       db.close();

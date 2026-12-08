@@ -670,6 +670,10 @@ export interface ScheduleUpdatedPayload {
   scheduleId: Ulid;
   state?: 'draft' | 'validated' | 'sending' | 'sent' | 'failed';
   itemCount?: number;
+  /** EP-39.4: the schedule's version after this change — a consumer keeping its live items (RIM) applies a change only over an older one. */
+  version?: number;
+  /** EP-39.4: the schedule's top-level LIVE items as they are after this change — every one, so the list replaces what was known. RIM records them; a recorder that follows the schedule captures each, padded. */
+  liveItems?: { itemId: string; start: string; end: string }[];
 }
 
 /** Emitted by Scheduling after an on-demand validation run (editor request or send-to-air pre-flight; FR-SCH-2). Consumed by the WebSocket service (surface results in the editor) and Logging. Validation is advisory and never a per-write gate. */

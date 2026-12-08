@@ -643,6 +643,7 @@
     "padSeconds": "Pad (seconds)",
     "padHint": "Each file is recorded from the pad before its start to the pad after its end, so neighbouring files overlap — two workers taking turns.",
     "enabled": "Recording",
+    "followsSchedule": "Also record the channel’s live schedule items",
     "windows": "Recording windows",
     "windowsHint": "Days and times in the recorder's zone. 24:00 is the end of the day; a window across midnight is two windows, and windows that touch are one recording.",
     "days": "Days",

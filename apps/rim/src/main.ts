@@ -34,6 +34,7 @@ import {
   pgMigrations,
   pgRimStore,
   RimService,
+  SCHEDULE_UPDATED_PATTERN,
 } from './index.ts';
 
 const config = loadConfig({
@@ -254,6 +255,26 @@ async function startBroker(): Promise<void> {
     retryTimer = setTimeout(() => void startBroker(), 5_000);
     return;
   }
+
+  // EP-39.4: Scheduling's live items, for recorders that follow the schedule. Durable, so a restart
+  // resumes; a redelivery is a stale version and changes nothing.
+  broker.subscribe(
+    SCHEDULE_UPDATED_PATTERN,
+    async (msg) => {
+      try {
+        const outcome = await service.applyScheduleEvent(msg);
+        if (outcome === 'applied') log.info('live schedule applied', { subject: msg.subject });
+      } catch (err) {
+        log.warn('live schedule not applied', {
+          subject: msg.subject,
+          messageId: msg.id,
+          error: (err as Error).message,
+        });
+        throw err;
+      }
+    },
+    { maxAttempts: 10 },
+  );
 
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });

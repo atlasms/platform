@@ -311,6 +311,13 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
 **Not here:** Studio's editor for profiles (the API is complete; the send-to-air UI that picks one
 comes with the ◆ stories), and the copy itself (31.7, ◆).
 
+## 13c. As built — EP-39.4, live items announced for recording
+
+`schedule.updated` carries the schedule's `version` and its top-level live items
+(`liveItems: [{ itemId, start, end }]`) as they are after every write — the whole set, an empty list
+when none is left — so RIM's schedule-following recorders capture what airs live
+([rim.md](rim.md)). Every write builds the event from the reel it leaves behind.
+
 ## 14. Open questions / future
 
 - Additional serializers (other playout vendors) and a conformance test suite per format.

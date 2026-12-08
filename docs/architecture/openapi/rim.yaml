@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas RIM API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     Recording & Ingest Management — the chunked upload (EP-15.1), acceptance rules (EP-15.3) and
     the ingest queue with its quarantine review (EP-15.6) are built; watchers and recorders are
@@ -491,6 +491,7 @@ components:
         fileMinutes: { type: integer, minimum: 1, maximum: 1440, default: 60, description: 'The length of a file, on a grid from local midnight — it must divide a day. An hour is the norm; a minute is for testing a recorder end to end.' }
         padSeconds: { type: integer, minimum: 0, maximum: 60, default: 5, description: 'Each file is captured from this long before its start to this long after its end.' }
         enabled: { type: boolean, default: true, description: A disabled recorder is kept and records nothing; captures not yet started are cancelled. }
+        followsSchedule: { type: boolean, default: false, description: 'EP-39.4: also record every LIVE item of the channel''s schedules — each item''s span one more window, padded and cut like the others. A schedule change replans the captures not yet started.' }
         categoryId:
           type: string
           description: >-
@@ -509,6 +510,7 @@ components:
             fileMinutes: { type: integer }
             padSeconds: { type: integer }
             enabled: { type: boolean }
+            followsSchedule: { type: boolean }
             createdBy: { type: string }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }

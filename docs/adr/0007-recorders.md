@@ -169,8 +169,10 @@ continuation; a Linux run of both harnesses is the check before the first slice 
   partial kept + continuation; hand-off through the upload API; `recording.segment.completed`.
 - **Slice 2:** the unicast relay; the recorder's health in Studio (the next file's worker, the last
   file, a continuation's gap).
-- **Later:** windows driven by Scheduling/BMS (rim.md §5), embedded timecode, the SDI capture
-  helper (decision 12).
+- **Later:** windows driven by Scheduling/BMS (rim.md §5) — **built as EP-39.4 (decided
+  2026-12-08): Scheduling's live items, for recorders that follow the schedule**; `tcIn`/`tcOut`
+  from the worker's clock (EP-39.3; embedded SMPTE timecode still later); the SDI capture helper
+  (decision 12).
 
 ## Consequences
 

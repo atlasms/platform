@@ -1190,6 +1190,40 @@ export function rimStoreConformance(name: string, harness: RimStoreHarness): voi
     });
   });
 
+  test(`[${name}] EP-39.4: live spans — a schedule's set replaced whole over its version; read by overlap`, async () => {
+    await withFixture(async ({ store }) => {
+      assert.equal(await store.liveScheduleVersion('s1'), undefined);
+      await store.transaction((tx) =>
+        tx.replaceLiveSpans(CH, 's1', 1, [
+          { itemId: 'a', start: '2026-12-08T18:00:00.000Z', end: '2026-12-08T19:00:00.000Z' },
+          { itemId: 'b', start: '2026-12-09T18:00:00.000Z', end: '2026-12-09T19:00:00.000Z' },
+        ]),
+      );
+      await store.transaction((tx) =>
+        tx.replaceLiveSpans('ch99', 's9', 4, [
+          { itemId: 'x', start: '2026-12-08T18:00:00.000Z', end: '2026-12-08T19:00:00.000Z' },
+        ]),
+      );
+      const day = (
+        await store.liveSpans(CH, '2026-12-08T00:00:00.000Z', '2026-12-09T00:00:00.000Z')
+      ).map((l) => l.itemId);
+      assert.deepEqual(day, ['a'], 'by overlap, in its channel only');
+      await store.transaction((tx) =>
+        tx.replaceLiveSpans(CH, 's1', 2, [
+          { itemId: 'c', start: '2026-12-08T20:00:00.000Z', end: '2026-12-08T21:00:00.000Z' },
+        ]),
+      );
+      assert.equal(await store.liveScheduleVersion('s1'), 2);
+      assert.deepEqual(
+        (await store.liveSpans(CH, '2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z')).map(
+          (l) => l.itemId,
+        ),
+        ['c'],
+        'replaced whole',
+      );
+    });
+  });
+
   test(`[${name}] HEALTH: a missed capture raises a CRITICAL alert with it; the status says what records now and counts the holes`, async () => {
     await withFixture(async ({ service, store, clock, drain }) => {
       const r = await service.createRecorder(caller(), recorderInput());

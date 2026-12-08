@@ -38,6 +38,7 @@ const FIELDS = new Set([
   'fileMinutes',
   'padSeconds',
   'categoryId',
+  'followsSchedule',
 ]);
 
 /**
@@ -163,6 +164,16 @@ const FIELDS = new Set([
               />
               <span>{{ locale.t('recorders.enabled') }}</span>
             </label>
+            <!-- EP-39.4: the channel's live schedule items are recorded too — each one more window. -->
+            <label class="check">
+              <input
+                type="checkbox"
+                name="followsSchedule"
+                [ngModel]="d().followsSchedule"
+                (ngModelChange)="set('followsSchedule', $event)"
+              />
+              <span>{{ locale.t('recorders.followsSchedule') }}</span>
+            </label>
             <!-- EP-34.2 / EP-39.8: where its files are filed, and which workflow takes them. RIM asks
                  MAM when this is saved, so a category the saver may not file in is refused then. -->
             <label>
@@ -222,7 +233,7 @@ const FIELDS = new Set([
                     [ngModel]="w.to"
                     (ngModelChange)="setWindow(i, 'to', $event)"
                   />
-                  @if (!readOnly() && d().windows.length > 1) {
+                  @if (!readOnly() && (d().windows.length > 1 || d().followsSchedule)) {
                     <button type="button" class="link" (click)="removeWindow(i)">
                       {{ locale.t('admin.remove') }}
                     </button>

@@ -9,6 +9,21 @@
   "properties": {
     "scheduleId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "state": { "enum": ["draft", "validated", "sending", "sent", "failed"] },
-    "itemCount": { "type": "integer", "minimum": 0 }
+    "itemCount": { "type": "integer", "minimum": 0 },
+    "version": { "type": "integer", "minimum": 1, "description": "EP-39.4: the schedule's version after this change — a consumer keeping its live items (RIM) applies a change only over an older one." },
+    "liveItems": {
+      "type": "array",
+      "description": "EP-39.4: the schedule's top-level LIVE items as they are after this change — every one, so the list replaces what was known. RIM records them; a recorder that follows the schedule captures each, padded.",
+      "items": {
+        "type": "object",
+        "required": ["itemId", "start", "end"],
+        "additionalProperties": false,
+        "properties": {
+          "itemId": { "type": "string" },
+          "start": { "type": "string", "format": "date-time" },
+          "end": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
   }
 }

@@ -390,6 +390,30 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
     });
   });
 
+  test(`[${name}] EP-39.4: schedule.updated carries the version and every top-level LIVE item after the change`, async () => {
+    await withFixture(async ({ service, drain }) => {
+      const s = await service.create(caller(), { broadcastDate: '2026-09-12', timezone: 'UTC' });
+      await drain();
+      const show = live(1, 0, 30);
+      await service.replaceItems(caller(), s.id, [show, media(2, 30, 30)]);
+      const after = (await drain())
+        .filter((e) => e.type === 'schedule.updated')
+        .map((e) => e.payload as unknown as EventPayloads['schedule.updated']);
+      const items = await service.items(caller(), s.id);
+      const liveItem = items.find((i) => i.itemType === 'live')!;
+      assert.deepEqual(after.at(-1)?.liveItems, [
+        { itemId: liveItem.id, start: liveItem.start, end: liveItem.end },
+      ]);
+      assert.equal(after.at(-1)?.version, 2);
+      // A media-only reel: an empty list, which tells a recorder there is nothing live any more.
+      await service.replaceItems(caller(), s.id, [media(1, 0, 30)]);
+      const cleared = (await drain())
+        .filter((e) => e.type === 'schedule.updated')
+        .map((e) => e.payload as unknown as EventPayloads['schedule.updated']);
+      assert.deepEqual(cleared.at(-1)?.liveItems, []);
+    });
+  });
+
   test(`[${name}] ATOMICITY: a refused reel leaves the previous reel, the header and the outbox untouched`, async () => {
     await withFixture(async ({ service, drain }) => {
       const s = await service.create(caller(), { broadcastDate: '2026-09-12', timezone: 'UTC' });

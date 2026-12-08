@@ -46,6 +46,7 @@ describe('recorder model', () => {
       fileMinutes: 60,
       padSeconds: 5,
       enabled: true,
+      followsSchedule: false,
     });
     // Round trip: opening a recorder is not an edit.
     const r = stored({ input: { url: 'srt://e:9000', passphraseSecret: 'srt/ch1' } });
@@ -57,6 +58,7 @@ describe('recorder model', () => {
       fileMinutes: 60,
       padSeconds: 5,
       enabled: true,
+      followsSchedule: false,
     });
   });
 
@@ -311,8 +313,11 @@ describe('EP-39.8: a recorder names a category', () => {
       fileMinutes: 60,
       padSeconds: 5,
       enabled: false,
+      followsSchedule: false,
     };
     expect('categoryId' in inputOf({ ...base, categoryId: '' })).toBe(false);
+    // EP-39.4: following the schedule is sent as it is set.
+    expect(inputOf({ ...base, categoryId: '', followsSchedule: true }).followsSchedule).toBe(true);
     expect(inputOf({ ...base, categoryId: 'cat-news' }).categoryId).toBe('cat-news');
   });
 });
