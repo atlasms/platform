@@ -632,6 +632,27 @@ Source: [configuration-and-reference-data.md](../architecture/configuration-and-
 | **EP-41 Analytics** | Reports (ingest volume, transcode throughput, restore times, user activity) · charts · permission-filtered log views · **change-history/diff read model + git-style viewer** |
 | **EP-42 HA** | ≥2 replicas across the critical path · broker clustering · DB replication + failover · GPU transcoding · cloud burst |
 
+### EP-37 — Integration outbound (refined 2026-12-08)
+
+Source: [integration-feeds.md](../architecture/services/integration-feeds.md) §13.7; [integration-feeds-plan](services/integration-feeds-plan.md) (v2); data-model §2.3–2.4; FR-INT-2…7.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 37.1 | ✅ Decisions: pull + optional push with per-feed keys; EPG as XMLTV and TV-Anytime; a generic web connector; an HbbTV launcher feed (decided 2026-12-08, [integration-feeds §13.7](../architecture/services/integration-feeds.md#137-decided--ep-371-outbound-2026-12-08)) | 1 |
+| 37.2 | Category EPG fields — `showInEpg`, `epgTitle`, `epgDescription` on the category, inherited, edited in Studio (FR-INT-6) | 3 |
+| 37.3 | Category web publishing profile — web state, send trigger, window, keep-duration, web metadata, featured (FR-INT-7) | 5 |
+| 37.4 | Outbound feed registry — `/feeds/out`, compare-and-set, audited; per-feed API keys issued once, stored hashed, rotatable | 5 |
+| 37.5 | Pull endpoint `/pub/{slug}` — key-authenticated through the gateway, rate limited; custom shapes as JSON or XML | 5 |
+| 37.6 | Push delivery — egress-allowlisted, HMAC-signed, on the feed's trigger, retries, `publish.completed`/`failed` | 5 |
+| 37.7 | Delivery receipts — every pull and push recorded and listed per feed | 3 |
+| 37.8 | EPG builder and XMLTV — schedules to programmes, served as an outbound feed | 5 |
+| 37.9 | TV-Anytime serializer behind the EPG builder | 3 |
+| 37.10 | Web publish connector — category web profiles drive a signed JSON POST to a site, within its window | 5 |
+| 37.11 | HbbTV launcher feed — the launcher configuration from schedules, as an outbound feed | 3 |
+| 37.12 | Studio: outbound feed authoring — definitions, keys shown once, rotation, deliveries | 5 |
+
+**Decided 2026-12-08:** 37.1. 37.4 and 37.5 authenticate partners — held for the product owner's review.
+
 ### EP-39 — RIM v2 (refined 2026-12-08)
 
 Source: [ADR-0007](../adr/0007-recorders.md); [rim.md](../architecture/services/rim.md); [rim-plan](services/rim-plan.md) (v2); FR-ING-1, FR-ING-3.

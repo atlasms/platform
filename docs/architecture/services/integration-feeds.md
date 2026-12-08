@@ -395,6 +395,30 @@ no mapping yet — then opens it. A feed is an editor tab ([studio-frontend §2]
 `integration-feeds.yaml` joined Studio's generated clients (`npm run api:types`), which now project
 a `oneOf` of distinct scalar types (the transform's `value`, text or a number) as a union.
 
+### 13.7 Decided — EP-37.1, outbound (2026-12-08)
+
+Decided with the product owner before EP-37 was built:
+
+- **Pull, and optionally push.** An outbound feed is served at `/pub/{slug}` to a caller holding one
+  of the FEED's API keys — issued by Integration, shown once, stored hashed, rotatable (IAM service
+  accounts are EP-40's and not built; a feed key opens that feed and nothing else). A feed may also
+  PUSH its payload to a webhook URL on the deployment's egress allowlist (the inbound feeds' list and
+  guard, §13.3), signed with an HMAC the receiver checks. Every pull and every push is a delivery
+  receipt.
+- **EPG as XMLTV and TV-Anytime** (NFR-INT-4): one EPG builder turns a channel's schedules into
+  programmes — titles and descriptions from the category's EPG fields (FR-INT-6), refined per item
+  — and two serializers write it; XMLTV first.
+- **Web and social through one generic connector** (FR-INT-5/7): a category's web-publishing
+  profile (state, send trigger — on approval, on broadcast, by hand — window, keep-duration, web
+  metadata, featured; data-model §2.4) drives a signed JSON POST of the asset's web record to a
+  site's endpoint, and its withdrawal when the window or keep-duration ends. Connectors for named
+  social platforms are deferred: each needs its own app registration and OAuth flow.
+- **An HbbTV launcher feed** (FR-INT-4): the launcher configuration built from schedules, served
+  as an outbound feed like any other.
+
+Air-gapped installs (FR-PLat-8) are unchanged by design: the egress allowlist is empty by default,
+so nothing is pushed until an operator allows a host; pull feeds need no egress at all.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).
