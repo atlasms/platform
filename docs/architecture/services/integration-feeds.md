@@ -419,6 +419,41 @@ Decided with the product owner before EP-37 was built:
 Air-gapped installs (FR-PLat-8) are unchanged by design: the egress allowlist is empty by default,
 so nothing is pushed until an operator allows a host; pull feeds need no egress at all.
 
+**Decided with the product owner, 2026-12-08, before 37.5 and 37.8:**
+
+- **Events carry the EPG's data.** Integration does not ask Scheduling or MAM at build time.
+  `schedule.updated` carries each schedule's programmes, and `taxonomy.updated` carries each
+  category's own EPG fields. Integration keeps read models of both (§13.9). The alternative was
+  ADR-0008 reader-key calls with a cached build, and it was not taken.
+- **A partner presents its key in the `Authorization: Bearer` header only.** There is no `?key=`
+  query parameter, so a key never lands in a URL, a proxy log, history or a referrer.
+- **A `custom` feed publishes approved ASSETS** (a category subtree) **or a channel's SCHEDULE
+  items**, chosen by its source.
+
+### 13.9 As built — EP-37.8 (part 1), the EPG's read models
+
+Integration holds what the EPG and the schedule feeds are built from, each from its own event, in
+two tables of schema `integration`:
+
+- **`epg_schedules`** holds one row per schedule: its channel, broadcast day, zone, version and
+  PROGRAMMES. It comes from `schedule.updated`, which since EP-37.8 carries `broadcastDate`,
+  `timezone` and `items`: every top-level media and live item in reel order, with its times,
+  `live`, media id, title, category, episode and `featured`. Titles, fillers and breaks are not
+  programmes, and neither is a live item's sub-schedule. The list replaces what was held.
+- **`epg_categories`** holds one row per category: its path, version and the EPG fields it SETS.
+  It comes from `taxonomy.updated` (kind `category`), which since EP-37.8 carries `epg`, the node's
+  own `showInEpg`, `epgTitle` and `epgDescription`, empty when it sets none. `resolveEpg` resolves
+  a path nearest-wins over the held tree, the way MAM resolves it (data-model §2.3).
+
+Both models apply a change only over an OLDER version, so a redelivery or a late message never
+moves a copy back. A move is announced for the moved node only, so every held category under the
+old path has its prefix rewritten (BMS's rule, bms.md §13k), and a delete forgets the node. An
+event from a producer older than EP-37.8 is ignored (no programmes) or keeps the held EPG fields
+(no `epg`). The consumer is idempotent: its seen-mark commits with the writes. It validates each
+payload against its schema and is retried, then dead-lettered.
+
+The builder that turns these into programmes, and XMLTV, is part 2 of 37.8.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

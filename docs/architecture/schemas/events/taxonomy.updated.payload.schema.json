@@ -15,6 +15,16 @@
     "path": { "type": "string", "description": "For a category: its materialized path after this change (/sports/football/). A move changes it for the node and every descendant; this is the moved node's." },
     "replacedById": { "type": "string", "description": "For action `merged`: the surviving term old references redirect to." },
     "configVersion": { "type": "integer", "minimum": 0, "description": "Snapshot version after this change; consumers may revalidate their cached reference snapshot." },
-    "version": { "type": "integer", "minimum": 1, "description": "EP-34.3: a category's own version after this change — a consumer keeping categories' paths (BMS) applies a change only over an older one, so a redelivery never moves a path back." }
+    "version": { "type": "integer", "minimum": 1, "description": "EP-34.3: a category's own version after this change — a consumer keeping categories' paths (BMS) applies a change only over an older one, so a redelivery never moves a path back." },
+    "epg": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "EP-37.8: for a category, the EPG fields it SETS itself (MAM's EP-37.2 policies) — absent ones it inherits, which a consumer resolves nearest-wins over the paths it holds. On every category change; empty when the node sets none.",
+      "properties": {
+        "showInEpg": { "type": "boolean" },
+        "epgTitle": { "type": "string" },
+        "epgDescription": { "type": "string" }
+      }
+    }
   }
 }

@@ -14,6 +14,7 @@ import {
   type Db,
   type Migration,
 } from '@atlas/data';
+import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
@@ -80,6 +81,26 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_items_asset_idx ON feed_items (asset_id);
          CREATE INDEX IF NOT EXISTS feed_items_log_idx ON feed_items (feed_id, first_seen_at, item_key);
          CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
+  {
+    // EP-37.8: the EPG's read models — every schedule's programmes and every category's path and
+    // own EPG fields, each from its event (integration-feeds §13.9).
+    id: 'integration_epg_models',
+    up: `CREATE TABLE IF NOT EXISTS epg_schedules (
+           schedule_id    TEXT PRIMARY KEY,
+           channel_id     TEXT NOT NULL,
+           broadcast_date TEXT NOT NULL,
+           version        INTEGER NOT NULL,
+           data           TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS epg_schedules_day_idx ON epg_schedules (channel_id, broadcast_date);
+         CREATE TABLE IF NOT EXISTS epg_categories (
+           channel_id  TEXT NOT NULL,
+           category_id TEXT NOT NULL,
+           path        TEXT NOT NULL,
+           data        TEXT NOT NULL,
+           PRIMARY KEY (channel_id, category_id)
+         );`,
   },
 ];
 
@@ -196,6 +217,26 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
     async markSeen(messageId) {
       return seen.mark(db, messageId);
     },
+    async putEpgSchedule(e) {
+      db.prepare(
+        `INSERT INTO epg_schedules (schedule_id, channel_id, broadcast_date, version, data)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (schedule_id) DO UPDATE SET broadcast_date = excluded.broadcast_date,
+           version = excluded.version, data = excluded.data`,
+      ).run(e.scheduleId, e.channelId, e.broadcastDate, e.version, JSON.stringify(e));
+    },
+    async putEpgCategory(c) {
+      db.prepare(
+        `INSERT INTO epg_categories (channel_id, category_id, path, data) VALUES (?, ?, ?, ?)
+         ON CONFLICT (channel_id, category_id) DO UPDATE SET path = excluded.path, data = excluded.data`,
+      ).run(c.channelId, c.categoryId, c.path, JSON.stringify(c));
+    },
+    async deleteEpgCategory(channelId, categoryId) {
+      db.prepare('DELETE FROM epg_categories WHERE channel_id = ? AND category_id = ?').run(
+        channelId,
+        categoryId,
+      );
+    },
     async putSetting(row, ifVersion) {
       settings.put(db, { ...row, area: AREA }, ifVersion);
       return configVersion();
@@ -217,6 +258,28 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         .prepare('SELECT data FROM inbound_feeds WHERE channel_id = ? ORDER BY name, id')
         .all(channelId) as { data: string }[];
       return rows.map(toFeed);
+    },
+    async epgSchedule(scheduleId) {
+      const row = db
+        .prepare('SELECT data FROM epg_schedules WHERE schedule_id = ?')
+        .get(scheduleId) as { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as EpgSchedule) : undefined;
+    },
+    async epgSchedules(channelId, from, to) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM epg_schedules
+            WHERE channel_id = ? AND broadcast_date >= ? AND broadcast_date <= ?
+            ORDER BY broadcast_date, schedule_id`,
+        )
+        .all(channelId, from, to) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as EpgSchedule);
+    },
+    async epgCategories(channelId) {
+      const rows = db
+        .prepare('SELECT data FROM epg_categories WHERE channel_id = ? ORDER BY path, category_id')
+        .all(channelId) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as EpgCategory);
     },
     async enabledInboundFeeds() {
       const rows = db

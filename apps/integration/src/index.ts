@@ -76,6 +76,17 @@ export {
   type RunTrigger,
 } from './run.ts';
 export { integrationSettings, integrationSettingsAdmin } from './settings.ts';
+export {
+  applyEpgEvent,
+  EPG_PATTERNS,
+  resolveEpg,
+  startEpgConsumer,
+  type EpgCategory,
+  type EpgFields,
+  type EpgOutcome,
+  type EpgSchedule,
+  type Programme,
+} from './epg.ts';
 export type { IntegrationStore, IntegrationTx } from './store.ts';
 export { sqliteIntegrationStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgIntegrationStore, pgMigrations } from './store-pg.ts';

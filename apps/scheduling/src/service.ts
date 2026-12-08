@@ -859,7 +859,9 @@ export class SchedulingService {
    *
    * `schedule.updated` carries the header's state and the item count — what an EPG feed or a panel
    * needs to know something changed — and (EP-39.4) its version and its LIVE items as they are after
-   * the change, which RIM records: a recorder that follows the schedule captures them. The audit record carries the DELTA: the header's field diff,
+   * the change, which RIM records: a recorder that follows the schedule captures them. Since EP-37.8
+   * it also carries the broadcast day and its PROGRAMMES — every top-level media and live item —
+   * which Integration keeps for the EPG and the schedule feeds. The audit record carries the DELTA: the header's field diff,
    * plus whatever the reel change was (`sideTables`), supplied by the caller because the rows are
    * not on the header.
    */
@@ -881,6 +883,10 @@ export class SchedulingService {
       liveItems: event.items
         .filter((i) => i.itemType === 'live' && i.parentItemId === undefined)
         .map((i) => ({ itemId: i.id, start: i.start, end: i.end })),
+      // EP-37.8 (decided 2026-12-08: events carry the EPG's data): the programmes, for Integration.
+      broadcastDate: schedule.broadcastDate,
+      timezone: schedule.timezone,
+      items: programmesOf(event.items),
     } satisfies EventPayloads['schedule.updated']);
     const audit = this.record(caller, schedule.channelId, 'audit.recorded', {
       entityType: 'schedule',
@@ -937,4 +943,30 @@ export class SchedulingService {
       },
     };
   }
+}
+
+/**
+ * A reel's programmes, as `schedule.updated` carries them (EP-37.8): its top-level media and live
+ * items in reel order. A title, a filler or a break is not a programme, and a live item's
+ * sub-schedule is the live programme's inside, not a programme of its own.
+ */
+export function programmesOf(
+  items: readonly ScheduleItem[],
+): NonNullable<EventPayloads['schedule.updated']['items']> {
+  return items
+    .filter(
+      (i) => i.parentItemId === undefined && (i.itemType === 'media' || i.itemType === 'live'),
+    )
+    .sort((a, b) => a.seq - b.seq)
+    .map((i) => ({
+      itemId: i.id,
+      start: i.start,
+      end: i.end,
+      ...(i.itemType === 'live' ? { live: true } : {}),
+      ...(i.mediaId !== undefined ? { mediaId: i.mediaId } : {}),
+      ...(i.mediaTitle !== undefined && i.mediaTitle !== '' ? { mediaTitle: i.mediaTitle } : {}),
+      ...(i.categoryId !== undefined ? { categoryId: i.categoryId } : {}),
+      ...(i.episode !== undefined ? { episode: i.episode } : {}),
+      ...(i.featured ? { featured: true } : {}),
+    }));
 }
