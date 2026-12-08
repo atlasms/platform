@@ -69,6 +69,18 @@ export const POLICY_FIELDS = [
   'showInEpg',
   'epgTitle',
   'epgDescription',
+  // EP-37.3 (FR-INT-7; data-model §2.4): the web publishing profile — how media here publish to a
+  // site through the web connector (EP-37.10). Inherited like the rest; media take it from the chain.
+  'webState',
+  'sendTrigger',
+  'webKeepDuration',
+  'publishStart',
+  'publishEnd',
+  'webCategory',
+  'webTitle',
+  'webSummary',
+  'webDescription',
+  'featured',
 ] as const;
 export type PolicyField = (typeof POLICY_FIELDS)[number];
 export interface CategoryPolicies {
@@ -84,6 +96,49 @@ export interface CategoryPolicies {
   epgTitle?: string;
   /** EP-37.2: the EPG's description for airings here. */
   epgDescription?: string;
+  /** EP-37.3: the web state media here take by default. */
+  webState?: WebState;
+  /** EP-37.3: when media here are sent to the site — on approval, on broadcast, or by hand. */
+  sendTrigger?: SendTrigger;
+  /** EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. */
+  webKeepDuration?: string;
+  /** EP-37.3: the publish window — an instant with a zone; nothing is sent before it. */
+  publishStart?: string;
+  /** EP-37.3: the publish window's end — media are withdrawn from the site at it. */
+  publishEnd?: string;
+  /** EP-37.3: the site's own category for media here (the site's key, not ours). */
+  webCategory?: string;
+  /** EP-37.3: web-facing metadata — defaults the asset's own title and description stand behind. */
+  webTitle?: string;
+  webSummary?: string;
+  webDescription?: string;
+  /** EP-37.3: the site features media here. */
+  featured?: boolean;
+}
+
+export const WEB_STATES = ['published', 'unpublished'] as const;
+export type WebState = (typeof WEB_STATES)[number];
+export const SEND_TRIGGERS = ['on-approval', 'on-broadcast', 'manual'] as const;
+export type SendTrigger = (typeof SEND_TRIGGERS)[number];
+
+/** Text policies and their longest value — each trimmed, never empty. */
+const TEXT_POLICIES = [
+  ['epgTitle', 200],
+  ['epgDescription', 2000],
+  ['webCategory', 200],
+  ['webTitle', 200],
+  ['webSummary', 500],
+  ['webDescription', 5000],
+] as const;
+
+/** The policy values `input` gives, text trimmed — what a create or an update writes. */
+export function policiesOf(input: Partial<CategoryPolicies>): CategoryPolicies {
+  const out: Record<string, unknown> = {};
+  for (const field of POLICY_FIELDS) {
+    const v = input[field];
+    if (v !== undefined) out[field] = typeof v === 'string' ? v.trim() : v;
+  }
+  return out as CategoryPolicies;
 }
 
 /** Where an inherited value comes from. */
@@ -104,14 +159,7 @@ export interface Inheritance {
       /** Per role: the entries of every role the reader does not name, each with its origin. */
       cast?: InheritedCastEntry[];
     };
-  policies: {
-    reviewNeeded?: InheritedValue<boolean>;
-    keepDuration?: InheritedValue<string>;
-    defaultExpiry?: InheritedValue<string>;
-    showInEpg?: InheritedValue<boolean>;
-    epgTitle?: InheritedValue<string>;
-    epgDescription?: InheritedValue<string>;
-  };
+  policies: { [F in PolicyField]?: InheritedValue<NonNullable<CategoryPolicies[F]>> };
 }
 
 /** The node's ancestors and the node, root first — from the channel's tree. */
@@ -195,29 +243,11 @@ function resolvePolicies(
   chain: readonly Category[],
   setLocally: (field: PolicyField) => boolean,
 ): void {
-  if (!setLocally('reviewNeeded')) {
-    const hit = nearest(chain, (c) => c.reviewNeeded);
-    if (hit) out.policies.reviewNeeded = hit;
-  }
-  if (!setLocally('keepDuration')) {
-    const hit = nearest(chain, (c) => c.keepDuration);
-    if (hit) out.policies.keepDuration = hit;
-  }
-  if (!setLocally('defaultExpiry')) {
-    const hit = nearest(chain, (c) => c.defaultExpiry);
-    if (hit) out.policies.defaultExpiry = hit;
-  }
-  if (!setLocally('showInEpg')) {
-    const hit = nearest(chain, (c) => c.showInEpg);
-    if (hit) out.policies.showInEpg = hit;
-  }
-  if (!setLocally('epgTitle')) {
-    const hit = nearest(chain, (c) => c.epgTitle);
-    if (hit) out.policies.epgTitle = hit;
-  }
-  if (!setLocally('epgDescription')) {
-    const hit = nearest(chain, (c) => c.epgDescription);
-    if (hit) out.policies.epgDescription = hit;
+  const policies = out.policies as Record<string, unknown>;
+  for (const field of POLICY_FIELDS) {
+    if (setLocally(field)) continue;
+    const hit = nearest(chain, (c) => c[field]);
+    if (hit) policies[field] = hit;
   }
 }
 
@@ -361,19 +391,60 @@ export function policyProblems(values: Record<string, unknown>): string[] {
       'defaultExpiry must be an instant with a zone, or an ISO-8601 duration from approval (P1Y)',
     );
   }
-  if (values['showInEpg'] !== undefined && typeof values['showInEpg'] !== 'boolean') {
-    problems.push('showInEpg must be true or false');
+  for (const field of ['showInEpg', 'featured'] as const) {
+    if (values[field] !== undefined && typeof values[field] !== 'boolean') {
+      problems.push(`${field} must be true or false`);
+    }
   }
-  for (const [field, max] of [
-    ['epgTitle', 200],
-    ['epgDescription', 2000],
-  ] as const) {
+  for (const [field, max] of TEXT_POLICIES) {
     const v = values[field];
     if (v !== undefined && (typeof v !== 'string' || v.trim() === '' || v.length > max)) {
       problems.push(`${field} must be 1–${max} characters`);
     }
   }
+  for (const [field, allowed] of [
+    ['webState', WEB_STATES],
+    ['sendTrigger', SEND_TRIGGERS],
+  ] as const) {
+    const v = values[field];
+    if (v !== undefined && !(allowed as readonly unknown[]).includes(v)) {
+      problems.push(`${field} must be one of ${allowed.join(', ')}`);
+    }
+  }
+  const webKeep = values['webKeepDuration'];
+  if (
+    webKeep !== undefined &&
+    (typeof webKeep !== 'string' || parseDuration(webKeep) === undefined)
+  ) {
+    problems.push('webKeepDuration must be an ISO-8601 duration, e.g. P30D');
+  }
+  for (const field of ['publishStart', 'publishEnd'] as const) {
+    const v = values[field];
+    if (v !== undefined && (typeof v !== 'string' || !isInstant(v))) {
+      problems.push(`${field} must be an instant with a zone`);
+    }
+  }
+  const window = windowProblem(values);
+  if (window) problems.push(window);
   return problems;
+}
+
+/** An instant with a zone that parses — what a publish window's ends are. */
+function isInstant(text: string): boolean {
+  return INSTANT.test(text) && !Number.isNaN(Date.parse(text));
+}
+
+/**
+ * A publish window that closes before it opens — judged on ONE node's own values (a create's input,
+ * or an update's result): ends set on different levels are each that level's, and the connector
+ * reads the resolved pair (EP-37.10).
+ */
+export function windowProblem(values: Record<string, unknown>): string | undefined {
+  const start = values['publishStart'];
+  const end = values['publishEnd'];
+  if (typeof start !== 'string' || typeof end !== 'string') return undefined;
+  if (!isInstant(start) || !isInstant(end)) return undefined;
+  return Date.parse(start) < Date.parse(end) ? undefined : 'publishEnd must be after publishStart';
 }
 
 /** Every reason an `inherit` list (the fields to stop setting locally) is refused. */
