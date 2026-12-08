@@ -21,6 +21,13 @@ release is a statement of what changed, not a deploy step.
 
 ## [Unreleased]
 
+### Changed
+
+- **`recording.segment.completed`'s `tcIn`/`tcOut` are filled** (EP-39.3; rim.md): the time of day
+  of the file's first and last frame in the recorder's zone, at the file's probed frame rate,
+  non-drop-frame at the nominal rate. The fields existed and were never set; absent when the
+  frame rate cannot be read.
+
 ### Breaking
 
 - **A workflow's `scope` has no `usage`** (EP-34.3; bms.md §13k/§13o, decided 2026-12-06): no asset

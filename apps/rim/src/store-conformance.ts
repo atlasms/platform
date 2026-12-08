@@ -28,6 +28,7 @@ import { compile, type EffectivePolicy } from '@atlas/policy';
 import type { AcceptanceRuleSetInput } from './acceptance.ts';
 import { fakeProbe } from './probe-fake.ts';
 import { RimService, type Caller } from './service.ts';
+import { timecodeAt } from './timecode.ts';
 import { fsStaging } from './staging.ts';
 import type { RimStore } from './store.ts';
 import type { IngestJob } from './upload.ts';
@@ -1152,6 +1153,12 @@ export function rimStoreConformance(name: string, harness: RimStoreHarness): voi
         [r.id, h13!.id, job.id, 1, false],
       );
       assert.equal(payload.checksum.value, job.checksum);
+      // EP-39.3: the time of day of its first and last frame, in the recorder's zone, at the
+      // file's frame rate (the probe's: 25 here).
+      assert.ok(payload.startedAt && payload.endedAt, JSON.stringify(payload));
+      assert.equal(payload.tcIn, timecodeAt(payload.startedAt!, r.timezone, 25));
+      assert.equal(payload.tcOut, timecodeAt(payload.endedAt!, r.timezone, 25));
+      assert.match(payload.tcIn ?? '', /^\d\d:\d\d:\d\d:\d\d$/);
       assert.ok(events.some((e) => e.type === 'ingest.detected'));
 
       // Completing again is the same job (a lost answer, retried); a second hand-off is refused.
