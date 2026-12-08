@@ -488,6 +488,15 @@ test('EP-37.2: the EPG fields — a programme sets them, its seasons inherit, a 
   got = await h.service.categoryInherited(h.caller(), season.id);
   assert.equal(got.policies.epgTitle?.value, 'The Series');
 
+  // false is a value: a season under a programme that shows can hide itself.
+  const seen = await h.service.category(h.caller(), season.id);
+  const hidden = await h.service.updateCategory(h.caller(), season.id, seen.version, {
+    showInEpg: false,
+  });
+  assert.equal(hidden.showInEpg, false);
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.showInEpg, undefined, 'its own false, not the programme’s true');
+
   // What the EPG could not show is refused, each naming its field.
   const fresh = await h.service.category(h.caller(), season.id);
   await assert.rejects(
