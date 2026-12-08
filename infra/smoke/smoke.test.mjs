@@ -1894,6 +1894,13 @@ test('smoke: EP-22.2 — a workflow is authored, refused while invalid, publishe
     ],
     'the refused publish wrote nothing; every write is in the log',
   );
+  // EP-34.3: one active flow per trigger and scope — this channel-wide copy (its filter never
+  // fires) would otherwise be the twin the EP-22.7 test's own channel-wide flow is refused as.
+  const off = await get(`/api/v1/workflows/${w.id}/deactivate?revision=4`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(off.status, 200, off.text);
 });
 
 test('smoke: EP-22.3 — an instance runs on Temporal: a durable timer, a wait, a signal, its history', async () => {
