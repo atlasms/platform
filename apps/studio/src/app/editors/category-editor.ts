@@ -45,7 +45,30 @@ type Policy =
   // EP-37.2 (FR-INT-6): the EPG fields, inherited like the policies.
   | 'showInEpg'
   | 'epgTitle'
-  | 'epgDescription';
+  | 'epgDescription'
+  // EP-37.3 (FR-INT-7): the web publishing profile, inherited the same way.
+  | 'webState'
+  | 'sendTrigger'
+  | 'featured'
+  | WebText;
+/** The profile's typed fields: empty inherits. */
+type WebText =
+  | 'webKeepDuration'
+  | 'publishStart'
+  | 'publishEnd'
+  | 'webCategory'
+  | 'webTitle'
+  | 'webSummary'
+  | 'webDescription';
+const WEB_TEXT: readonly WebText[] = [
+  'webKeepDuration',
+  'publishStart',
+  'publishEnd',
+  'webCategory',
+  'webTitle',
+  'webSummary',
+  'webDescription',
+];
 const POLICIES: readonly Policy[] = [
   'reviewNeeded',
   'keepDuration',
@@ -53,9 +76,25 @@ const POLICIES: readonly Policy[] = [
   'showInEpg',
   'epgTitle',
   'epgDescription',
+  'webState',
+  'sendTrigger',
+  'featured',
+  ...WEB_TEXT,
 ];
+/** A choice's value in words — what an "Inherit (…)" option names. */
+const CHOICE_KEYS: Record<string, string> = {
+  true: 'categories.yes',
+  false: 'categories.no',
+  published: 'categories.webPublished',
+  unpublished: 'categories.webUnpublished',
+  'on-approval': 'categories.sendOnApproval',
+  'on-broadcast': 'categories.sendOnBroadcast',
+  manual: 'categories.sendManual',
+};
 const isPolicy = (field: string): field is Policy =>
   (POLICIES as readonly string[]).includes(field);
+const isWebText = (field: string): field is WebText =>
+  (WEB_TEXT as readonly string[]).includes(field);
 /** The list defaults (EP-28.4): term ids. An empty selection inherits from above. */
 type ListDefault = 'subjectIds' | 'classificationIds';
 const LIST_DEFAULTS: readonly ListDefault[] = ['subjectIds', 'classificationIds'];
@@ -82,6 +121,10 @@ export interface CategoryDraft {
   showInEpg: '' | 'true' | 'false';
   epgTitle: string;
   epgDescription: string;
+  webState: '' | NonNullable<Category['webState']>;
+  sendTrigger: '' | NonNullable<Category['sendTrigger']>;
+  featured: '' | 'true' | 'false';
+  web: Record<WebText, string>;
 }
 
 export const draftOf = (c: Category): CategoryDraft => {
@@ -111,6 +154,10 @@ export const draftOf = (c: Category): CategoryDraft => {
     showInEpg: c.showInEpg === undefined ? '' : c.showInEpg ? 'true' : 'false',
     epgTitle: c.epgTitle ?? '',
     epgDescription: c.epgDescription ?? '',
+    webState: c.webState ?? '',
+    sendTrigger: c.sendTrigger ?? '',
+    featured: c.featured === undefined ? '' : c.featured ? 'true' : 'false',
+    web: Object.fromEntries(WEB_TEXT.map((f) => [f, c[f] ?? ''])) as Record<WebText, string>,
   };
 };
 
@@ -162,9 +209,23 @@ export function patchOf(before: Category, d: CategoryDraft): UpdateCategoryInput
     if (d.reviewNeeded === '') inherit.push('reviewNeeded');
     else patch.reviewNeeded = d.reviewNeeded === 'true';
   }
-  if (d.showInEpg !== was.showInEpg) {
-    if (d.showInEpg === '') inherit.push('showInEpg');
-    else patch.showInEpg = d.showInEpg === 'true';
+  for (const f of ['showInEpg', 'featured'] as const) {
+    if (d[f] === was[f]) continue;
+    if (d[f] === '') inherit.push(f);
+    else patch[f] = d[f] === 'true';
+  }
+  if (d.webState !== was.webState) {
+    if (d.webState === '') inherit.push('webState');
+    else patch.webState = d.webState;
+  }
+  if (d.sendTrigger !== was.sendTrigger) {
+    if (d.sendTrigger === '') inherit.push('sendTrigger');
+    else patch.sendTrigger = d.sendTrigger;
+  }
+  for (const f of WEB_TEXT) {
+    if (d.web[f] === was.web[f]) continue;
+    if (d.web[f].trim() === '') inherit.push(f);
+    else patch[f] = d.web[f].trim();
   }
   for (const f of ['keepDuration', 'defaultExpiry', 'epgTitle', 'epgDescription'] as const) {
     if (d[f] === was[f]) continue;
@@ -539,6 +600,147 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               }
             </label>
           </fieldset>
+
+          <!-- EP-37.3 (FR-INT-7): how media here publish to a site; empty inherits from above. -->
+          <h3>{{ locale.t('categories.web') }}</h3>
+          <fieldset class="fields" [disabled]="!mayGroup('policies')">
+            <label>
+              <span>{{ locale.t('categories.webState') }}</span>
+              <select
+                name="webState"
+                [ngModel]="d().webState"
+                (ngModelChange)="set('webState', $event)"
+              >
+                <option value="">
+                  {{ locale.t('categories.inherit') }}{{ inheritedChoice('webState') }}
+                </option>
+                <option value="published">{{ locale.t('categories.webPublished') }}</option>
+                <option value="unpublished">{{ locale.t('categories.webUnpublished') }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.sendTrigger') }}</span>
+              <select
+                name="sendTrigger"
+                [ngModel]="d().sendTrigger"
+                (ngModelChange)="set('sendTrigger', $event)"
+              >
+                <option value="">
+                  {{ locale.t('categories.inherit') }}{{ inheritedChoice('sendTrigger') }}
+                </option>
+                <option value="on-approval">{{ locale.t('categories.sendOnApproval') }}</option>
+                <option value="on-broadcast">{{ locale.t('categories.sendOnBroadcast') }}</option>
+                <option value="manual">{{ locale.t('categories.sendManual') }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.publishStart') }}</span>
+              <input
+                name="publishStart"
+                [placeholder]="inherited('publishStart')"
+                [ngModel]="d().web.publishStart"
+                (ngModelChange)="setWeb('publishStart', $event)"
+              />
+              @if (origin('publishStart'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+              <small class="muted">{{ locale.t('categories.instantHint') }}</small>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.publishEnd') }}</span>
+              <input
+                name="publishEnd"
+                [placeholder]="inherited('publishEnd')"
+                [ngModel]="d().web.publishEnd"
+                (ngModelChange)="setWeb('publishEnd', $event)"
+              />
+              @if (origin('publishEnd'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+              <small class="muted">{{ locale.t('categories.instantHint') }}</small>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.webKeepDuration') }}</span>
+              <input
+                name="webKeepDuration"
+                [placeholder]="inherited('webKeepDuration')"
+                [ngModel]="d().web.webKeepDuration"
+                (ngModelChange)="setWeb('webKeepDuration', $event)"
+              />
+              @if (origin('webKeepDuration'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+              <small class="muted">{{ locale.t('categories.keepDurationHint') }}</small>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.webCategory') }}</span>
+              <input
+                name="webCategory"
+                maxlength="200"
+                [placeholder]="inherited('webCategory')"
+                [ngModel]="d().web.webCategory"
+                (ngModelChange)="setWeb('webCategory', $event)"
+              />
+              @if (origin('webCategory'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.webTitle') }}</span>
+              <input
+                name="webTitle"
+                maxlength="200"
+                [placeholder]="inherited('webTitle')"
+                [ngModel]="d().web.webTitle"
+                (ngModelChange)="setWeb('webTitle', $event)"
+              />
+              @if (origin('webTitle'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.webSummary') }}</span>
+              <textarea
+                name="webSummary"
+                rows="3"
+                maxlength="500"
+                [placeholder]="inherited('webSummary')"
+                [ngModel]="d().web.webSummary"
+                (ngModelChange)="setWeb('webSummary', $event)"
+              ></textarea>
+              @if (origin('webSummary'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.webDescription') }}</span>
+              <textarea
+                name="webDescription"
+                rows="3"
+                maxlength="5000"
+                [placeholder]="inherited('webDescription')"
+                [ngModel]="d().web.webDescription"
+                (ngModelChange)="setWeb('webDescription', $event)"
+              ></textarea>
+              @if (origin('webDescription'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.featured') }}</span>
+              <select
+                name="featured"
+                [ngModel]="d().featured"
+                (ngModelChange)="set('featured', $event)"
+              >
+                <option value="">
+                  {{ locale.t('categories.inherit') }}{{ inheritedChoice('featured') }}
+                </option>
+                <option value="true">{{ locale.t('categories.yes') }}</option>
+                <option value="false">{{ locale.t('categories.no') }}</option>
+              </select>
+            </label>
+          </fieldset>
           @if (!readOnly()) {
             <div class="row actions">
               <button type="submit" [disabled]="busy() || !dirty()">
@@ -816,6 +1018,17 @@ export class CategoryEditor implements OnInit {
   }
 
   /** The value this node would inherit for a field, or ''. */
+  /** The inherited value of a choice in words, as " (…)" — '' when nothing above sets it. */
+  protected inheritedChoice(field: Policy): string {
+    const v = this.inherited(field);
+    return v === '' ? '' : ` (${this.locale.t(CHOICE_KEYS[v] ?? v)})`;
+  }
+
+  protected setWeb(field: WebText, value: string): void {
+    this.draft.update((d) => (d ? { ...d, web: { ...d.web, [field]: value } } : d));
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
   protected inherited(field: MediaDefaultField | Policy): string {
     const i = this.inheritance();
     const hit = isPolicy(field) ? i?.policies[field] : i?.defaults[field];
@@ -826,7 +1039,7 @@ export class CategoryEditor implements OnInit {
   protected origin(field: MediaDefaultField | Policy): string | null {
     const d = this.draft();
     if (!d) return null;
-    const own = isPolicy(field) ? d[field] : d.defaults[field];
+    const own = isWebText(field) ? d.web[field] : isPolicy(field) ? d[field] : d.defaults[field];
     if (own !== '') return null;
     const i = this.inheritance();
     const hit = isPolicy(field) ? i?.policies[field] : i?.defaults[field];

@@ -508,3 +508,73 @@ test('EP-37.2: the EPG fields — a programme sets them, its seasons inherit, a 
     /showInEpg must be true or false.*epgTitle must be 1–200.*epgDescription must be 1–2000/s,
   );
 });
+
+test('EP-37.3: the web profile — a programme sets it, a season and its media inherit, a node overrides or resets', async () => {
+  const h = harness();
+  const { series, season } = await tree(h);
+  await h.service.updateCategory(h.caller(), series.id, series.version, {
+    webState: 'published',
+    sendTrigger: 'on-broadcast',
+    webKeepDuration: 'P90D',
+    publishStart: '2027-01-01T00:00:00Z',
+    publishEnd: '2027-12-31T23:59:59Z',
+    webCategory: ' drama/series ',
+    webTitle: 'The Series',
+    webSummary: 'Three generations.',
+    featured: true,
+  });
+  let got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.deepEqual(got.policies.sendTrigger, {
+    value: 'on-broadcast',
+    from: { categoryId: series.id, path: '/drama/the-series/' },
+  });
+  assert.equal(got.policies.webCategory?.value, 'drama/series', 'trimmed');
+  assert.equal(got.policies.featured?.value, true);
+  assert.equal(got.policies.webDescription, undefined, 'set nowhere: nothing inherited');
+
+  // A season sends by hand and is not featured — false is a value — then gives the trigger back.
+  const own = await h.service.updateCategory(h.caller(), season.id, season.version, {
+    sendTrigger: 'manual',
+    featured: false,
+  });
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.sendTrigger, undefined);
+  assert.equal(got.policies.featured, undefined, 'its own false, not the programme’s true');
+  const back = await h.service.updateCategory(h.caller(), season.id, own.version, {
+    inherit: ['sendTrigger'],
+  });
+  assert.equal(back.sendTrigger, undefined);
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.sendTrigger?.value, 'on-broadcast');
+
+  // What a site could not take is refused, each naming its field.
+  await assert.rejects(
+    h.service.updateCategory(h.caller(), season.id, back.version, {
+      webState: 'live' as never,
+      sendTrigger: 'hourly' as never,
+      webKeepDuration: '90 days',
+      publishStart: '2027-01-01',
+      webSummary: 'x'.repeat(501),
+      featured: 'yes' as never,
+    }),
+    /featured must be true or false.*webSummary must be 1–500.*webState must be one of published, unpublished.*sendTrigger must be one of on-approval, on-broadcast, manual.*webKeepDuration must be an ISO-8601 duration.*publishStart must be an instant with a zone/s,
+  );
+  // A window that closes before it opens — in one write, or by moving one end past the other.
+  await assert.rejects(
+    h.service.updateCategory(h.caller(), season.id, back.version, {
+      publishStart: '2027-06-01T00:00:00Z',
+      publishEnd: '2027-05-01T00:00:00Z',
+    }),
+    /publishEnd must be after publishStart/,
+  );
+  const windowed = await h.service.updateCategory(h.caller(), season.id, back.version, {
+    publishStart: '2027-02-01T00:00:00Z',
+    publishEnd: '2027-03-01T00:00:00Z',
+  });
+  await assert.rejects(
+    h.service.updateCategory(h.caller(), season.id, windowed.version, {
+      publishEnd: '2027-01-15T00:00:00+03:30',
+    }),
+    /publishEnd must be after publishStart/,
+  );
+});

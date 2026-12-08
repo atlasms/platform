@@ -22,7 +22,7 @@ import {
   type MediaDefaults,
 } from './inheritance.ts';
 
-export interface Category {
+export interface Category extends CategoryPolicies {
   id: string;
   channelId: string;
   /** Absent at the root. */
@@ -39,14 +39,7 @@ export interface Category {
   mediaAddable: boolean;
   /** Media defaults this node SETS (EP-28.2) — inherited below it unless overridden. */
   defaults?: MediaDefaults;
-  /** Policies this node sets (EP-28.2); absent ones are inherited from above. */
-  reviewNeeded?: CategoryPolicies['reviewNeeded'];
-  keepDuration?: CategoryPolicies['keepDuration'];
-  defaultExpiry?: CategoryPolicies['defaultExpiry'];
-  /** EP-37.2 (FR-INT-6): the EPG fields — set here, inherited below. */
-  showInEpg?: CategoryPolicies['showInEpg'];
-  epgTitle?: CategoryPolicies['epgTitle'];
-  epgDescription?: CategoryPolicies['epgDescription'];
+  // Policies this node sets (EP-28.2) come from CategoryPolicies; absent ones are inherited.
   deprecatedAt?: string;
   version: number;
   createdBy: string;

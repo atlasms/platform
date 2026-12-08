@@ -640,7 +640,7 @@ Source: [integration-feeds.md](../architecture/services/integration-feeds.md) §
 |----|-------|:---:|
 | 37.1 | ✅ Decisions: pull + optional push with per-feed keys; EPG as XMLTV and TV-Anytime; a generic web connector; an HbbTV launcher feed (decided 2026-12-08, [integration-feeds §13.7](../architecture/services/integration-feeds.md#137-decided--ep-371-outbound-2026-12-08)) | 1 |
 | 37.2 | ✅ Category EPG fields — `showInEpg`, `epgTitle`, `epgDescription` on the category, inherited, edited in Studio (FR-INT-6) | 3 |
-| 37.3 | Category web publishing profile — web state, send trigger, window, keep-duration, web metadata, featured (FR-INT-7) | 5 |
+| 37.3 | ✅ Category web publishing profile — web state, send trigger, window, keep-duration, web metadata, featured (FR-INT-7) | 5 |
 | 37.4 | Outbound feed registry — `/feeds/out`, compare-and-set, audited; per-feed API keys issued once, stored hashed, rotatable | 5 |
 | 37.5 | Pull endpoint `/pub/{slug}` — key-authenticated through the gateway, rate limited; custom shapes as JSON or XML | 5 |
 | 37.6 | Push delivery — egress-allowlisted, HMAC-signed, on the feed's trigger, retries, `publish.completed`/`failed` | 5 |

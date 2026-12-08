@@ -300,6 +300,21 @@ A category defines how its media publishes to the **website / other platforms** 
 Media inherit this profile; the actual per-asset web publish state + timing is tracked when the
 trigger fires and reported back via delivery receipts (Integration/Feeds).
 
+**As built (EP-37.3):** the profile is ten category **policies** (§2.7) on the category itself, not
+a side table: `webState`, `sendTrigger`, `webKeepDuration`, `publishStart`, `publishEnd`,
+`webCategory`, `webTitle`, `webSummary`, `webDescription`, `featured`. Each is resolved on its own,
+nearest-wins down the chain, so a season may change only its trigger and keep the programme's
+window. `GET /categories/{id}/inherited` and `GET /assets/{id}/inherited` report the resolved
+profile with each field's origin, and `inherit` resets a field. `featured: false` is a value.
+Bounds: `webKeepDuration` is an ISO-8601 duration, the window's ends are instants with a zone, and
+`webCategory`/`webTitle` are 1–200 characters, `webSummary` 1–500, `webDescription` 1–5000, all
+trimmed. A node that sets both ends must close its window after it opens, which is checked on the
+node as it will be after an update, so moving one end past the other is refused too. Ends set at
+different levels are not judged against each other: the connector (EP-37.10) reads the resolved
+pair, and an empty window publishes nothing. Studio edits the profile in the category editor's
+*Web publishing* section. An asset's own overrides of the web metadata come with the connector,
+which is the first reader.
+
 ### 2.5 Cross-domain wiring
 
 | Category setting | Drives |
@@ -363,8 +378,9 @@ asset's own list **replaces** the category's, the same rule as every scalar here
   default is at once the value of every descendant and every asset that has not set its own, with
   no write to any of them. Absent everywhere, the field is simply unset.
 - **Policies** — `reviewNeeded` (bool), `keepDuration` (an ISO-8601 duration), `defaultExpiry` (an
-  instant, or an ISO-8601 duration counted from approval), and the EPG fields `showInEpg`,
-  `epgTitle`, `epgDescription` (§2.3, EP-37.2) — are set on categories only and resolved
+  instant, or an ISO-8601 duration counted from approval), the EPG fields `showInEpg`,
+  `epgTitle`, `epgDescription` (§2.3, EP-37.2), and the web publishing profile (§2.4, EP-37.3) —
+  are set on categories only and resolved
   the same way for the media below. `false` is a value: a season may say *no review* under a
   department that says *review*. **`reviewNeeded: false` approves on ready** (EP-28.7, decided with
   the product owner): media whose chain says `false` is approved by MAM itself as it becomes ready —

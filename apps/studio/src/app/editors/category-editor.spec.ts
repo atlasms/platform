@@ -83,6 +83,34 @@ describe('the category editor’s PATCH (EP-28.2)', () => {
     expect(patchOf(before, off)).toEqual({ inherit: ['showInEpg'] });
   });
 
+  it('EP-37.3: the web profile — choices set or inherit, typed fields trimmed or emptied to inherit', () => {
+    const before = category({
+      webState: 'published',
+      sendTrigger: 'on-approval',
+      webTitle: 'The Series',
+      featured: true,
+    });
+    const d = draftOf(before);
+    expect([d.webState, d.sendTrigger, d.featured, d.web.webTitle, d.web.publishEnd]).toEqual([
+      'published',
+      'on-approval',
+      'true',
+      'The Series',
+      '',
+    ]);
+    d.sendTrigger = 'manual';
+    d.featured = 'false';
+    d.webState = '';
+    d.web.webTitle = '';
+    d.web.publishEnd = ' 2027-12-31T23:59:59Z ';
+    expect(patchOf(before, d)).toEqual({
+      sendTrigger: 'manual',
+      featured: false,
+      publishEnd: '2027-12-31T23:59:59Z',
+      inherit: ['webState', 'webTitle'],
+    });
+  });
+
   it('an untouched draft is no patch at all', () => {
     const before = category({ defaults: { genre: 'drama' }, defaultExpiry: 'P1Y' });
     expect(patchOf(before, draftOf(before))).toEqual({});

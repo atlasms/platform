@@ -313,6 +313,26 @@ export interface Category {
   epgTitle?: string;
   /** EP-37.2: the EPG description for airings here. Inherited when absent. */
   epgDescription?: string;
+  /** EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent. */
+  webState?: 'published' | 'unpublished';
+  /** EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent. */
+  sendTrigger?: 'on-approval' | 'on-broadcast' | 'manual';
+  /** EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent. */
+  webKeepDuration?: string;
+  /** EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent. */
+  publishStart?: string;
+  /** EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both. */
+  publishEnd?: string;
+  /** EP-37.3: the site's own category for media here. Inherited when absent. */
+  webCategory?: string;
+  /** EP-37.3: web-facing title default. Inherited when absent. */
+  webTitle?: string;
+  /** EP-37.3: web-facing summary default. Inherited when absent. */
+  webSummary?: string;
+  /** EP-37.3: web-facing description default. Inherited when absent. */
+  webDescription?: string;
+  /** EP-37.3: the site features media here. Inherited when absent. */
+  featured?: boolean;
   /** Hidden from pickers and refuses new media; existing references keep resolving. */
   deprecatedAt?: string;
   version: number;
@@ -343,6 +363,26 @@ export interface CreateCategoryInput {
   epgTitle?: string;
   /** EP-37.2: the EPG description for airings here. Inherited when absent. */
   epgDescription?: string;
+  /** EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent. */
+  webState?: 'published' | 'unpublished';
+  /** EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent. */
+  sendTrigger?: 'on-approval' | 'on-broadcast' | 'manual';
+  /** EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent. */
+  webKeepDuration?: string;
+  /** EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent. */
+  publishStart?: string;
+  /** EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both. */
+  publishEnd?: string;
+  /** EP-37.3: the site's own category for media here. Inherited when absent. */
+  webCategory?: string;
+  /** EP-37.3: web-facing title default. Inherited when absent. */
+  webTitle?: string;
+  /** EP-37.3: web-facing summary default. Inherited when absent. */
+  webSummary?: string;
+  /** EP-37.3: web-facing description default. Inherited when absent. */
+  webDescription?: string;
+  /** EP-37.3: the site features media here. Inherited when absent. */
+  featured?: boolean;
 }
 
 /** Omitted fields are unchanged. The key and the parent are not here — the key never changes, the parent changes by a move. */
@@ -367,6 +407,26 @@ export interface UpdateCategoryInput {
   epgTitle?: string;
   /** EP-37.2: the EPG description for airings here. Inherited when absent. */
   epgDescription?: string;
+  /** EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent. */
+  webState?: 'published' | 'unpublished';
+  /** EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent. */
+  sendTrigger?: 'on-approval' | 'on-broadcast' | 'manual';
+  /** EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent. */
+  webKeepDuration?: string;
+  /** EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent. */
+  publishStart?: string;
+  /** EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both. */
+  publishEnd?: string;
+  /** EP-37.3: the site's own category for media here. Inherited when absent. */
+  webCategory?: string;
+  /** EP-37.3: web-facing title default. Inherited when absent. */
+  webTitle?: string;
+  /** EP-37.3: web-facing summary default. Inherited when absent. */
+  webSummary?: string;
+  /** EP-37.3: web-facing description default. Inherited when absent. */
+  webDescription?: string;
+  /** EP-37.3: the site features media here. Inherited when absent. */
+  featured?: boolean;
   /** Defaults or policies this node stops setting, so they are inherited again. Not with a value for the same field. */
   inherit?: (
     | 'structureId'
@@ -384,6 +444,16 @@ export interface UpdateCategoryInput {
     | 'showInEpg'
     | 'epgTitle'
     | 'epgDescription'
+    | 'webState'
+    | 'sendTrigger'
+    | 'webKeepDuration'
+    | 'publishStart'
+    | 'publishEnd'
+    | 'webCategory'
+    | 'webTitle'
+    | 'webSummary'
+    | 'webDescription'
+    | 'featured'
   )[];
 }
 
@@ -447,6 +517,16 @@ export interface Inheritance {
     showInEpg?: InheritedBoolean;
     epgTitle?: InheritedString;
     epgDescription?: InheritedString;
+    webState?: InheritedString;
+    sendTrigger?: InheritedString;
+    webKeepDuration?: InheritedString;
+    publishStart?: InheritedString;
+    publishEnd?: InheritedString;
+    webCategory?: InheritedString;
+    webTitle?: InheritedString;
+    webSummary?: InheritedString;
+    webDescription?: InheritedString;
+    featured?: InheritedBoolean;
   };
 }
 

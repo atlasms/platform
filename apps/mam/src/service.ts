@@ -146,6 +146,8 @@ import {
   LIST_DEFAULT_FIELDS,
   MEDIA_DEFAULT_FIELDS,
   POLICY_FIELDS,
+  policiesOf,
+  windowProblem,
   type Inheritance,
   type MediaDefaultField,
   type MediaDefaults,
@@ -2194,13 +2196,8 @@ export class MamService {
         description: valid.description,
         defaults:
           valid.defaults && Object.keys(valid.defaults).length > 0 ? valid.defaults : undefined,
-        reviewNeeded: valid.reviewNeeded,
-        keepDuration: valid.keepDuration,
-        defaultExpiry: valid.defaultExpiry,
-        showInEpg: valid.showInEpg,
-        epgTitle: valid.epgTitle?.trim(),
-        epgDescription: valid.epgDescription?.trim(),
       }),
+      ...policiesOf(valid),
     };
     await this.options.store.transaction(async (tx) => {
       await tx.putCategory(category);
@@ -2254,13 +2251,8 @@ export class MamService {
         sortOrder: input.sortOrder,
         mediaAddable: input.mediaAddable,
         description: input.description,
-        reviewNeeded: input.reviewNeeded,
-        keepDuration: input.keepDuration,
-        defaultExpiry: input.defaultExpiry,
-        showInEpg: input.showInEpg,
-        epgTitle: input.epgTitle?.trim(),
-        epgDescription: input.epgDescription?.trim(),
       }),
+      ...policiesOf(input),
     };
     // Defaults MERGE: a field given is set, the rest kept; `inherit` takes a field off the node.
     const defaults: Record<string, unknown> = {
@@ -2283,6 +2275,9 @@ export class MamService {
       next.deprecatedAt = this.now().toISOString();
     }
     if (input.deprecated === false) delete next.deprecatedAt;
+    // The window is judged on the node as it will be: an update may move one end past the other.
+    const window = windowProblem(next as unknown as Record<string, unknown>);
+    if (window) throw new ValidationError(window);
     if (JSON.stringify(next) === JSON.stringify(existing)) return existing; // nothing to record
 
     next.version = existing.version + 1;

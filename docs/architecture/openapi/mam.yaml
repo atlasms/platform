@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas MAM API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     Stub contract for Metadata & Asset Management — assets, versions, approval, faceted search,
     field schemas, taxonomies, and the people register. See ../services/mam.md.
@@ -1089,6 +1089,16 @@ components:
         showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
         epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
         epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
+        webState: { type: string, enum: [published, unpublished], description: 'EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent.' }
+        sendTrigger: { type: string, enum: [on-approval, on-broadcast, manual], description: 'EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent.' }
+        webKeepDuration: { type: string, example: P30D, description: 'EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent.' }
+        publishStart: { type: string, format: date-time, description: 'EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent.' }
+        publishEnd: { type: string, format: date-time, description: 'EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both.' }
+        webCategory: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: the site''s own category for media here. Inherited when absent.' }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: web-facing title default. Inherited when absent.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.3: web-facing summary default. Inherited when absent.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.3: web-facing description default. Inherited when absent.' }
+        featured: { type: boolean, description: 'EP-37.3: the site features media here. Inherited when absent.' }
         deprecatedAt: { type: string, format: date-time, description: Hidden from pickers and refuses new media; existing references keep resolving. }
         version: { type: integer, minimum: 1 }
         createdBy: { type: string }
@@ -1112,6 +1122,16 @@ components:
         showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
         epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
         epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
+        webState: { type: string, enum: [published, unpublished], description: 'EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent.' }
+        sendTrigger: { type: string, enum: [on-approval, on-broadcast, manual], description: 'EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent.' }
+        webKeepDuration: { type: string, example: P30D, description: 'EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent.' }
+        publishStart: { type: string, format: date-time, description: 'EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent.' }
+        publishEnd: { type: string, format: date-time, description: 'EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both.' }
+        webCategory: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: the site''s own category for media here. Inherited when absent.' }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: web-facing title default. Inherited when absent.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.3: web-facing summary default. Inherited when absent.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.3: web-facing description default. Inherited when absent.' }
+        featured: { type: boolean, description: 'EP-37.3: the site features media here. Inherited when absent.' }
     UpdateCategoryInput:
       type: object
       description: Omitted fields are unchanged. The key and the parent are not here — the key never changes, the parent changes by a move.
@@ -1129,9 +1149,19 @@ components:
         showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
         epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
         epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
+        webState: { type: string, enum: [published, unpublished], description: 'EP-37.3 (FR-INT-7): the web state media here take by default. Inherited when absent.' }
+        sendTrigger: { type: string, enum: [on-approval, on-broadcast, manual], description: 'EP-37.3: when media here are sent to the site (the web connector, EP-37.10). Inherited when absent.' }
+        webKeepDuration: { type: string, example: P30D, description: 'EP-37.3: ISO-8601 duration — how long media stay published on the site once sent. Inherited when absent.' }
+        publishStart: { type: string, format: date-time, description: 'EP-37.3: the publish window opens — nothing is sent before it. Inherited when absent.' }
+        publishEnd: { type: string, format: date-time, description: 'EP-37.3: the publish window closes — media are withdrawn at it. After publishStart when a node sets both.' }
+        webCategory: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: the site''s own category for media here. Inherited when absent.' }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.3: web-facing title default. Inherited when absent.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.3: web-facing summary default. Inherited when absent.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.3: web-facing description default. Inherited when absent.' }
+        featured: { type: boolean, description: 'EP-37.3: the site features media here. Inherited when absent.' }
         inherit:
           type: array
-          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry, showInEpg, epgTitle, epgDescription] }
+          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry, showInEpg, epgTitle, epgDescription, webState, sendTrigger, webKeepDuration, publishStart, publishEnd, webCategory, webTitle, webSummary, webDescription, featured] }
           description: 'Defaults or policies this node stops setting, so they are inherited again. Not with a value for the same field.'
     MediaDefaultField:
       type: string
@@ -1202,6 +1232,16 @@ components:
             showInEpg: { $ref: '#/components/schemas/InheritedBoolean' }
             epgTitle: { $ref: '#/components/schemas/InheritedString' }
             epgDescription: { $ref: '#/components/schemas/InheritedString' }
+            webState: { $ref: '#/components/schemas/InheritedString' }
+            sendTrigger: { $ref: '#/components/schemas/InheritedString' }
+            webKeepDuration: { $ref: '#/components/schemas/InheritedString' }
+            publishStart: { $ref: '#/components/schemas/InheritedString' }
+            publishEnd: { $ref: '#/components/schemas/InheritedString' }
+            webCategory: { $ref: '#/components/schemas/InheritedString' }
+            webTitle: { $ref: '#/components/schemas/InheritedString' }
+            webSummary: { $ref: '#/components/schemas/InheritedString' }
+            webDescription: { $ref: '#/components/schemas/InheritedString' }
+            featured: { $ref: '#/components/schemas/InheritedBoolean' }
     AssetInheritance:
       allOf:
         - $ref: '#/components/schemas/Inheritance'
