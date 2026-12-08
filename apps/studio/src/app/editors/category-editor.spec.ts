@@ -66,6 +66,23 @@ describe('the category editor’s PATCH (EP-28.2)', () => {
     expect(patchOf(before, cleared)).toEqual({ inherit: ['tags'] });
   });
 
+  it('EP-37.2: the EPG fields are set like the policies — "hide" is a value, emptied inherits', () => {
+    const before = category({ showInEpg: true, epgTitle: 'The Series' });
+    const d = draftOf(before);
+    expect([d.showInEpg, d.epgTitle, d.epgDescription]).toEqual(['true', 'The Series', '']);
+    d.showInEpg = 'false';
+    d.epgTitle = '';
+    d.epgDescription = '  A drama in three seasons. ';
+    expect(patchOf(before, d)).toEqual({
+      showInEpg: false,
+      epgDescription: 'A drama in three seasons.',
+      inherit: ['epgTitle'],
+    });
+    const off = draftOf(before);
+    off.showInEpg = '';
+    expect(patchOf(before, off)).toEqual({ inherit: ['showInEpg'] });
+  });
+
   it('an untouched draft is no patch at all', () => {
     const before = category({ defaults: { genre: 'drama' }, defaultExpiry: 'P1Y' });
     expect(patchOf(before, draftOf(before))).toEqual({});

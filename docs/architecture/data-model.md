@@ -275,6 +275,13 @@ then **media ← its category**.
 [FR-INT-3](../requirements/05-functional-requirements.md#integration)) — a program/season category's
 titles drive its EPG entries; assets/schedule items refine per airing.
 
+**As built (EP-37.2):** the three are category **policies** (§2.7) — set on a category, resolved
+nearest-wins down the chain like `reviewNeeded`, never copied down, reset with `inherit`, and shown
+by `GET /categories/{id}/inherited`. `showInEpg: false` is a value: a filler subtree under a
+programme that shows may say *hide*. `epgTitle` is 1–200 characters and `epgDescription` 1–2000,
+both trimmed. A chain that says nothing leaves the EPG builder (EP-37.8) to its own default — the
+airing's title — and Studio edits them in the category editor's EPG section.
+
 ### 2.4 Web / platform publishing profile — `CATEGORY_WEB`
 
 A category defines how its media publishes to the **website / other platforms** (driven by
@@ -356,7 +363,8 @@ asset's own list **replaces** the category's, the same rule as every scalar here
   default is at once the value of every descendant and every asset that has not set its own, with
   no write to any of them. Absent everywhere, the field is simply unset.
 - **Policies** — `reviewNeeded` (bool), `keepDuration` (an ISO-8601 duration), `defaultExpiry` (an
-  instant, or an ISO-8601 duration counted from approval) — are set on categories only and resolved
+  instant, or an ISO-8601 duration counted from approval), and the EPG fields `showInEpg`,
+  `epgTitle`, `epgDescription` (§2.3, EP-37.2) — are set on categories only and resolved
   the same way for the media below. `false` is a value: a season may say *no review* under a
   department that says *review*. **`reviewNeeded: false` approves on ready** (EP-28.7, decided with
   the product owner): media whose chain says `false` is approved by MAM itself as it becomes ready —

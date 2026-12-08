@@ -2197,6 +2197,9 @@ export class MamService {
         reviewNeeded: valid.reviewNeeded,
         keepDuration: valid.keepDuration,
         defaultExpiry: valid.defaultExpiry,
+        showInEpg: valid.showInEpg,
+        epgTitle: valid.epgTitle?.trim(),
+        epgDescription: valid.epgDescription?.trim(),
       }),
     };
     await this.options.store.transaction(async (tx) => {
@@ -2254,6 +2257,9 @@ export class MamService {
         reviewNeeded: input.reviewNeeded,
         keepDuration: input.keepDuration,
         defaultExpiry: input.defaultExpiry,
+        showInEpg: input.showInEpg,
+        epgTitle: input.epgTitle?.trim(),
+        epgDescription: input.epgDescription?.trim(),
       }),
     };
     // Defaults MERGE: a field given is set, the rest kept; `inherit` takes a field off the node.

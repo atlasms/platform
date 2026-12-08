@@ -60,7 +60,16 @@ export type MediaDefaults = Partial<Record<MediaDefaultField, string>> &
 /** Most items a list default may hold — the asset's own tag cap (tag.ts). */
 export const MAX_LIST_ITEMS = 50;
 
-export const POLICY_FIELDS = ['reviewNeeded', 'keepDuration', 'defaultExpiry'] as const;
+export const POLICY_FIELDS = [
+  'reviewNeeded',
+  'keepDuration',
+  'defaultExpiry',
+  // EP-37.2 (FR-INT-6; data-model §2.3): what an EPG says of a category's airings — a programme or
+  // season sets them, the nodes below inherit, an asset or a schedule item refines per airing.
+  'showInEpg',
+  'epgTitle',
+  'epgDescription',
+] as const;
 export type PolicyField = (typeof POLICY_FIELDS)[number];
 export interface CategoryPolicies {
   /** Media here needs manual approval (EP-28.7 makes it take effect). */
@@ -69,6 +78,12 @@ export interface CategoryPolicies {
   keepDuration?: string;
   /** An instant, or an ISO-8601 duration from approval: the usable-until set at approval. */
   defaultExpiry?: string;
+  /** EP-37.2: whether airings of media here appear in the EPG at all. */
+  showInEpg?: boolean;
+  /** EP-37.2: the EPG's title for airings here (a programme's name, not a file's title). */
+  epgTitle?: string;
+  /** EP-37.2: the EPG's description for airings here. */
+  epgDescription?: string;
 }
 
 /** Where an inherited value comes from. */
@@ -93,6 +108,9 @@ export interface Inheritance {
     reviewNeeded?: InheritedValue<boolean>;
     keepDuration?: InheritedValue<string>;
     defaultExpiry?: InheritedValue<string>;
+    showInEpg?: InheritedValue<boolean>;
+    epgTitle?: InheritedValue<string>;
+    epgDescription?: InheritedValue<string>;
   };
 }
 
@@ -188,6 +206,18 @@ function resolvePolicies(
   if (!setLocally('defaultExpiry')) {
     const hit = nearest(chain, (c) => c.defaultExpiry);
     if (hit) out.policies.defaultExpiry = hit;
+  }
+  if (!setLocally('showInEpg')) {
+    const hit = nearest(chain, (c) => c.showInEpg);
+    if (hit) out.policies.showInEpg = hit;
+  }
+  if (!setLocally('epgTitle')) {
+    const hit = nearest(chain, (c) => c.epgTitle);
+    if (hit) out.policies.epgTitle = hit;
+  }
+  if (!setLocally('epgDescription')) {
+    const hit = nearest(chain, (c) => c.epgDescription);
+    if (hit) out.policies.epgDescription = hit;
   }
 }
 
@@ -330,6 +360,18 @@ export function policyProblems(values: Record<string, unknown>): string[] {
     problems.push(
       'defaultExpiry must be an instant with a zone, or an ISO-8601 duration from approval (P1Y)',
     );
+  }
+  if (values['showInEpg'] !== undefined && typeof values['showInEpg'] !== 'boolean') {
+    problems.push('showInEpg must be true or false');
+  }
+  for (const [field, max] of [
+    ['epgTitle', 200],
+    ['epgDescription', 2000],
+  ] as const) {
+    const v = values[field];
+    if (v !== undefined && (typeof v !== 'string' || v.trim() === '' || v.length > max)) {
+      problems.push(`${field} must be 1–${max} characters`);
+    }
   }
   return problems;
 }

@@ -43,6 +43,10 @@ export interface Category {
   reviewNeeded?: CategoryPolicies['reviewNeeded'];
   keepDuration?: CategoryPolicies['keepDuration'];
   defaultExpiry?: CategoryPolicies['defaultExpiry'];
+  /** EP-37.2 (FR-INT-6): the EPG fields — set here, inherited below. */
+  showInEpg?: CategoryPolicies['showInEpg'];
+  epgTitle?: CategoryPolicies['epgTitle'];
+  epgDescription?: CategoryPolicies['epgDescription'];
   deprecatedAt?: string;
   version: number;
   createdBy: string;

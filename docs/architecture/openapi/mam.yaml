@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas MAM API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     Stub contract for Metadata & Asset Management — assets, versions, approval, faceted search,
     field schemas, taxonomies, and the people register. See ../services/mam.md.
@@ -1086,6 +1086,9 @@ components:
         reviewNeeded: { type: boolean, description: 'A policy (EP-28.2): media here needs manual approval. Absent: inherited from the nearest ancestor that sets it.' }
         keepDuration: { type: string, description: 'A policy: ISO-8601 duration media stays ONLINE after use (data-model §2.5). Inherited when absent.' }
         defaultExpiry: { type: string, description: 'A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent.' }
+        showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
+        epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
+        epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
         deprecatedAt: { type: string, format: date-time, description: Hidden from pickers and refuses new media; existing references keep resolving. }
         version: { type: integer, minimum: 1 }
         createdBy: { type: string }
@@ -1106,6 +1109,9 @@ components:
         reviewNeeded: { type: boolean, description: 'A policy (EP-28.2): media here needs manual approval. Absent: inherited from the nearest ancestor that sets it.' }
         keepDuration: { type: string, description: 'A policy: ISO-8601 duration media stays ONLINE after use (data-model §2.5). Inherited when absent.' }
         defaultExpiry: { type: string, description: 'A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent.' }
+        showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
+        epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
+        epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
     UpdateCategoryInput:
       type: object
       description: Omitted fields are unchanged. The key and the parent are not here — the key never changes, the parent changes by a move.
@@ -1120,9 +1126,12 @@ components:
         reviewNeeded: { type: boolean, description: 'A policy (EP-28.2): media here needs manual approval. Absent: inherited from the nearest ancestor that sets it.' }
         keepDuration: { type: string, description: 'A policy: ISO-8601 duration media stays ONLINE after use (data-model §2.5). Inherited when absent.' }
         defaultExpiry: { type: string, description: 'A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent.' }
+        showInEpg: { type: boolean, description: 'EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent.' }
+        epgTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.2: the EPG title for airings here — a programme''s name. Inherited when absent.' }
+        epgDescription: { type: string, minLength: 1, maxLength: 2000, description: 'EP-37.2: the EPG description for airings here. Inherited when absent.' }
         inherit:
           type: array
-          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry] }
+          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry, showInEpg, epgTitle, epgDescription] }
           description: 'Defaults or policies this node stops setting, so they are inherited again. Not with a value for the same field.'
     MediaDefaultField:
       type: string
@@ -1190,6 +1199,9 @@ components:
             reviewNeeded: { $ref: '#/components/schemas/InheritedBoolean' }
             keepDuration: { $ref: '#/components/schemas/InheritedString' }
             defaultExpiry: { $ref: '#/components/schemas/InheritedString' }
+            showInEpg: { $ref: '#/components/schemas/InheritedBoolean' }
+            epgTitle: { $ref: '#/components/schemas/InheritedString' }
+            epgDescription: { $ref: '#/components/schemas/InheritedString' }
     AssetInheritance:
       allOf:
         - $ref: '#/components/schemas/Inheritance'

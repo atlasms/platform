@@ -307,6 +307,12 @@ export interface Category {
   keepDuration?: string;
   /** A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent. */
   defaultExpiry?: string;
+  /** EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent. */
+  showInEpg?: boolean;
+  /** EP-37.2: the EPG title for airings here — a programme's name. Inherited when absent. */
+  epgTitle?: string;
+  /** EP-37.2: the EPG description for airings here. Inherited when absent. */
+  epgDescription?: string;
   /** Hidden from pickers and refuses new media; existing references keep resolving. */
   deprecatedAt?: string;
   version: number;
@@ -331,6 +337,12 @@ export interface CreateCategoryInput {
   keepDuration?: string;
   /** A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent. */
   defaultExpiry?: string;
+  /** EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent. */
+  showInEpg?: boolean;
+  /** EP-37.2: the EPG title for airings here — a programme's name. Inherited when absent. */
+  epgTitle?: string;
+  /** EP-37.2: the EPG description for airings here. Inherited when absent. */
+  epgDescription?: string;
 }
 
 /** Omitted fields are unchanged. The key and the parent are not here — the key never changes, the parent changes by a move. */
@@ -349,6 +361,12 @@ export interface UpdateCategoryInput {
   keepDuration?: string;
   /** A policy: an instant, or an ISO-8601 duration from approval — the expiresAt media approved here without one receives, snapshotted (FR-TAX-7). Inherited when absent. */
   defaultExpiry?: string;
+  /** EP-37.2 (FR-INT-6): whether airings of media here appear in the EPG. Inherited when absent. */
+  showInEpg?: boolean;
+  /** EP-37.2: the EPG title for airings here — a programme's name. Inherited when absent. */
+  epgTitle?: string;
+  /** EP-37.2: the EPG description for airings here. Inherited when absent. */
+  epgDescription?: string;
   /** Defaults or policies this node stops setting, so they are inherited again. Not with a value for the same field. */
   inherit?: (
     | 'structureId'
@@ -363,6 +381,9 @@ export interface UpdateCategoryInput {
     | 'reviewNeeded'
     | 'keepDuration'
     | 'defaultExpiry'
+    | 'showInEpg'
+    | 'epgTitle'
+    | 'epgDescription'
   )[];
 }
 
@@ -423,6 +444,9 @@ export interface Inheritance {
     reviewNeeded?: InheritedBoolean;
     keepDuration?: InheritedString;
     defaultExpiry?: InheritedString;
+    showInEpg?: InheritedBoolean;
+    epgTitle?: InheritedString;
+    epgDescription?: InheritedString;
   };
 }
 
