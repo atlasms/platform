@@ -28,6 +28,15 @@ export interface JobQuery {
   order: 'asc' | 'desc';
 }
 
+/** One live item of a schedule (EP-39.4), as Scheduling last announced it. */
+export interface LiveSpan {
+  channelId: string;
+  scheduleId: string;
+  itemId: string;
+  start: string;
+  end: string;
+}
+
 export interface RimStore {
   transaction<T>(fn: (tx: RimTx) => Promise<T>): Promise<T>;
   upload(id: string): Promise<Upload | undefined>;
@@ -83,6 +92,10 @@ export interface RimStore {
   captureCounts(channelId: string, since: string): Promise<CaptureCounts[]>;
   /** A channel's latest missed capture per recorder since `since`. */
   lastMissed(channelId: string, since: string): Promise<Capture[]>;
+  /** A channel's live items that overlap `[from, to)` — what schedule-following recorders capture. */
+  liveSpans(channelId: string, from: string, to: string): Promise<LiveSpan[]>;
+  /** The version of a schedule RIM last applied, if any. */
+  liveScheduleVersion(scheduleId: string): Promise<number | undefined>;
   close(): Promise<void>;
 }
 
@@ -133,6 +146,13 @@ export interface RimTx {
    * `after`) — a replaced or disabled recorder is planned again. Returns how many went.
    */
   deletePlanned(recorderId: string, after: string): Promise<number>;
+  /** Replace a schedule's live items whole, recording the version they came with. */
+  replaceLiveSpans(
+    channelId: string,
+    scheduleId: string,
+    version: number,
+    spans: readonly { itemId: string; start: string; end: string }[],
+  ): Promise<void>;
   /**
    * Lease a capture to `holder` until `until`: granted when it is `planned`, or `running` under a
    * lease that has run out (its worker is gone), or already the holder's (a renewal) — AND the

@@ -41,6 +41,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`schedule.updated` carries `version` and `liveItems`** (EP-39.4; rim.md, scheduling.md §13c): the
+  schedule's version after the change and its top-level live items as `{ itemId, start, end }` —
+  the whole set, so the list replaces what a consumer knew. RIM records them for recorders that
+  follow the schedule. Optional, additive.
 - **`taxonomy.updated` carries `version`** (EP-34.3): a category's own version after the change, so
   a consumer keeping categories' paths (BMS) applies a change only over an older one. Optional.
 - **`ingest.accepted` carries `categoryId`** (EP-34.2; rim.md §13a, mam.md §13ag): the category the

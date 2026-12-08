@@ -101,6 +101,9 @@ export interface Caller {
   correlationId?: string;
 }
 
+/** Every channel's schedule changes — `*` is the channel token (EP-39.4). */
+export const SCHEDULE_UPDATED_PATTERN = 'atlas.*.schedule.updated';
+
 export interface RimServiceOptions {
   store: RimStore;
   staging: Staging;
@@ -1315,11 +1318,23 @@ export class RimService {
     const last = await this.store.lastCapture(recorder.id);
     const lastEnd = last ? Date.parse(last.fileEnd) : -Infinity;
     const from = Math.max(lastEnd, now - recorder.fileMinutes * 60_000);
+    const to = now + this.planHorizonMs;
+    // EP-39.4: a schedule-following recorder records the channel's live items too.
+    const live = recorder.followsSchedule
+      ? (
+          await this.store.liveSpans(
+            recorder.channelId,
+            new Date(from).toISOString(),
+            new Date(to).toISOString(),
+          )
+        ).map((s) => [Date.parse(s.start), Date.parse(s.end)] as const)
+      : [];
     const files = planFiles(
       recorder,
       from,
-      now + this.planHorizonMs,
+      to,
       last ? { slot: last.slot } : undefined,
+      live,
     ).filter((f) => Date.parse(f.fileEnd) > now);
     if (files.length === 0) return 0;
     let planned = 0;
@@ -1363,6 +1378,7 @@ export class RimService {
       fileMinutes: input.fileMinutes ?? DEFAULT_FILE_MINUTES,
       padSeconds: input.padSeconds ?? DEFAULT_PAD_SECONDS,
       enabled: input.enabled ?? true,
+      followsSchedule: input.followsSchedule ?? false,
       ...(categoryId !== undefined ? { categoryId } : {}),
       createdBy: meta.createdBy,
       createdAt: meta.createdAt,
@@ -1398,6 +1414,34 @@ export class RimService {
   }
 
   // --- internals -------------------------------------------------------------------------------------
+
+  /**
+   * `schedule.updated` (EP-39.4, decided 2026-12-08): Scheduling's live items for one schedule, as
+   * they are after the change — kept over the version they came with, so a redelivery or a late
+   * message changes nothing. Then every enabled schedule-following recorder of the channel has
+   * the captures it has not STARTED planned again: a live item moved or removed moves or drops its
+   * files before they begin; a capture already running finishes as it was planned.
+   */
+  async applyScheduleEvent(msg: {
+    id: string;
+    body: unknown;
+  }): Promise<'applied' | 'stale' | 'ignored'> {
+    const envelope = msg.body as Envelope<EventPayloads['schedule.updated']>;
+    const p = envelope.payload;
+    if (p?.version === undefined || !Array.isArray(p.liveItems)) return 'ignored';
+    const known = await this.store.liveScheduleVersion(p.scheduleId);
+    if (known !== undefined && p.version <= known) return 'stale';
+    await this.store.transaction((tx) =>
+      tx.replaceLiveSpans(envelope.channelId, p.scheduleId, p.version!, p.liveItems!),
+    );
+    const now = this.now().toISOString();
+    for (const recorder of await this.store.enabledRecorders()) {
+      if (recorder.channelId !== envelope.channelId || !recorder.followsSchedule) continue;
+      await this.store.transaction((tx) => tx.deletePlanned(recorder.id, now));
+      await this.planRecorder(recorder);
+    }
+    return 'applied';
+  }
 
   /**
    * EP-34.2: the person naming a category may file ingested assets in it — MAM's to say, asked

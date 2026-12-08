@@ -135,6 +135,7 @@ export class RecordersView {
       padSeconds: 5,
       enabled: false,
       categoryId: '',
+      followsSchedule: false,
     });
     this.api.create(body).subscribe({
       next: (recorder) => {

@@ -13,6 +13,7 @@ export {
   type RimServiceOptions,
   type PlanReport,
   type WatchReport,
+  SCHEDULE_UPDATED_PATTERN,
 } from './service.ts';
 export {
   CAPTURE_STATES,

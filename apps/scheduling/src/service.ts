@@ -206,7 +206,7 @@ export class SchedulingService {
         caller,
         next,
         schedule,
-        { itemCount: items.length },
+        { items },
         undefined,
         {},
         {
@@ -654,7 +654,7 @@ export class SchedulingService {
       createdAt: at,
       updatedAt: at,
     };
-    await this.commit(caller, schedule, undefined, { itemCount: 0 });
+    await this.commit(caller, schedule, undefined, { items: [] });
     return schedule;
   }
 
@@ -673,7 +673,7 @@ export class SchedulingService {
     );
     if (Object.keys(changes).length === 0) return existing;
     const next = this.bump(updated);
-    await this.commit(caller, next, existing, { itemCount: (await this.store.items(id)).length });
+    await this.commit(caller, next, existing, { items: await this.store.items(id) });
     return next;
   }
 
@@ -699,7 +699,7 @@ export class SchedulingService {
       caller,
       next,
       schedule,
-      { itemCount: items.length },
+      { items },
       async (tx) => tx.replaceItems(scheduleId, items),
       { items: { before: inReelOrder(before), after: inReelOrder(items) } },
     );
@@ -736,7 +736,7 @@ export class SchedulingService {
       caller,
       next,
       target,
-      { itemCount: plan.items.length },
+      { items: plan.items },
       async (tx) => tx.replaceItems(target.id, plan.items),
       {
         items: { before: inReelOrder(before), after: inReelOrder(plan.items) },
@@ -776,7 +776,7 @@ export class SchedulingService {
       caller,
       next,
       schedule,
-      { itemCount: existing.length + 1 },
+      { items: [...existing, item] },
       async (tx) => tx.putItem(item),
       { [`items.${item.id}`]: { after: item } },
     );
@@ -807,7 +807,7 @@ export class SchedulingService {
       caller,
       next,
       schedule,
-      { itemCount: others.length + 1 },
+      { items: [...others, merged] },
       async (tx) => tx.putItem(merged),
       { [`items.${itemId}`]: { before: current, after: merged } },
     );
@@ -826,7 +826,7 @@ export class SchedulingService {
       caller,
       next,
       schedule,
-      { itemCount: all.length - removed.length },
+      { items: all.filter((i) => !removed.some((r) => r.id === i.id)) },
       async (tx) => tx.removeItem(scheduleId, itemId),
       Object.fromEntries(removed.map((r) => [`items.${r.id}`, { before: r }])),
     );
@@ -858,7 +858,8 @@ export class SchedulingService {
    * The header row, the reel change, the domain event and the audit record: ONE transaction.
    *
    * `schedule.updated` carries the header's state and the item count — what an EPG feed or a panel
-   * needs to know something changed. The audit record carries the DELTA: the header's field diff,
+   * needs to know something changed — and (EP-39.4) its version and its LIVE items as they are after
+   * the change, which RIM records: a recorder that follows the schedule captures them. The audit record carries the DELTA: the header's field diff,
    * plus whatever the reel change was (`sideTables`), supplied by the caller because the rows are
    * not on the header.
    */
@@ -866,7 +867,8 @@ export class SchedulingService {
     caller: Caller,
     schedule: Schedule,
     before: Schedule | undefined,
-    event: { itemCount: number },
+    /** The reel as it is after this change. */
+    event: { items: readonly ScheduleItem[] },
     also?: (tx: ScheduleTx) => Promise<void>,
     sideTables: Delta = {},
     options: { action?: string; ifVersion?: number; also?: OutboxRecord[] } = {},
@@ -874,7 +876,11 @@ export class SchedulingService {
     const updated = this.record(caller, schedule.channelId, 'schedule.updated', {
       scheduleId: schedule.id,
       state: schedule.state,
-      itemCount: event.itemCount,
+      itemCount: event.items.length,
+      version: schedule.version,
+      liveItems: event.items
+        .filter((i) => i.itemType === 'live' && i.parentItemId === undefined)
+        .map((i) => ({ itemId: i.id, start: i.start, end: i.end })),
     } satisfies EventPayloads['schedule.updated']);
     const audit = this.record(caller, schedule.channelId, 'audit.recorded', {
       entityType: 'schedule',

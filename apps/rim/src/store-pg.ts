@@ -123,6 +123,25 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS captures_recorder_idx ON captures (recorder_id, file_start);
          CREATE INDEX IF NOT EXISTS captures_state_idx ON captures (state, capture_to)`,
   },
+  // EP-39.4: Scheduling's live items, as RIM last heard them — what schedule-following recorders
+  // capture. A schedule's set is replaced whole, over the version it was told.
+  {
+    id: 'rim_live_spans',
+    up: `CREATE TABLE IF NOT EXISTS live_schedules (
+           schedule_id text PRIMARY KEY,
+           channel_id  text NOT NULL,
+           version     integer NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS live_spans (
+           schedule_id text NOT NULL,
+           item_id     text NOT NULL,
+           channel_id  text NOT NULL,
+           start_at    text NOT NULL,
+           end_at      text NOT NULL,
+           PRIMARY KEY (schedule_id, item_id)
+         );
+         CREATE INDEX IF NOT EXISTS live_spans_channel_idx ON live_spans (channel_id, start_at)`,
+  },
 ];
 
 export function pgRimStore(pool: PgPool): RimStore {
@@ -239,6 +258,20 @@ export function pgRimStore(pool: PgPool): RimStore {
               ],
             );
             return result.rowCount === 1;
+          },
+          async replaceLiveSpans(channelId, scheduleId, version, spans) {
+            await client.query(
+              `INSERT INTO live_schedules (schedule_id, channel_id, version) VALUES ($1, $2, $3)
+               ON CONFLICT (schedule_id) DO UPDATE SET version = EXCLUDED.version`,
+              [scheduleId, channelId, version],
+            );
+            await client.query('DELETE FROM live_spans WHERE schedule_id = $1', [scheduleId]);
+            for (const s of spans) {
+              await client.query(
+                'INSERT INTO live_spans (schedule_id, item_id, channel_id, start_at, end_at) VALUES ($1, $2, $3, $4, $5)',
+                [scheduleId, s.itemId, channelId, s.start, s.end],
+              );
+            }
           },
           async deletePlanned(recorderId, after) {
             const result = await client.query(
@@ -480,6 +513,32 @@ export function pgRimStore(pool: PgPool): RimStore {
         [now, limit],
       );
       return rows.map((r) => r.data);
+    },
+    async liveSpans(channelId, from, to) {
+      const { rows } = await pool.query<{
+        schedule_id: string;
+        item_id: string;
+        start_at: string;
+        end_at: string;
+      }>(
+        `SELECT schedule_id, item_id, start_at, end_at FROM live_spans
+          WHERE channel_id = $1 AND end_at > $2 AND start_at < $3 ORDER BY start_at`,
+        [channelId, from, to],
+      );
+      return rows.map((r) => ({
+        channelId,
+        scheduleId: r.schedule_id,
+        itemId: r.item_id,
+        start: r.start_at,
+        end: r.end_at,
+      }));
+    },
+    async liveScheduleVersion(scheduleId) {
+      const { rows } = await pool.query<{ version: number }>(
+        'SELECT version FROM live_schedules WHERE schedule_id = $1',
+        [scheduleId],
+      );
+      return rows[0] ? Number(rows[0].version) : undefined;
     },
     async close() {
       await pool.end();

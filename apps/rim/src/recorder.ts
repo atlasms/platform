@@ -37,6 +37,8 @@ export interface RecorderInput {
   padSeconds?: number;
   enabled?: boolean;
   categoryId?: string;
+  /** EP-39.4: also record the channel's live schedule items. */
+  followsSchedule?: boolean;
 }
 
 export interface Recorder {
@@ -49,6 +51,11 @@ export interface Recorder {
   fileMinutes: number;
   padSeconds: number;
   enabled: boolean;
+  /**
+   * EP-39.4 (decided 2026-12-08): besides its own windows, records every LIVE item of the channel's
+   * schedules — the item's span is one more window, padded and cut like the others.
+   */
+  followsSchedule: boolean;
   /** EP-34.2: the category its assets are filed in — checked with MAM when it was named. */
   categoryId?: string;
   createdBy: string;
@@ -111,8 +118,15 @@ export function recorderErrors(input: RecorderInput): string[] {
   }
   if (!isTimeZone(input.timezone)) add('timezone must be an IANA zone, such as Europe/London');
 
-  if (!Array.isArray(input.windows) || input.windows.length === 0 || input.windows.length > 50) {
-    add('windows must list 1 to 50 recording windows');
+  // EP-39.4: a recorder that follows the schedule may have no windows of its own — the schedule's
+  // live items are what it records.
+  const fewest = input.followsSchedule === true ? 0 : 1;
+  if (!Array.isArray(input.windows) || input.windows.length < fewest || input.windows.length > 50) {
+    add(
+      fewest === 0
+        ? 'windows must list at most 50 recording windows'
+        : 'windows must list 1 to 50 recording windows (or follow the schedule)',
+    );
   } else {
     input.windows.forEach((w, i) => {
       const at = `windows[${i}]`;
@@ -142,6 +156,9 @@ export function recorderErrors(input: RecorderInput): string[] {
   const pad = input.padSeconds;
   if (pad !== undefined && !(Number.isInteger(pad) && pad >= 0 && pad <= 60)) {
     add('padSeconds must be a whole number from 0 to 60');
+  }
+  if (input.followsSchedule !== undefined && typeof input.followsSchedule !== 'boolean') {
+    add('followsSchedule must be true or false');
   }
   if (input.enabled !== undefined && typeof input.enabled !== 'boolean') {
     add('enabled must be true or false');
@@ -260,6 +277,8 @@ export function planFiles(
   from: number,
   to: number,
   previous?: { slot: 0 | 1 },
+  /** EP-39.4: one-off spans to record besides the windows — a schedule's live items, as instants. */
+  extra: readonly (readonly [number, number])[] = [],
 ): PlannedFile[] {
   const zone = recorder.timezone;
   const first = addDays(localDateOf(zone, from), -1);
@@ -279,6 +298,7 @@ export function planFiles(
       if (end > start) spans.push([start, end]);
     }
   }
+  for (const [start, end] of extra) if (end > start) spans.push([start, end]);
   // 2. Merged where they overlap or touch.
   spans.sort((a, b) => a[0] - b[0]);
   const merged: [number, number][] = [];
@@ -347,6 +367,9 @@ export function parseRecorderInput(body: unknown): RecorderInput {
     ...(b['fileMinutes'] !== undefined ? { fileMinutes: b['fileMinutes'] as number } : {}),
     ...(b['padSeconds'] !== undefined ? { padSeconds: b['padSeconds'] as number } : {}),
     ...(b['enabled'] !== undefined ? { enabled: b['enabled'] as boolean } : {}),
+    ...(b['followsSchedule'] !== undefined
+      ? { followsSchedule: b['followsSchedule'] as boolean }
+      : {}),
     ...(b['categoryId'] !== undefined ? { categoryId: b['categoryId'] as string } : {}),
   };
 }

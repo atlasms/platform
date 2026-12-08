@@ -148,6 +148,8 @@ export interface RecorderInput {
   padSeconds?: number;
   /** A disabled recorder is kept and records nothing; captures not yet started are cancelled. */
   enabled?: boolean;
+  /** EP-39.4: also record every LIVE item of the channel's schedules — each item's span one more window, padded and cut like the others. A schedule change replans the captures not yet started. */
+  followsSchedule?: boolean;
   /** EP-34.2: the category the assets this brings in are filed in, and that selects their workflow (EP-34.3). MAM is asked first — a live category of the channel that takes media, and one the caller may file assets in — so a refusal (403/422) comes before any bytes; MAM unreachable is a 503. */
   categoryId?: string;
 }
@@ -158,6 +160,7 @@ export type Recorder = RecorderInput & {
   fileMinutes: number;
   padSeconds: number;
   enabled: boolean;
+  followsSchedule?: boolean;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
