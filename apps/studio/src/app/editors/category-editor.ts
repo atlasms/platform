@@ -38,7 +38,24 @@ const DEFAULT_FIELDS: readonly MediaDefaultField[] = [
   'productionGroup',
   'productionDate',
 ];
-type Policy = 'reviewNeeded' | 'keepDuration' | 'defaultExpiry';
+type Policy =
+  | 'reviewNeeded'
+  | 'keepDuration'
+  | 'defaultExpiry'
+  // EP-37.2 (FR-INT-6): the EPG fields, inherited like the policies.
+  | 'showInEpg'
+  | 'epgTitle'
+  | 'epgDescription';
+const POLICIES: readonly Policy[] = [
+  'reviewNeeded',
+  'keepDuration',
+  'defaultExpiry',
+  'showInEpg',
+  'epgTitle',
+  'epgDescription',
+];
+const isPolicy = (field: string): field is Policy =>
+  (POLICIES as readonly string[]).includes(field);
 /** The list defaults (EP-28.4): term ids. An empty selection inherits from above. */
 type ListDefault = 'subjectIds' | 'classificationIds';
 const LIST_DEFAULTS: readonly ListDefault[] = ['subjectIds', 'classificationIds'];
@@ -62,6 +79,9 @@ export interface CategoryDraft {
   reviewNeeded: '' | 'true' | 'false';
   keepDuration: string;
   defaultExpiry: string;
+  showInEpg: '' | 'true' | 'false';
+  epgTitle: string;
+  epgDescription: string;
 }
 
 export const draftOf = (c: Category): CategoryDraft => {
@@ -88,6 +108,9 @@ export const draftOf = (c: Category): CategoryDraft => {
     reviewNeeded: c.reviewNeeded === undefined ? '' : c.reviewNeeded ? 'true' : 'false',
     keepDuration: c.keepDuration ?? '',
     defaultExpiry: c.defaultExpiry ?? '',
+    showInEpg: c.showInEpg === undefined ? '' : c.showInEpg ? 'true' : 'false',
+    epgTitle: c.epgTitle ?? '',
+    epgDescription: c.epgDescription ?? '',
   };
 };
 
@@ -139,7 +162,11 @@ export function patchOf(before: Category, d: CategoryDraft): UpdateCategoryInput
     if (d.reviewNeeded === '') inherit.push('reviewNeeded');
     else patch.reviewNeeded = d.reviewNeeded === 'true';
   }
-  for (const f of ['keepDuration', 'defaultExpiry'] as const) {
+  if (d.showInEpg !== was.showInEpg) {
+    if (d.showInEpg === '') inherit.push('showInEpg');
+    else patch.showInEpg = d.showInEpg === 'true';
+  }
+  for (const f of ['keepDuration', 'defaultExpiry', 'epgTitle', 'epgDescription'] as const) {
     if (d[f] === was[f]) continue;
     if (d[f].trim() === '') inherit.push(f);
     else patch[f] = d[f].trim();
@@ -465,6 +492,53 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <small class="muted">{{ locale.t('categories.defaultExpiryWhy') }}</small>
             </label>
           </fieldset>
+
+          <!-- EP-37.2 (FR-INT-6): what the EPG says of airings here; empty inherits from above. -->
+          <h3>{{ locale.t('categories.epg') }}</h3>
+          <fieldset class="fields" [disabled]="!mayGroup('policies')">
+            <label>
+              <span>{{ locale.t('categories.showInEpg') }}</span>
+              <select
+                name="showInEpg"
+                [ngModel]="d().showInEpg"
+                (ngModelChange)="set('showInEpg', $event)"
+              >
+                <option value="">
+                  {{ locale.t('categories.inherit')
+                  }}{{ inherited('showInEpg') ? ' (' + inherited('showInEpg') + ')' : '' }}
+                </option>
+                <option value="true">{{ locale.t('categories.yes') }}</option>
+                <option value="false">{{ locale.t('categories.no') }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ locale.t('categories.epgTitle') }}</span>
+              <input
+                name="epgTitle"
+                maxlength="200"
+                [placeholder]="inherited('epgTitle')"
+                [ngModel]="d().epgTitle"
+                (ngModelChange)="set('epgTitle', $event)"
+              />
+              @if (origin('epgTitle'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.epgDescription') }}</span>
+              <textarea
+                name="epgDescription"
+                rows="3"
+                maxlength="2000"
+                [placeholder]="inherited('epgDescription')"
+                [ngModel]="d().epgDescription"
+                (ngModelChange)="set('epgDescription', $event)"
+              ></textarea>
+              @if (origin('epgDescription'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+          </fieldset>
           @if (!readOnly()) {
             <div class="row actions">
               <button type="submit" [disabled]="busy() || !dirty()">
@@ -744,10 +818,7 @@ export class CategoryEditor implements OnInit {
   /** The value this node would inherit for a field, or ''. */
   protected inherited(field: MediaDefaultField | Policy): string {
     const i = this.inheritance();
-    const hit =
-      field === 'reviewNeeded' || field === 'keepDuration' || field === 'defaultExpiry'
-        ? i?.policies[field]
-        : i?.defaults[field];
+    const hit = isPolicy(field) ? i?.policies[field] : i?.defaults[field];
     return hit === undefined ? '' : String(hit.value);
   }
 
@@ -755,16 +826,10 @@ export class CategoryEditor implements OnInit {
   protected origin(field: MediaDefaultField | Policy): string | null {
     const d = this.draft();
     if (!d) return null;
-    const own =
-      field === 'reviewNeeded' || field === 'keepDuration' || field === 'defaultExpiry'
-        ? d[field]
-        : d.defaults[field];
+    const own = isPolicy(field) ? d[field] : d.defaults[field];
     if (own !== '') return null;
     const i = this.inheritance();
-    const hit =
-      field === 'reviewNeeded' || field === 'keepDuration' || field === 'defaultExpiry'
-        ? i?.policies[field]
-        : i?.defaults[field];
+    const hit = isPolicy(field) ? i?.policies[field] : i?.defaults[field];
     return hit?.from.path ?? null;
   }
 

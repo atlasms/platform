@@ -756,7 +756,11 @@
     "keepDuration": "مدة البقاء متاحة بعد الاستخدام (مدة ISO)",
     "defaultExpiry": "انتهاء الصلاحية الافتراضي",
     "defaultExpiryWhy": "لحظة زمنية، أو مدة من الاعتماد (P1Y). تُثبَّت في الوسائط عند اعتمادها.",
-    "inheritedFrom": "موروث من"
+    "inheritedFrom": "موروث من",
+    "epg": "دليل البرامج",
+    "showInEpg": "إظهار في دليل البرامج",
+    "epgTitle": "عنوان دليل البرامج",
+    "epgDescription": "وصف دليل البرامج"
   },
   "vocab": {
     "vocabulary": "المفردات",

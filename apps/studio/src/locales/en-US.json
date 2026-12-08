@@ -756,7 +756,11 @@
     "keepDuration": "Keep online after use (ISO duration)",
     "defaultExpiry": "Default expiry",
     "defaultExpiryWhy": "An instant, or a duration from approval (P1Y). Fixed into the media when it is approved.",
-    "inheritedFrom": "Inherited from"
+    "inheritedFrom": "Inherited from",
+    "epg": "EPG",
+    "showInEpg": "Show in the EPG",
+    "epgTitle": "EPG title",
+    "epgDescription": "EPG description"
   },
   "vocab": {
     "vocabulary": "Vocabulary",

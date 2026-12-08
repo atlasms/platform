@@ -459,3 +459,52 @@ test('EP-28.7: reviewNeeded: false approves on ready — by MAM, audited, with t
   await h.service.updateCategory(h.caller(), series.id, s2.version, { inherit: ['reviewNeeded'] });
   assert.equal((await make(season.id)).state, 'ready');
 });
+
+test('EP-37.2: the EPG fields — a programme sets them, its seasons inherit, a season overrides or resets', async () => {
+  const h = harness();
+  const { drama, series, season } = await tree(h);
+  await h.service.updateCategory(h.caller(), series.id, series.version, {
+    showInEpg: true,
+    epgTitle: '  The Series  ',
+    epgDescription: 'A family across three generations.',
+  });
+  let got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.deepEqual(got.policies.epgTitle, {
+    value: 'The Series',
+    from: { categoryId: series.id, path: '/drama/the-series/' },
+  });
+  assert.equal(got.policies.showInEpg?.value, true);
+  // The department above sets none: nothing is inherited there.
+  const atDrama = await h.service.categoryInherited(h.caller(), drama.id);
+  assert.equal(atDrama.policies.epgTitle, undefined);
+
+  // A season names its own title; then gives it back to the programme's.
+  const own = await h.service.updateCategory(h.caller(), season.id, season.version, {
+    epgTitle: 'Season 2',
+  });
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.epgTitle, undefined, 'set on the node: not inherited');
+  await h.service.updateCategory(h.caller(), season.id, own.version, { inherit: ['epgTitle'] });
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.epgTitle?.value, 'The Series');
+
+  // false is a value: a season under a programme that shows can hide itself.
+  const seen = await h.service.category(h.caller(), season.id);
+  const hidden = await h.service.updateCategory(h.caller(), season.id, seen.version, {
+    showInEpg: false,
+  });
+  assert.equal(hidden.showInEpg, false);
+  got = await h.service.categoryInherited(h.caller(), season.id);
+  assert.equal(got.policies.showInEpg, undefined, 'its own false, not the programme’s true');
+
+  // What the EPG could not show is refused, each naming its field.
+  const fresh = await h.service.category(h.caller(), season.id);
+  await assert.rejects(
+    h.service.updateCategory(h.caller(), season.id, fresh.version, {
+      showInEpg: 'yes' as unknown as boolean,
+      epgTitle: '',
+      epgDescription: 'x'.repeat(2001),
+    }),
+    /showInEpg must be true or false.*epgTitle must be 1–200.*epgDescription must be 1–2000/s,
+  );
+});
