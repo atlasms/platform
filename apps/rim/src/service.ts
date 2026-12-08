@@ -51,6 +51,7 @@ import {
   ValidationError,
 } from '@atlas/service-kit';
 import type { CategoryCheck } from './category-check.ts';
+import { timecodeAt } from './timecode.ts';
 import {
   evaluate,
   newRuleSet,
@@ -336,10 +337,25 @@ export class RimService {
       upload.captureId !== undefined ? await this.store.capture(upload.captureId) : undefined;
     if (upload.captureId !== undefined && !capture)
       throw new NotFound(`capture ${upload.captureId}`);
+    const recorder = capture ? await this.store.recorder(capture.recorderId) : undefined;
     // EP-34.2: a recorder's file goes where its recorder says; a person's upload where they said.
-    const categoryId = capture
-      ? (await this.store.recorder(capture.recorderId))?.categoryId
-      : upload.categoryId;
+    const categoryId = capture ? recorder?.categoryId : upload.categoryId;
+    // EP-39.3: a recorded file's timecode — the time of day of its first and last frame, by the
+    // worker's clock, in the recorder's zone, at the file's own frame rate. The probe reads the
+    // header only; one that cannot read the file leaves the timecode off rather than guess it
+    // (validation will judge the file as it judges any).
+    let tc: { tcIn?: string; tcOut?: string } = {};
+    if (capture && recorder && capture.startedAt !== undefined && capture.endedAt !== undefined) {
+      const fps = await this.probe
+        .probe(assembled.path)
+        .then((m) => m.frameRate)
+        .catch(() => undefined);
+      if (fps !== undefined) {
+        const tcIn = timecodeAt(capture.startedAt, recorder.timezone, fps);
+        const tcOut = timecodeAt(capture.endedAt, recorder.timezone, fps);
+        tc = { ...(tcIn ? { tcIn } : {}), ...(tcOut ? { tcOut } : {}) };
+      }
+    }
     const at = this.now().toISOString();
     const job: IngestJob = {
       id: ulid(),
@@ -377,6 +393,7 @@ export class RimService {
             partial: capture.state === 'partial',
             ...(capture.startedAt !== undefined ? { startedAt: capture.startedAt } : {}),
             ...(capture.endedAt !== undefined ? { endedAt: capture.endedAt } : {}),
+            ...tc,
             sizeBytes: job.sizeBytes,
             checksum: { algorithm: 'sha256', value: job.checksum },
           } satisfies EventPayloads['recording.segment.completed']),

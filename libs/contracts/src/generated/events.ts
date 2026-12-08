@@ -622,9 +622,9 @@ export interface RecordingSegmentCompletedPayload {
   endedAt?: string;
   sizeBytes: number;
   checksum: Checksum;
-  /** Start timecode HH:MM:SS:FF. */
+  /** Start timecode HH:MM:SS:FF — since EP-39.3 the TIME OF DAY of the file's first frame (`startedAt`, the worker's clock) in the recorder's zone, at the file's probed frame rate, non-drop-frame at the nominal rate (29.97 counts 0–29). Absent when the file's frame rate could not be read. */
   tcIn?: string;
-  /** End timecode HH:MM:SS:FF. */
+  /** End timecode HH:MM:SS:FF — the time of day of the last frame (`endedAt`), as tcIn. */
   tcOut?: string;
 }
 

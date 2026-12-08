@@ -317,6 +317,13 @@ the upload, the job (a recorder's file takes its recorder's; a watcher's pickup 
 `ingest.accepted`. Studio's upload, watcher and recorder forms each have a category picker (the
 channel's tree; a category that takes no media is shown but not choosable — EP-39.8).
 
+**Timecode on a recorded file (EP-39.3; ADR-0007 decision 13).** When a recorder's file is handed
+over, RIM probes it (the header only) for its frame rate and stamps `recording.segment.completed`
+with `tcIn`/`tcOut`: the time of day of the capture's start and end by the worker's clock, in the
+recorder's zone, `HH:MM:SS:FF` at the file's rate — non-drop-frame, counted at the nominal rate, as a
+time-of-day stamp is. A file the probe cannot read gets no timecode rather than a guessed one; it is
+judged by validation like any file. Embedded SMPTE timecode remains later work.
+
 **FTP is a watched folder (EP-39.7, decided 2026-12-08).** FR-ING-1's "via FTP" is met by the
 folder watcher (EP-15.2), not by an FTP client or server in Atlas: the site's FTP (or SFTP) drop is
 mounted into RIM as a volume — under the watch root, in the channel's directory — and a watcher on
