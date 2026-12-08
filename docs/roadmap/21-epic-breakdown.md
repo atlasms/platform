@@ -632,6 +632,24 @@ Source: [configuration-and-reference-data.md](../architecture/configuration-and-
 | **EP-41 Analytics** | Reports (ingest volume, transcode throughput, restore times, user activity) · charts · permission-filtered log views · **change-history/diff read model + git-style viewer** |
 | **EP-42 HA** | ≥2 replicas across the critical path · broker clustering · DB replication + failover · GPU transcoding · cloud burst |
 
+### EP-39 — RIM v2 (refined 2026-12-08)
+
+Source: [ADR-0007](../adr/0007-recorders.md); [rim.md](../architecture/services/rim.md); [rim-plan](services/rim-plan.md) (v2); FR-ING-1, FR-ING-3.
+Most of EP-39 was built ahead of the epic, under ADR-0007's slices (STATUS, EP-15 row).
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 39.1 | ✅ Recorders, slice 1 — the `Recorder` and `/recorders`, the 24 h capture planner, `rim-recorder` workers in alternating padded slots, crash → partial + continuation, hand-off through the signed upload, `recording.segment.completed` (ADR-0007) | 13 |
+| 39.2 | ✅ Recorder health, slice 2a — every hole an `alert.raised`, `GET /recorders/status`, Studio's Recorders list | 3 |
+| 39.3 | Timecode on every recorded file — `tcIn`/`tcOut` on `recording.segment.completed` from the worker's clock, in the channel's zone and frame rate (ADR-0007 decision 13) | 2 |
+| 39.4 | Live schedule items drive recording — a live item opens a padded window on the channel's schedule-following recorders; moved or removed, the window follows (decided 2026-12-08) | 5 |
+| 39.5 | The unicast relay (slice 2b) — waits on how a site's unicast feeds reach the cluster | 3 |
+| 39.6 | SDI capture helper (decision 12) — for people, with a capture card and its SDK | 8 |
+| 39.7 | ✅ FTP ingest through folder watchers — FR-ING-1's FTP is a watched, mounted FTP drop; no FTP client or server in Atlas (decided 2026-12-08, [rim.md](../architecture/services/rim.md)) | 1 |
+| 39.8 | Category in the watcher and recorder forms (EP-34.2 follow-up) | 2 |
+
+**Decided 2026-12-08:** 39.4 → Scheduling's live items drive recording; 39.7 → FTP through folder watchers.
+
 ### EP-34 — BMS v2 (refined 2026-12-06)
 
 Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architecture/services/bms.md#13k-decided--ep-341-flow-selection-by-scope-2026-12-06); FR-BMS-2, 3, 6.
