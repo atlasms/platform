@@ -3,9 +3,10 @@
 // in the recorder's own zone, and a missed one — a hole in the recording — is marked.
 
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Capture, Recorder, RecorderInput } from '../core/generated/rim.types.ts';
+import { CategoriesService } from '../core/categories.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -121,7 +122,23 @@ function configure(permissions: string[] = ['ingest:admin']) {
     providers: [
       EditorStore,
       { provide: RecordersService, useValue: new FakeRecorders() },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en' } },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: () =>
+            of([
+              {
+                id: 'cat-news',
+                key: 'news',
+                labels: { en: 'News' },
+                path: '/news/',
+                depth: 1,
+                mediaAddable: true,
+              },
+            ]),
+        },
+      },
     ],
   });
   TestBed.inject(SessionStore).signIn({
@@ -280,5 +297,22 @@ describe('RecorderEditor', () => {
     const { root } = open(configure(['ingest:read']));
     expect(root.querySelector('fieldset')?.disabled).toBe(true);
     expect(root.querySelector('button[type=submit]')).toBeNull();
+  });
+});
+
+describe('EP-39.8: a recorder names a category', () => {
+  it('round-trips through the form: none is absent, one is sent', () => {
+    const base = {
+      name: 'Air',
+      url: 'udp://239.1.1.1:5000',
+      passphraseSecret: '',
+      timezone: 'UTC',
+      windows: [allDay()],
+      fileMinutes: 60,
+      padSeconds: 5,
+      enabled: false,
+    };
+    expect('categoryId' in inputOf({ ...base, categoryId: '' })).toBe(false);
+    expect(inputOf({ ...base, categoryId: 'cat-news' }).categoryId).toBe('cat-news');
   });
 });

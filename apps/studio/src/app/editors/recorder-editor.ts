@@ -12,6 +12,9 @@ import type { Capture, Recorder } from '../core/generated/rim.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import { pickerOptions } from '../core/category-tree.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import {
@@ -34,6 +37,7 @@ const FIELDS = new Set([
   'windows',
   'fileMinutes',
   'padSeconds',
+  'categoryId',
 ]);
 
 /**
@@ -158,6 +162,24 @@ const FIELDS = new Set([
                 (ngModelChange)="set('enabled', $event)"
               />
               <span>{{ locale.t('recorders.enabled') }}</span>
+            </label>
+            <!-- EP-34.2 / EP-39.8: where its files are filed, and which workflow takes them. RIM asks
+                 MAM when this is saved, so a category the saver may not file in is refused then. -->
+            <label>
+              <span>{{ locale.t('ingest.category') }}</span>
+              <select
+                name="categoryId"
+                [ngModel]="d().categoryId"
+                (ngModelChange)="set('categoryId', $event)"
+              >
+                <option value="">{{ locale.t('ingest.noCategory') }}</option>
+                @for (o of categoryOptions(); track o.id) {
+                  <option [value]="o.id" [disabled]="!o.choosable">{{ o.label }}</option>
+                }
+              </select>
+              @for (m of problemsFor('categoryId'); track m) {
+                <small class="error">{{ m }}</small>
+              }
             </label>
           </div>
           <p class="muted">{{ locale.t('recorders.padHint') }}</p>
@@ -355,6 +377,12 @@ export class RecorderEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  /** EP-39.8: the category picker's choices; a failed read leaves "none" only. */
+  private readonly categoriesApi = inject(CategoriesService);
+  private readonly categories = signal<Category[]>([]);
+  protected readonly categoryOptions = computed(() =>
+    pickerOptions(this.categories(), this.locale.locale()),
+  );
 
   protected readonly days = DAYS;
   /** The zones the browser knows, for the field's suggestions; RIM is the judge of the value. */
@@ -388,6 +416,10 @@ export class RecorderEditor implements OnInit {
   });
 
   ngOnInit(): void {
+    this.categoriesApi.list().subscribe({
+      next: (all) => this.categories.set(all),
+      error: () => undefined,
+    });
     this.api.get(this.recorderId()).subscribe({
       next: (r) => this.adopt(r),
       error: () => this.loadError.set(this.locale.t('admin.loadError')),

@@ -3,9 +3,10 @@
 // opens as its own tab; someone without ingest:admin sees the settings and cannot change them.
 
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Watcher, WatcherInput } from '../core/generated/rim.types.ts';
+import { CategoriesService } from '../core/categories.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WatchersService } from '../core/watchers.service.ts';
@@ -55,7 +56,23 @@ function configure(permissions: string[] = ['ingest:admin']) {
     providers: [
       EditorStore,
       { provide: WatchersService, useValue: new FakeWatchers() },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en' } },
+      {
+        provide: CategoriesService,
+        useValue: {
+          list: () =>
+            of([
+              {
+                id: 'cat-news',
+                key: 'news',
+                labels: { en: 'News' },
+                path: '/news/',
+                depth: 1,
+                mediaAddable: true,
+              },
+            ]),
+        },
+      },
     ],
   });
   TestBed.inject(SessionStore).signIn({
@@ -205,5 +222,27 @@ describe('WatcherEditor', () => {
     const { root } = open(configure(['ingest:read']));
     expect(root.querySelector('fieldset')?.disabled).toBe(true);
     expect(root.querySelector('button[type=submit]')).toBeNull();
+  });
+});
+
+describe('EP-39.8: a watcher names a category', () => {
+  it('round-trips through the form: none is absent, one is sent', () => {
+    const w = {
+      id: 'w1',
+      channelId: 'ch12',
+      name: 'Drop',
+      path: 'drop',
+      settleSeconds: 10,
+      afterPickup: 'delete',
+      enabled: true,
+      createdBy: 'u',
+      createdAt: '2026-12-08T00:00:00.000Z',
+      updatedAt: '2026-12-08T00:00:00.000Z',
+      version: 1,
+    } as Parameters<typeof draftOf>[0];
+    expect(draftOf(w).categoryId).toBe('');
+    expect('categoryId' in inputOf(draftOf(w))).toBe(false);
+    const named = draftOf({ ...w, categoryId: 'cat-news' });
+    expect(inputOf(named).categoryId).toBe('cat-news');
   });
 });

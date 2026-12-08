@@ -42,6 +42,8 @@ export interface RecorderDraft {
   fileMinutes: number;
   padSeconds: number | null;
   enabled: boolean;
+  /** EP-39.8: '' is none. */
+  categoryId: string;
 }
 
 /** Every day, all day — what a new recorder starts with, and what "always on" is. */
@@ -57,6 +59,7 @@ export function draftOf(r: Recorder): RecorderDraft {
     fileMinutes: r.fileMinutes,
     padSeconds: r.padSeconds,
     enabled: r.enabled,
+    categoryId: r.categoryId ?? '',
   };
 }
 
@@ -75,6 +78,7 @@ export function inputOf(d: RecorderDraft): RecorderInput {
     fileMinutes: d.fileMinutes,
     ...(d.padSeconds !== null ? { padSeconds: d.padSeconds } : {}),
     enabled: d.enabled,
+    ...(d.categoryId ? { categoryId: d.categoryId } : {}),
   };
 }
 
