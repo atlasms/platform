@@ -13,7 +13,7 @@
     "lint": "eslint src test"
   },
   "dependencies": {
-    "jose": "^6.2.18"
+    "jose": "^6.3.0"
   },
   "devDependencies": {
     "tsx": "^4.23.13"
