@@ -11,6 +11,7 @@ import { ulid, type Envelope, type EventPayloads } from '@atlas/contracts';
 import type { OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import type { InboundFeedInput } from './feed.ts';
+import type { OutboundFeedInput } from './outbound.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
 import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
@@ -41,6 +42,14 @@ const input = (over: Partial<InboundFeedInput> = {}): InboundFeedInput => ({
   name: 'Wire — Reuters',
   format: 'xml',
   source: { url: 'https://feeds.example/wire.xml' },
+  enabled: true,
+  ...over,
+});
+
+const outInput = (over: Partial<OutboundFeedInput> = {}): OutboundFeedInput => ({
+  name: 'EPG — partner',
+  slug: 'partner-epg',
+  kind: 'epg-xmltv',
   enabled: true,
   ...over,
 });
@@ -450,6 +459,121 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
         true,
         'a mark rolled back with its transaction was never made',
       );
+    },
+  );
+
+  // --- outbound feeds and keys (EP-37.4) ---------------------------------------------------------
+
+  run(
+    'an outbound slug is unique across channels; the channel lists its own, by name in byte order',
+    async (h) => {
+      const service = new IntegrationService({ store: h.store });
+      const b = await service.createOutboundFeed(
+        caller(),
+        outInput({ name: 'beta', slug: 'b-feed' }),
+      );
+      const z = await service.createOutboundFeed(
+        caller(),
+        outInput({ name: 'Zulu', slug: 'z-feed' }),
+      );
+      assert.deepEqual(await h.store.outboundFeed(b.id), b);
+      assert.deepEqual(await h.store.outboundFeedBySlug('z-feed'), z);
+      await assert.rejects(
+        service.createOutboundFeed(caller('ch99', 'rival'), outInput({ slug: 'b-feed' })),
+        /slug b-feed is taken/,
+      );
+      assert.deepEqual(
+        (await service.listOutboundFeeds(caller())).map((f) => f.id),
+        [z.id, b.id],
+      );
+      assert.equal((await service.listOutboundFeeds(caller('ch99', 'rival'))).length, 0);
+      const [audit] = await audits(h.outbox);
+      assert.equal(audit?.entityType, 'feed');
+      assert.equal(audit?.action, 'feed.created');
+    },
+  );
+
+  run('an outbound replace is compare-and-set; the slug is fixed', async (h) => {
+    const service = new IntegrationService({ store: h.store });
+    const feed = await service.createOutboundFeed(caller(), outInput());
+    const next = await service.replaceOutboundFeed(caller(), feed.id, {
+      ...outInput({ enabled: false }),
+      version: 1,
+    });
+    assert.equal(next.version, 2);
+    await assert.rejects(
+      service.replaceOutboundFeed(caller(), feed.id, { ...outInput(), version: 1 }),
+      /is at version 2, not 1/,
+    );
+    await assert.rejects(
+      service.replaceOutboundFeed(caller(), feed.id, {
+        ...outInput({ slug: 'another' }),
+        version: 2,
+      }),
+      /slug: is fixed at creation/,
+    );
+  });
+
+  run(
+    'a key: the secret answered once, its hash stored; it opens its feed until revoked',
+    async (h) => {
+      const service = new IntegrationService({ store: h.store });
+      const feed = await service.createOutboundFeed(caller(), outInput());
+      const { key, secret } = await service.issueFeedKey(caller(), feed.id, { label: 'Partner A' });
+      assert.match(secret, /^afk_[A-Za-z0-9_-]{43}$/);
+      assert.equal(key.prefix, secret.slice(4, 12));
+      assert.equal('hash' in key, false, 'the view carries no hash');
+      const stored = await h.store.feedKey(key.id);
+      assert.ok(stored && stored.hash !== secret && !JSON.stringify(stored).includes(secret));
+
+      assert.deepEqual(await service.authenticateFeedKey('partner-epg', secret), {
+        feed,
+        keyId: key.id,
+      });
+      assert.equal(await service.authenticateFeedKey('partner-epg', secret + 'x'), undefined);
+      assert.equal(await service.authenticateFeedKey('other-feed', secret), undefined);
+
+      // Rotation: a second key beside the first, then the first revoked.
+      const second = await service.issueFeedKey(caller(), feed.id, {});
+      const revoked = await service.revokeFeedKey(caller(), feed.id, key.id);
+      assert.equal(revoked.revokedBy, 'admin-1');
+      assert.equal(await service.authenticateFeedKey('partner-epg', secret), undefined);
+      assert.equal(
+        (await service.authenticateFeedKey('partner-epg', second.secret))?.keyId,
+        second.key.id,
+      );
+      await assert.rejects(service.revokeFeedKey(caller(), feed.id, key.id), /already revoked/);
+      assert.deepEqual(
+        (await service.listFeedKeys(caller(), feed.id)).map((k) => [
+          k.id,
+          k.revokedAt !== undefined,
+        ]),
+        [
+          [second.key.id, false],
+          [key.id, true],
+        ],
+      );
+
+      // The audit names the key; neither the secret nor its hash is in any record.
+      const keyAudits = (await audits(h.outbox)).filter((a) => a.entityType === 'feed-key');
+      assert.deepEqual(
+        keyAudits.map((a) => [a.action, a.revision]),
+        [
+          ['feed-key.issued', 1],
+          ['feed-key.issued', 1],
+          ['feed-key.revoked', 2],
+        ],
+      );
+      const everything = JSON.stringify(await h.outbox.listUnsent(1000));
+      assert.equal(everything.includes(secret), false);
+      assert.equal(everything.includes(stored.hash), false);
+
+      // A disabled feed opens to no key.
+      await service.replaceOutboundFeed(caller(), feed.id, {
+        ...outInput({ enabled: false }),
+        version: 1,
+      });
+      assert.equal(await service.authenticateFeedKey('partner-epg', second.secret), undefined);
     },
   );
 }

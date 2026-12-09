@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.6.0
+  version: 0.7.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
@@ -75,14 +75,74 @@ paths:
         '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/InboundFeed' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
   /feeds/out:
-    get: { operationId: listOutboundFeeds, tags: [feeds-out], summary: List outbound APIs/feeds (feed:read), responses: { '200': { description: Feeds } } }
+    # EP-37.4 (integration-feeds.md §13.8) — the channel's outbound feeds: what partners pull at
+    # /pub/{slug} (EP-37.5). The inbound registry's rules: compare-and-set, audited, disabled never
+    # deleted, a strict body. A slug is unique across the deployment and fixed at creation.
+    get:
+      operationId: listOutboundFeeds
+      tags: [feeds-out]
+      summary: The channel's outbound feeds, enabled or not, by name (feed:read)
+      responses:
+        '200': { description: Feeds, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/OutboundFeed' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
     post:
       operationId: createOutboundFeed
       tags: [feeds-out]
-      summary: Author a customized output API/feed (feed:admin)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
+      summary: 'Define an outbound feed; a slug taken anywhere in the deployment is a 409 (feed:admin)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundFeedInput' } } } }
       responses:
-        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Feed' } } } }
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/out/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getOutboundFeed
+      tags: [feeds-out]
+      summary: One outbound feed; another channel's is a 404 (feed:read)
+      responses:
+        '200': { description: Feed, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: replaceOutboundFeed
+      tags: [feeds-out]
+      summary: 'Replace a feed over `version` (409 when stale); its slug cannot change — 422 (feed:admin)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundFeedReplace' } } } }
+      responses:
+        '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundFeed' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/out/{id}/keys:
+    # EP-37.4 — a feed's API keys. A key opens its feed and nothing else. The secret is in the issue
+    # answer ONCE (Cache-Control: no-store) and stored only as its SHA-256; a list carries neither.
+    # At most five live keys: rotate by issuing a new one, handing it over, then revoking the old.
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: listFeedKeys
+      tags: [feeds-out]
+      summary: 'A feed''s keys, revoked ones too, newest first — no secrets (feed:admin)'
+      responses:
+        '200': { description: Keys, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FeedKey' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: issueFeedKey
+      tags: [feeds-out]
+      summary: 'Issue a key — the secret is shown in this answer and never again; 409 at five live keys (feed:admin)'
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/FeedKeyRequest' } } } }
+      responses:
+        '201': { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedFeedKey' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/out/{id}/keys/{keyId}/revoke:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      - { name: keyId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: revokeFeedKey
+      tags: [feeds-out]
+      summary: 'Revoke a key at once; it is kept, never deleted; revoking twice is a 409 (feed:admin)'
+      responses:
+        '200': { description: Revoked, content: { application/json: { schema: { $ref: '#/components/schemas/FeedKey' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /feeds/{id}/run:
     # EP-32.4 (integration-feeds.md §13.3) — queue a manual run at once. The worker fetches it
     # through the egress guard. A disabled feed, one without a mapping, or one with a run already
@@ -381,16 +441,75 @@ components:
             createdBy: { type: string }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
-    Feed:
+    OutboundFeedInput:
       type: object
-      description: The outbound side's placeholder (EP-37).
-      required: [name]
+      required: [name, slug, kind, enabled]
+      additionalProperties: false
+      description: >-
+        An outbound feed as an administrator writes it (EP-37.4). What it serves arrives with the
+        stories that build each kind — a custom shape (37.5), push delivery (37.6) — additively; a
+        field the service does not know is a 422.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 2000 }
+        slug:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$'
+          description: >-
+            The feed's name in /pub/{slug} — unique across the deployment (the URL names no
+            channel) and fixed at creation, since partners hold URLs with it.
+        kind:
+          type: string
+          enum: [custom, epg-xmltv, epg-tv-anytime, hbbtv-launcher]
+          description: 'What it serves: a custom shape (37.5), the EPG as XMLTV (37.8) or TV-Anytime (37.9), the HbbTV launcher (37.11).'
+        enabled: { type: boolean, description: 'false: no key opens it. Feeds are disabled, never deleted.' }
+    OutboundFeedReplace:
+      allOf:
+        - $ref: '#/components/schemas/OutboundFeedInput'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1, description: The version being replaced — the compare-and-set. }
+    OutboundFeed:
+      allOf:
+        - $ref: '#/components/schemas/OutboundFeedInput'
+        - type: object
+          required: [id, channelId, version, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1 }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    FeedKeyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120, description: 'Whom the key is for, in the administrator''s words. Trimmed.' }
+    FeedKey:
+      type: object
+      required: [id, feedId, channelId, prefix, createdBy, createdAt]
+      description: A key's record — never its secret, never its hash.
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
-        name: { type: string }
-        format: { type: string, enum: [json, xml] }
-        schedule: { type: string, description: 'cron or trigger' }
-        mapping: { type: object, additionalProperties: true }
+        feedId: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        prefix: { type: string, minLength: 8, maxLength: 8, description: 'The secret''s first characters after afk_ — how a person tells keys apart.' }
+        label: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time, description: 'Set: the key opens nothing.' }
+    IssuedFeedKey:
+      type: object
+      required: [key, secret]
+      properties:
+        key: { $ref: '#/components/schemas/FeedKey' }
+        secret:
+          type: string
+          pattern: '^afk_[A-Za-z0-9_-]{43}$'
+          description: The key itself — shown in this answer only. Store it now; it cannot be shown again.
     Error:
       description: >-
         RFC 9457 Problem Details, served as application/problem+json, with the platform's keys kept:

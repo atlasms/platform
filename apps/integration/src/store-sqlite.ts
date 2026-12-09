@@ -15,6 +15,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import type { InboundFeed } from './feed.ts';
+import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -81,12 +82,38 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_items_log_idx ON feed_items (feed_id, first_seen_at, item_key);
          CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
   },
+  {
+    // EP-37.4: outbound feeds — a slug unique across the deployment (/pub/{slug} names no channel) —
+    // and their keys, stored as hashes, revoked rather than deleted.
+    id: 'integration_outbound_feeds',
+    up: `CREATE TABLE IF NOT EXISTS outbound_feeds (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           slug       TEXT NOT NULL UNIQUE,
+           name       TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_feeds_channel_idx ON outbound_feeds (channel_id, name, id);
+         CREATE TABLE IF NOT EXISTS outbound_feed_keys (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           feed_id    TEXT NOT NULL,
+           hash       TEXT NOT NULL UNIQUE,
+           created_at TEXT NOT NULL,
+           revoked_at TEXT,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_feed_keys_feed_idx ON outbound_feed_keys (feed_id, created_at, id);`,
+  },
 ];
 
 const AREA = 'integration';
 
 const toFeed = (row: { data: string }): InboundFeed => JSON.parse(row.data) as InboundFeed;
 const toRun = (row: { data: string }): FeedRun => JSON.parse(row.data) as FeedRun;
+const toOut = (row: { data: string }): OutboundFeed => JSON.parse(row.data) as OutboundFeed;
+const toKey = (row: { data: string }): FeedKey => JSON.parse(row.data) as FeedKey;
 const itemOf = (r: Record<string, string | null>): FeedItem => ({
   feedId: r['feed_id']!,
   itemKey: r['item_key']!,
@@ -196,6 +223,41 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
     async markSeen(messageId) {
       return seen.mark(db, messageId);
     },
+    async putOutboundFeed(feed, ifVersion) {
+      const params = [feed.channelId, feed.name, feed.version, JSON.stringify(feed), feed.id];
+      // No conflict target on the insert: the id's PRIMARY KEY and the slug's UNIQUE alike.
+      const result =
+        ifVersion !== undefined
+          ? db
+              .prepare(
+                `UPDATE outbound_feeds SET channel_id = ?, name = ?, version = ?, data = ?
+                 WHERE id = ? AND version = ?`,
+              )
+              .run(...params, ifVersion)
+          : db
+              .prepare(
+                `INSERT INTO outbound_feeds (channel_id, name, version, data, id, slug)
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              )
+              .run(...params, feed.slug);
+      return Number(result.changes) === 1;
+    },
+    async insertFeedKey(key) {
+      db.prepare(
+        `INSERT INTO outbound_feed_keys (channel_id, feed_id, hash, created_at, data, id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(key.channelId, key.feedId, key.hash, key.createdAt, JSON.stringify(key), key.id);
+    },
+    async revokeFeedKey(id, at, by) {
+      const result = db
+        .prepare(
+          `UPDATE outbound_feed_keys
+              SET revoked_at = ?, data = json_set(data, '$.revokedAt', ?, '$.revokedBy', ?)
+            WHERE id = ? AND revoked_at IS NULL`,
+        )
+        .run(at, at, by, id);
+      return Number(result.changes) === 1;
+    },
     async putSetting(row, ifVersion) {
       settings.put(db, { ...row, area: AREA }, ifVersion);
       return configVersion();
@@ -217,6 +279,35 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         .prepare('SELECT data FROM inbound_feeds WHERE channel_id = ? ORDER BY name, id')
         .all(channelId) as { data: string }[];
       return rows.map(toFeed);
+    },
+    async outboundFeed(id) {
+      const row = db.prepare('SELECT data FROM outbound_feeds WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? toOut(row) : undefined;
+    },
+    async outboundFeeds(channelId) {
+      const rows = db
+        .prepare('SELECT data FROM outbound_feeds WHERE channel_id = ? ORDER BY name, id')
+        .all(channelId) as { data: string }[];
+      return rows.map(toOut);
+    },
+    async outboundFeedBySlug(slug) {
+      const row = db.prepare('SELECT data FROM outbound_feeds WHERE slug = ?').get(slug) as
+        { data: string } | undefined;
+      return row ? toOut(row) : undefined;
+    },
+    async feedKey(id) {
+      const row = db.prepare('SELECT data FROM outbound_feed_keys WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? toKey(row) : undefined;
+    },
+    async feedKeys(feedId) {
+      const rows = db
+        .prepare(
+          'SELECT data FROM outbound_feed_keys WHERE feed_id = ? ORDER BY created_at DESC, id DESC',
+        )
+        .all(feedId) as { data: string }[];
+      return rows.map(toKey);
     },
     async enabledInboundFeeds() {
       const rows = db

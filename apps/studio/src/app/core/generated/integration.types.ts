@@ -138,14 +138,53 @@ export type InboundFeed = InboundFeedInput & {
   updatedAt: string;
 };
 
-/** The outbound side's placeholder (EP-37). */
-export interface Feed {
-  id?: Ulid;
+/** An outbound feed as an administrator writes it (EP-37.4). What it serves arrives with the stories that build each kind — a custom shape (37.5), push delivery (37.6) — additively; a field the service does not know is a 422. */
+export interface OutboundFeedInput {
   name: string;
-  format?: 'json' | 'xml';
-  /** cron or trigger */
-  schedule?: string;
-  mapping?: Record<string, unknown>;
+  description?: string;
+  /** The feed's name in /pub/{slug} — unique across the deployment (the URL names no channel) and fixed at creation, since partners hold URLs with it. */
+  slug: string;
+  /** What it serves: a custom shape (37.5), the EPG as XMLTV (37.8) or TV-Anytime (37.9), the HbbTV launcher (37.11). */
+  kind: 'custom' | 'epg-xmltv' | 'epg-tv-anytime' | 'hbbtv-launcher';
+  /** false: no key opens it. Feeds are disabled, never deleted. */
+  enabled: boolean;
+}
+
+export type OutboundFeedReplace = OutboundFeedInput & { version: number };
+
+export type OutboundFeed = OutboundFeedInput & {
+  id: Ulid;
+  channelId: string;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export interface FeedKeyRequest {
+  /** Whom the key is for, in the administrator's words. Trimmed. */
+  label?: string;
+}
+
+/** A key's record — never its secret, never its hash. */
+export interface FeedKey {
+  id: Ulid;
+  feedId: Ulid;
+  channelId: string;
+  /** The secret's first characters after afk_ — how a person tells keys apart. */
+  prefix: string;
+  label?: string;
+  createdBy: string;
+  createdAt: string;
+  revokedBy?: string;
+  /** Set: the key opens nothing. */
+  revokedAt?: string;
+}
+
+export interface IssuedFeedKey {
+  key: FeedKey;
+  /** The key itself — shown in this answer only. Store it now; it cannot be shown again. */
+  secret: string;
 }
 
 /** RFC 9457 Problem Details, served as application/problem+json, with the platform's keys kept: `code` is the machine key (a closed enum — VALIDATION, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL), `message` the text. The RFC members are derived from them: `type` is https://atlas.example/problems/<code>, `title` is constant per code, `detail` equals `message`, `instance` is urn:atlas:correlation:<correlationId>. */
