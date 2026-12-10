@@ -645,7 +645,7 @@ Source: [integration-feeds.md](../architecture/services/integration-feeds.md) §
 | 37.5 | Pull endpoint `/pub/{slug}` — key-authenticated through the gateway, rate limited; custom shapes as JSON or XML | 5 |
 | 37.6 | Push delivery — egress-allowlisted, HMAC-signed, on the feed's trigger, retries, `publish.completed`/`failed` | 5 |
 | 37.7 | Delivery receipts — every pull and push recorded and listed per feed | 3 |
-| 37.8 | EPG builder and XMLTV — schedules to programmes, served as an outbound feed | 5 |
+| 37.8 | ✅ EPG builder and XMLTV — schedules to programmes, served as an outbound feed (events carry the data, decided 2026-12-08; integration-feeds §13.9–13.11) | 5 |
 | 37.9 | TV-Anytime serializer behind the EPG builder | 3 |
 | 37.10 | Web publish connector — category web profiles drive a signed JSON POST to a site, within its window | 5 |
 | 37.11 | HbbTV launcher feed — the launcher configuration from schedules, as an outbound feed | 3 |

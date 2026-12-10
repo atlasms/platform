@@ -39,6 +39,8 @@ export {
   decodeCursor,
   encodeCursor,
   IntegrationService,
+  PULL_MAX_DAYS,
+  pullRange,
   type DeliveryOutcome,
   type DeliveryPage,
   type IntegrationServiceOptions,

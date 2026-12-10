@@ -23,6 +23,14 @@ export interface RouteTarget {
   /** When true the route is reachable without an access token (login, JWKS). */
   public?: boolean;
   /**
+   * EP-37.5 (integration-feeds §13.7–13.8): the caller is a PARTNER holding an outbound feed's API
+   * key, presented as `Authorization: Bearer afk_…` — the header only, never the URL (decided
+   * 2026-12-08). On a public route, the gateway forwards it to the service as `x-atlas-feed-key`,
+   * and ONLY when it is shaped as a feed key: a user's JWT is never handed to a service that does
+   * not verify JWTs. The service checks the key against its feed. GET and HEAD only — a pull.
+   */
+  feedKey?: boolean;
+  /**
    * Per-route source-address policy, overriding the gateway default (api-gateway.md §11).
    *
    * Left unset on `/auth` ON PURPOSE. Tightening the login route is the obvious move and the wrong
@@ -174,6 +182,16 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       public: true,
       stream: true,
       rateLimit: { limit: 6_000, windowMs: 60_000 },
+    },
+    // EP-37.5: the outbound feeds partners PULL — public to the gateway (no user token), the feed's
+    // own API key the credential, checked by Integration. Its own address budget: a partner polls.
+    {
+      service: 'integration',
+      origin: o.integration,
+      prefix: '/pub/',
+      public: true,
+      feedKey: true,
+      rateLimit: { limit: 120, windowMs: 60_000 },
     },
     ...to('hsm', [
       '/api/v1/operations',

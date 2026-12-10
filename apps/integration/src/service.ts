@@ -19,7 +19,7 @@ import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { StaleSetting } from '@atlas/data';
 import type { SettingValue } from '@atlas/reference';
-import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
+import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
 import {
   allowlistOf,
@@ -49,6 +49,7 @@ import {
   type MappingRun,
 } from './mapping.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
+import { buildEpg, toXmltv } from './epg-build.ts';
 import {
   hashSecret,
   MAX_LIVE_KEYS,
@@ -357,6 +358,39 @@ export class IntegrationService {
       if (key.revokedAt === undefined && secretMatches(secret, key.hash)) match = key.id;
     }
     return match === undefined ? undefined : { feed, keyId: match };
+  }
+
+  /**
+   * A partner's PULL (EP-37.5; integration-feeds §13.11): `/pub/{slug}` with the feed's API key —
+   * the only credential; there is no user. Every way the key does not open the feed (no key, a wrong
+   * or revoked one, an unknown slug, a disabled feed) is the SAME 401, so a prober learns nothing.
+   * What it serves is the feed's kind: the EPG as XMLTV (37.8) over broadcast days `[from, to]`
+   * (default: today and six days on, UTC; at most PULL_MAX_DAYS). The other kinds answer 404 until
+   * they are built (custom shapes, TV-Anytime, the HbbTV launcher).
+   */
+  async pull(
+    slug: string,
+    secret: string | undefined,
+    range: { from?: string; to?: string },
+  ): Promise<{ contentType: string; body: string }> {
+    const opened = secret === undefined ? undefined : await this.authenticateFeedKey(slug, secret);
+    if (!opened) throw new Unauthorized('a valid key for this feed is required');
+    const { feed } = opened;
+    if (feed.kind !== 'epg-xmltv') {
+      throw new NotFound(`feed ${slug} serves ${feed.kind}, which is not served yet`);
+    }
+    const { from, to } = pullRange(range, this.now());
+    const [schedules, categories] = await Promise.all([
+      this.store.epgSchedules(feed.channelId, from, to),
+      this.store.epgCategories(feed.channelId),
+    ]);
+    return {
+      contentType: 'application/xml; charset=utf-8',
+      body: toXmltv(
+        [{ id: feed.channelId, displayName: feed.channelId }],
+        buildEpg(schedules, categories),
+      ),
+    };
   }
 
   /**
@@ -990,4 +1024,29 @@ function outboundRecord(
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
+}
+
+/** The most broadcast days one pull spans. */
+export const PULL_MAX_DAYS = 14;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A pull's broadcast days: given, or today and six days on (UTC). Refused when it cannot be read. */
+export function pullRange(
+  range: { from?: string; to?: string },
+  now: Date,
+): { from: string; to: string } {
+  const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+  const valid = (v: string) => DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+  for (const [name, v] of Object.entries(range)) {
+    if (v !== undefined && !valid(v))
+      throw new ValidationError(`${name} must be a date, YYYY-MM-DD`);
+  }
+  const from = range.from ?? dayOf(now);
+  const to = range.to ?? dayOf(new Date(Date.parse(`${from}T00:00:00Z`) + 6 * 86_400_000));
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;
+  if (days < 1) throw new ValidationError('to must not be before from');
+  if (days > PULL_MAX_DAYS) {
+    throw new ValidationError(`a pull spans at most ${PULL_MAX_DAYS} broadcast days`);
+  }
+  return { from, to };
 }
