@@ -39,13 +39,33 @@ async function waitFor(condition, timeoutMs = TIMEOUT) {
   return true;
 }
 
+/** How many times one request waits out the gateway's rate limit before the 429 is the answer. */
+const RATE_LIMIT_RETRIES = 4;
+
+/**
+ * One request. A 429 is the gateway's rate limit, refused BEFORE anything was proxied — so retrying
+ * it, even a POST, repeats nothing. The suite is ~80 tests as ONE principal, and on a fast runner it
+ * outran the gateway's 300-a-minute principal quota: "asset create: 429 rate limit exceeded
+ * (principal)" failed #688's and #689's smoke while main's passed on the same code. A client is
+ * TOLD how long to wait (`Retry-After`, seconds, at least 1); the suite now waits it, as a
+ * well-behaved client does, rather than loosening the quota production runs with. No test asserts a
+ * 429, so honouring it hides nothing; after RATE_LIMIT_RETRIES waits, the 429 is returned as is.
+ */
 async function get(path, init = {}) {
-  const response = await fetch(new URL(path, BASE), {
-    ...init,
-    signal: AbortSignal.timeout(TIMEOUT),
-  });
-  const text = await response.text();
-  return { status: response.status, headers: response.headers, text };
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(new URL(path, BASE), {
+      ...init,
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    const text = await response.text();
+    if (response.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+      const seconds = Number(response.headers.get('retry-after'));
+      const waitMs = (Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 65) : 1) * 1000;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+    return { status: response.status, headers: response.headers, text };
+  }
 }
 
 /**
