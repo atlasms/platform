@@ -57,7 +57,9 @@ optional and disabled in air-gapped installs
 |--------|------|---------|-------|
 | `GET` | `/feeds/in`, `/feeds/in/{id}` | List/read the channel's inbound feeds (EP-32.1). | `feed:read` |
 | `POST`, `PUT` | `/feeds/in`, `/feeds/in/{id}` | Define / replace an inbound feed — compare-and-set on `version`; disabled, never deleted (EP-32.1). | `feed:admin` |
-| `GET/POST` | `/feeds/out` | Author/list outbound APIs/feeds. | `feed:admin` |
+| `GET` | `/feeds/out`, `/feeds/out/{id}` | List/read the channel's outbound feeds (EP-37.4). | `feed:read` |
+| `POST`, `PUT` | `/feeds/out`, `/feeds/out/{id}` | Define / replace an outbound feed — compare-and-set; the slug unique and fixed (EP-37.4). | `feed:admin` |
+| `GET`, `POST` | `/feeds/out/{id}/keys`, `…/keys/{keyId}/revoke` | A feed's API keys — list, issue (the secret once), revoke (EP-37.4). | `feed:admin` |
 | `GET/POST` | `/connectors` | Configure EPG/HbbTV/social/web connectors. | `feed:admin` |
 | `POST` | `/feeds/{id}/run` | Trigger a feed run on demand. | `feed:run` |
 | `GET` | `/feeds/{id}/deliveries` | Delivery log/receipts. | `feed:read` |
@@ -181,8 +183,9 @@ expanded, so neither an external fetch (XXE) nor an expansion bomb is possible.
 
 ## 10. Security & data sensitivity
 
-- Connector credentials + partner keys are **secrets** (vault); outbound feeds authenticate
-  callers via IAM service accounts.
+- Connector credentials + partner keys are **secrets** (vault). Outbound feeds authenticate
+  callers with **per-feed API keys** (EP-37.1, §13.7–13.8): IAM service accounts are EP-40's, and a
+  key opens its one feed and nothing else. A key is stored only as its hash.
 - Only **approved** content is published outward (consumes `asset.approved`, not drafts).
 - Egress destinations are configured/allow-listed; delivery receipts audited. **Decided 2026-12-04
   (EP-32.4):** inbound fetching is limited by a DEPLOYMENT-level allowlist of hosts — an
@@ -430,6 +433,42 @@ so nothing is pushed until an operator allows a host; pull feeds need no egress 
 - **A `custom` feed publishes approved ASSETS** (a category subtree) **or a channel's SCHEDULE
   items**, chosen by its source.
 
+### 13.8 As built — EP-37.4, the outbound feed registry and its keys
+
+Two tables in schema `integration`: `outbound_feeds` (the definition as a document, with
+`channel_id`, `version`, `name` and a UNIQUE `slug` beside it) and `outbound_feed_keys`. An outbound
+feed is `{ name, description?, slug, kind, enabled }` plus the record's `id`, `channelId`,
+`version`, `createdBy`, `createdAt`, `updatedAt`. `kind` is what it serves: `custom` (a shape the
+administrator defines, 37.5), `epg-xmltv` (37.8), `epg-tv-anytime` (37.9), `hbbtv-launcher` (37.11).
+
+- **The inbound registry's rules** (§13.1). It is channel-scoped, so another channel's feed is a
+  404. Writes are compare-and-set on `version`, audited in the same transaction (entity `feed`),
+  and parsed strictly. There is no delete: `enabled: false`, and a disabled feed opens to no key.
+- **The slug** is the feed's name in `/pub/{slug}`, which names no channel, so it is unique across
+  the DEPLOYMENT. A taken slug is a 409 whichever channel holds it. That says the slug is in use
+  somewhere and nothing else, which is the price of a channel-free public URL. The slug is 3–64
+  lower-case letters, digits and inner hyphens, and it is **fixed at creation**: a replace that
+  changes it is a 422, because partners hold URLs with it. A new URL is a new feed.
+- **Keys.** `POST /feeds/out/{id}/keys` issues one: `afk_` followed by 32 random bytes in base64url
+  (256 bits). The secret is in that answer ONCE, sent with `Cache-Control: no-store`. What is
+  stored is its SHA-256. With that much entropy a fast hash is the right one: there is nothing to
+  brute-force, and a slow KDF would only slow every pull. A key also carries an 8-character
+  `prefix`, so people can tell keys apart, and an optional `label` saying whom it is for. A list
+  carries neither the secret nor the hash.
+- **Rotation**: issue a new key, hand it over, then revoke the old one. A feed holds at most **five
+  live keys** (409 beyond), enough for old and new side by side for a few partners. The cap is
+  checked before the write, so two racing issues may each pass it; that is a soft cap, which is all
+  it needs to be. A revoked key is kept, never deleted, because its audit and the receipts (37.7)
+  name it. Revocation is immediate, and revoking twice is a 409.
+- **Audit.** A key is its own entity, `feed-key`: revision 1 when issued, 2 when revoked. The delta
+  is the key's view, which carries no hash, let alone the secret. Logging reads that history under
+  **`feed:admin`**, the permission listing the keys needs. Who holds a key is the administrator's
+  business, not every reader's of the feed.
+- **Authenticating a pull**: `authenticateFeedKey(slug, secret)` gives the feed and the key's id
+  only when the slug names an ENABLED feed and the secret matches one of its LIVE keys. Each hash is
+  compared in constant time. Every other case answers `undefined` alike (unknown slug, disabled
+  feed, wrong key, revoked key), so the public endpoint (37.5) tells a prober nothing.
+- **All key routes are `feed:admin`.** A `feed:read` holder sees the feed but not who may pull it.
 ### 13.9 As built — EP-37.8 (part 1), the EPG's read models
 
 Integration holds what the EPG and the schedule feeds are built from, each from its own event, in

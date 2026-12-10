@@ -14,6 +14,7 @@ import {
 } from '@atlas/data-pg';
 import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
+import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -80,6 +81,30 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_items_log_idx
            ON feed_items (feed_id, first_seen_at COLLATE "C", item_key COLLATE "C");
          CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
+  {
+    // EP-37.4: outbound feeds — a slug unique across the deployment (/pub/{slug} names no channel) —
+    // and their keys, stored as hashes, revoked rather than deleted.
+    id: 'integration_outbound_feeds',
+    up: `CREATE TABLE IF NOT EXISTS outbound_feeds (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           slug       text NOT NULL UNIQUE,
+           name       text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_feeds_channel_idx ON outbound_feeds (channel_id, name, id);
+         CREATE TABLE IF NOT EXISTS outbound_feed_keys (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           feed_id    text NOT NULL,
+           hash       text NOT NULL UNIQUE,
+           created_at text NOT NULL,
+           revoked_at text,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_feed_keys_feed_idx ON outbound_feed_keys (feed_id, created_at, id);`,
   },
   {
     // EP-37.8: the EPG's read models — every schedule's programmes and every category's path and
@@ -243,6 +268,40 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
               [channelId, categoryId],
             );
           },
+          async putOutboundFeed(feed, ifVersion) {
+            const params = [feed.channelId, feed.name, feed.version, JSON.stringify(feed), feed.id];
+            // No conflict target on the insert: the id's PRIMARY KEY and the slug's UNIQUE alike.
+            const result =
+              ifVersion !== undefined
+                ? await client.query(
+                    `UPDATE outbound_feeds SET channel_id = $1, name = $2, version = $3, data = $4
+                     WHERE id = $5 AND version = $6`,
+                    [...params, ifVersion],
+                  )
+                : await client.query(
+                    `INSERT INTO outbound_feeds (channel_id, name, version, data, id, slug)
+                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+                    [...params, feed.slug],
+                  );
+            return result.rowCount === 1;
+          },
+          async insertFeedKey(key) {
+            await client.query(
+              `INSERT INTO outbound_feed_keys (channel_id, feed_id, hash, created_at, data, id)
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [key.channelId, key.feedId, key.hash, key.createdAt, JSON.stringify(key), key.id],
+            );
+          },
+          async revokeFeedKey(id, at, by) {
+            const result = await client.query(
+              `UPDATE outbound_feed_keys
+                  SET revoked_at = $1,
+                      data = data || jsonb_build_object('revokedAt', $1::text, 'revokedBy', $2::text)
+                WHERE id = $3 AND revoked_at IS NULL`,
+              [at, by, id],
+            );
+            return result.rowCount === 1;
+          },
           async putSetting(row, ifVersion) {
             await settings.put(client, { ...row, area: AREA }, ifVersion);
             // On THIS client: the sum includes the row just written, in the transaction that wrote it.
@@ -259,6 +318,42 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         [id],
       );
       return rows[0]?.data;
+    },
+    async outboundFeed(id) {
+      const { rows } = await pool.query<{ data: OutboundFeed }>(
+        'SELECT data FROM outbound_feeds WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async outboundFeeds(channelId) {
+      const { rows } = await pool.query<{ data: OutboundFeed }>(
+        'SELECT data FROM outbound_feeds WHERE channel_id = $1 ORDER BY name COLLATE "C", id',
+        [channelId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async outboundFeedBySlug(slug) {
+      const { rows } = await pool.query<{ data: OutboundFeed }>(
+        'SELECT data FROM outbound_feeds WHERE slug = $1',
+        [slug],
+      );
+      return rows[0]?.data;
+    },
+    async feedKey(id) {
+      const { rows } = await pool.query<{ data: FeedKey }>(
+        'SELECT data FROM outbound_feed_keys WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async feedKeys(feedId) {
+      const { rows } = await pool.query<{ data: FeedKey }>(
+        `SELECT data FROM outbound_feed_keys WHERE feed_id = $1
+          ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
+        [feedId],
+      );
+      return rows.map((r) => r.data);
     },
     async epgSchedule(scheduleId) {
       const { rows } = await pool.query<{ data: EpgSchedule }>(

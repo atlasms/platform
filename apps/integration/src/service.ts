@@ -49,6 +49,20 @@ import {
   type MappingRun,
 } from './mapping.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
+import {
+  hashSecret,
+  MAX_LIVE_KEYS,
+  newSecret,
+  prefixOf,
+  secretMatches,
+  SLUG,
+  viewOf,
+  type FeedKey,
+  type FeedKeyView,
+  type IssuedFeedKey,
+  type OutboundFeed,
+  type OutboundFeedInput,
+} from './outbound.ts';
 
 export interface ServiceCaller {
   userId: string;
@@ -190,6 +204,159 @@ export class IntegrationService {
       );
     }
     return after;
+  }
+
+  // --- outbound feeds and their keys (EP-37.4; integration-feeds.md §13.8) ----------------------
+
+  async listOutboundFeeds(caller: ServiceCaller): Promise<OutboundFeed[]> {
+    this.authorize(caller, 'feed:read');
+    return this.store.outboundFeeds(caller.channelId);
+  }
+
+  async getOutboundFeed(caller: ServiceCaller, id: string): Promise<OutboundFeed> {
+    this.authorize(caller, 'feed:read');
+    return this.feedOut(caller, id);
+  }
+
+  /**
+   * Define an outbound feed. Its slug is unique across the deployment — `/pub/{slug}` names no
+   * channel — so a taken slug is a 409 whichever channel holds it. That says a slug is in use
+   * somewhere, and nothing else: not whose, not what it serves.
+   */
+  async createOutboundFeed(caller: ServiceCaller, input: OutboundFeedInput): Promise<OutboundFeed> {
+    this.authorize(caller, 'feed:admin');
+    const at = this.now().toISOString();
+    const feed = outboundRecord(input, {
+      id: ulid(),
+      channelId: caller.channelId,
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const created = await this.store.transaction(async (tx) => {
+      if (!(await tx.putOutboundFeed(feed))) return false;
+      await tx.enqueue(this.audit(caller, 'feed.created', undefined, feed));
+      return true;
+    });
+    if (!created) throw new Conflict(`slug ${feed.slug} is taken — choose another`);
+    return feed;
+  }
+
+  /** Replace over the version read, as inbound. The slug is fixed: partners hold URLs with it. */
+  async replaceOutboundFeed(
+    caller: ServiceCaller,
+    id: string,
+    input: OutboundFeedInput & { version: number },
+  ): Promise<OutboundFeed> {
+    this.authorize(caller, 'feed:admin');
+    const before = await this.feedOut(caller, id);
+    const { version, ...fields } = input;
+    if (fields.slug !== before.slug) {
+      throw new ValidationError(
+        `slug: is fixed at creation (${before.slug}) — partners hold URLs with it; define a new feed for a new URL`,
+        { problems: [`slug: is fixed at creation (${before.slug})`] },
+      );
+    }
+    const after = outboundRecord(fields, {
+      id,
+      channelId: before.channelId,
+      version: version + 1,
+      createdBy: before.createdBy,
+      createdAt: before.createdAt,
+      updatedAt: this.now().toISOString(),
+    });
+    const replaced = await this.store.transaction(async (tx) => {
+      if (!(await tx.putOutboundFeed(after, version))) return false;
+      await tx.enqueue(this.audit(caller, 'feed.replaced', before, after));
+      return true;
+    });
+    if (!replaced) {
+      const current = await this.store.outboundFeed(id);
+      throw new Conflict(
+        `feed ${id} is at version ${current?.version ?? before.version}, not ${version} — re-read it and apply the change again`,
+      );
+    }
+    return after;
+  }
+
+  /** A feed's keys, revoked ones too, newest first — never a secret, never a hash. */
+  async listFeedKeys(caller: ServiceCaller, feedId: string): Promise<FeedKeyView[]> {
+    this.authorize(caller, 'feed:admin');
+    await this.feedOut(caller, feedId);
+    return (await this.store.feedKeys(feedId)).map(viewOf);
+  }
+
+  /**
+   * Issue a key. The secret is in THIS answer and nowhere else: what is stored is its hash, and the
+   * audit names the key by id and prefix. A feed holds at most MAX_LIVE_KEYS live keys.
+   */
+  async issueFeedKey(
+    caller: ServiceCaller,
+    feedId: string,
+    request: { label?: string },
+  ): Promise<IssuedFeedKey> {
+    this.authorize(caller, 'feed:admin');
+    const feed = await this.feedOut(caller, feedId);
+    const live = (await this.store.feedKeys(feedId)).filter((k) => k.revokedAt === undefined);
+    if (live.length >= MAX_LIVE_KEYS) {
+      throw new Conflict(
+        `feed ${feedId} holds ${live.length} live keys, the most it may — revoke one first`,
+      );
+    }
+    const secret = newSecret();
+    const key: FeedKey = {
+      id: ulid(),
+      feedId,
+      channelId: feed.channelId,
+      prefix: prefixOf(secret),
+      hash: hashSecret(secret),
+      ...(request.label !== undefined ? { label: request.label } : {}),
+      createdBy: caller.userId,
+      createdAt: this.now().toISOString(),
+    };
+    await this.store.transaction(async (tx) => {
+      await tx.insertFeedKey(key);
+      await tx.enqueue(this.keyAudit(caller, 'feed-key.issued', 1, undefined, viewOf(key)));
+    });
+    return { key: viewOf(key), secret };
+  }
+
+  /** Revoke a key at once: the next pull with it is refused. Revoking twice is a 409. */
+  async revokeFeedKey(caller: ServiceCaller, feedId: string, keyId: string): Promise<FeedKeyView> {
+    this.authorize(caller, 'feed:admin');
+    await this.feedOut(caller, feedId);
+    const key = await this.store.feedKey(keyId);
+    if (!key || key.feedId !== feedId) throw new NotFound(`key ${keyId}`);
+    const at = this.now().toISOString();
+    const after: FeedKey = { ...key, revokedBy: caller.userId, revokedAt: at };
+    const revoked = await this.store.transaction(async (tx) => {
+      if (!(await tx.revokeFeedKey(keyId, at, caller.userId))) return false;
+      await tx.enqueue(this.keyAudit(caller, 'feed-key.revoked', 2, viewOf(key), viewOf(after)));
+      return true;
+    });
+    if (!revoked) throw new Conflict(`key ${keyId} is already revoked`);
+    return viewOf(after);
+  }
+
+  /**
+   * The feed a pull may read: the slug names an ENABLED feed and the secret is one of its LIVE keys.
+   * `undefined` for every way it is not — unknown slug, disabled feed, wrong or revoked key — so the
+   * public endpoint (EP-37.5) answers them all alike and tells a prober nothing. Every live key's
+   * hash is compared, in constant time each, whichever matches.
+   */
+  async authenticateFeedKey(
+    slug: string,
+    secret: string,
+  ): Promise<{ feed: OutboundFeed; keyId: string } | undefined> {
+    if (!SLUG.test(slug)) return undefined;
+    const feed = await this.store.outboundFeedBySlug(slug);
+    if (!feed || !feed.enabled) return undefined;
+    let match: string | undefined;
+    for (const key of await this.store.feedKeys(feed.id)) {
+      if (key.revokedAt === undefined && secretMatches(secret, key.hash)) match = key.id;
+    }
+    return match === undefined ? undefined : { feed, keyId: match };
   }
 
   /**
@@ -636,6 +803,37 @@ export class IntegrationService {
     return feed;
   }
 
+  /** As `feedIn`, for an outbound feed: another channel's is a 404. */
+  private async feedOut(caller: ServiceCaller, id: string): Promise<OutboundFeed> {
+    const feed = await this.store.outboundFeed(id);
+    if (!feed || feed.channelId !== caller.channelId) throw new NotFound(`feed ${id}`);
+    return feed;
+  }
+
+  /**
+   * A key's audit — entity `feed-key`, revision 1 issued, 2 revoked. The delta is the key's VIEW:
+   * the hash is not in it, let alone the secret.
+   */
+  private keyAudit(
+    caller: ServiceCaller,
+    action: string,
+    revision: number,
+    before: FeedKeyView | undefined,
+    after: FeedKeyView,
+  ): OutboxRecord {
+    return this.event(caller, after.channelId, 'audit.recorded', {
+      entityType: 'feed-key',
+      entityId: after.id,
+      revision,
+      action,
+      origin: { service: 'integration' },
+      delta: delta(
+        before as unknown as Record<string, unknown> | undefined,
+        after as unknown as Record<string, unknown>,
+      ),
+    } satisfies EventPayloads['audit.recorded']);
+  }
+
   /**
    * `feed:admin` implies reading (configuration §8: read is implied by the admin grant), so an
    * administrator is never shown a registry they can write but not list.
@@ -669,8 +867,8 @@ export class IntegrationService {
   private audit(
     caller: ServiceCaller,
     action: string,
-    before: InboundFeed | undefined,
-    after: InboundFeed,
+    before: InboundFeed | OutboundFeed | undefined,
+    after: InboundFeed | OutboundFeed,
   ): OutboxRecord {
     return this.event(caller, after.channelId, 'audit.recorded', {
       entityType: 'feed',
@@ -763,6 +961,29 @@ function record(
     ...(input.schedule !== undefined
       ? { schedule: { everyMinutes: input.schedule.everyMinutes } }
       : {}),
+    enabled: input.enabled,
+    version: meta.version,
+    createdBy: meta.createdBy,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+  };
+}
+
+/** The stored outbound record, field by field from the parsed input. */
+function outboundRecord(
+  input: OutboundFeedInput,
+  meta: Pick<
+    OutboundFeed,
+    'id' | 'channelId' | 'version' | 'createdBy' | 'createdAt' | 'updatedAt'
+  >,
+): OutboundFeed {
+  return {
+    id: meta.id,
+    channelId: meta.channelId,
+    name: input.name,
+    ...(input.description !== undefined ? { description: input.description } : {}),
+    slug: input.slug,
+    kind: input.kind,
     enabled: input.enabled,
     version: meta.version,
     createdBy: meta.createdBy,

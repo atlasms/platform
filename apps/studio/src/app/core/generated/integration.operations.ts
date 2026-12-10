@@ -19,10 +19,24 @@ export const IntegrationFeedsOperations = {
   getInboundFeed: { method: 'GET', path: '/api/v1/feeds/in/{id}', params: ['id'] },
   /** Replace a feed; `version` must be the current one, or 409 (feed:admin) */
   replaceInboundFeed: { method: 'PUT', path: '/api/v1/feeds/in/{id}', params: ['id'] },
-  /** List outbound APIs/feeds (feed:read) */
+  /** The channel's outbound feeds, enabled or not, by name (feed:read) */
   listOutboundFeeds: { method: 'GET', path: '/api/v1/feeds/out', params: [] },
-  /** Author a customized output API/feed (feed:admin) */
+  /** Define an outbound feed; a slug taken anywhere in the deployment is a 409 (feed:admin) */
   createOutboundFeed: { method: 'POST', path: '/api/v1/feeds/out', params: [] },
+  /** One outbound feed; another channel's is a 404 (feed:read) */
+  getOutboundFeed: { method: 'GET', path: '/api/v1/feeds/out/{id}', params: ['id'] },
+  /** Replace a feed over `version` (409 when stale); its slug cannot change — 422 (feed:admin) */
+  replaceOutboundFeed: { method: 'PUT', path: '/api/v1/feeds/out/{id}', params: ['id'] },
+  /** A feed's keys, revoked ones too, newest first — no secrets (feed:admin) */
+  listFeedKeys: { method: 'GET', path: '/api/v1/feeds/out/{id}/keys', params: ['id'] },
+  /** Issue a key — the secret is shown in this answer and never again; 409 at five live keys (feed:admin) */
+  issueFeedKey: { method: 'POST', path: '/api/v1/feeds/out/{id}/keys', params: ['id'] },
+  /** Revoke a key at once; it is kept, never deleted; revoking twice is a 409 (feed:admin) */
+  revokeFeedKey: {
+    method: 'POST',
+    path: '/api/v1/feeds/out/{id}/keys/{keyId}/revoke',
+    params: ['id', 'keyId'],
+  },
   /** Run an inbound feed now (feed:run, or feed:admin) */
   runFeed: { method: 'POST', path: '/api/v1/feeds/{id}/run', params: ['id'] },
   /** A feed's runs, newest first (feed:read) */

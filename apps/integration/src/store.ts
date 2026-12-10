@@ -8,6 +8,7 @@ import type { OutboxRecord } from '@atlas/messaging';
 import type { StoredSetting } from '@atlas/data';
 import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
+import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -18,6 +19,16 @@ export interface IntegrationStore {
   inboundFeeds(channelId: string): Promise<InboundFeed[]>;
   /** Every ENABLED feed, across channels — what the scheduler walks. */
   enabledInboundFeeds(): Promise<InboundFeed[]>;
+
+  // --- outbound feeds and their keys (EP-37.4) ---
+  outboundFeed(id: string): Promise<OutboundFeed | undefined>;
+  /** A channel's outbound feeds, enabled or not, by name then id (byte order, as inbound). */
+  outboundFeeds(channelId: string): Promise<OutboundFeed[]>;
+  /** The feed a public URL names, whatever its channel — slugs are unique across the deployment. */
+  outboundFeedBySlug(slug: string): Promise<OutboundFeed | undefined>;
+  feedKey(id: string): Promise<FeedKey | undefined>;
+  /** A feed's keys, revoked ones too, newest first. */
+  feedKeys(feedId: string): Promise<FeedKey[]>;
 
   // --- the EPG's read models (EP-37.8) ---
   epgSchedule(scheduleId: string): Promise<EpgSchedule | undefined>;
@@ -66,6 +77,15 @@ export interface IntegrationTx {
    * written. Never a blind upsert: that is how two administrators each lose the other's change.
    */
   putInboundFeed(feed: InboundFeed, ifVersion?: number): Promise<boolean>;
+  /**
+   * Write an outbound feed — as `putInboundFeed`. An insert is also `false` when its SLUG is taken
+   * (unique across the deployment); the caller tells the two apart outside the transaction.
+   */
+  putOutboundFeed(feed: OutboundFeed, ifVersion?: number): Promise<boolean>;
+  /** Insert a key (EP-37.4). Ids are fresh ULIDs and hashes of fresh secrets: it never collides. */
+  insertFeedKey(key: FeedKey): Promise<void>;
+  /** Revoke a live key: `false` when it is already revoked (or is not there). */
+  revokeFeedKey(id: string, at: string, by: string): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
   putEpgSchedule(schedule: EpgSchedule): Promise<void>;

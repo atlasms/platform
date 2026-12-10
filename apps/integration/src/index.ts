@@ -77,6 +77,20 @@ export {
 } from './run.ts';
 export { integrationSettings, integrationSettingsAdmin } from './settings.ts';
 export {
+  hashSecret,
+  MAX_LIVE_KEYS,
+  OUTBOUND_KINDS,
+  parseKeyRequest,
+  parseOutboundFeedInput,
+  parseOutboundFeedReplace,
+  type FeedKey,
+  type FeedKeyView,
+  type IssuedFeedKey,
+  type OutboundFeed,
+  type OutboundFeedInput,
+  type OutboundKind,
+} from './outbound.ts';
+export {
   applyEpgEvent,
   EPG_PATTERNS,
   resolveEpg,

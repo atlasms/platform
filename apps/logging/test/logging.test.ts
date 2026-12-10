@@ -305,6 +305,11 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
       permission: 'feed:read',
     });
   }
+  // An outbound feed's keys (EP-37.4) read under feed:admin, as listing them does.
+  assert.deepEqual(
+    requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'feed-key' } }),
+    { permission: 'feed:admin' },
+  );
   // A category (#260) reads as the taxonomy does.
   assert.deepEqual(
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'category' } }),
