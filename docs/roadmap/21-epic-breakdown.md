@@ -531,7 +531,7 @@ category's** — for subjects, classifications and tags alike; cast inherits **p
 | 28.4 | ✅ Xref defaults — subjects, classifications, tags on a category, inherited onto media; an asset's own list replaces the category's | 5 |
 | 28.5 | ✅ People register + cast & crew with **per-role** inheritance (FR-TAX-9a) | 5 |
 | 28.6 | ✅ Faceted search across category, subject, classification, tag and person — over EFFECTIVE values, so a category edit is findable at once (FR-TAX-5/6) | 8 |
-| 28.7 | Policies take effect — `reviewNeeded: false` **auto-approves on ready** (decided 2026-10-10; done); `keepDuration` handed to HSM tiering (waits for EP-36) | 3 |
+| 28.7 | ✅ Policies take effect — `reviewNeeded: false` **auto-approves on ready** (decided 2026-10-10); `keepDuration` **handed to HSM** on `asset.approved` (decided 2026-12-10) — the tiering that acts on it is EP-36's first story | 3 |
 
 **Decision points:** 28.6 must choose how inherited values reach the search index — resolve at
 query time (a category join) or project effective values and re-project a subtree on
@@ -624,7 +624,7 @@ Source: [configuration-and-reference-data.md](../architecture/configuration-and-
 |------|-----------------|
 | **EP-34 BMS v2** | Author/duplicate/modify flows in Studio · per-category/type/usage flow selection · flow-position visibility on the asset · SLA timers |
 | **EP-35 AI Enrichment** | Provider abstraction (online-first) · detection (objects/shots/scenes) · STT/subtitles · **face-matching against the people register** · suggestion queue (human-confirmed) · runs fully off the critical path |
-| **EP-36 HSM v2** ◆ | Near-line + offline tiers · tier policies (age/usage/proximity) · restore with ETA · **integrity sweeps** · quarantine on mismatch · pre-restore for near-air media |
+| **EP-36 HSM v2** ◆ | Near-line + offline tiers · tier policies (age/usage/proximity) — the first acting on the `keepDuration` MAM hands over on `asset.approved` (EP-28.7) · restore with ETA · **integrity sweeps** · quarantine on mismatch · pre-restore for near-air media |
 | **EP-37 Integration outbound** | Outbound API/feed authoring · EPG publish · HbbTV launchers · social/web publishing · delivery receipts |
 | **EP-38 Newsroom** | Rundowns · stories + status flow · scripts with media refs · wires → story promotion · assignment · `rundown.ready` → Scheduling |
 | **EP-39 RIM v2** | Stream/broadcast capture · segmentation (24 h → 1 h) · recorder scheduling · `recording.segment.completed` |
