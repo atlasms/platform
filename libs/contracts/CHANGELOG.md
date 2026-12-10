@@ -23,6 +23,11 @@ release is a statement of what changed, not a deploy step.
 
 ### Changed
 
+- **The workflow palette names each command's input fields, and schema refusals are worded for a
+  person** (EP-23; DSL §12.2): `choices.commands[].input = { fields, required }` from the command's
+  payload shape, and a SCHEMA issue names its step (and carries `stepId`) instead of the validator's
+  bare text. Additive.
+
 - **`recording.segment.completed`'s `tcIn`/`tcOut` are filled** (EP-39.3; rim.md): the time of day
   of the file's first and last frame in the recorder's zone, at the file's probed frame rate,
   non-drop-frame at the nominal rate. The fields existed and were never set; absent when the

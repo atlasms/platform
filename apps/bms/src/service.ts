@@ -114,13 +114,14 @@ export class BmsService {
 
   async list(
     caller: Caller,
-    options: { state?: WorkflowState; after?: string; limit?: number } = {},
+    options: { state?: WorkflowState; after?: string; limit?: number; order?: 'asc' | 'desc' } = {},
   ): Promise<{ items: Workflow[]; nextCursor?: string }> {
     this.authorizeRead(caller);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const items = await this.store.list(caller.channelId, {
       ...(options.state !== undefined ? { state: options.state } : {}),
       ...(options.after !== undefined ? { after: options.after } : {}),
+      ...(options.order !== undefined ? { order: options.order } : {}),
       limit,
     });
     const last = items[items.length - 1];

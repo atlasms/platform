@@ -28,8 +28,7 @@ export function validateDefinition(def: unknown): ValidationResult {
 
   const schema = validateDomain('workflow-definition', def);
   if (!schema.valid) {
-    for (const e of schema.errors)
-      issues.push({ severity: 'error', code: 'SCHEMA', message: e.message, path: e.path });
+    for (const e of schema.errors) issues.push(schemaIssue(def, e));
     // The graph checks assume a well-formed shape.
     return { valid: false, issues };
   }
@@ -360,4 +359,42 @@ function anchorFromPath(
   }
   const id = def.transitions[idx]?.id;
   return id === undefined ? {} : { transitionId: id };
+}
+
+/**
+ * A schema refusal in a person's words, and on the step it concerns. The validator's own text
+ * ("must NOT have fewer than 2 items") says nothing of WHERE; this names the step (by its name, else
+ * its id) and the field, and gives the commonest case — a workflow of one step — a sentence of its
+ * own. The step id rides along, so the designer marks the step.
+ */
+function schemaIssue(def: unknown, e: { message: string; path: string }): ValidationIssue {
+  const parts = e.path.split('/').filter(Boolean);
+  if (parts.length === 1 && parts[0] === 'steps' && /fewer than/.test(e.message)) {
+    return {
+      severity: 'error',
+      code: 'SCHEMA',
+      message: 'a workflow needs at least two steps — a start, and an end it can reach',
+      path: e.path,
+    };
+  }
+  const steps = (def as { steps?: unknown } | null)?.steps;
+  if (parts[0] === 'steps' && parts[1] !== undefined && Array.isArray(steps)) {
+    const step = steps[Number(parts[1])] as { id?: unknown; name?: unknown } | undefined;
+    const id = typeof step?.id === 'string' ? step.id : undefined;
+    const label = typeof step?.name === 'string' && step.name !== '' ? step.name : id;
+    const field = parts.slice(2).join(' › ');
+    return {
+      severity: 'error',
+      code: 'SCHEMA',
+      message: `step "${label ?? parts[1]}"${field ? ` — ${field}` : ''}: ${e.message}`,
+      path: e.path,
+      ...(id !== undefined ? { stepId: id } : {}),
+    };
+  }
+  return {
+    severity: 'error',
+    code: 'SCHEMA',
+    message: parts.length ? `${parts.join(' › ')}: ${e.message}` : e.message,
+    path: e.path,
+  };
 }

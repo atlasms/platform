@@ -49,6 +49,54 @@ test('a definition that is not the schema is refused before the graph is judged'
   assert.ok(res.issues.every((i) => i.code === 'SCHEMA'));
 });
 
+test('a schema refusal is said plainly, and on the step it concerns', () => {
+  const lone = validateDefinition({
+    id: '01J0000000000000000000WF01',
+    channelId: 'ch12',
+    version: 1,
+    status: 'draft',
+    name: 'One step',
+    steps: [{ id: 's_start', kind: 'start', name: 'Start', config: {} }],
+    transitions: [],
+  });
+  assert.deepEqual(
+    lone.issues.map((i) => i.message),
+    ['a workflow needs at least two steps — a start, and an end it can reach'],
+  );
+  const badStep = validateDefinition({
+    id: '01J0000000000000000000WF01',
+    channelId: 'ch12',
+    version: 1,
+    status: 'draft',
+    name: 'Bad step',
+    steps: [
+      { id: 's_start', kind: 'start', name: 'Start', config: {} },
+      { id: 's_wait', kind: 'timer', name: 'Pause', config: { after: 42 } },
+      { id: 's_end', kind: 'end', name: 'End', config: {} },
+    ],
+    transitions: [],
+  });
+  const onStep = badStep.issues.filter((i) => i.stepId === 's_wait');
+  assert.ok(onStep.length > 0, JSON.stringify(badStep.issues));
+  assert.ok(
+    onStep.every((i) => i.message.startsWith('step "Pause"')),
+    JSON.stringify(onStep),
+  );
+});
+
+test('the palette names each command’s input fields — what the designer offers to map', () => {
+  const command = palette().find((e) => e.kind === 'command')!;
+  const commands = command.choices!['commands'] as {
+    event: string;
+    input?: { fields: string[]; required: string[] };
+  }[];
+  const transcode = commands.find((c) => c.event === 'transcode.job.create');
+  assert.ok(transcode?.input);
+  assert.ok(transcode.input.required.includes('assetId'));
+  assert.ok(transcode.input.fields.includes('presetIds'));
+  assert.deepEqual(transcode.input.fields, payloadShape('transcode.job.create')!.properties);
+});
+
 test('the graph: a broken edge, an unreachable step, a branch with no default', () => {
   const broken = load('canonical-ingest-to-air.workflow.json');
   broken.transitions[0]!.to = 'does_not_exist';

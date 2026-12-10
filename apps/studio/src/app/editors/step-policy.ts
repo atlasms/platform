@@ -15,6 +15,50 @@ const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?!$)(\d+H)?(\d+M)?(\d+S)
  */
 @Component({
   selector: 'atlas-step-policy',
+  styles: `
+    :host {
+      display: block;
+      font-size: 0.75rem;
+    }
+    h3 {
+      margin: var(--space-2) 0 var(--space-1);
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      color: var(--color-fg-muted);
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-block-end: var(--space-1);
+      color: var(--color-fg-muted);
+    }
+    fieldset {
+      margin: 0 0 var(--space-1);
+      padding: 0 0 0 var(--space-2);
+      border: none;
+      border-inline-start: 2px solid var(--color-border);
+    }
+    legend {
+      padding: 0;
+      font-weight: 600;
+      color: var(--color-fg-muted);
+    }
+    input,
+    select {
+      min-inline-size: 0;
+      padding: var(--space-1);
+      color: var(--color-fg);
+      background: var(--color-bg-hover);
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      font: inherit;
+    }
+    .error {
+      color: var(--color-danger);
+      margin: 0;
+    }
+  `,
   template: `
     @let can = offered();
     @if (can.timeout || can.retry) {
@@ -123,26 +167,6 @@ const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?!$)(\d+H)?(\d+M)?(\d+S)
     }
     @if (problem()) {
       <p class="error" role="alert">{{ problem() }}</p>
-    }
-  `,
-  styles: `
-    :host {
-      display: grid;
-      gap: var(--space-2);
-    }
-    label {
-      display: grid;
-      gap: var(--space-1);
-    }
-    fieldset {
-      display: grid;
-      gap: var(--space-2);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-    }
-    .error {
-      color: var(--color-danger);
-      margin: 0;
     }
   `,
 })

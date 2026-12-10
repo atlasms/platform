@@ -62,6 +62,7 @@ let fieldCount = 0;
               [readOnly]="readOnly()"
               [depth]="depth() + 1"
               [vars]="vars()"
+              [fieldKey]="p.key"
               (valueChange)="setChild(p.key, $event)"
             />
           }
@@ -248,10 +249,21 @@ let fieldCount = 0;
     .feel {
       font-family: ui-monospace, monospace;
     }
+    /* The target, its Remove, then the expression on a line of its own: three columns side by side
+       left the target a few pixels wide in the property panel. */
     .row {
       display: grid;
-      grid-template-columns: 1fr 1.4fr auto;
+      grid-template-columns: 1fr auto;
       gap: var(--space-1);
+      align-items: center;
+      padding-block-end: var(--space-1);
+      border-block-end: 1px dashed var(--color-border);
+    }
+    .row atlas-feel-input {
+      grid-column: 1 / -1;
+    }
+    .row .key {
+      font-family: ui-monospace, monospace;
     }
     .hint {
       margin: 0;
@@ -284,6 +296,8 @@ export class SchemaField {
   readonly depth = input(0);
   /** The workflow's declared var names, for every FEEL field below (EP-23.6). */
   readonly vars = input<readonly string[]>([]);
+  /** The property this field is in its parent — a mapping's targets depend on it. */
+  readonly fieldKey = input('');
   /** The field's whole new value — `undefined` when it was emptied. */
   readonly valueChange = output<unknown>();
 
@@ -333,12 +347,17 @@ export class SchemaField {
     this.valueChange.emit(renameKey(this.value(), from, to.trim()));
   }
 
-  /** A new mapping row: a target path to fill in, and a FEEL expression to give it. */
+  /**
+   * A new mapping row: a target to fill in, and a FEEL expression to give it. An `output` maps INTO
+   * the workflow's vars (`vars.…`); an `input` maps into the command or sub-flow's payload — its
+   * own field names, so its new row is not a `vars.` path.
+   */
   protected addRow(): void {
-    let n = 1;
     const current = (this.value() as Record<string, unknown> | undefined) ?? {};
-    while (`vars.new${n}` in current) n++;
-    this.valueChange.emit({ ...current, [`vars.new${n}`]: '= ' });
+    const base = this.fieldKey() === 'output' ? 'vars.new' : 'field';
+    let n = 1;
+    while (`${base}${n}` in current) n++;
+    this.valueChange.emit({ ...current, [`${base}${n}`]: '= ' });
   }
 
   protected emit(value: unknown): void {

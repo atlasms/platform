@@ -11,6 +11,7 @@ import type {
   StepKind,
   Transition,
   ValidationIssue,
+  VarDecl,
   WorkflowDefinition,
 } from '@atlas/contracts/workflow-types';
 import type { DraftInput } from '../core/generated/bms.types.ts';
@@ -148,10 +149,42 @@ export function addStep(
 }
 
 /** Where a step added with no drop point goes: one column right of everything there is. */
-export function nextFreePoint(def: WorkflowDefinition): Point {
+export const COLUMN = 180;
+export const ROW = 72;
+/** How many columns a row holds before a new step starts the next row. */
+export const ROW_COLUMNS = 5;
+
+/**
+ * Where a new step goes. Beside `nearStepId` (the step selected when it was added — the next step
+ * of a flow usually follows the one just made), else one column right of the rightmost step on the
+ * LAST row, wrapping after {@link ROW_COLUMNS} columns. It used to be one column right of every
+ * step, always on the first row: a flow ran off the canvas, under the property panel, after five
+ * steps. Never on top of a step already there.
+ */
+export function nextFreePoint(def: WorkflowDefinition, nearStepId?: string): Point {
   if (def.steps.length === 0) return { x: 0, y: 0 };
-  const xs = def.steps.map((s) => s.position?.x ?? 0);
-  return { x: Math.max(...xs) + 180, y: 0 };
+  const taken = (p: Point) =>
+    def.steps.some(
+      (s) =>
+        Math.abs((s.position?.x ?? 0) - p.x) < COLUMN / 2 &&
+        Math.abs((s.position?.y ?? 0) - p.y) < ROW / 2,
+    );
+  const free = (p: Point): Point => {
+    let q = p;
+    while (taken(q)) q = { x: q.x, y: q.y + ROW };
+    return q;
+  };
+  const near = nearStepId === undefined ? undefined : def.steps.find((s) => s.id === nearStepId);
+  if (near) {
+    const at = near.position ?? { x: 0, y: 0 };
+    return free({ x: at.x + COLUMN, y: at.y });
+  }
+  const lastRow = Math.max(...def.steps.map((s) => s.position?.y ?? 0));
+  const onLast = def.steps.filter((s) => (s.position?.y ?? 0) === lastRow);
+  const right = Math.max(...onLast.map((s) => s.position?.x ?? 0));
+  return right + COLUMN >= COLUMN * ROW_COLUMNS
+    ? free({ x: 0, y: lastRow + ROW })
+    : free({ x: right + COLUMN, y: lastRow });
 }
 
 export type ConnectRefusal = 'self' | 'duplicate' | 'into-start' | 'out-of-end' | 'unknown-step';
@@ -232,6 +265,82 @@ export function setScope(
     ...(scope.mediaType ? { mediaType: scope.mediaType } : {}),
   };
   return Object.keys(next).length > 0 ? { ...rest, scope: next } : rest;
+}
+
+/** The workflow's own name and description — what the Workflows panel lists it as. */
+export function setHeader(
+  def: WorkflowDefinition,
+  header: { name?: string; description?: string },
+): WorkflowDefinition {
+  const next: WorkflowDefinition = { ...def };
+  if (header.name !== undefined) next.name = header.name;
+  if (header.description !== undefined) {
+    if (header.description.trim() === '') delete next.description;
+    else next.description = header.description;
+  }
+  return next;
+}
+
+export const VAR_TYPES: readonly VarDecl['type'][] = [
+  'string',
+  'number',
+  'boolean',
+  'object',
+  'array',
+];
+/** A var name FEEL can reach as `vars.<name>`: letters, digits and `_`, not starting with a digit. */
+export const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The declared vars, whole — none at all is no `vars`, not an empty list. */
+export function setVars(def: WorkflowDefinition, vars: readonly VarDecl[]): WorkflowDefinition {
+  const { vars: _old, ...rest } = def;
+  void _old;
+  return vars.length > 0 ? { ...rest, vars: vars.map((v) => ({ ...v })) } : rest;
+}
+
+/** A new var, named so it is free: `var1`, `var2`, … */
+export function newVar(def: WorkflowDefinition): VarDecl {
+  const taken = new Set((def.vars ?? []).map((v) => v.name));
+  let n = 1;
+  while (taken.has(`var${n}`)) n++;
+  return { name: `var${n}`, type: 'string' };
+}
+
+/**
+ * A var's initial value from what was typed, read as its type — or `undefined` for blank, or
+ * `null` when the text is not a value of that type (the field says so; the definition keeps its
+ * last good value).
+ */
+export function initialOf(type: VarDecl['type'], text: string): unknown {
+  const t = text.trim();
+  if (t === '') return undefined;
+  switch (type) {
+    case 'string':
+      return text;
+    case 'number':
+      return Number.isFinite(Number(t)) ? Number(t) : null;
+    case 'boolean':
+      return t === 'true' ? true : t === 'false' ? false : null;
+    case 'object':
+    case 'array': {
+      try {
+        const v: unknown = JSON.parse(t);
+        const ok =
+          type === 'array'
+            ? Array.isArray(v)
+            : typeof v === 'object' && v !== null && !Array.isArray(v);
+        return ok ? v : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+}
+
+/** A var's initial value as the field shows it. */
+export function initialText(v: VarDecl): string {
+  if (v.initial === undefined) return '';
+  return typeof v.initial === 'string' ? v.initial : JSON.stringify(v.initial);
 }
 
 /** A step's run-time policies (EP-34.7): how long it may take, how it retries, where it fails to. */

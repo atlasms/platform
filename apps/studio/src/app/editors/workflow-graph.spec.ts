@@ -221,4 +221,19 @@ describe('EP-34.8: setScope', () => {
     const old = { ...base, scope: { usage: 'promo', mediaType: 'video' } } as WorkflowDefinition;
     expect(setScope(old, { mediaType: 'video' }).scope).toEqual({ mediaType: 'video' });
   });
+
+  it('nextFreePoint: rows of five, then the next row — never on top of a step', () => {
+    let d = { ...canonical(), ...newDraft('Rows', 'Start') } as unknown as WorkflowDefinition;
+    for (let i = 0; i < 5; i++) d = addStep(d, 'timer', `T${i}`, nextFreePoint(d)).def;
+    expect(d.steps.map((s) => s.position)).toEqual([
+      { x: 0, y: 0 },
+      { x: 180, y: 0 },
+      { x: 360, y: 0 },
+      { x: 540, y: 0 },
+      { x: 720, y: 0 },
+      { x: 0, y: 72 },
+    ]);
+    // Beside a step whose right-hand neighbour is taken: one row down.
+    expect(nextFreePoint(d, d.steps[0]!.id)).toEqual({ x: 180, y: 72 });
+  });
 });

@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { schemasDir, workflowsDir } from '../paths.ts';
 import { WORKFLOW_COMMANDS } from './commands.ts';
+import { payloadShape } from '../registry.ts';
 import { WORKFLOW_EVENTS, WORKFLOW_TRIGGERS } from './events.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -147,6 +148,12 @@ function choicesFor(kind: string): Record<string, Json> | undefined {
           target: c.target,
           completes: [...c.completes],
           fails: [...c.fails],
+          // The command payload's fields, and the ones it needs — what `request.input` maps to.
+          // Publish refuses a misspelt or a missing one (COMMAND_INPUT); the designer offers them.
+          ...((shape) =>
+            shape
+              ? { input: { fields: [...shape.properties], required: [...shape.required] } }
+              : {})(payloadShape(event)),
           requires: {
             permission: c.requires.permission,
             resource: { ...c.requires.resource },

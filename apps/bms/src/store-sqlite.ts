@@ -337,7 +337,7 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
         { data: string; state: string | null } | undefined;
       return row ? fromRow(row) : undefined;
     },
-    async list(channelId, { state, after, limit }) {
+    async list(channelId, { state, after, limit, order = 'asc' }) {
       const params: (string | number)[] = [channelId];
       let where = 'channel_id = ?';
       if (state !== undefined) {
@@ -345,12 +345,15 @@ export function sqliteWorkflowStore(path = ':memory:'): WorkflowStore & { db: Db
         params.push(state);
       }
       if (after !== undefined) {
-        where += ' AND id > ?';
+        // Keyset in the order asked for: newest first pages DOWN the ids.
+        where += order === 'desc' ? ' AND id < ?' : ' AND id > ?';
         params.push(after);
       }
       params.push(limit);
       const rows = db
-        .prepare(`SELECT data, state FROM workflows WHERE ${where} ORDER BY id LIMIT ?`)
+        .prepare(
+          `SELECT data, state FROM workflows WHERE ${where} ORDER BY id ${order === 'desc' ? 'DESC' : 'ASC'} LIMIT ?`,
+        )
         .all(...params) as { data: string; state: string | null }[];
       return rows.map(fromRow);
     },

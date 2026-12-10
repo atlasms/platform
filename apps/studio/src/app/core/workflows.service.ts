@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { Subject } from 'rxjs';
 import { ApiClient } from './api-client.ts';
 import type {
   Catalog,
@@ -24,13 +25,19 @@ import { BmsOperations as ops } from './generated/bms.operations.ts';
 @Injectable({ providedIn: 'root' })
 export class WorkflowsService {
   private readonly api = inject(ApiClient);
+  /**
+   * A workflow THIS browser wrote — a draft saved, published, moved. BMS announces only publishes
+   * and moves (`workflow.changed`), so a list showing drafts — and a name changed in one — reads
+   * this too.
+   */
+  readonly written$ = new Subject<string>();
 
   catalog() {
     return this.api.call(ops.getWorkflowCatalog).as<Catalog>();
   }
 
   /** The channel's workflows, newest first (`workflow:read` or `:admin`). */
-  list(options: { after?: string; limit?: number } = {}) {
+  list(options: { after?: string; limit?: number; order?: 'asc' | 'desc' } = {}) {
     return this.api.call(ops.listWorkflows, { query: { ...options } }).as<WorkflowPage>();
   }
 

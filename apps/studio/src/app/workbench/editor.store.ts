@@ -13,6 +13,7 @@ import {
   moveTab as moveEditorTab,
   open as openTab,
   setDirty as setTabDirty,
+  setTitle as setTabTitle,
   splitTo as splitTabTo,
   togglePin as togglePinTab,
   type EditorLayout,
@@ -71,6 +72,10 @@ export class EditorStore {
 
   setDirty(tabId: string, dirty: boolean): void {
     this.update(setTabDirty(this._layout(), tabId, dirty));
+  }
+
+  setTitle(tabId: string, title: string): void {
+    this.update(setTabTitle(this._layout(), tabId, title));
   }
 
   togglePin(tabId: string): void {

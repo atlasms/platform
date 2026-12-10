@@ -35,7 +35,7 @@ export interface WorkflowStore {
   /** One channel's workflows, keyset on id ascending; with `state`, only those in it. */
   list(
     channelId: string,
-    options: { state?: WorkflowState; after?: string; limit: number },
+    options: { state?: WorkflowState; after?: string; limit: number; order?: 'asc' | 'desc' },
   ): Promise<Workflow[]>;
   version(workflowId: string, version: number): Promise<WorkflowVersion | undefined>;
   /** The published versions, newest first. */

@@ -29,6 +29,7 @@ paths:
         - { name: state, in: query, required: false, schema: { $ref: '#/components/schemas/WorkflowState' } }
         - { name: after, in: query, required: false, schema: { $ref: '#/components/schemas/Ulid' }, description: The last id of the previous page. }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: order, in: query, required: false, schema: { type: string, enum: [asc, desc], default: asc }, description: 'ULID order; desc is newest first — what the Workflows panel lists, so a workflow just made is on its first page.' }
       responses:
         '200': { description: A page of workflows, content: { application/json: { schema: { $ref: '#/components/schemas/WorkflowPage' } } } }
         '401': { $ref: '#/components/responses/Error' }
@@ -456,7 +457,7 @@ components:
         waits: { type: string, enum: [no, yes, if-await, at-join, on-trigger] }
         configSchema: { type: object, description: 'The kind''s config as a self-contained JSON Schema — its $def in workflow-definition.schema.json with every $ref inlined (EP-23.1). Annotated for a property panel (EP-23.5): `x-atlas-type: feel | duration` where a field was a Feel or a Duration, and `x-choices: <key of choices>` on the field a closed list constrains — annotations, never `enum`, since a draft may hold a value the list no longer has.' }
         hint: { type: string }
-        choices: { type: object, description: "The closed lists the kind's property panel offers — publish holds a definition to the same lists: start → triggers, command → commands (target, answers, the authority each requires), wait-event → events." }
+        choices: { type: object, description: "The closed lists the kind's property panel offers — publish holds a definition to the same lists: start → triggers, command → commands (target, answers, the authority each requires, and the payload's input fields — `input.fields`, `input.required`), wait-event → events." }
     ValidationIssue:
       type: object
       required: [severity, code, message]

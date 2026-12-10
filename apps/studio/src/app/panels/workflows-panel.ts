@@ -132,24 +132,28 @@ export function fileNameOf(name: string): string {
             <!-- EP-34.8: where it applies — channel-wide unless scoped. -->
             · {{ scopeOf(w) }}
           </span>
-          <button
-            type="button"
-            [disabled]="busy()"
-            [attr.aria-label]="locale.t('workflowsPanel.export') + ' ' + w.name"
-            (click)="export(w)"
-          >
-            {{ locale.t('workflowsPanel.export') }}
-          </button>
-          @if (canAdmin()) {
+          <span class="row-actions">
             <button
               type="button"
+              class="link"
               [disabled]="busy()"
-              [attr.aria-label]="locale.t('workflowsPanel.duplicate') + ' ' + w.name"
-              (click)="duplicate(w)"
+              [attr.aria-label]="locale.t('workflowsPanel.export') + ' ' + w.name"
+              (click)="export(w)"
             >
-              {{ locale.t('workflowsPanel.duplicate') }}
+              {{ locale.t('workflowsPanel.export') }}
             </button>
-          }
+            @if (canAdmin()) {
+              <button
+                type="button"
+                class="link"
+                [disabled]="busy()"
+                [attr.aria-label]="locale.t('workflowsPanel.duplicate') + ' ' + w.name"
+                (click)="duplicate(w)"
+              >
+                {{ locale.t('workflowsPanel.duplicate') }}
+              </button>
+            }
+          </span>
         </li>
       }
     </ul>
@@ -191,13 +195,29 @@ export function fileNameOf(name: string): string {
       margin: 0;
       padding: 0;
     }
+    /* One column: the name, what it is, then its actions. A grid put every button — the name too —
+       in column 2, row 1, so the names and Export lay under Duplicate and could not be clicked. */
     .items li {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 0 var(--space-2);
-      align-items: center;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
       padding: var(--space-1) 0;
       border-block-end: 1px solid var(--color-border);
+    }
+    .row-actions {
+      display: flex;
+      gap: var(--space-2);
+    }
+    .row-actions button.link {
+      padding: 0;
+      background: none;
+      color: var(--color-accent);
+      font-size: 0.75rem;
+    }
+    .row-actions button.link:disabled {
+      opacity: 0.5;
+      cursor: default;
     }
     .create {
       display: flex;
@@ -218,6 +238,8 @@ export function fileNameOf(name: string): string {
       padding: 0;
       background: none;
       text-align: start;
+      color: var(--color-fg);
+      font-weight: 600;
     }
     .title {
       overflow: hidden;
@@ -225,13 +247,8 @@ export function fileNameOf(name: string): string {
       white-space: nowrap;
     }
     .meta {
-      grid-column: 1;
       color: var(--color-fg-muted);
       font-size: 0.75rem;
-    }
-    .items button {
-      grid-column: 2;
-      grid-row: 1 / span 2;
     }
     .more {
       margin-block-start: var(--space-2);
@@ -308,16 +325,19 @@ export class WorkflowsPanel implements OnInit {
     });
     // The catalog store holds the subscription to `workflow.changed` (EP-22.11); the panel only
     // listens. A resync means something may have been missed.
+    // …and a draft saved here (a name changed, say), which BMS does not announce.
     merge(
       this.ws.events$.pipe(filter(({ subject }) => subject.endsWith('.workflow.changed'))),
       this.ws.resync$,
+      this.api.written$,
     )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.refresh());
   }
 
+  /** Newest first: a workflow just made, or imported, is on the first page — not behind "More". */
   protected refresh(): void {
-    this.api.list({ limit: 50 }).subscribe({
+    this.api.list({ limit: 50, order: 'desc' }).subscribe({
       next: (page) => {
         this.items.set(page.items);
         this.nextCursor.set(page.nextCursor);
@@ -330,7 +350,7 @@ export class WorkflowsPanel implements OnInit {
   protected more(): void {
     const after = this.nextCursor();
     if (!after) return;
-    this.api.list({ after, limit: 50 }).subscribe({
+    this.api.list({ after, limit: 50, order: 'desc' }).subscribe({
       next: (page) => {
         this.items.update((all) => [...all, ...page.items]);
         this.nextCursor.set(page.nextCursor);

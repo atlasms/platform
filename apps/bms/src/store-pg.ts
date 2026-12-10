@@ -325,7 +325,7 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
       );
       return rows[0] ? fromRow(rows[0]) : undefined;
     },
-    async list(channelId, { state, after, limit }) {
+    async list(channelId, { state, after, limit, order = 'asc' }) {
       const params: (string | number)[] = [channelId];
       let where = 'channel_id = $1';
       if (state !== undefined) {
@@ -334,11 +334,12 @@ export function pgWorkflowStore(pool: PgPool): WorkflowStore {
       }
       if (after !== undefined) {
         params.push(after);
-        where += ` AND id > $${params.length}`;
+        // Keyset in the order asked for: newest first pages DOWN the ids.
+        where += ` AND id ${order === 'desc' ? '<' : '>'} $${params.length}`;
       }
       params.push(limit);
       const { rows } = await pool.query<{ data: Workflow; state: string | null }>(
-        `SELECT data, state FROM workflows WHERE ${where} ORDER BY id LIMIT $${params.length}`,
+        `SELECT data, state FROM workflows WHERE ${where} ORDER BY id ${order === 'desc' ? 'DESC' : 'ASC'} LIMIT $${params.length}`,
         params,
       );
       return rows.map(fromRow);

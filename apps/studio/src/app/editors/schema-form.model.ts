@@ -103,7 +103,12 @@ export function withProperty(
 ): Record<string, unknown> {
   const base = isSchema(object) ? object : {};
   const { [key]: _old, ...rest } = base;
-  return value === undefined || value === '' ? rest : { ...rest, [key]: value };
+  if (value === undefined || value === '') return rest;
+  // In its place: removed and added again, an edited key went LAST — a mapping's rows reordered
+  // under the person typing, and the next field they filled was another row's.
+  return key in base
+    ? Object.fromEntries(Object.entries(base).map(([k, v]) => [k, k === key ? value : v]))
+    : { ...base, [key]: value };
 }
 
 /** A sub-flow version as typed: a positive integer, `latest`, or (blank) absent. */
