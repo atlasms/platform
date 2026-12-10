@@ -458,7 +458,7 @@ Source: [review-lifecycle plan](15-review-lifecycle-implementation-plan.md) WS-A
 | 24.5 | ✅ Expiry scheduler — an approved asset past `expiresAt` becomes `expired` with `asset.expired`, needing re-review (WS-D): a leaderless, idempotent sweep in MAM every 60 s; `asset.expired` names the `priorApprover` (mam.md §13z) | 5 |
 | 24.6 | Rejected-retention purge — past `retainUntil`, the asset is purged and its files released through HSM (touches HSM deletion) ◆ | 5 |
 | 24.7 | ✅ Review points at several workflow positions (with EP-22.6) — decided 2026-11-06: only one point approves (marked, else the last); every other point's approval is a pass (`asset.reviewed`), retained; a rejection anywhere rejects (bms.md §13j, mam.md §13s) | 3 |
-| 24.8 | Air-gating at export — only approved, unexpired media reach air (with EP-31.5) ◆ | 3 |
+| 24.8 | ✅ Air-gating at export — only approved, unexpired media reach air (with EP-31.5) ◆ — the guard, `airGate` (decided 2026-12-10: built now, wired by send-to-air 31.7; scheduling.md §13d) | 3 |
 | 24.9 | ✅ Studio review queue + verdict UI — approve/reject with reason and expiry, history shown (WS-H): the asset editor's Review section, badges, the Media panel's *Needs review* (`?state=ready,expired`); fixed MAM's permanent and re-review expiry on the way (mam.md §13x) | 5 |
 
 **Not AI-fast-tracked (◆):** 24.6, 24.8 — 2 reviewers + pairing.
@@ -578,7 +578,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.2 | ✅ Rights windows (#369, #370) | 3 |
 | 31.3 | ✅ Rendition availability, asked of HSM (#406) | 3 |
 | 31.4 | ✅ Copy a range onto another day (FR-SCH-13) (#407) | 3 |
-| 31.5 | Approved-and-not-expired guard at serialization ◆ | 3 |
+| 31.5 | ✅ Approved-and-not-expired guard at serialization ◆ — the air gate, with EP-24.8 (scheduling.md §13d); 31.7 calls it first | 3 |
 | 31.6 | MCRList serializer, pluggable, against real Cinegy samples ◆ | 8 |
 | 31.7 | Send-to-air export through HSM ◆ | 5 |
 | 31.8 | Control-room path rewrite ◆ | 3 |

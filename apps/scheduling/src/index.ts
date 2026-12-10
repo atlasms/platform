@@ -44,6 +44,7 @@ export {
   type Severity,
   type ValidationIssue,
 } from './validation.ts';
+export { airGate, type AirBlock, type AirBlockReason, type AirGateResult } from './air-gate.ts';
 export {
   DEFAULT_RENDITION,
   fakeAvailability,
