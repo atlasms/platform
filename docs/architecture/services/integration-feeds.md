@@ -559,6 +559,28 @@ opens as its own tab. The tab shows:
 
 The deliveries view waits on receipts (37.7). Strings are in en-US, ar-AE and fa-IR.
 
+### 13.14 As built — EP-37.11 (part 1), the HbbTV launcher feed
+
+There is no one standard for a launcher's configuration. Decided with the product owner 2026-12-10,
+Atlas serves a small JSON document that a launcher app polls, through `/pub` like any outbound feed.
+`toHbbtvLauncher` writes it per channel:
+
+- `now` and `next`: the programme on air and the one after it, from the ONE EPG builder (§13.10),
+  so the launcher says what the guide says. Each has a title, a sub-title, times and `live`; a slot
+  is `null` when nothing is on or nothing follows.
+- `apps`: the red-button apps configured on the feed. An app with a `categoryId` is offered only
+  while a programme in that category's subtree is on air, resolved over the categories Integration
+  holds. A category it does not hold offers nothing, so an app is never shown by mistake.
+- `channel` and `generatedAt`.
+
+The apps are the feed's `launcher: { apps: [{ name, url, categoryId? }] }`. Only an
+`hbbtv-launcher` feed has one, with at most 20 apps, each named and https-only with no credentials
+(every `feed:read` holder reads the definition). The parser is strict, every problem reported by
+path. The builder's programmes now carry their `categoryId` for this targeting.
+
+Serving it (the `hbbtv-launcher` kind) follows the pull endpoint, §13.11, and editing the apps in
+Studio follows 37.12's editor.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

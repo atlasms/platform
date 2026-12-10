@@ -27,6 +27,8 @@ export interface EpgProgramme {
   episode?: number;
   live?: boolean;
   featured?: boolean;
+  /** EP-37.11: the category the airing is under — what a launcher app is targeted by. */
+  categoryId?: string;
 }
 
 /** The programmes of `schedules`, by start, as an EPG publishes them. */
@@ -65,6 +67,7 @@ export function buildEpg(
         ...(p.episode !== undefined ? { episode: p.episode } : {}),
         ...(p.live ? { live: true } : {}),
         ...(p.featured ? { featured: true } : {}),
+        ...(p.categoryId !== undefined ? { categoryId: p.categoryId } : {}),
       });
     }
   }
