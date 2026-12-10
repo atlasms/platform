@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.8.0
+  version: 0.9.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
@@ -221,12 +221,40 @@ paths:
       responses:
         '200': { description: Deliveries, content: { application/json: { schema: { $ref: '#/components/schemas/DeliveryPage' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
+  /pub/{slug}:
+    # EP-37.5 (integration-feeds.md §13.11) — what a PARTNER pulls. At the host root, not /api/v1:
+    # public to the gateway (no user token); the outbound feed's API key is the credential, in the
+    # Authorization header only (decided 2026-12-08), which the gateway forwards to Integration only
+    # when it is shaped as a feed key. Rate limited per address at the gateway.
+    servers:
+      - url: https://{host}
+        variables:
+          host: { default: atlas.example }
+    get:
+      operationId: pullFeed
+      tags: [feeds-out]
+      summary: "Pull an outbound feed with its key — the EPG as XMLTV (EP-37.8); other kinds are 404 until built"
+      description: >-
+        Every way the key does not open the feed — no key, a wrong or revoked one, another feed's,
+        an unknown slug, a disabled feed — is the SAME 401 with `WWW-Authenticate: Bearer`, so a
+        prober learns nothing. An `epg-xmltv` feed answers XMLTV (application/xml) for broadcast days
+        [from, to] of the feed's channel, built from the programmes and category EPG fields
+        Integration holds; `Cache-Control: private, max-age=60`.
+      security: [{ feedKey: [] }]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$' } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: 'First broadcast day; default today (UTC).' }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: 'Last broadcast day; default from + 6. At most 14 days in all.' }
+      responses:
+        '200': { description: The feed, content: { application/xml: { schema: { type: string } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /connectors:
     get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
     post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (feed:admin), responses: { '201': { description: Created } } }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    feedKey: { type: http, scheme: bearer, bearerFormat: 'afk_ + 43 base64url characters', description: 'An outbound feed''s API key (EP-37.4) — opens that feed and nothing else.' }
   schemas:
     Ulid: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
     InboundFeedInput:

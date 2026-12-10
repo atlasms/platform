@@ -521,6 +521,25 @@ and attributes are escaped, and characters XML 1.0 cannot carry are dropped.
 The builder is served as the `epg-xmltv` kind of an outbound feed by the pull endpoint, `/pub/{slug}`
 (37.5).
 
+### 13.11 As built — EP-37.5 (part 1), the pull endpoint `/pub/{slug}`
+
+What a partner pulls, at the host root (not `/api/v1`). The gateway's `/pub/` route is public to the
+gateway (no user token) and forwards the partner's `Authorization: Bearer afk_…` as
+`x-atlas-feed-key`, only when it is shaped as a feed key (api-gateway.md §4). It serves GET and HEAD
+only and is rate limited per address. In Integration:
+
+- **The key is the only credential.** `authenticateFeedKey(slug, key)` (§13.8) opens the feed. Every
+  way it does not (no key, a wrong one, another feed's, a revoked one, an unknown slug, a disabled
+  feed) is the SAME 401 with `WWW-Authenticate: Bearer realm="atlas-pub"` and the same message, so a
+  prober learns nothing.
+- **What it serves is the feed's kind.** `epg-xmltv` answers the XMLTV of §13.10 for broadcast days
+  `[from, to]` of the feed's channel: by default today (UTC) and six days on, at most 14 days, and an
+  unreadable or backward range is a 422. The channel's `display-name` is its id until channels have
+  names Integration can hold. The answer is `Cache-Control: private, max-age=60`: a partner's copy,
+  never a shared cache's. The other kinds (custom shapes, TV-Anytime, the HbbTV launcher) answer 404
+  behind the key until they are built. Custom shapes are part 2 of 37.5.
+- Pulls are not yet recorded as receipts; that is 37.7.
+
 ### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
 
 The second serializer behind the ONE builder (§13.10). What an EPG says of an airing is decided
