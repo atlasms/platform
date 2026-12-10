@@ -110,6 +110,8 @@ export {
   type XmltvChannel,
 } from './epg-build.ts';
 export { cridOf, toTvAnytime, TVA_NAMESPACE, tvaDuration, type TvaService } from './tv-anytime.ts';
+export { toHbbtvLauncher, type LauncherDocument, type LauncherProgramme } from './hbbtv.ts';
+export { LAUNCHER_APPS_MAX, type LauncherApp } from './outbound.ts';
 export type { IntegrationStore, IntegrationTx } from './store.ts';
 export { sqliteIntegrationStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgIntegrationStore, pgMigrations } from './store-pg.ts';

@@ -148,6 +148,8 @@ export interface OutboundFeedInput {
   kind: 'custom' | 'epg-xmltv' | 'epg-tv-anytime' | 'hbbtv-launcher';
   /** false: no key opens it. Feeds are disabled, never deleted. */
   enabled: boolean;
+  /** EP-37.11: an hbbtv-launcher feed's red-button apps (only that kind has one; decided 2026-12-10). */
+  launcher?: { apps: { name: string; url: string; categoryId?: string }[] };
 }
 
 export type OutboundFeedReplace = OutboundFeedInput & { version: number };
