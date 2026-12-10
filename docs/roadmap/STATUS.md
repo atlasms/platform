@@ -107,8 +107,8 @@ restore drill rehearses the production method (it must now also cover Temporal's
 complete: its last piece, `keepDuration` (#413), is handed to HSM on `asset.approved` (decided
 2026-12-10), and the tiering that acts on it is EP-36's. **Held for the product owner:**
 EP-25.7's eligibility rule (a security review on its PR). **Owed by people, not AI:** the §5.7
-paired review of HSM (ADR-0009) and of its new browser read path (ADR-0012, the media URL), **#577** (HSM's content read and placement compare no channel — found by EP-30.2), EP-24.6 (purge through HSM) and EP-24.8 / EP-31.5–31.9
-(send-to-air). A new service starts with `npx nx g service <name>`.
+paired review of HSM (ADR-0009) and of its new browser read path (ADR-0012, the media URL), **#577** (HSM's content read and placement compare no channel — found by EP-30.2), EP-24.6 (purge through HSM), the air gate EP-24.8 / EP-31.5 (built 2026-12-10, its
+PR held for the paired review) and EP-31.6–31.9 (send-to-air). A new service starts with `npx nx g service <name>`.
 
 > **Adapters are separate packages, held to shared conformance suites.** `@atlas/messaging` and
 > `@atlas/data` keep zero (or near-zero) runtime dependencies and define the rules;
