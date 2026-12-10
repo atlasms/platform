@@ -338,6 +338,25 @@ const expirySweep = setInterval(() => {
 }, config.expirySweepMs);
 expirySweep.unref();
 
+// EP-24.6 ◆: the purge sweep — rejected assets past retainUntil are purged and HSM deletes their
+// files (asset.deleted). Every replica runs it, as the expiry sweep: each asset a compare-and-set.
+const assetsPurged = metrics.counter({
+  name: 'atlas_mam_assets_purged_total',
+  help: 'Rejected assets whose retainUntil passed, purged — HSM deletes their files.',
+});
+const purgeSweep = setInterval(() => {
+  service
+    .purgeRetained()
+    .then((n) => {
+      if (n > 0) {
+        assetsPurged.inc({}, n);
+        log.info('purged retention-lapsed rejects', { count: n });
+      }
+    })
+    .catch((err: unknown) => log.warn('purge sweep failed', { error: (err as Error).message }));
+}, config.expirySweepMs);
+purgeSweep.unref();
+
 await app.listen({ port: config.port, host: config.host });
 log.info('mam listening', { port: config.port, host: config.host });
 
@@ -346,6 +365,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     log.info(`${signal} received, draining`);
     if (relayTimer) clearTimeout(relayTimer);
     clearInterval(expirySweep);
+    clearInterval(purgeSweep);
     void app
       .close()
       // Flushed after Fastify closes so spans for in-flight requests make the final batch, and

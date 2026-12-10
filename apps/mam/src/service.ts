@@ -166,6 +166,8 @@ import {
   canTransition,
   eventFor,
   hasLapsed,
+  isPurgeable,
+  ASSET_STATES,
   type AssetState,
   type LifecycleAction,
   type LifecycleContext,
@@ -413,6 +415,9 @@ export interface VocabularyTermRef {
   labels: Record<string, string>;
 }
 
+/** What a list shows when no state is asked for: everything but the purged tombstones. */
+const LISTED_BY_DEFAULT: AssetState[] = ASSET_STATES.filter((s) => s !== 'purged');
+
 export class MamService {
   private readonly options: MamOptions;
   private readonly now: () => Date;
@@ -447,8 +452,16 @@ export class MamService {
    * entry, that is a lost update wearing a valid version number — so a mutation's base never comes
    * from the cache, whatever the cache's invalidation promises.
    */
+  /**
+   * The asset as a WRITE reads it. A purged asset is a tombstone (EP-24.6): read as ever, written
+   * never — its files are gone and its record is what the retention left behind.
+   */
   private async fresh(caller: Caller, id: string): Promise<Asset> {
-    return this.get(caller, id, { fresh: true });
+    const asset = await this.get(caller, id, { fresh: true });
+    if (asset.state === 'purged') {
+      throw new Conflict(`asset ${id} was purged — its record is kept, and it cannot change`);
+    }
+    return asset;
   }
 
   // --- the read cache (EP-17.7) ---------------------------------------------
@@ -591,7 +604,13 @@ export class MamService {
       const fetch = limit * PAGE_OVERFETCH;
       const page = await this.options.store.listByChannel(caller.channelId, {
         limit: fetch,
-        ...defined({ after: cursor, order: options.order, categoryIds, states: options.states }),
+        ...defined({
+          after: cursor,
+          order: options.order,
+          categoryIds,
+          // EP-24.6: a tombstone is listed only when asked for (`?state=purged`).
+          states: options.states ?? LISTED_BY_DEFAULT,
+        }),
       });
       // A short page from the store means the channel is exhausted; a full one means there is more.
       more = page.length === fetch;
@@ -1113,6 +1132,41 @@ export class MamService {
       if (done) expired++;
     }
     return expired;
+  }
+
+  /**
+   * EP-24.6, the purge sweep ◆ (FR-APP-8; decided with the product owner 2026-12-10): every
+   * rejected asset whose `retainUntil` has passed is PURGED — `asset.deleted` (`rejected-retention`)
+   * and its audit record in the transaction, MAM itself the actor — and HSM, consuming that event,
+   * deletes every live file of the asset (hsm.md §13c). In every channel, the longest-overdue first,
+   * a batch at a time; each asset a compare-and-set that re-checks `isPurgeable` on the fresh row,
+   * so a second sweep writes nothing and the sweep needs no leader (as the expiry sweep, §13z). The
+   * row stays, `purged`, and so does its verdict history: the record outlives the media. Returns how
+   * many it purged.
+   */
+  async purgeRetained(limit = 100): Promise<number> {
+    const now = this.now();
+    let purged = 0;
+    for (const due of await this.options.store.retentionLapsed(now.toISOString(), limit)) {
+      const done = await this.onCurrent(async () => {
+        const existing = await this.cachedAsset(due.id, true);
+        if (!existing || !isPurgeable(await this.contextFor(existing), now)) return false;
+        const updated: Asset = {
+          ...existing,
+          state: 'purged',
+          version: existing.version + 1,
+          updatedAt: this.now().toISOString(),
+        };
+        await this.commit(systemCaller(existing.channelId), updated, existing, 'asset.deleted', {
+          assetId: existing.id,
+          reason: 'rejected-retention',
+          deletedAt: updated.updatedAt,
+        } satisfies EventPayloads['asset.deleted']);
+        return true;
+      });
+      if (done) purged++;
+    }
+    return purged;
   }
 
   /**

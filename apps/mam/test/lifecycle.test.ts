@@ -39,7 +39,8 @@ const LEGAL: readonly [AssetState, LifecycleAction, AssetState][] = [
   ['approved', 'expire', 'expired'],
   ['expired', 'approve', 'approved'],
   ['expired', 'reject', 'rejected'],
-  ['rejected', 'purge', 'rejected'],
+  // EP-24.6: a tombstone, terminal — the SAFETY test below refuses every action out of it.
+  ['rejected', 'purge', 'purged'],
 ];
 
 // =============================================================================

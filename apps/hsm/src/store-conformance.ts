@@ -20,7 +20,13 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { ulid, validatePayload, type Envelope, type EventPayloads } from '@atlas/contracts';
+import {
+  buildEnvelope,
+  ulid,
+  validatePayload,
+  type Envelope,
+  type EventPayloads,
+} from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type OutboxStore } from '@atlas/messaging';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
 import type { StorageDriver } from './driver.ts';
@@ -469,6 +475,54 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       assert.deepEqual(await filesUnder(join(base, 'second')), []);
       // The (asset, kind) is free again.
       assert.equal((await service.place(input, bytes('reborn'), () => true)).outcome, 'created');
+    });
+  });
+
+  test(`[${name}] PURGE (EP-24.6 ◆): asset.deleted deletes EVERY live file of the asset, once — its channel's only`, async () => {
+    await withFixture(async ({ service, store, base, second, drain }) => {
+      const assetId = ulid();
+      const proxy = await service.place(placement({ assetId }), bytes('proxy bytes'), () => true);
+      const broadcast = await service.place(
+        placement({ assetId, kind: 'broadcast' }),
+        bytes('broadcast bytes'),
+        () => true,
+      );
+      const target = await second();
+      await service.requestOperation(
+        { kind: 'copy', fileId: proxy.file.id, toTargetId: target.id },
+        'test',
+      );
+      const neighbour = await service.place(placement(), bytes('another asset'), () => true);
+      await service.work('w1', 10);
+      await drain();
+
+      const purge = (channelId: string) => {
+        const env = buildEnvelope({
+          type: 'asset.deleted',
+          channelId,
+          payload: { assetId, reason: 'rejected-retention', deletedAt: '2026-10-01T10:00:00.000Z' },
+        });
+        return { id: env.messageId, subject: `atlas.${channelId}.asset.deleted`, body: env };
+      };
+      // The same asset id announced from another channel is not this channel's asset.
+      assert.equal(await service.purgeAsset(purge('ch99')), 0);
+      const msg = purge(CH);
+      assert.equal(await service.purgeAsset(msg), 2);
+      assert.equal(await service.purgeAsset(msg), 'duplicate', 'a redelivery queues nothing');
+
+      const queued = (await drain())
+        .filter((e) => e.type === 'audit.recorded')
+        .map((e) => e.payload as unknown as EventPayloads['audit.recorded'])
+        .filter((a) => a.action === 'file-operation.queued');
+      assert.equal(queued.length, 2, 'each delete audited as it is queued');
+
+      for (let i = 0; i < 4; i++) await service.work('w1', 10); // the deletes, then their releases
+      assert.deepEqual(await store.filesOf(CH, assetId), [], 'no live file of the asset is left');
+      for (const f of [proxy.file, broadcast.file]) assert.ok((await store.file(f.id))?.deletedAt);
+      assert.deepEqual(await filesUnder(join(base, 'second')), [], 'the replica went too');
+      const left = await filesUnder(join(base, 'online'));
+      assert.equal(left.length, 1, 'only the neighbouring asset is left');
+      assert.equal((await store.file(neighbour.file.id))?.deletedAt, undefined);
     });
   });
 
