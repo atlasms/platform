@@ -318,6 +318,13 @@ comes with the ◆ stories), and the copy itself (31.7, ◆).
 when none is left — so RIM's schedule-following recorders capture what airs live
 ([rim.md](rim.md)). Every write builds the event from the reel it leaves behind.
 
+Since EP-37.8 it also carries the broadcast day (`broadcastDate`, `timezone`) and the schedule's
+PROGRAMMES (`items`): every top-level media and live item in reel order, with its times, `live`,
+media id, title, category, episode and `featured`. Titles, fillers, breaks and a live item's
+sub-schedule are left out. Integration keeps these for the EPG and the schedule feeds; the product
+owner decided on 2026-12-08 that events carry the EPG's data ([integration-feeds
+§13.9](integration-feeds.md)).
+
 ## 14. Open questions / future
 
 - Additional serializers (other playout vendors) and a conformance test suite per format.

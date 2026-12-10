@@ -24,6 +24,28 @@
           "end": { "type": "string", "format": "date-time" }
         }
       }
+    },
+    "broadcastDate": { "type": "string", "format": "date", "description": "EP-37.8: the channel-local broadcast day this schedule is." },
+    "timezone": { "type": "string", "description": "EP-37.8: the IANA zone the broadcast day is reckoned in." },
+    "items": {
+      "type": "array",
+      "description": "EP-37.8 (decided 2026-12-08: events carry the EPG's data): the schedule's PROGRAMMES as they are after this change — every top-level media and live item, in reel order; titles, fillers, breaks and a live item's sub-schedule are not programmes. Every one, so the list replaces what was known. Integration keeps them for the EPG and the schedule feeds.",
+      "items": {
+        "type": "object",
+        "required": ["itemId", "start", "end"],
+        "additionalProperties": false,
+        "properties": {
+          "itemId": { "type": "string" },
+          "start": { "type": "string", "format": "date-time" },
+          "end": { "type": "string", "format": "date-time" },
+          "live": { "type": "boolean", "description": "true for a live item; absent for media." },
+          "mediaId": { "type": "string" },
+          "mediaTitle": { "type": "string", "description": "The airing's own title — the EPG's sub-title under its category's EPG title." },
+          "categoryId": { "type": "string", "description": "The category whose EPG fields (MAM, FR-INT-6) title the programme." },
+          "episode": { "type": "integer", "minimum": 0 },
+          "featured": { "type": "boolean", "description": "true when the item is featured; absent otherwise." }
+        }
+      }
     }
   }
 }

@@ -676,6 +676,22 @@ export interface ScheduleUpdatedPayload {
   version?: number;
   /** EP-39.4: the schedule's top-level LIVE items as they are after this change — every one, so the list replaces what was known. RIM records them; a recorder that follows the schedule captures each, padded. */
   liveItems?: { itemId: string; start: string; end: string }[];
+  /** EP-37.8: the channel-local broadcast day this schedule is. */
+  broadcastDate?: string;
+  /** EP-37.8: the IANA zone the broadcast day is reckoned in. */
+  timezone?: string;
+  /** EP-37.8 (decided 2026-12-08: events carry the EPG's data): the schedule's PROGRAMMES as they are after this change — every top-level media and live item, in reel order; titles, fillers, breaks and a live item's sub-schedule are not programmes. Every one, so the list replaces what was known. Integration keeps them for the EPG and the schedule feeds. */
+  items?: {
+    itemId: string;
+    start: string;
+    end: string;
+    live?: boolean;
+    mediaId?: string;
+    mediaTitle?: string;
+    categoryId?: string;
+    episode?: number;
+    featured?: boolean;
+  }[];
 }
 
 /** Emitted by Scheduling after an on-demand validation run (editor request or send-to-air pre-flight; FR-SCH-2). Consumed by the WebSocket service (surface results in the editor) and Logging. Validation is advisory and never a per-write gate. */
@@ -768,6 +784,8 @@ export interface TaxonomyUpdatedPayload {
   configVersion?: number;
   /** EP-34.3: a category's own version after this change — a consumer keeping categories' paths (BMS) applies a change only over an older one, so a redelivery never moves a path back. */
   version?: number;
+  /** EP-37.8: for a category, the EPG fields it SETS itself (MAM's EP-37.2 policies) — absent ones it inherits, which a consumer resolves nearest-wins over the paths it holds. On every category change; empty when the node sets none. */
+  epg?: { showInEpg?: boolean; epgTitle?: string; epgDescription?: string };
 }
 
 /** Emitted by MTS when all renditions for a job are produced and checksummed. Consumed by MAM and HSM. */

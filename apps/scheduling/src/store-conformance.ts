@@ -414,6 +414,48 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
     });
   });
 
+  test(`[${name}] EP-37.8: schedule.updated carries the broadcast day and its PROGRAMMES — top-level media and live, in reel order`, async () => {
+    await withFixture(async ({ service, drain }) => {
+      const s = await service.create(caller(), {
+        broadcastDate: '2026-09-12',
+        timezone: 'Asia/Tehran',
+      });
+      await drain();
+      const category = ulid();
+      await service.replaceItems(caller(), s.id, [
+        media(2, 30, 30, { mediaTitle: 'Episode 4', categoryId: category, episode: 4 }),
+        live(1, 0, 30, { featured: true }),
+        media(3, 60, 1, { itemType: 'break' }),
+      ]);
+      const updates = (await drain())
+        .filter((e) => e.type === 'schedule.updated')
+        .map((e) => e.payload as unknown as EventPayloads['schedule.updated']);
+      const updated = updates.at(-1);
+      const items = await service.items(caller(), s.id);
+      const byType = (t: string) => items.find((i) => i.itemType === t)!;
+      assert.equal(updated?.broadcastDate, '2026-09-12');
+      assert.equal(updated?.timezone, 'Asia/Tehran');
+      assert.deepEqual(updated?.items, [
+        {
+          itemId: byType('live').id,
+          start: byType('live').start,
+          end: byType('live').end,
+          live: true,
+          featured: true,
+        },
+        {
+          itemId: byType('media').id,
+          start: byType('media').start,
+          end: byType('media').end,
+          mediaId: byType('media').mediaId,
+          mediaTitle: 'Episode 4',
+          categoryId: category,
+          episode: 4,
+        },
+      ]);
+    });
+  });
+
   test(`[${name}] ATOMICITY: a refused reel leaves the previous reel, the header and the outbox untouched`, async () => {
     await withFixture(async ({ service, drain }) => {
       const s = await service.create(caller(), { broadcastDate: '2026-09-12', timezone: 'UTC' });

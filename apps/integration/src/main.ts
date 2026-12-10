@@ -26,6 +26,7 @@ import {
   pgIntegrationStore,
   pgMigrations,
   startDeliveryConsumer,
+  startEpgConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -121,8 +122,9 @@ const runsFinished = metrics.counter({
   labelNames: ['trigger', 'outcome'],
 });
 
+const store = pgIntegrationStore(pool);
 const service = new IntegrationService({
-  store: pgIntegrationStore(pool),
+  store,
   onRunFinished: (run) => {
     runsFinished.inc({ trigger: run.trigger, outcome: run.state });
     const fields = {
@@ -193,6 +195,23 @@ async function startBroker(): Promise<void> {
     },
     onError: (err, msg) =>
       log.warn('delivery consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
+
+  // EP-37.8: the EPG's read models — every schedule's programmes and every category's EPG fields,
+  // from their events (§13.9). Shared durables, as above: each change is applied once.
+  startEpgConsumer({
+    broker,
+    store,
+    onOutcome: (subject, outcome) => {
+      // `ignored` is every other vocabulary's change; `stale` a redelivery.
+      if (outcome === 'applied') log.info('epg read model updated', { subject });
+    },
+    onError: (err, msg) =>
+      log.warn('epg consumer refused a message', {
         subject: msg.subject,
         messageId: msg.id,
         error: (err as Error).message,
