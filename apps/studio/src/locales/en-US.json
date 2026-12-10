@@ -999,7 +999,31 @@
     "scopeMediaType": "Media type",
     "scopeAny": "Any",
     "scopeHint": "For each asset, the most specific active workflow runs: a category beats a media type, which beats one for the whole channel.",
-    "fit": "Fit to view"
+    "fit": "Fit to view",
+    "commandInputs": "Its input fields — map each one below:",
+    "required": "required",
+    "commandAnswers": "It answers with — wait for it to finish:",
+    "awaitThis": "Wait for",
+    "workflow": "Workflow",
+    "name": "Name",
+    "nameRequired": "A workflow needs a name.",
+    "description": "Description",
+    "vars": "Variables",
+    "varsHint": "Named state the steps share — FEEL reads each as vars.<name>; an output mapping writes it.",
+    "varName": "Variable name",
+    "varType": "Type",
+    "varInitial": "Initial value (optional)",
+    "removeVar": "Remove",
+    "addVar": "Add a variable",
+    "varBadName": "Letters, digits and _ only, not starting with a digit.",
+    "varTaken": "Another variable has this name.",
+    "varBadInitial": {
+      "string": "Not text.",
+      "number": "Not a number.",
+      "boolean": "true or false.",
+      "object": "Not a JSON object, e.g. {\"a\": 1}.",
+      "array": "Not a JSON list, e.g. [1, 2]."
+    }
   },
   "stepPolicy": {
     "title": "Run-time policy",

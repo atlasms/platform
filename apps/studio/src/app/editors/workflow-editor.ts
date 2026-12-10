@@ -24,7 +24,12 @@ import {
   type FMoveNodesEvent,
   type FSelectionChangeEvent,
 } from '@foblex/flow';
-import type { StepConfig, StepKind, ValidationIssue } from '@atlas/contracts/workflow-types';
+import type {
+  StepConfig,
+  StepKind,
+  ValidationIssue,
+  VarDecl,
+} from '@atlas/contracts/workflow-types';
 import type {
   DraftInput,
   PaletteEntry,
@@ -50,8 +55,15 @@ import {
   nextFreePoint,
   removeSelection,
   renameStep,
+  initialOf,
+  initialText,
+  newVar,
+  setHeader,
   setScope,
   setStepPolicy,
+  setVars,
+  VAR_NAME,
+  VAR_TYPES,
   setDefaultEdge,
   setEdge,
   setStepConfig,
@@ -110,7 +122,7 @@ const graphOf = (d: WorkflowDefinition) =>
     <atlas-flow-theme />
     @if (workflow(); as w) {
       <header class="toolbar">
-        <h2>{{ w.name }}</h2>
+        <h2>{{ def()?.name || w.name }}</h2>
         <span class="meta">
           {{ locale.t('workflowsPanel.state.' + w.state) }}
           @if (w.draftVersion !== undefined) {
@@ -386,6 +398,48 @@ const graphOf = (d: WorkflowDefinition) =>
             <p class="muted">{{ locale.t('workflowEditor.kind.' + s.kind) }} · {{ s.id }}</p>
             @if (entryOf(s.kind); as entry) {
               <h3>{{ locale.t('workflowEditor.config') }}</h3>
+              <!-- The chosen command's payload fields and answers, offered — not guessed (EP-23). -->
+              @if (commandOf(s); as cmd) {
+                <section class="command-help">
+                  @if (cmd.input) {
+                    <p class="muted">{{ locale.t('workflowEditor.commandInputs') }}</p>
+                    <ul class="fields">
+                      @for (f of cmd.input.fields; track f) {
+                        <li [class.missing]="!hasInput(s, f) && cmd.input.required.includes(f)">
+                          @if (hasInput(s, f)) {
+                            <span aria-hidden="true">✓</span> <code>{{ f }}</code>
+                          } @else {
+                            <button
+                              type="button"
+                              class="link add-input"
+                              [disabled]="!canEdit()"
+                              (click)="addInput(s.id, f)"
+                            >
+                              + <code>{{ f }}</code>
+                            </button>
+                          }
+                          @if (cmd.input.required.includes(f)) {
+                            <span class="req">{{ locale.t('workflowEditor.required') }}</span>
+                          }
+                        </li>
+                      }
+                    </ul>
+                  }
+                  @if (cmd.completes.length > 0 && !awaitsOf(s)) {
+                    <p class="muted">{{ locale.t('workflowEditor.commandAnswers') }}</p>
+                    @for (e of cmd.completes; track e) {
+                      <button
+                        type="button"
+                        class="link await"
+                        [disabled]="!canEdit()"
+                        (click)="awaitAnswer(s.id, e)"
+                      >
+                        {{ locale.t('workflowEditor.awaitThis') }} <code>{{ e }}</code>
+                      </button>
+                    }
+                  }
+                </section>
+              }
               <atlas-schema-field
                 class="config"
                 [schema]="entry.configSchema"
@@ -439,6 +493,77 @@ const graphOf = (d: WorkflowDefinition) =>
             }
             <p class="muted">{{ e.from }} → {{ e.to }} · {{ e.id }}</p>
           } @else if (def(); as d) {
+            <!-- The workflow itself: its name, what it is for, and the vars its steps share. -->
+            <section class="workflow">
+              <h3>{{ locale.t('workflowEditor.workflow') }}</h3>
+              <label>
+                {{ locale.t('workflowEditor.name') }}
+                <input
+                  class="wf-name"
+                  maxlength="200"
+                  [value]="d.name ?? ''"
+                  [disabled]="!canEdit()"
+                  (input)="editHeader({ name: $any($event.target).value })"
+                />
+                @if ((d.name ?? '').trim() === '') {
+                  <span class="problem">{{ locale.t('workflowEditor.nameRequired') }}</span>
+                }
+              </label>
+              <label>
+                {{ locale.t('workflowEditor.description') }}
+                <textarea
+                  class="wf-description"
+                  rows="2"
+                  [value]="d.description ?? ''"
+                  [disabled]="!canEdit()"
+                  (input)="editHeader({ description: $any($event.target).value })"
+                ></textarea>
+              </label>
+              <h3>{{ locale.t('workflowEditor.vars') }}</h3>
+              <p class="muted">{{ locale.t('workflowEditor.varsHint') }}</p>
+              @for (v of d.vars ?? []; track $index; let i = $index) {
+                <div class="var" [attr.data-var]="v.name">
+                  <input
+                    class="var-name"
+                    [attr.aria-label]="locale.t('workflowEditor.varName')"
+                    [value]="v.name"
+                    [disabled]="!canEdit()"
+                    (change)="editVar(i, { name: $any($event.target).value.trim() })"
+                  />
+                  <select
+                    class="var-type"
+                    [attr.aria-label]="locale.t('workflowEditor.varType')"
+                    [disabled]="!canEdit()"
+                    (change)="editVar(i, { type: $any($event.target).value })"
+                  >
+                    @for (t of varTypes; track t) {
+                      <option [value]="t" [selected]="v.type === t">{{ t }}</option>
+                    }
+                  </select>
+                  <input
+                    class="var-initial"
+                    [attr.aria-label]="locale.t('workflowEditor.varInitial')"
+                    [placeholder]="locale.t('workflowEditor.varInitial')"
+                    [value]="initialText(v)"
+                    [disabled]="!canEdit()"
+                    (change)="editInitial(i, $any($event.target).value)"
+                  />
+                  @if (canEdit()) {
+                    <button type="button" class="link danger" (click)="removeVar(i)">
+                      {{ locale.t('workflowEditor.removeVar') }}
+                    </button>
+                  }
+                  @if (varProblem()[i]; as p) {
+                    <span class="problem">{{ locale.t(p) }}</span>
+                  }
+                </div>
+              }
+              @if (canEdit()) {
+                <button type="button" class="link add-var" (click)="addVar()">
+                  + {{ locale.t('workflowEditor.addVar') }}
+                </button>
+              }
+            </section>
             <!-- EP-34.8: where this flow applies; the most specific active flow wins (bms.md §13k). -->
             <section class="scope">
               <h3>{{ locale.t('workflowEditor.scope') }}</h3>
@@ -488,6 +613,15 @@ const graphOf = (d: WorkflowDefinition) =>
           <ul class="issues">
             @for (i of issues(); track $index) {
               <li [attr.data-severity]="i.severity">
+                <!-- Where it is, and a way there: the step or edge it names, selected on a click. -->
+                @if (i.stepId || i.transitionId) {
+                  <button type="button" class="link goto" (click)="goTo(i)">
+                    {{ i.stepId ? stepName(i.stepId) : i.transitionId }}
+                    @if (fieldOf(i); as f) {
+                      <span class="field">({{ f }})</span>
+                    }
+                  </button>
+                }
                 <code>{{ i.code }}</code> {{ i.message }}
               </li>
             }
@@ -521,6 +655,10 @@ const graphOf = (d: WorkflowDefinition) =>
     .toolbar h2 {
       margin: 0;
       font-size: 1rem;
+    }
+    .versions,
+    .instances {
+      max-inline-size: 14rem;
     }
     .actions {
       margin-inline-start: auto;
@@ -586,10 +724,13 @@ const graphOf = (d: WorkflowDefinition) =>
       border-radius: var(--radius-md);
       font: inherit;
     }
+    /* One row the height of the tab: the property panel scrolls within it. Sized by content, a long
+       panel (a command's mappings and policy) stretched the canvas past the window. */
     .body {
       flex: 1;
       display: grid;
-      grid-template-columns: 1fr 16rem;
+      grid-template-columns: 1fr 22rem;
+      grid-template-rows: minmax(0, 1fr);
       min-block-size: 0;
     }
     f-flow {
@@ -670,6 +811,7 @@ const graphOf = (d: WorkflowDefinition) =>
     }
     .side {
       padding: var(--space-2);
+      min-block-size: 0;
       overflow: auto;
       border-inline-start: 1px solid var(--color-border);
     }
@@ -694,6 +836,83 @@ const graphOf = (d: WorkflowDefinition) =>
     .side label.check {
       flex-direction: row;
       align-items: center;
+    }
+    .workflow textarea,
+    .workflow input,
+    .workflow select {
+      min-inline-size: 0;
+      padding: var(--space-1);
+      color: inherit;
+      background: var(--color-bg-hover);
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      font: inherit;
+    }
+    .var {
+      display: grid;
+      grid-template-columns: 1fr 6rem;
+      gap: var(--space-1);
+      margin-block-end: var(--space-1);
+      padding-block-end: var(--space-1);
+      border-block-end: 1px dashed var(--color-border);
+    }
+    .var .var-initial {
+      grid-column: 1;
+    }
+    .var .var-name {
+      font-family: ui-monospace, monospace;
+    }
+    .var .problem,
+    .workflow .problem {
+      grid-column: 1 / -1;
+      color: var(--color-danger);
+      font-size: 0.75rem;
+    }
+    .workflow button.link {
+      padding: 0;
+      background: none;
+      color: var(--color-accent);
+    }
+    .workflow button.link.danger {
+      color: var(--color-danger);
+    }
+    .issues button.goto {
+      padding: 0;
+      margin-inline-end: var(--space-1);
+      color: var(--color-accent);
+      background: none;
+      font: inherit;
+      text-decoration: underline;
+    }
+    .issues .field {
+      color: var(--color-fg-muted);
+    }
+    .command-help {
+      margin-block-end: var(--space-2);
+      font-size: 0.75rem;
+    }
+    .command-help p {
+      margin: 0 0 2px;
+    }
+    .command-help .fields {
+      list-style: none;
+      margin: 0 0 var(--space-1);
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-2);
+    }
+    .command-help .missing {
+      color: var(--color-danger);
+    }
+    .command-help .req {
+      color: var(--color-fg-muted);
+      font-size: 0.6875rem;
+    }
+    .command-help button.link {
+      padding: 0;
+      color: var(--color-accent);
+      background: none;
     }
     .json {
       margin: 0;
@@ -829,9 +1048,17 @@ export class WorkflowEditor implements OnInit {
     return [{ value: 'current', label: current }, ...published];
   });
   /** Publish waits for a clean judgement: never while BMS is judging, or has found an error. */
-  protected readonly publishBlocked = computed(
-    () => this.validating() || this.issues().some((i) => i.severity === 'error'),
+  /**
+   * Publish is blocked by a KNOWN error — not by a judgement still pending. Pressing the button
+   * blurs the field just typed in; its change starts a judgement; disabled while pending, the
+   * button was disabled before the click landed, and the click was silently lost. A click while
+   * BMS is still judging is kept ({@link publishPending}) and goes ahead on a clean verdict.
+   */
+  protected readonly publishBlocked = computed(() =>
+    this.issues().some((i) => i.severity === 'error'),
   );
+  /** A publish asked for while BMS was still judging the graph — made when it answers clean. */
+  private publishPending = false;
   protected readonly canPublish = computed(
     () => this.canEdit() && !this.busy() && !this.publishBlocked(),
   );
@@ -861,6 +1088,125 @@ export class WorkflowEditor implements OnInit {
       ? this.def()?.transitions.find((t) => t.id === ids[0])
       : undefined;
   });
+
+  protected readonly varTypes = VAR_TYPES;
+  protected readonly initialText = initialText;
+  /** Per var, a locale key naming what is wrong with what was typed — until it is fixed. */
+  protected readonly varProblem = signal<Record<number, string>>({});
+
+  protected editHeader(patch: { name?: string; description?: string }): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.edit(setHeader(d, patch));
+  }
+
+  protected addVar(): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.edit(setVars(d, [...(d.vars ?? []), newVar(d)]));
+  }
+
+  protected removeVar(index: number): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    this.varProblem.set({});
+    this.edit(
+      setVars(
+        d,
+        (d.vars ?? []).filter((_, i) => i !== index),
+      ),
+    );
+  }
+
+  /** A var's name or type. A name FEEL cannot reach, or one already taken, is refused here. */
+  protected editVar(index: number, patch: Partial<VarDecl>): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    const vars = [...(d.vars ?? [])];
+    const v = vars[index];
+    if (!v) return;
+    if (patch.name !== undefined) {
+      const taken = vars.some((x, i) => i !== index && x.name === patch.name);
+      if (!VAR_NAME.test(patch.name) || taken) {
+        this.varProblem.update((p) => ({
+          ...p,
+          [index]: taken ? 'workflowEditor.varTaken' : 'workflowEditor.varBadName',
+        }));
+        return;
+      }
+    }
+    this.varProblem.update(({ [index]: _gone, ...rest }) => rest);
+    const next: VarDecl = { ...v, ...patch };
+    // A changed type keeps the initial value only if it is still a value of that type.
+    if (patch.type !== undefined && next.initial !== undefined) {
+      const kept = initialOf(patch.type, initialText(v));
+      if (kept === null || kept === undefined) delete next.initial;
+      else next.initial = kept;
+    }
+    vars[index] = next;
+    this.edit(setVars(d, vars));
+  }
+
+  protected editInitial(index: number, text: string): void {
+    const d = this.def();
+    if (!d || !this.canEdit()) return;
+    const vars = [...(d.vars ?? [])];
+    const v = vars[index];
+    if (!v) return;
+    const value = initialOf(v.type, text);
+    if (value === null) {
+      this.varProblem.update((p) => ({ ...p, [index]: `workflowEditor.varBadInitial.${v.type}` }));
+      return;
+    }
+    this.varProblem.update(({ [index]: _gone, ...rest }) => rest);
+    const { initial: _old, ...rest } = v;
+    void _old;
+    vars[index] = value === undefined ? rest : { ...rest, initial: value };
+    this.edit(setVars(d, vars));
+  }
+
+  /** A command step's chosen command, as the palette describes it — its fields and answers. */
+  protected commandOf(s: { kind: string; config?: unknown }): CommandChoice | undefined {
+    if (s.kind !== 'command') return undefined;
+    const event = (s.config as { request?: { event?: string } } | undefined)?.request?.event;
+    if (!event) return undefined;
+    const list = this.entryOf('command')?.choices?.['commands'];
+    return Array.isArray(list)
+      ? (list as unknown as CommandChoice[]).find((c) => c.event === event)
+      : undefined;
+  }
+
+  protected hasInput(s: { config?: unknown }, field: string): boolean {
+    const input = (s.config as { request?: { input?: Record<string, unknown> } } | undefined)
+      ?.request?.input;
+    return Object.keys(input ?? {}).some((k) => k === field || k.startsWith(`${field}.`));
+  }
+
+  protected awaitsOf(s: { config?: unknown }): string | undefined {
+    return (s.config as { await?: { event?: string } } | undefined)?.await?.event;
+  }
+
+  /** A mapping row for one of the command's fields, its expression to fill in. */
+  protected addInput(stepId: string, field: string): void {
+    const step = this.def()?.steps.find((x) => x.id === stepId);
+    if (!step) return;
+    const config = (step.config ?? {}) as Record<string, unknown>;
+    const request = (config['request'] ?? {}) as Record<string, unknown>;
+    const input = (request['input'] ?? {}) as Record<string, unknown>;
+    this.configure(stepId, {
+      ...config,
+      request: { ...request, input: { ...input, [field]: '= ' } },
+    });
+  }
+
+  /** Wait for the command's answer before the flow goes on. */
+  protected awaitAnswer(stepId: string, event: string): void {
+    const step = this.def()?.steps.find((x) => x.id === stepId);
+    if (!step) return;
+    const config = (step.config ?? {}) as Record<string, unknown>;
+    const wait = (config['await'] ?? {}) as Record<string, unknown>;
+    this.configure(stepId, { ...config, await: { ...wait, event } });
+  }
 
   /** The palette entry a kind's property panel is generated from (EP-23.5). */
   protected entryOf(kind: StepKind): PaletteEntry | undefined {
@@ -1025,7 +1371,9 @@ export class WorkflowEditor implements OnInit {
         const flow = this.flow();
         if (!flow) return;
         if (steps.length + edges.length === 0) flow.clearSelection();
-        else flow.select(steps, edges, false);
+        // Marked changed (the default): the next gesture — a click on empty canvas included —
+        // must emit, or clearing the selection by clicking away would not reach the editor.
+        else flow.select(steps, edges);
       },
       { injector: this.injector },
     );
@@ -1046,6 +1394,20 @@ export class WorkflowEditor implements OnInit {
     if (this.selectedSteps().length + this.selectedEdges().length === 0) return;
     event.preventDefault();
     this.removeSelected();
+  }
+
+  /** An issue's step or edge, selected — its property panel opens on it. */
+  protected goTo(issue: ValidationIssue): void {
+    this.select(
+      issue.stepId ? [issue.stepId] : [],
+      issue.transitionId && !issue.stepId ? [issue.transitionId] : [],
+    );
+  }
+
+  /** The field an issue's path names inside a step's config: `request › input`. */
+  protected fieldOf(issue: ValidationIssue): string | null {
+    const m = /\/config\/(.+)$/.exec(issue.path ?? '');
+    return m ? m[1]!.split('/').join(' › ') : null;
   }
 
   /** Every step in view, whatever was added off to the side. */
@@ -1126,10 +1488,23 @@ export class WorkflowEditor implements OnInit {
         if (run !== this.validation) return; // an edit since — its own run will answer
         this.validating.set(false);
         this.issues.set(result.issues as ValidationIssue[]);
+        if (this.publishPending) {
+          this.publishPending = false;
+          if (this.publishBlocked()) {
+            this.notice.set(null);
+            this.error.set(this.locale.t('workflowEditor.publishInvalid'));
+          } else this.publish();
+        }
       },
       error: () => {
         if (run !== this.validation) return;
         this.validating.set(false);
+        // No verdict, no publish: say so rather than leave the click unanswered.
+        if (this.publishPending) {
+          this.publishPending = false;
+          this.notice.set(null);
+          this.error.set(this.locale.t('workflowEditor.publishError'));
+        }
       },
     });
   }
@@ -1150,6 +1525,7 @@ export class WorkflowEditor implements OnInit {
         if (view.draft) this.show(view.draft);
         this.notice.set(this.locale.t('workflowEditor.saved'));
         this.editors.setDirty(this.tabId(), false);
+        this.written(view);
         then?.(view);
       },
       error: (err: unknown) => {
@@ -1330,12 +1706,23 @@ export class WorkflowEditor implements OnInit {
    */
   publish(): void {
     if (!this.canPublish()) return;
+    if (this.validating()) {
+      this.publishPending = true;
+      this.notice.set(this.locale.t('workflowEditor.validating'));
+      return;
+    }
     if (this.dirty()) {
       this.save((saved) => this.publishAt(saved));
       return;
     }
     const w = this.workflow();
     if (w) this.publishAt(w);
+  }
+
+  /** A write landed: the tab is called what the workflow is, and the panel lists it again. */
+  private written(w: Workflow): void {
+    this.editors.setTitle(this.tabId(), w.name);
+    this.api.written$.next(w.id);
   }
 
   private publishAt(w: Workflow): void {
@@ -1420,6 +1807,14 @@ export function inputOf(w: Workflow, d: WorkflowDefinition): DraftInput {
     steps: d.steps as unknown as Record<string, unknown>[],
     transitions: d.transitions as unknown as Record<string, unknown>[],
   };
+}
+
+/** A command a step may issue, as the palette lists it (`choices.commands`). */
+interface CommandChoice {
+  event: string;
+  completes: string[];
+  fails: string[];
+  input?: { fields: string[]; required: string[] };
 }
 
 const GLYPHS: Record<StepKind, string> = {

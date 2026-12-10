@@ -197,6 +197,33 @@ export function workflowStoreConformance(name: string, harness: WorkflowStoreHar
     });
   });
 
+  test(`[${name}] the list newest first: order=desc pages DOWN the ids`, async () => {
+    await withFixture(async ({ service }) => {
+      const input = presetInput('simple-approval.workflow.json');
+      const made = [];
+      for (const n of ['A', 'B', 'C'])
+        made.push(await service.create(caller(), { ...input, name: n }));
+      const desc = made
+        .map((w) => w.id)
+        .sort()
+        .reverse();
+      const first = await service.list(caller(), { limit: 2, order: 'desc' });
+      assert.deepEqual(
+        first.items.map((w) => w.id),
+        desc.slice(0, 2),
+      );
+      const rest = await service.list(caller(), {
+        after: first.nextCursor!,
+        limit: 2,
+        order: 'desc',
+      });
+      assert.deepEqual(
+        rest.items.map((w) => w.id),
+        desc.slice(2),
+      );
+    });
+  });
+
   const instance = (over: Partial<Instance> = {}): Instance => ({
     id: ulid(),
     channelId: CH,

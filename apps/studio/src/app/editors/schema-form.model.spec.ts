@@ -84,6 +84,9 @@ describe('the rest of the form model', () => {
   it('an emptied optional field is removed, not kept as an empty string', () => {
     expect(withProperty({ a: 1, b: 2 }, 'a', '')).toEqual({ b: 2 });
     expect(withProperty({ a: 1 }, 'a', undefined)).toEqual({});
+    // An edited key keeps its place — a mapping's rows do not reorder under the person typing.
+    expect(Object.keys(withProperty({ a: 1, b: 2, c: 3 }, 'a', 9))).toEqual(['a', 'b', 'c']);
+    expect(Object.keys(withProperty({ a: 1, b: 2 }, 'z', 3))).toEqual(['a', 'b', 'z']);
     expect(withProperty(undefined, 'a', 'x')).toEqual({ a: 'x' });
     const input = { a: 1 };
     withProperty(input, 'b', 2);

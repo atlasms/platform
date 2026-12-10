@@ -279,9 +279,13 @@ export async function buildBmsApp(options: BmsAppOptions): Promise<FastifyInstan
       const state = req.query['state'];
       if (state !== undefined && !WORKFLOW_STATES.includes(state as WorkflowState))
         throw new ValidationError(`state must be one of ${WORKFLOW_STATES.join(', ')}`);
+      const order = req.query['order'];
+      if (order !== undefined && order !== 'asc' && order !== 'desc')
+        throw new ValidationError('order must be asc or desc');
       return service.list(caller, {
         ...(state !== undefined ? { state: state as WorkflowState } : {}),
         ...(req.query['after'] !== undefined ? { after: req.query['after'] } : {}),
+        ...(order !== undefined ? { order } : {}),
         ...(limit !== undefined ? { limit: Number(limit) } : {}),
       });
     }),

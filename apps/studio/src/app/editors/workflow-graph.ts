@@ -11,6 +11,7 @@ import type {
   StepKind,
   Transition,
   ValidationIssue,
+  VarDecl,
   WorkflowDefinition,
 } from '@atlas/contracts/workflow-types';
 import type { DraftInput } from '../core/generated/bms.types.ts';
@@ -264,6 +265,82 @@ export function setScope(
     ...(scope.mediaType ? { mediaType: scope.mediaType } : {}),
   };
   return Object.keys(next).length > 0 ? { ...rest, scope: next } : rest;
+}
+
+/** The workflow's own name and description — what the Workflows panel lists it as. */
+export function setHeader(
+  def: WorkflowDefinition,
+  header: { name?: string; description?: string },
+): WorkflowDefinition {
+  const next: WorkflowDefinition = { ...def };
+  if (header.name !== undefined) next.name = header.name;
+  if (header.description !== undefined) {
+    if (header.description.trim() === '') delete next.description;
+    else next.description = header.description;
+  }
+  return next;
+}
+
+export const VAR_TYPES: readonly VarDecl['type'][] = [
+  'string',
+  'number',
+  'boolean',
+  'object',
+  'array',
+];
+/** A var name FEEL can reach as `vars.<name>`: letters, digits and `_`, not starting with a digit. */
+export const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The declared vars, whole — none at all is no `vars`, not an empty list. */
+export function setVars(def: WorkflowDefinition, vars: readonly VarDecl[]): WorkflowDefinition {
+  const { vars: _old, ...rest } = def;
+  void _old;
+  return vars.length > 0 ? { ...rest, vars: vars.map((v) => ({ ...v })) } : rest;
+}
+
+/** A new var, named so it is free: `var1`, `var2`, … */
+export function newVar(def: WorkflowDefinition): VarDecl {
+  const taken = new Set((def.vars ?? []).map((v) => v.name));
+  let n = 1;
+  while (taken.has(`var${n}`)) n++;
+  return { name: `var${n}`, type: 'string' };
+}
+
+/**
+ * A var's initial value from what was typed, read as its type — or `undefined` for blank, or
+ * `null` when the text is not a value of that type (the field says so; the definition keeps its
+ * last good value).
+ */
+export function initialOf(type: VarDecl['type'], text: string): unknown {
+  const t = text.trim();
+  if (t === '') return undefined;
+  switch (type) {
+    case 'string':
+      return text;
+    case 'number':
+      return Number.isFinite(Number(t)) ? Number(t) : null;
+    case 'boolean':
+      return t === 'true' ? true : t === 'false' ? false : null;
+    case 'object':
+    case 'array': {
+      try {
+        const v: unknown = JSON.parse(t);
+        const ok =
+          type === 'array'
+            ? Array.isArray(v)
+            : typeof v === 'object' && v !== null && !Array.isArray(v);
+        return ok ? v : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+}
+
+/** A var's initial value as the field shows it. */
+export function initialText(v: VarDecl): string {
+  if (v.initial === undefined) return '';
+  return typeof v.initial === 'string' ? v.initial : JSON.stringify(v.initial);
 }
 
 /** A step's run-time policies (EP-34.7): how long it may take, how it retries, where it fails to. */

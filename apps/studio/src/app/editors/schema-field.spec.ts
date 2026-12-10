@@ -116,13 +116,24 @@ describe('SchemaField — a property panel from a config schema', () => {
     )!;
     (input.querySelector('button') as HTMLButtonElement).click();
     t.fixture.detectChanges();
-    expect(t.host.value()).toMatchObject({ request: { input: { 'vars.new1': '= ' } } });
+    // An input maps into the command's payload — its field names, not a `vars.` path.
+    expect(t.host.value()).toMatchObject({ request: { input: { field1: '= ' } } });
     t.type(input.querySelector('input.key'), 'assetId', 'change');
     t.type(input.querySelector('.row input.feel'), '= vars.assetId');
     expect(t.host.value()).toMatchObject({ request: { input: { assetId: '= vars.assetId' } } });
     (input.querySelector('.row button.remove') as HTMLButtonElement).click();
     t.fixture.detectChanges();
     expect(t.host.value()).toEqual({ action: 'transcode', request: { event: '' } });
+  });
+
+  it('an output mapping writes INTO the vars: its new row is a vars. path', () => {
+    const t = setup();
+    const output = [...t.root.querySelectorAll('fieldset')].find(
+      (f) => f.querySelector('legend')?.textContent?.trim() === 'Output',
+    )!;
+    (output.querySelector('button') as HTMLButtonElement).click();
+    t.fixture.detectChanges();
+    expect(t.host.value()).toMatchObject({ await: { output: { 'vars.new1': '= ' } } });
   });
 
   it('read-only disables every control', () => {

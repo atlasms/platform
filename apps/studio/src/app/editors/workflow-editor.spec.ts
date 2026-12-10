@@ -95,10 +95,28 @@ const PALETTE: PaletteEntry[] = (['command', 'human-task', 'branch', 'end'] as c
       kind,
       label: kind,
       configSchema: kind === 'human-task' ? HUMAN_TASK_SCHEMA : { type: 'object' },
+      ...(kind === 'command'
+        ? {
+            choices: {
+              commands: [
+                {
+                  event: 'transcode.job.create',
+                  completes: ['transcode.completed'],
+                  fails: ['transcode.failed'],
+                  input: {
+                    fields: ['assetId', 'presetIds', 'priority'],
+                    required: ['assetId', 'presetIds'],
+                  },
+                },
+              ],
+            },
+          }
+        : {}),
     }) as PaletteEntry,
 );
 
 class FakeWorkflows {
+  readonly written$ = new Subject<string>();
   readonly gets: Subject<Workflow>[] = [];
   readonly versions: Array<{ version: number; result: Subject<WorkflowDefinition> }> = [];
   readonly palettes: Subject<PaletteEntry[]>[] = [];
@@ -204,6 +222,14 @@ interface Internal {
   save(): void;
   revert(): void;
   editScope(patch: { categoryId?: string; mediaType?: string }): void;
+  addInput(stepId: string, field: string): void;
+  awaitAnswer(stepId: string, event: string): void;
+  editHeader(patch: { name?: string; description?: string }): void;
+  addVar(): void;
+  removeVar(i: number): void;
+  editVar(i: number, patch: Record<string, unknown>): void;
+  editInitial(i: number, text: string): void;
+  varProblem: () => Record<number, string>;
   onKey(e: KeyboardEvent): void;
   selectedSteps: () => string[];
   selectedEdges: () => string[];
@@ -384,6 +410,66 @@ describe('WorkflowEditor', () => {
     expect(t.component.selectedSteps()).toEqual(['s_review']);
   });
 
+  it('a command step offers its chosen command’s fields and answer, and fills them in', () => {
+    const t = setup();
+    t.load();
+    t.component.add('command');
+    const id = t.component.def()!.steps.at(-1)!.id;
+    t.component.configure(id, { action: 'proxy', request: { event: 'transcode.job.create' } });
+    t.fixture.detectChanges();
+    const help = t.root.querySelector('.command-help')!;
+    expect(help.textContent).toContain('assetId');
+    expect(help.querySelectorAll('li.missing').length).toBe(2); // the two required, unmapped
+    t.component.addInput(id, 'assetId');
+    t.component.awaitAnswer(id, 'transcode.completed');
+    expect(t.component.def()!.steps.at(-1)!.config).toEqual({
+      action: 'proxy',
+      request: { event: 'transcode.job.create', input: { assetId: '= ' } },
+      await: { event: 'transcode.completed' },
+    });
+    t.fixture.detectChanges();
+    expect(t.root.querySelectorAll('.command-help li.missing').length).toBe(1);
+  });
+
+  it('the workflow’s name, description and vars are edited — a bad var refused — and saved', () => {
+    const t = setup();
+    t.load();
+    t.component.editHeader({ name: 'Review gate v2', description: 'For the evening desk.' });
+    t.component.addVar();
+    t.component.editVar(0, { name: '9lives' });
+    expect(t.component.varProblem()[0]).toBe('workflowEditor.varBadName');
+    expect(t.component.def()!.vars).toEqual([{ name: 'var1', type: 'string' }]);
+    t.component.editVar(0, { name: 'attempts', type: 'number' });
+    t.component.editInitial(0, 'three');
+    expect(t.component.varProblem()[0]).toBe('workflowEditor.varBadInitial.number');
+    t.component.editInitial(0, '3');
+    t.component.addVar();
+    t.component.editVar(1, { name: 'attempts' });
+    expect(t.component.varProblem()[1]).toBe('workflowEditor.varTaken');
+    t.component.removeVar(1);
+    t.component.save();
+    expect(t.fake.saves.at(-1)?.input).toMatchObject({
+      name: 'Review gate v2',
+      description: 'For the evening desk.',
+      vars: [{ name: 'attempts', type: 'number', initial: 3 }],
+    });
+  });
+
+  it('a save retitles the tab and tells the Workflows panel', () => {
+    const t = setup();
+    t.load();
+    const told: string[] = [];
+    t.fake.written$.subscribe((id) => told.push(id));
+    t.component.editHeader({ name: 'Renamed' });
+    t.component.save();
+    t.fake.saves
+      .at(-1)!
+      .result.next({ ...workflow(), name: 'Renamed', revision: 2, draft: t.component.def()! });
+    t.fixture.detectChanges();
+    expect(tabOf(t)?.title).toBe('Renamed');
+    expect(told).toEqual([workflow().id]);
+  });
+
   it('validation waits for the edits to settle, and only the last run paints', () => {
     const t = setup();
     t.load();
@@ -512,7 +598,6 @@ describe('WorkflowEditor', () => {
   it('publish waits for a clean judgement, then publishes over the revision read', () => {
     const t = setup();
     t.load();
-    expect(t.component.canPublish()).toBe(false); // BMS is still judging
     vi.advanceTimersByTime(0);
     t.fake.validations[0]?.result.next({
       valid: false,
@@ -541,6 +626,36 @@ describe('WorkflowEditor', () => {
     });
     expect(t.component.notice()).toBe('workflowEditor.published v2 · 1 workflowEditor.warnings');
     expect(t.fake.gets.length).toBe(2); // read again: the draft is a version now
+  });
+
+  it('a publish asked for while BMS is still judging waits for the verdict — never lost', () => {
+    const t = setup();
+    t.load();
+    vi.advanceTimersByTime(0);
+    t.fake.validations[0]?.result.next({ valid: true, issues: [] });
+    t.component.rename('s_review', 'Typed, then straight to Publish');
+    expect(t.component.canPublish()).toBe(true); // pending, not blocked
+    t.component.publish();
+    expect(t.fake.saves.length).toBe(0); // held for the verdict
+    vi.advanceTimersByTime(VALIDATE_DEBOUNCE_MS);
+    t.fake.validations.at(-1)?.result.next({ valid: true, issues: [] });
+    expect(t.fake.saves.length).toBe(1); // clean: saved, then published
+  });
+
+  it('…and a verdict with an error answers the click instead of publishing', () => {
+    const t = setup();
+    t.load();
+    vi.advanceTimersByTime(0);
+    t.fake.validations[0]?.result.next({ valid: true, issues: [] });
+    t.component.rename('s_review', 'Broken');
+    t.component.publish();
+    vi.advanceTimersByTime(VALIDATE_DEBOUNCE_MS);
+    t.fake.validations.at(-1)?.result.next({
+      valid: false,
+      issues: [{ severity: 'error', code: 'E', message: 'e', stepId: 's_review' }],
+    });
+    expect(t.fake.saves.length).toBe(0);
+    expect(t.component.error()).toBe('workflowEditor.publishInvalid');
   });
 
   it('a publish BMS refuses paints its issues where they belong', () => {

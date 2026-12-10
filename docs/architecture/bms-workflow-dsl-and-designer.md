@@ -659,6 +659,47 @@ projection and edit operations, typed by `@atlas/contracts/workflow-types`):
   Studio's tokens (`editors/flow-theme.scss`), loaded with the designer's lazy chunk — not in
   every user's first load.
 
+**Used in a real browser (2026-12-10)** against the kind cluster: create, build, configure, save,
+publish, edit, publish again. Until then every designer story had been spec-tested in jsdom only, and
+the browser found what jsdom could not:
+
+- **Selection is the canvas's too.** Foblex keeps its own selection and emits `fSelectionChange`
+  only when that changes. The editor had changed its selection alone (after a save, an add or a
+  removal), so a click on what the canvas still thought selected emitted nothing, the panel never
+  opened, and *Remove selected* removed what the editor held rather than what was highlighted. Every
+  selection now goes through one `select()`, which sets the canvas's as well. A save keeps what is
+  still there selected.
+- **Delete / Backspace** removes the selection, never while typing in a field, and only in the
+  designer that has focus. Every tab stays mounted, so the editor takes focus when its canvas is
+  pressed rather than listening document-wide.
+- **Dirty is the whole definition**: name, description, scope, vars, steps and transitions. It was
+  the graph alone, so a scope change could not be saved on its own.
+- **Placement**: a new step goes beside the selected one (a row down if that place is taken), else
+  in rows of five. It no longer runs off under the property panel. *Fit to view* frames every step.
+- **The property panel** is 22rem wide and scrolls within the tab. A mapping row is its target and
+  *Remove*, with the expression on a line of its own; three columns left the target a few pixels
+  wide. An edited row keeps its place: the key was being removed and re-added, so rows reordered
+  under the person typing. A new *input* row is a payload field (`field1`), and a new *output* row a
+  `vars.` path. The run-time policy panel is styled like the rest.
+- **A command's fields and answer are offered**: the palette's `choices.commands[]` carries each
+  command's `input: { fields, required }` (its payload shape). The panel lists the fields, required
+  ones marked, each a click to add, and its completion events as *Wait for …*.
+- **The workflow itself** (nothing selected): its name (the heading, the tab and the Workflows panel
+  follow it), description, and **variables**. Each variable has a name FEEL can reach (letters,
+  digits, `_`; not taken), a type, and an optional initial value read as that type. Before this,
+  vars could only arrive by BPMN import.
+- **Issues name their place and lead to it**: the step or edge, and the field inside the config,
+  selected on a click. Schema refusals are said plainly (*a workflow needs at least two steps — a
+  start, and an end it can reach*; `step "Pause" — config › after: …`) and carry the step id.
+- **Publish is blocked by a known error, not by a judgement in flight.** Pressing *Save and publish*
+  blurs the field just typed in. Its change started a judgement, which disabled the button before
+  the click landed, and the click was lost. A click while BMS is judging is now kept and made on a
+  clean verdict; an error answers it instead.
+- **The Workflows panel** lists newest first (`GET /workflows?order=desc`), so a workflow just made
+  is on its first page rather than behind *More*. Each item is its name, what it is, then Export and
+  Duplicate; one grid cell had held all three, hiding the names. It refreshes on a save made here,
+  since BMS announces only publishes and lifecycle moves.
+
 ### 12.3 Property forms from JSON Schema
 Property panels are generated from each kind's `configSchema` (e.g. `@ngx-formly` with a
 JSON-Schema preset, or a small custom renderer). FEEL fields get a FEEL input with client-side

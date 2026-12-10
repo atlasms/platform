@@ -27,6 +27,7 @@ const summary = (overrides: Partial<WorkflowSummary> = {}): WorkflowSummary => (
 });
 
 class FakeWorkflows {
+  readonly written$ = new Subject<string>();
   readonly lists: Array<{
     options: { after?: string; limit?: number };
     result: Subject<WorkflowPage>;
@@ -140,7 +141,7 @@ describe('WorkflowsPanel', () => {
 
   it('lists the channel’s workflows with their state and versions, and reads them again on a change or a resync', () => {
     const t = setup();
-    expect(t.fake.lists[0]?.options).toEqual({ limit: 50 });
+    expect(t.fake.lists[0]?.options).toEqual({ limit: 50, order: 'desc' });
     t.page([
       summary({ draftVersion: 3 }),
       summary({ id: 'w2', name: 'Re-review', state: 'draft', latestVersion: 0, draftVersion: 1 }),
@@ -162,7 +163,7 @@ describe('WorkflowsPanel', () => {
     const t = setup();
     t.page([summary()], 'w1');
     t.component.more();
-    expect(t.fake.lists[1]?.options).toEqual({ after: 'w1', limit: 50 });
+    expect(t.fake.lists[1]?.options).toEqual({ after: 'w1', limit: 50, order: 'desc' });
     t.page([summary({ id: 'w2' })]);
     expect(t.component.items().map((w) => w.id)).toEqual([summary().id, 'w2']);
     expect(t.root.querySelector('.more')).toBeNull();

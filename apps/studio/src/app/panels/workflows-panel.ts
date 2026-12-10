@@ -325,16 +325,19 @@ export class WorkflowsPanel implements OnInit {
     });
     // The catalog store holds the subscription to `workflow.changed` (EP-22.11); the panel only
     // listens. A resync means something may have been missed.
+    // …and a draft saved here (a name changed, say), which BMS does not announce.
     merge(
       this.ws.events$.pipe(filter(({ subject }) => subject.endsWith('.workflow.changed'))),
       this.ws.resync$,
+      this.api.written$,
     )
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.refresh());
   }
 
+  /** Newest first: a workflow just made, or imported, is on the first page — not behind "More". */
   protected refresh(): void {
-    this.api.list({ limit: 50 }).subscribe({
+    this.api.list({ limit: 50, order: 'desc' }).subscribe({
       next: (page) => {
         this.items.set(page.items);
         this.nextCursor.set(page.nextCursor);
@@ -347,7 +350,7 @@ export class WorkflowsPanel implements OnInit {
   protected more(): void {
     const after = this.nextCursor();
     if (!after) return;
-    this.api.list({ after, limit: 50 }).subscribe({
+    this.api.list({ after, limit: 50, order: 'desc' }).subscribe({
       next: (page) => {
         this.items.update((all) => [...all, ...page.items]);
         this.nextCursor.set(page.nextCursor);

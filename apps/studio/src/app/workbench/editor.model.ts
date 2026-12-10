@@ -199,6 +199,11 @@ export function setDirty(layout: EditorLayout, id: string, dirty: boolean): Edit
   return mapTab(layout, id, (tab) => ({ ...tab, dirty }));
 }
 
+/** A tab's title, as what it holds is now called — a workflow renamed in its designer. */
+export function setTitle(layout: EditorLayout, id: string, title: string): EditorLayout {
+  return mapTab(layout, id, (tab) => (tab.title === title ? tab : { ...tab, title }));
+}
+
 export function togglePin(layout: EditorLayout, id: string): EditorLayout {
   return mapTab(layout, id, (tab) => ({ ...tab, pinned: !tab.pinned }));
 }
