@@ -683,6 +683,23 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
       );
       assert.deepEqual(resolveEpg(held, '/archive/series/s2/'), { epgTitle: 'The Series II' });
 
+      // EP-37.8 part 2: the label is held — and kept when a later change does not carry one.
+      await applyEpgEvent(
+        h.store,
+        message('taxonomy.updated', {
+          kind: 'category',
+          action: 'updated',
+          id: drama,
+          path: '/drama/',
+          version: 2,
+          label: 'Drama',
+          epg: {},
+        }),
+      );
+      await applyEpgEvent(h.store, category(drama, '/drama/', 3, { showInEpg: false }));
+      const dramaHeld = (await h.store.epgCategories('ch12')).find((c) => c.categoryId === drama);
+      assert.deepEqual([dramaHeld?.label, dramaHeld?.epg], ['Drama', { showInEpg: false }]);
+
       await applyEpgEvent(h.store, category(season, '/archive/series/s2/', 2, {}, 'deleted'));
       assert.equal((await h.store.epgCategories('ch12')).length, 2);
       assert.equal((await h.store.epgCategories('ch99')).length, 0);
