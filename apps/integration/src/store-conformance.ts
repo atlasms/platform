@@ -7,9 +7,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ulid, type Envelope, type EventPayloads } from '@atlas/contracts';
+import { buildEnvelope, ulid, type Envelope, type EventPayloads } from '@atlas/contracts';
 import type { OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
+import { applyEpgEvent, resolveEpg } from './epg.ts';
 import type { InboundFeedInput } from './feed.ts';
 import type { OutboundFeedInput } from './outbound.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
@@ -574,6 +575,120 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
         version: 1,
       });
       assert.equal(await service.authenticateFeedKey('partner-epg', second.secret), undefined);
+    },
+  );
+
+  // --- the EPG's read models (EP-37.8) -------------------------------------------------------------
+
+  const message = (type: string, payload: Record<string, unknown>, channelId = 'ch12') => {
+    const env = buildEnvelope({ type, channelId, payload: payload as never });
+    return { id: env.messageId, subject: `atlas.${channelId}.${type}`, body: env };
+  };
+  const scheduleUpdated = (version: number, items: Record<string, unknown>[], over = {}) =>
+    message('schedule.updated', {
+      scheduleId: SCHEDULE,
+      state: 'draft',
+      itemCount: items.length,
+      version,
+      liveItems: [],
+      broadcastDate: '2026-12-08',
+      timezone: 'Asia/Tehran',
+      items,
+      ...over,
+    });
+  const category = (
+    id: string,
+    path: string,
+    version: number,
+    epg: Record<string, unknown> = {},
+    action = 'updated',
+  ) => message('taxonomy.updated', { kind: 'category', action, id, path, version, epg });
+  const SCHEDULE = ulid();
+  const programme = (min: number) => ({
+    itemId: ulid(),
+    start: `2026-12-08T${String(10 + Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}:00.000Z`,
+    end: `2026-12-08T${String(10 + Math.floor((min + 30) / 60)).padStart(2, '0')}:${String((min + 30) % 60).padStart(2, '0')}:00.000Z`,
+  });
+
+  run(
+    "a schedule's programmes are held from schedule.updated, replaced whole, never by an older version",
+    async (h) => {
+      const first = [programme(0)];
+      assert.equal(await applyEpgEvent(h.store, scheduleUpdated(2, first)), 'applied');
+      const newer = scheduleUpdated(3, [programme(30), programme(60)]);
+      assert.equal(await applyEpgEvent(h.store, newer), 'applied');
+      assert.equal(
+        await applyEpgEvent(h.store, newer),
+        'stale',
+        'a redelivery is not applied twice',
+      );
+      assert.equal(await applyEpgEvent(h.store, scheduleUpdated(2, first)), 'stale');
+      const held = await h.store.epgSchedule(SCHEDULE);
+      assert.equal(held?.version, 3);
+      assert.equal(held?.programmes.length, 2);
+      assert.equal(held?.timezone, 'Asia/Tehran');
+      assert.deepEqual(
+        (await h.store.epgSchedules('ch12', '2026-12-01', '2026-12-31')).map((s) => s.scheduleId),
+        [SCHEDULE],
+      );
+      assert.equal((await h.store.epgSchedules('ch12', '2026-12-09', '2026-12-31')).length, 0);
+      assert.equal((await h.store.epgSchedules('ch99', '2026-12-01', '2026-12-31')).length, 0);
+      // From a producer before EP-37.8: no programmes, nothing to hold.
+      const bare = message('schedule.updated', { scheduleId: ulid(), state: 'draft', version: 1 });
+      assert.equal(await applyEpgEvent(h.store, bare), 'ignored');
+    },
+  );
+
+  run(
+    "categories are held with their own EPG fields; a move rewrites the subtree's paths; resolution is nearest-wins",
+    async (h) => {
+      const [drama, series, season] = [ulid(), ulid(), ulid()];
+      await applyEpgEvent(h.store, category(drama, '/drama/', 1, { showInEpg: true }));
+      await applyEpgEvent(
+        h.store,
+        category(series, '/drama/series/', 2, {
+          epgTitle: 'The Series',
+          epgDescription: 'Three generations.',
+        }),
+      );
+      await applyEpgEvent(
+        h.store,
+        category(season, '/drama/series/s2/', 1, { epgTitle: 'The Series II' }),
+      );
+      let held = await h.store.epgCategories('ch12');
+      assert.deepEqual(resolveEpg(held, '/drama/series/s2/'), {
+        showInEpg: true,
+        epgTitle: 'The Series II',
+        epgDescription: 'Three generations.',
+      });
+      assert.equal(
+        await applyEpgEvent(h.store, category(series, '/drama/series/', 1)),
+        'stale',
+        'an older version is not applied',
+      );
+
+      // The series moves under /archive/: its season follows; the season's version is untouched.
+      await applyEpgEvent(
+        h.store,
+        category(series, '/archive/series/', 3, { epgTitle: 'The Series' }, 'moved'),
+      );
+      held = await h.store.epgCategories('ch12');
+      assert.deepEqual(
+        held.map((c) => [c.path, c.version]),
+        [
+          ['/archive/series/', 3],
+          ['/archive/series/s2/', 1],
+          ['/drama/', 1],
+        ],
+      );
+      assert.deepEqual(resolveEpg(held, '/archive/series/s2/'), { epgTitle: 'The Series II' });
+
+      await applyEpgEvent(h.store, category(season, '/archive/series/s2/', 2, {}, 'deleted'));
+      assert.equal((await h.store.epgCategories('ch12')).length, 2);
+      assert.equal((await h.store.epgCategories('ch99')).length, 0);
+      // Another vocabulary is not this copy's.
+      const tag = message('taxonomy.updated', { kind: 'tag', action: 'created', id: ulid() });
+      assert.equal(await applyEpgEvent(h.store, tag), 'ignored');
     },
   );
 }

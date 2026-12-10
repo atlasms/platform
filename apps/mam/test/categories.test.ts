@@ -119,6 +119,17 @@ test('every write is a revision: the row, taxonomy.updated and an audit delta, e
     [updated.kind, updated.action, updated.path],
     ['category', 'updated', '/sports/football/'],
   );
+  assert.deepEqual(updated.epg, {}, 'EP-37.8: on every change, empty when the node sets none');
+
+  // EP-37.8: the EPG fields the node SETS ride the event — Integration resolves the rest.
+  await h.service.updateCategory(h.caller(), football.id, renamed.version, {
+    showInEpg: false,
+    epgTitle: 'Football tonight',
+  });
+  const withEpg = (await h.drain()).filter((e) => e.type === 'taxonomy.updated').at(-1)!
+    .payload as unknown as EventPayloads['taxonomy.updated'];
+  assert.ok(validatePayload('taxonomy.updated', withEpg).valid);
+  assert.deepEqual(withEpg.epg, { showInEpg: false, epgTitle: 'Football tonight' });
 });
 
 test('the key and the parent cannot change by PATCH; a stale version is a conflict', async () => {

@@ -2411,6 +2411,12 @@ export class MamService {
       // EP-34.3: BMS keeps categories' paths from this event and orders changes by it.
       version: category.version,
       ...defined({ parentId: category.parentId }),
+      // EP-37.8: the EPG fields this node SETS — Integration resolves the rest over the paths it holds.
+      epg: defined({
+        showInEpg: category.showInEpg,
+        epgTitle: category.epgTitle,
+        epgDescription: category.epgDescription,
+      }),
     } satisfies EventPayloads['taxonomy.updated']);
   }
 
