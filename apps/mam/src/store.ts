@@ -107,6 +107,12 @@ export interface AssetStore {
   lapsed(now: string, limit: number): Promise<Asset[]>;
 
   /**
+   * Rejected assets whose `retainUntil` has passed, in EVERY channel, the longest-overdue first
+   * (EP-24.6) — what the purge sweep purges. A system read, as `lapsed`.
+   */
+  retentionLapsed(now: string, limit: number): Promise<Asset[]>;
+
+  /**
    * The extensible document for an asset, or `undefined` when it has none yet.
    *
    * A separate read from {@link get} rather than part of the asset: it is a document that can grow

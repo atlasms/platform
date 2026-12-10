@@ -64,6 +64,11 @@ export interface HsmTx {
   /** Write an operation only if it is in `ifState` (and, when given, held by `ifHolder`). */
   putOperation(op: Operation, ifState: OperationState, ifHolder?: string): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
+  /**
+   * The consumer's durable dedup mark, in this transaction (EP-24.6: HSM's first consumer,
+   * `asset.deleted`); `false`: the message was seen.
+   */
+  markSeen(messageId: string): Promise<boolean>;
   /** Write a settings row (compare-and-set on `ifVersion`); the area's config version after it. */
   putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

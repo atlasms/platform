@@ -6,6 +6,7 @@
 
 import type { OutboxRecord } from '@atlas/messaging';
 import type { StoredSetting } from '@atlas/data';
+import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
@@ -28,6 +29,13 @@ export interface IntegrationStore {
   feedKey(id: string): Promise<FeedKey | undefined>;
   /** A feed's keys, revoked ones too, newest first. */
   feedKeys(feedId: string): Promise<FeedKey[]>;
+
+  // --- the EPG's read models (EP-37.8) ---
+  epgSchedule(scheduleId: string): Promise<EpgSchedule | undefined>;
+  /** A channel's schedules whose broadcast day is in [from, to] (YYYY-MM-DD), by day. */
+  epgSchedules(channelId: string, from: string, to: string): Promise<EpgSchedule[]>;
+  /** A channel's categories as held, by path. */
+  epgCategories(channelId: string): Promise<EpgCategory[]>;
 
   // --- runs (EP-32.4) ---
   run(id: string): Promise<FeedRun | undefined>;
@@ -79,6 +87,10 @@ export interface IntegrationTx {
   /** Revoke a live key: `false` when it is already revoked (or is not there). */
   revokeFeedKey(id: string, at: string, by: string): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
+  /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
+  putEpgSchedule(schedule: EpgSchedule): Promise<void>;
+  putEpgCategory(category: EpgCategory): Promise<void>;
+  deleteEpgCategory(channelId: string, categoryId: string): Promise<void>;
   /**
    * Insert a run. `false` when the feed already has an active run (one queued or running per feed,
    * held by a partial unique index) — the scheduler and "run now" cannot start two.

@@ -65,6 +65,8 @@ export const INTERNAL_HEADERS = {
   scopes: 'x-atlas-scopes',
   permVersion: 'x-atlas-perm-version',
   correlation: 'x-correlation-id',
+  /** EP-37.5: the outbound feed key the gateway forwards from a partner's bearer, on `/pub/` only. */
+  feedKey: 'x-atlas-feed-key',
 } as const;
 
 /**
@@ -289,6 +291,36 @@ export async function buildIntegrationApp(
     handle(req, reply, 200, (caller) =>
       service.previewMapping(caller, parsePreviewRequest(req.body), PREVIEW_ITEMS),
     ),
+  );
+
+  // --- the pull endpoint (EP-37.5; §13.11): a PARTNER, not a user — the feed key is the credential --
+
+  app.get<{ Params: { slug: string }; Querystring: { from?: string; to?: string } }>(
+    '/pub/:slug',
+    async (req, reply) => {
+      try {
+        const key = req.headers[INTERNAL_HEADERS.feedKey];
+        const { from, to } = req.query;
+        const out = await service.pull(req.params.slug, typeof key === 'string' ? key : undefined, {
+          ...(from !== undefined ? { from } : {}),
+          ...(to !== undefined ? { to } : {}),
+        });
+        // Private: a partner's copy, never a shared cache's — the key opened it.
+        return reply
+          .code(200)
+          .header('cache-control', 'private, max-age=60')
+          .type(out.contentType)
+          .send(out.body);
+      } catch (err) {
+        const problem = toProblem(err, req.correlationId);
+        if (problem.status >= 500) {
+          options.onError?.(err, { correlationId: req.correlationId, url: req.url });
+        }
+        if (problem.status === 401)
+          void reply.header('www-authenticate', 'Bearer realm="atlas-pub"');
+        return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
+      }
+    },
   );
 
   // --- the outbound feed registry and its keys (EP-37.4; §13.8) --------------------------------

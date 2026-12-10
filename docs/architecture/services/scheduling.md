@@ -318,6 +318,42 @@ comes with the ◆ stories), and the copy itself (31.7, ◆).
 when none is left — so RIM's schedule-following recorders capture what airs live
 ([rim.md](rim.md)). Every write builds the event from the reel it leaves behind.
 
+Since EP-37.8 it also carries the broadcast day (`broadcastDate`, `timezone`) and the schedule's
+PROGRAMMES (`items`): every top-level media and live item in reel order, with its times, `live`,
+media id, title, category, episode and `featured`. Titles, fillers, breaks and a live item's
+sub-schedule are left out. Integration keeps these for the EPG and the schedule feeds; the product
+owner decided on 2026-12-08 that events carry the EPG's data ([integration-feeds
+§13.9](integration-feeds.md)).
+
+## 13d. As built — EP-24.8 / EP-31.5, the air gate ◆
+
+"Only approved, unexpired media reach air." Validation (§6.2) ADVISES; `airGate(items, approvals)`
+(`air-gate.ts`) REFUSES. It is the one function every export must pass before a byte is serialized or
+a file sent. Decided with the product owner 2026-12-10: the guard is built now and **wired by
+send-to-air** (EP-31.6/31.7), which calls it first and stops on `allowed: false`. That path has no
+code yet, because its serializer waits on real Cinegy samples. The guard is FAIL-CLOSED where
+validation informs:
+
+- **Every item that carries media** is judged, top-level and inside a live item's sub-schedule
+  alike, because a clip in a live show airs as surely as a programme does.
+- **Media Scheduling has heard nothing of** counts as unapproved (`unknown`), never as fine. Every
+  state but `approved` blocks.
+- **The approval must hold until the item FINISHES airing.** It is judged at air time, as
+  validation judges it, so an approval lapsing mid-item blocks the item. An approval expiring
+  exactly at the item's end holds.
+- **An expiry that cannot be read as a time blocks** (`expiry-unreadable`): a guard that cannot
+  judge refuses.
+- **Superseded media** is judged on its own approval, as ever. Nothing re-points an item but an
+  operator (§13, EP-27.6).
+- **The gate answers for the whole reel.** One blocked item blocks the export, and every blocked
+  item is named in air order (item, media, reason, state, expiry, times), so the operator fixes them
+  in one pass.
+
+What it trusts is the approvals Scheduling HOLDS, kept from MAM's lifecycle events (the data
+validation reads). A verdict MAM made seconds ago may not have arrived yet. Send-to-air runs the
+gate immediately before it serializes, which narrows that window to the broker's lag; the residual
+window is a point for the paired review. ◆ Correctness-critical: two reviewers and pairing.
+
 ## 14. Open questions / future
 
 - Additional serializers (other playout vendors) and a conformance test suite per format.

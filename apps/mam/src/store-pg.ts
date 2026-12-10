@@ -259,6 +259,12 @@ export const pgApprovedMigration: Migration = {
   up: `CREATE INDEX IF NOT EXISTS assets_approved_idx ON assets (id) WHERE state = 'approved';`,
 };
 
+/** EP-24.6: the purge sweep reads rejected assets only; a partial index keeps it off the rest. */
+export const pgRejectedMigration: Migration = {
+  id: 'mam_assets_rejected_idx',
+  up: `CREATE INDEX IF NOT EXISTS assets_rejected_idx ON assets (id) WHERE state = 'rejected';`,
+};
+
 // The retained verdict history (EP-24.4; review-lifecycle plan WS-A2, FR-APP-5): one row per
 // approval or rejection, APPEND-ONLY by trigger — an update or a delete is refused by the
 // database itself, whichever code tries it. No foreign key to `assets`: the history outlives a
@@ -354,6 +360,7 @@ export const mamMigrations: Migration[] = [
   pgShotlistMigration,
   pgSchemaVersionMigration,
   pgEditProjectsMigration,
+  pgRejectedMigration,
   // EP-33.2: the Tier-3 settings rows every service is given (@atlas/data-pg).
   settingsMigration,
   pgMediaTypesMigration,
@@ -405,6 +412,17 @@ export function pgAssetStore(pool: PgPool): AssetStore {
           WHERE state = 'approved' AND data ? 'expiresAt'
             AND (data->>'expiresAt')::timestamptz <= $1::timestamptz
           ORDER BY (data->>'expiresAt')::timestamptz, id
+          LIMIT $2`,
+        [now, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async retentionLapsed(now, limit) {
+      const { rows } = await pool.query<{ data: Asset }>(
+        `SELECT data FROM assets
+          WHERE state = 'rejected' AND data ? 'retainUntil'
+            AND (data->>'retainUntil')::timestamptz <= $1::timestamptz
+          ORDER BY (data->>'retainUntil')::timestamptz, id
           LIMIT $2`,
         [now, limit],
       );

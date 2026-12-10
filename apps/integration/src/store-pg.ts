@@ -12,6 +12,7 @@ import {
   withTransaction,
   type PgPool,
 } from '@atlas/data-pg';
+import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
@@ -104,6 +105,26 @@ export const pgMigrations: Migration[] = [
            data       jsonb NOT NULL
          );
          CREATE INDEX IF NOT EXISTS outbound_feed_keys_feed_idx ON outbound_feed_keys (feed_id, created_at, id);`,
+  },
+  {
+    // EP-37.8: the EPG's read models — every schedule's programmes and every category's path and
+    // own EPG fields, each from its event (integration-feeds §13.9).
+    id: 'integration_epg_models',
+    up: `CREATE TABLE IF NOT EXISTS epg_schedules (
+           schedule_id    text PRIMARY KEY,
+           channel_id     text NOT NULL,
+           broadcast_date text NOT NULL,
+           version        integer NOT NULL,
+           data           jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS epg_schedules_day_idx ON epg_schedules (channel_id, broadcast_date);
+         CREATE TABLE IF NOT EXISTS epg_categories (
+           channel_id  text NOT NULL,
+           category_id text NOT NULL,
+           path        text NOT NULL,
+           data        jsonb NOT NULL,
+           PRIMARY KEY (channel_id, category_id)
+         );`,
   },
 ];
 
@@ -225,6 +246,28 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
           async markSeen(messageId) {
             return seen.mark(client, messageId);
           },
+          async putEpgSchedule(e) {
+            await client.query(
+              `INSERT INTO epg_schedules (schedule_id, channel_id, broadcast_date, version, data)
+               VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (schedule_id) DO UPDATE SET broadcast_date = EXCLUDED.broadcast_date,
+                 version = EXCLUDED.version, data = EXCLUDED.data`,
+              [e.scheduleId, e.channelId, e.broadcastDate, e.version, JSON.stringify(e)],
+            );
+          },
+          async putEpgCategory(c) {
+            await client.query(
+              `INSERT INTO epg_categories (channel_id, category_id, path, data) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (channel_id, category_id) DO UPDATE SET path = EXCLUDED.path, data = EXCLUDED.data`,
+              [c.channelId, c.categoryId, c.path, JSON.stringify(c)],
+            );
+          },
+          async deleteEpgCategory(channelId, categoryId) {
+            await client.query(
+              'DELETE FROM epg_categories WHERE channel_id = $1 AND category_id = $2',
+              [channelId, categoryId],
+            );
+          },
           async putOutboundFeed(feed, ifVersion) {
             const params = [feed.channelId, feed.name, feed.version, JSON.stringify(feed), feed.id];
             // No conflict target on the insert: the id's PRIMARY KEY and the slug's UNIQUE alike.
@@ -309,6 +352,29 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         `SELECT data FROM outbound_feed_keys WHERE feed_id = $1
           ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
         [feedId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async epgSchedule(scheduleId) {
+      const { rows } = await pool.query<{ data: EpgSchedule }>(
+        'SELECT data FROM epg_schedules WHERE schedule_id = $1',
+        [scheduleId],
+      );
+      return rows[0]?.data;
+    },
+    async epgSchedules(channelId, from, to) {
+      const { rows } = await pool.query<{ data: EpgSchedule }>(
+        `SELECT data FROM epg_schedules
+          WHERE channel_id = $1 AND broadcast_date >= $2 AND broadcast_date <= $3
+          ORDER BY broadcast_date COLLATE "C", schedule_id COLLATE "C"`,
+        [channelId, from, to],
+      );
+      return rows.map((r) => r.data);
+    },
+    async epgCategories(channelId) {
+      const { rows } = await pool.query<{ data: EpgCategory }>(
+        'SELECT data FROM epg_categories WHERE channel_id = $1 ORDER BY path COLLATE "C", category_id COLLATE "C"',
+        [channelId],
       );
       return rows.map((r) => r.data);
     },

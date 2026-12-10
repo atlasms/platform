@@ -422,6 +422,17 @@ Decided with the product owner before EP-37 was built:
 Air-gapped installs (FR-PLat-8) are unchanged by design: the egress allowlist is empty by default,
 so nothing is pushed until an operator allows a host; pull feeds need no egress at all.
 
+**Decided with the product owner, 2026-12-08, before 37.5 and 37.8:**
+
+- **Events carry the EPG's data.** Integration does not ask Scheduling or MAM at build time.
+  `schedule.updated` carries each schedule's programmes, and `taxonomy.updated` carries each
+  category's own EPG fields. Integration keeps read models of both (§13.9). The alternative was
+  ADR-0008 reader-key calls with a cached build, and it was not taken.
+- **A partner presents its key in the `Authorization: Bearer` header only.** There is no `?key=`
+  query parameter, so a key never lands in a URL, a proxy log, history or a referrer.
+- **A `custom` feed publishes approved ASSETS** (a category subtree) **or a channel's SCHEDULE
+  items**, chosen by its source.
+
 ### 13.8 As built — EP-37.4, the outbound feed registry and its keys
 
 Two tables in schema `integration`: `outbound_feeds` (the definition as a document, with
@@ -458,6 +469,136 @@ administrator defines, 37.5), `epg-xmltv` (37.8), `epg-tv-anytime` (37.9), `hbbt
   compared in constant time. Every other case answers `undefined` alike (unknown slug, disabled
   feed, wrong key, revoked key), so the public endpoint (37.5) tells a prober nothing.
 - **All key routes are `feed:admin`.** A `feed:read` holder sees the feed but not who may pull it.
+### 13.9 As built — EP-37.8 (part 1), the EPG's read models
+
+Integration holds what the EPG and the schedule feeds are built from, each from its own event, in
+two tables of schema `integration`:
+
+- **`epg_schedules`** holds one row per schedule: its channel, broadcast day, zone, version and
+  PROGRAMMES. It comes from `schedule.updated`, which since EP-37.8 carries `broadcastDate`,
+  `timezone` and `items`: every top-level media and live item in reel order, with its times,
+  `live`, media id, title, category, episode and `featured`. Titles, fillers and breaks are not
+  programmes, and neither is a live item's sub-schedule. The list replaces what was held.
+- **`epg_categories`** holds one row per category: its path, version and the EPG fields it SETS.
+  It comes from `taxonomy.updated` (kind `category`), which since EP-37.8 carries `epg`, the node's
+  own `showInEpg`, `epgTitle` and `epgDescription`, empty when it sets none. `resolveEpg` resolves
+  a path nearest-wins over the held tree, the way MAM resolves it (data-model §2.3).
+
+Both models apply a change only over an OLDER version, so a redelivery or a late message never
+moves a copy back. A move is announced for the moved node only, so every held category under the
+old path has its prefix rewritten (BMS's rule, bms.md §13k), and a delete forgets the node. An
+event from a producer older than EP-37.8 is ignored (no programmes) or keeps the held EPG fields
+(no `epg`). The consumer is idempotent: its seen-mark commits with the writes. It validates each
+payload against its schema and is retried, then dead-lettered.
+
+The builder that turns these into programmes, and XMLTV, is part 2 of 37.8 (§13.10).
+
+### 13.10 As built — EP-37.8 (part 2), the EPG builder and XMLTV
+
+ONE builder (`buildEpg`, `epg-build.ts`) turns the held schedules and categories (§13.9) into
+programmes, and each serializer writes them: XMLTV here, TV-Anytime with 37.9. The builder decides
+what an EPG says of an airing:
+
+- **Which airings.** Only programmes: Scheduling has already left out titles, fillers and breaks. An
+  airing is also left out when its category chain says `showInEpg: false`, so a filler subtree under
+  a programme may hide.
+- **Title.** The programme's: the chain's `epgTitle`, else the category's own label (held from
+  `taxonomy.updated`, and kept when a change does not carry one), else the airing's media title.
+  Where the title is the category's, the media title (the episode's) becomes the SUB-TITLE. This is
+  "refined per airing" (data-model §2.3).
+- **Other fields.** The description is the chain's `epgDescription`, and the episode number is
+  carried when the item has one.
+- **Untitled airings.** An airing with no title anywhere is left out rather than published
+  untitled. An entry a viewer cannot read is worse than a gap, and the gap is the schedule's to fill.
+- **Scope.** Categories are another channel's never. The output runs across days and schedules,
+  ordered by start.
+
+`toXmltv(channels, programmes)` writes xmltv.dtd's document: each channel, then each programme in
+UTC times (`YYYYMMDDHHMMSS +0000`) with `title`, `sub-title`, `desc` and the episode number written
+twice (`xmltv_ns` zero-based for machines when it is 1 or more, `onscreen` `E<n>` for people). Text
+and attributes are escaped, and characters XML 1.0 cannot carry are dropped.
+
+The builder is served as the `epg-xmltv` kind of an outbound feed by the pull endpoint, `/pub/{slug}`
+(37.5).
+
+### 13.11 As built — EP-37.5 (part 1), the pull endpoint `/pub/{slug}`
+
+What a partner pulls, at the host root (not `/api/v1`). The gateway's `/pub/` route is public to the
+gateway (no user token) and forwards the partner's `Authorization: Bearer afk_…` as
+`x-atlas-feed-key`, only when it is shaped as a feed key (api-gateway.md §4). It serves GET and HEAD
+only and is rate limited per address. In Integration:
+
+- **The key is the only credential.** `authenticateFeedKey(slug, key)` (§13.8) opens the feed. Every
+  way it does not (no key, a wrong one, another feed's, a revoked one, an unknown slug, a disabled
+  feed) is the SAME 401 with `WWW-Authenticate: Bearer realm="atlas-pub"` and the same message, so a
+  prober learns nothing.
+- **What it serves is the feed's kind.** `epg-xmltv` answers the XMLTV of §13.10 for broadcast days
+  `[from, to]` of the feed's channel: by default today (UTC) and six days on, at most 14 days, and an
+  unreadable or backward range is a 422. The channel's `display-name` is its id until channels have
+  names Integration can hold. The answer is `Cache-Control: private, max-age=60`: a partner's copy,
+  never a shared cache's. The other kinds (custom shapes, TV-Anytime, the HbbTV launcher) answer 404
+  behind the key until they are built. Custom shapes are part 2 of 37.5.
+- Pulls are not yet recorded as receipts; that is 37.7.
+
+### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
+
+The second serializer behind the ONE builder (§13.10). What an EPG says of an airing is decided
+there and only written here. `toTvAnytime(services, programmes, { authority, lang? })` writes ETSI TS
+102 822-3-1's structure: `TVAMain` › `ProgramDescription`, with:
+
+- a `ProgramInformationTable`: per airing, a `BasicDescription` holding the programme's
+  `Title type="main"`, the airing's `Title type="episodeTitle"` and a `Synopsis`;
+- a `ProgramLocationTable`: per channel, a `Schedule` of `ScheduleEvent`s, each pointing at its
+  programme by CRID with `PublishedStartTime` (UTC), `PublishedDuration` (ISO-8601) and `Live`;
+- a `ServiceInformationTable`.
+
+A programme's CRID (RFC 4078) is `crid://<authority>/<channel>/<item>`. The authority is the
+deployment's, typically a broadcaster's domain, and the ids are URI-escaped. There is no `EpisodeOf`:
+TV-Anytime's names the series by CRID, which the builder does not carry, and a bare index would be
+invalid.
+
+**Not yet checked** against a TV-Anytime schema validator or a partner's ingest; that is for the
+first partner integration. Serving it as the `epg-tv-anytime` kind (with the authority as a
+deployment setting) follows the pull endpoint, §13.11.
+
+### 13.13 As built — EP-37.12 (part 1), Studio: outbound feed authoring
+
+The Feeds panel lists the channel's OUTBOUND feeds beside the inbound ones (`feed:read`). A new one
+(`feed:admin`; name, slug, kind) is created ENABLED, since it opens to no one until a key exists, and
+opens as its own tab. The tab shows:
+
+- **The definition.** It shows the URL partners pull (`/pub/<slug>`). The slug is shown and not
+  editable (fixed at creation). Name, description, kind and enabled are saved whole over the version
+  read, and a 409 is a reload.
+- **The keys, to `feed:admin` only.** A reader is not even asked for them. Issuing one, with an
+  optional label, shows its SECRET ONCE in a panel that says so and offers a copy. Studio keeps it
+  nowhere: dismissing the panel or closing the tab forgets it, and the key list carries only
+  `afk_<prefix>…`. Revoking asks first, and the revoked key stays listed. At five live keys, issuing
+  is held back until one is revoked (Integration's cap).
+
+The deliveries view waits on receipts (37.7). Strings are in en-US, ar-AE and fa-IR.
+
+### 13.14 As built — EP-37.11 (part 1), the HbbTV launcher feed
+
+There is no one standard for a launcher's configuration. Decided with the product owner 2026-12-10,
+Atlas serves a small JSON document that a launcher app polls, through `/pub` like any outbound feed.
+`toHbbtvLauncher` writes it per channel:
+
+- `now` and `next`: the programme on air and the one after it, from the ONE EPG builder (§13.10),
+  so the launcher says what the guide says. Each has a title, a sub-title, times and `live`; a slot
+  is `null` when nothing is on or nothing follows.
+- `apps`: the red-button apps configured on the feed. An app with a `categoryId` is offered only
+  while a programme in that category's subtree is on air, resolved over the categories Integration
+  holds. A category it does not hold offers nothing, so an app is never shown by mistake.
+- `channel` and `generatedAt`.
+
+The apps are the feed's `launcher: { apps: [{ name, url, categoryId? }] }`. Only an
+`hbbtv-launcher` feed has one, with at most 20 apps, each named and https-only with no credentials
+(every `feed:read` holder reads the definition). The parser is strict, every problem reported by
+path. The builder's programmes now carry their `categoryId` for this targeting.
+
+Serving it (the `hbbtv-launcher` kind) follows the pull endpoint, §13.11, and editing the apps in
+Studio follows 37.12's editor.
 
 ## 14. Open questions / future
 

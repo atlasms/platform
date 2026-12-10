@@ -57,6 +57,8 @@ export const IntegrationFeedsOperations = {
   },
   /** A feed's delivery log, newest first (feed:read) */
   getFeedDeliveries: { method: 'GET', path: '/api/v1/feeds/{id}/deliveries', params: ['id'] },
+  /** Pull an outbound feed with its key — the EPG as XMLTV (EP-37.8); other kinds are 404 until built */
+  pullFeed: { method: 'GET', path: '/pub/{slug}', params: ['slug'] },
   /** List connectors (EPG/HbbTV/social/web) (feed:read) */
   listConnectors: { method: 'GET', path: '/api/v1/connectors', params: [] },
   /** Configure a connector (feed:admin) */

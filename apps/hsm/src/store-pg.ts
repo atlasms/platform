@@ -5,7 +5,9 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSeenStore,
   PgSettingsTable,
+  seenMigration,
   settingsMigration,
   withTransaction,
   type PgPool,
@@ -75,10 +77,13 @@ export const pgMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS operations_due_idx ON operations (state, retry_at, created_at);`,
   },
+  // EP-24.6: the dedup marks of HSM's first broker consumer (`asset.deleted`).
+  seenMigration,
 ];
 
 export function pgHsmStore(pool: PgPool): HsmStore {
   const outbox = new PgOutboxStore(pool);
+  const seen = new PgSeenStore(pool);
   const settings = new PgSettingsTable();
   const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
@@ -177,6 +182,9 @@ export function pgHsmStore(pool: PgPool): HsmStore {
               [...opParams(op), ifState, ifHolder ?? null],
             );
             return r.rowCount === 1;
+          },
+          async markSeen(messageId) {
+            return seen.mark(client, messageId);
           },
           async enqueue(record) {
             await outbox.enqueue(client, record);

@@ -48,6 +48,11 @@ export {
   type HsmServiceOptions,
   type OperationRequest,
 } from './service.ts';
+export {
+  ASSET_DELETED_PATTERN,
+  startPurgeConsumer,
+  type PurgeConsumerOptions,
+} from './purge-consumer.ts';
 export type { HsmStore, HsmTx } from './store.ts';
 export { sqliteHsmStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgHsmStore, pgMigrations } from './store-pg.ts';

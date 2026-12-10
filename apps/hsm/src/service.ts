@@ -14,13 +14,15 @@ import { pipeline, Transform, type Readable } from 'node:stream';
 import {
   buildEnvelope,
   delta,
+  envelopeShapeErrors,
   subjectFor,
   ulid,
   validatePayload,
+  type Envelope,
   type EventPayloads,
 } from '@atlas/contracts';
 import { StaleSetting } from '@atlas/data';
-import type { OutboxRecord } from '@atlas/messaging';
+import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
@@ -479,6 +481,57 @@ export class HsmService {
       return true;
     });
     return inserted ? op : ((await this.store.operation(id)) ?? op);
+  }
+
+  /**
+   * EP-24.6 ◆ (decided with the product owner 2026-12-10): MAM purged an asset (`asset.deleted`) —
+   * delete EVERY live file of it at once. Each file is one `delete` operation, queued (and audited)
+   * in ONE transaction with this consumer's durable seen-mark, so a redelivery queues nothing twice;
+   * the worker runs them like any delete — the row keeps `deletedAt`, the bytes and replicas are
+   * released by the operations it queues (§13a), under lease, retried, dead-lettered. Only the
+   * channel the event is from: a file belongs to its asset IN its channel. Files are read before the
+   * transaction (AGENTS.md §6); a file placed between the read and the commit is not in the batch —
+   * a point for the paired review. Returns how many deletes were queued, or `duplicate`.
+   */
+  async purgeAsset(msg: Message): Promise<number | 'duplicate'> {
+    const shape = envelopeShapeErrors(msg.body);
+    if (!shape.valid) throw new ValidationError(`message ${msg.id} is not an envelope`);
+    const envelope = msg.body as Envelope<EventPayloads['asset.deleted']>;
+    if (envelope.type !== 'asset.deleted') {
+      throw new ValidationError(`message ${msg.id} is a ${envelope.type}, not asset.deleted`);
+    }
+    const check = validatePayload(envelope.type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `asset.deleted ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const { assetId } = envelope.payload;
+    const files = await this.store.filesOf(envelope.channelId, assetId);
+    const at = this.now().toISOString();
+    const ops: Operation[] = files.map((file) => ({
+      id: ulid(),
+      channelId: file.channelId,
+      kind: 'delete',
+      fileId: file.id,
+      assetId: file.assetId,
+      state: 'queued',
+      attempts: 0,
+      bytesDone: 0,
+      bytesTotal: 0,
+      requestedBy: 'mam',
+      ...(envelope.correlationId !== undefined ? { correlationId: envelope.correlationId } : {}),
+      createdAt: at,
+      updatedAt: at,
+    }));
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(`purge:${msg.id}`))) return 'duplicate' as const;
+      for (const op of ops) {
+        if (!(await tx.insertOperation(op))) throw new Error(`operation ${op.id} already exists`);
+        await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+      }
+      return ops.length;
+    });
   }
 
   /**

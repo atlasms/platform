@@ -98,7 +98,7 @@ each verdict is recorded and its history retained. Only a **currently-valid** `A
 `expiresAt` defaults from the asset's category (nearest ancestor, [FR-TAX-7](../../requirements/05-functional-requirements.md#classification))
 and is overridable per asset; absent ⇒ permanent. An **internal scheduler** fires the
 `Approved → Expired` (at `expiresAt`) and `Rejected → Purged` (at `retainUntil`) transitions. As
-built, the expiry half (EP-24.5, §13z); the purge half is EP-24.6, owed by people.
+built, the expiry half (EP-24.5, §13z) and the purge half (EP-24.6 ◆, §13ah), a tombstone.
 
 ## 4. Public API
 
@@ -626,7 +626,7 @@ names `priorApprover` — the asset now records `approvedBy` (a person, or `mam`
 approval, which names nobody) — and Notifications raises the re-review-due notification for them
 (notifications.md §13a). An expired asset is approved again by a person (`expired → approved`).
 Counted: `atlas_mam_assets_expired_total`. Not yet: the "expiring soon" reminders (WS-D2), and the
-purge sweep (EP-24.6, owed by people — it removes bytes through HSM).
+purge sweep (EP-24.6 ◆, §13ah — it removes bytes through HSM).
 
 Evidence: `test/expiry.test.ts` (once, idempotent, the approver named, re-approval; across channels,
 longest-lapsed first, in batches, an offset read as a time), the store conformance case on sqlite and
@@ -802,6 +802,32 @@ fetched from IAM like a request's (403 otherwise; no policy is no). 204 is yes; 
 `ingest.accepted` then names the category, and MAM files the asset there. It does not re-authorize
 — the job carries the decision made at intake — but it does re-check the category: one retired in
 between files nothing, the asset is created uncategorized rather than lost, and the log says why.
+
+## 13ah. As built — EP-24.6 ◆, the purge sweep: a tombstone
+
+FR-APP-8's other half (decided with the product owner 2026-12-10). A **periodic sweep** in MAM, on
+the expiry sweep's interval, purges every REJECTED asset whose `retainUntil` has passed. It runs in
+every channel, the longest-overdue first, 100 at a time. `AssetStore.retentionLapsed` reads
+`retainUntil` as a TIME, over a partial index of rejected assets. A rejection with no `retainUntil`
+(and no channel retention setting, §13ad) is never purged.
+
+- **A tombstone, not a deletion.** The asset becomes `purged`: terminal, with no edge out of it,
+  which the exhaustive lifecycle test proves. The row, its metadata and its verdict history stay
+  readable under the asset's own read rule; the record outlives the media. NOTHING writes to it
+  again: every write path refuses a purged asset with a 409. A list leaves tombstones out unless
+  asked for (`?state=purged`).
+- **The bytes go through HSM.** Each purge commits `asset.deleted` (`reason: rejected-retention`,
+  no `deletedBy`, MAM the actor) and its `audit.recorded` with the transition. HSM consumes the
+  event and deletes EVERY live file of the asset at once (hsm.md §13c). The retention period was
+  the grace.
+- **Leaderless and once.** Each asset is a compare-and-set that re-checks `isPurgeable` on the fresh
+  row, so a second sweep (another replica's, the next tick's) writes nothing. This is the expiry
+  sweep's rule.
+
+Counted: `atlas_mam_assets_purged_total`. Evidence: `test/purge.test.ts` (once and idempotent; the
+tombstone read, its verdicts kept, every write refused; lists hide it unless asked; across channels,
+oldest first, in batches) and the store conformance case on sqlite and Postgres.
+◆ Correctness-critical (it ends in HSM deleting files): two reviewers and pairing.
 
 ## 14. Open questions / future
 

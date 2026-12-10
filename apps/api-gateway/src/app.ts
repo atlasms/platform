@@ -43,7 +43,12 @@ export const INTERNAL_HEADERS = {
   scopes: 'x-atlas-scopes',
   permVersion: 'x-atlas-perm-version',
   correlation: 'x-correlation-id',
+  /** EP-37.5: an outbound feed's API key, on a `feedKey` route only — see RouteTarget.feedKey. */
+  feedKey: 'x-atlas-feed-key',
 } as const;
+
+/** An outbound feed's API key as a bearer — `afk_` and 32 random bytes in base64url (EP-37.4). */
+const FEED_KEY_BEARER = /^Bearer (afk_[A-Za-z0-9_-]{43})$/;
 
 export interface AccessLogRecord {
   requestId: string;
@@ -484,6 +489,25 @@ export function buildGateway(options: GatewayOptions): FastifyInstance {
     for (const h of ['content-type', 'accept', 'if-none-match', 'cache-control']) {
       const v = req.headers[h];
       if (typeof v === 'string') headers[h] = v;
+    }
+
+    // EP-37.5: a partner's pull. The key goes on as its own header and only if it IS a feed key —
+    // anything else in `authorization` (a user's JWT) stays here. A pull reads: GET and HEAD.
+    if (route.feedKey) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        const problem = toProblem(
+          new AppError('VALIDATION', 405, `${req.method} is not served here`),
+          req.correlationId,
+        );
+        return reply
+          .code(405)
+          .header('allow', 'GET, HEAD')
+          .type(PROBLEM_CONTENT_TYPE)
+          .send(problem);
+      }
+      const auth = req.headers.authorization;
+      const key = typeof auth === 'string' ? FEED_KEY_BEARER.exec(auth)?.[1] : undefined;
+      if (key !== undefined) headers[INTERNAL_HEADERS.feedKey] = key;
     }
 
     // Bytes (ADR-0012): forwarded, piped and relayed as they are — see RouteTarget.stream.

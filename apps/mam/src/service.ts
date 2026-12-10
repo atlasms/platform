@@ -166,6 +166,8 @@ import {
   canTransition,
   eventFor,
   hasLapsed,
+  isPurgeable,
+  ASSET_STATES,
   type AssetState,
   type LifecycleAction,
   type LifecycleContext,
@@ -413,6 +415,9 @@ export interface VocabularyTermRef {
   labels: Record<string, string>;
 }
 
+/** What a list shows when no state is asked for: everything but the purged tombstones. */
+const LISTED_BY_DEFAULT: AssetState[] = ASSET_STATES.filter((s) => s !== 'purged');
+
 export class MamService {
   private readonly options: MamOptions;
   private readonly now: () => Date;
@@ -447,8 +452,16 @@ export class MamService {
    * entry, that is a lost update wearing a valid version number — so a mutation's base never comes
    * from the cache, whatever the cache's invalidation promises.
    */
+  /**
+   * The asset as a WRITE reads it. A purged asset is a tombstone (EP-24.6): read as ever, written
+   * never — its files are gone and its record is what the retention left behind.
+   */
   private async fresh(caller: Caller, id: string): Promise<Asset> {
-    return this.get(caller, id, { fresh: true });
+    const asset = await this.get(caller, id, { fresh: true });
+    if (asset.state === 'purged') {
+      throw new Conflict(`asset ${id} was purged — its record is kept, and it cannot change`);
+    }
+    return asset;
   }
 
   // --- the read cache (EP-17.7) ---------------------------------------------
@@ -591,7 +604,13 @@ export class MamService {
       const fetch = limit * PAGE_OVERFETCH;
       const page = await this.options.store.listByChannel(caller.channelId, {
         limit: fetch,
-        ...defined({ after: cursor, order: options.order, categoryIds, states: options.states }),
+        ...defined({
+          after: cursor,
+          order: options.order,
+          categoryIds,
+          // EP-24.6: a tombstone is listed only when asked for (`?state=purged`).
+          states: options.states ?? LISTED_BY_DEFAULT,
+        }),
       });
       // A short page from the store means the channel is exhausted; a full one means there is more.
       more = page.length === fetch;
@@ -1063,7 +1082,10 @@ export class MamService {
             approver: 'mam',
             approvedAt: updated.updatedAt,
             automatic: true,
-            ...defined({ expiresAt: updated.expiresAt }),
+            ...defined({
+              expiresAt: updated.expiresAt,
+              keepDuration: (await this.inheritanceOf(updated)).policies.keepDuration?.value,
+            }),
             createdBy: updated.createdBy,
             ...defined({ categoryPath: (await this.scopeOf(updated)).categoryPath }),
           } satisfies EventPayloads['asset.approved'],
@@ -1113,6 +1135,41 @@ export class MamService {
       if (done) expired++;
     }
     return expired;
+  }
+
+  /**
+   * EP-24.6, the purge sweep ◆ (FR-APP-8; decided with the product owner 2026-12-10): every
+   * rejected asset whose `retainUntil` has passed is PURGED — `asset.deleted` (`rejected-retention`)
+   * and its audit record in the transaction, MAM itself the actor — and HSM, consuming that event,
+   * deletes every live file of the asset (hsm.md §13c). In every channel, the longest-overdue first,
+   * a batch at a time; each asset a compare-and-set that re-checks `isPurgeable` on the fresh row,
+   * so a second sweep writes nothing and the sweep needs no leader (as the expiry sweep, §13z). The
+   * row stays, `purged`, and so does its verdict history: the record outlives the media. Returns how
+   * many it purged.
+   */
+  async purgeRetained(limit = 100): Promise<number> {
+    const now = this.now();
+    let purged = 0;
+    for (const due of await this.options.store.retentionLapsed(now.toISOString(), limit)) {
+      const done = await this.onCurrent(async () => {
+        const existing = await this.cachedAsset(due.id, true);
+        if (!existing || !isPurgeable(await this.contextFor(existing), now)) return false;
+        const updated: Asset = {
+          ...existing,
+          state: 'purged',
+          version: existing.version + 1,
+          updatedAt: this.now().toISOString(),
+        };
+        await this.commit(systemCaller(existing.channelId), updated, existing, 'asset.deleted', {
+          assetId: existing.id,
+          reason: 'rejected-retention',
+          deletedAt: updated.updatedAt,
+        } satisfies EventPayloads['asset.deleted']);
+        return true;
+      });
+      if (done) purged++;
+    }
+    return purged;
   }
 
   /**
@@ -1301,7 +1358,16 @@ export class MamService {
       existing,
       {
         type: eventType,
-        payload: this.payloadFor(caller, eventType, updated, { ...options, scope }),
+        payload: this.payloadFor(caller, eventType, updated, {
+          ...options,
+          scope,
+          // EP-28.7: the resolved keepDuration, handed to HSM with the approval.
+          ...(eventType === 'asset.approved'
+            ? defined({
+                keepDuration: (await this.inheritanceOf(updated)).policies.keepDuration?.value,
+              })
+            : {}),
+        }),
       },
       verdict ? (tx) => tx.appendVerdict(verdict) : undefined,
     );
@@ -2411,6 +2477,12 @@ export class MamService {
       // EP-34.3: BMS keeps categories' paths from this event and orders changes by it.
       version: category.version,
       ...defined({ parentId: category.parentId }),
+      // EP-37.8: the EPG fields this node SETS — Integration resolves the rest over the paths it holds.
+      epg: defined({
+        showInEpg: category.showInEpg,
+        epgTitle: category.epgTitle,
+        epgDescription: category.epgDescription,
+      }),
     } satisfies EventPayloads['taxonomy.updated']);
   }
 
@@ -4314,7 +4386,13 @@ export class MamService {
     caller: Caller,
     eventType: string,
     asset: Asset,
-    options: { reason?: string; retainUntil?: string; reviewPointId?: string; scope?: AssetScope },
+    options: {
+      reason?: string;
+      retainUntil?: string;
+      reviewPointId?: string;
+      scope?: AssetScope;
+      keepDuration?: string;
+    },
   ): Record<string, unknown> {
     // Who to tell, and what they must be able to read to be told (EP-25.5).
     const audience = {
@@ -4336,7 +4414,11 @@ export class MamService {
           assetId: asset.id,
           approver: caller.userId,
           approvedAt: at,
-          ...defined({ expiresAt: asset.expiresAt, reviewPointId: options.reviewPointId }),
+          ...defined({
+            expiresAt: asset.expiresAt,
+            keepDuration: options.keepDuration,
+            reviewPointId: options.reviewPointId,
+          }),
           ...audience,
         };
       case 'asset.rejected':

@@ -495,6 +495,45 @@ export function assetStoreConformance(name: string, harness: StoreHarness): void
     });
   });
 
+  test(`${name}: retentionLapsed — rejects past retainUntil in every channel, read as a TIME, oldest first`, async () => {
+    // EP-24.6's purge sweep reads this; the same offset trap as `lapsed`.
+    await withFixture(async ({ store }) => {
+      const a = asset({
+        channelId: 'ch12',
+        state: 'rejected',
+        retainUntil: '2026-08-05T12:00:40.000Z',
+      });
+      const b = asset({
+        channelId: 'ch99',
+        state: 'rejected',
+        retainUntil: '2026-08-05T14:00:10+02:00',
+      });
+      const notYet = asset({
+        channelId: 'ch12',
+        state: 'rejected',
+        retainUntil: '2026-08-06T00:00:00Z',
+      });
+      const keptForever = asset({ channelId: 'ch12', state: 'rejected' });
+      const purged = asset({
+        channelId: 'ch12',
+        state: 'purged',
+        retainUntil: '2026-08-01T00:00:00Z',
+      });
+      await store.transaction(async (tx) => {
+        for (const x of [a, b, notYet, keptForever, purged]) await tx.put(x);
+      });
+      const now = '2026-08-05T12:01:00.000Z';
+      assert.deepEqual(
+        (await store.retentionLapsed(now, 10)).map((x) => x.id),
+        [b.id, a.id],
+      );
+      assert.deepEqual(
+        (await store.retentionLapsed(now, 1)).map((x) => x.id),
+        [b.id],
+      );
+    });
+  });
+
   test(`${name}: countByState counts the CHANNEL, not a page of it`, async () => {
     // The bug this replaces: Studio's dashboard paged the catalogue to a 1000-asset cap and
     // labelled the total "System State". A count derived from a page is a count of that page — it

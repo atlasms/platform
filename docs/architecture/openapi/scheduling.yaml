@@ -162,6 +162,10 @@ paths:
       operationId: sendToAir
       tags: [schedules]
       summary: Serialize the playlist and trigger HSM delivery (scope schedule:send; audited)
+      description: >-
+        Not built yet (EP-31.6/31.7). Its first step is the air gate (EP-24.8, scheduling.md §13d):
+        every item carrying media must be approved and stay approved until the item finishes airing,
+        or the request is a 409 naming every blocked item, and nothing is serialized or sent.
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
