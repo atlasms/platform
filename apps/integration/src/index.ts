@@ -109,6 +109,7 @@ export {
   type EpgProgramme,
   type XmltvChannel,
 } from './epg-build.ts';
+export { cridOf, toTvAnytime, TVA_NAMESPACE, tvaDuration, type TvaService } from './tv-anytime.ts';
 export type { IntegrationStore, IntegrationTx } from './store.ts';
 export { sqliteIntegrationStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgIntegrationStore, pgMigrations } from './store-pg.ts';
