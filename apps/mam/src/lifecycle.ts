@@ -13,7 +13,16 @@
 // the aggregate. Replacement mints a NEW asset id (`replacesId` chain, §1.7) and purging deletes
 // the record; neither is a state an asset sits in.
 
-export type AssetState = 'created' | 'processing' | 'ready' | 'approved' | 'rejected' | 'expired';
+export type AssetState =
+  | 'created'
+  | 'processing'
+  | 'ready'
+  | 'approved'
+  | 'rejected'
+  | 'expired'
+  // EP-24.6 (decided 2026-12-10): a TOMBSTONE — the files are gone (HSM), the record and its verdict
+  // history stay. Terminal: no edge leaves it.
+  | 'purged';
 
 export const ASSET_STATES: readonly AssetState[] = [
   'created',
@@ -22,6 +31,7 @@ export const ASSET_STATES: readonly AssetState[] = [
   'approved',
   'rejected',
   'expired',
+  'purged',
 ];
 
 /** What a transition is asked to do. `expire` is fired by the scheduler, never by a user. */
@@ -64,8 +74,8 @@ const EDGES: Readonly<Record<LifecycleAction, Readonly<Record<string, AssetState
   reject: { ready: 'rejected', expired: 'rejected' },
   // Only the scheduler fires this, and only against a currently-approved asset.
   expire: { approved: 'expired' },
-  // Purge is deletion, not a state; the edge exists so the guard below can refuse it.
-  purge: { rejected: 'rejected' },
+  // Purge (EP-24.6): a rejected asset past its retainUntil becomes a tombstone — terminal.
+  purge: { rejected: 'purged' },
 };
 
 /**

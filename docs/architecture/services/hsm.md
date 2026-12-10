@@ -280,6 +280,27 @@ port: fs reads `start`/`end`, S3 sends `Range`, and the conformance suite holds 
 
 The copy to a destination, its checksum at the far end and the path rewrite are EP-31.7–31.9 (◆).
 
+## 13c. As built — EP-24.6 ◆, a purged asset's files deleted
+
+HSM's FIRST broker consumer. MAM's `asset.deleted` (a purged asset, mam.md §13ah) becomes a `delete`
+of every LIVE file of that asset in that channel, all at once (decided with the product owner
+2026-12-10). Each file is one `delete` operation, queued and audited (`file-operation.queued`,
+requested by `mam`, carrying the event's correlation id) in ONE transaction with the consumer's
+durable seen-mark (`seen`, new here). A redelivery therefore queues nothing twice. The worker runs
+them like any delete (§13a): the row keeps `deletedAt` and leaves the live set, and its bytes and
+replicas are released by the operations it queues, under lease, retried, then dead-lettered.
+
+A file belongs to its asset IN its channel, so an `asset.deleted` from another channel finds
+nothing. The envelope and payload are validated; what is thrown is retried, then dead-lettered.
+
+**For the paired review:**
+- Files are read BEFORE the transaction (AGENTS.md §6). A file placed between that read and the
+  commit (a late rendition of a just-purged asset) is not in the batch and stays live, because HSM
+  does not know an asset's state.
+- `place` does not refuse a purged asset's files.
+
+◆ Correctness-critical (HSM deletion): two reviewers and pairing.
+
 ## 14. Open questions / future
 
 - Partial-file/growing-file operations for edit-while-ingest.

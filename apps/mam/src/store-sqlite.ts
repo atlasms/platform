@@ -235,6 +235,12 @@ export const sqliteApprovedMigration: Migration = {
   up: `CREATE INDEX IF NOT EXISTS assets_approved_idx ON assets (id) WHERE state = 'approved';`,
 };
 
+/** EP-24.6: the purge sweep reads rejected assets only; a partial index keeps it off the rest. */
+export const sqliteRejectedMigration: Migration = {
+  id: 'mam_assets_rejected_idx',
+  up: `CREATE INDEX IF NOT EXISTS assets_rejected_idx ON assets (id) WHERE state = 'rejected';`,
+};
+
 /** EP-26.2: a media-editor project — a timeline over one source asset, the whole document in `data`. */
 export const sqliteEditProjectsMigration: Migration = {
   id: 'mam_edit_projects',
@@ -287,6 +293,7 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
     sqliteShotlistMigration,
     sqliteSchemaVersionMigration,
     sqliteEditProjectsMigration,
+    sqliteRejectedMigration,
     // EP-33.2: the Tier-3 settings rows every service is given (@atlas/data).
     settingsMigration,
     sqliteMediaTypesMigration,
@@ -745,6 +752,18 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
             WHERE state = 'approved' AND json_extract(data, '$.expiresAt') IS NOT NULL
               AND julianday(json_extract(data, '$.expiresAt')) <= julianday(?)
             ORDER BY julianday(json_extract(data, '$.expiresAt')), id
+            LIMIT ?`,
+        )
+        .all(now, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as Asset);
+    },
+    async retentionLapsed(now, limit) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM assets
+            WHERE state = 'rejected' AND json_extract(data, '$.retainUntil') IS NOT NULL
+              AND julianday(json_extract(data, '$.retainUntil')) <= julianday(?)
+            ORDER BY julianday(json_extract(data, '$.retainUntil')), id
             LIMIT ?`,
         )
         .all(now, limit) as { data: string }[];

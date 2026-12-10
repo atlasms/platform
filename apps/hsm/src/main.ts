@@ -22,7 +22,14 @@ import {
   loadConfig,
   MetricRegistry,
 } from '@atlas/service-kit';
-import { buildHsmApp, driverFactory, HsmService, pgHsmStore, pgMigrations } from './index.ts';
+import {
+  buildHsmApp,
+  driverFactory,
+  HsmService,
+  pgHsmStore,
+  pgMigrations,
+  startPurgeConsumer,
+} from './index.ts';
 
 const config = loadConfig({
   port: { env: 'PORT', type: 'number', default: 3000 },
@@ -202,6 +209,21 @@ async function startBroker(): Promise<void> {
     retryTimer = setTimeout(() => void startBroker(), 5_000);
     return;
   }
+
+  // EP-24.6 ◆: MAM's purges (`asset.deleted`) — every live file of the asset deleted. Shared
+  // durables: each purge is queued once, whichever replica takes it.
+  startPurgeConsumer({
+    broker,
+    service,
+    onOutcome: (msg, outcome) =>
+      log.info('purged asset: file deletes queued', { messageId: msg.id, outcome }),
+    onError: (err, msg) =>
+      log.warn('purge consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
 
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });

@@ -5,8 +5,10 @@ import {
   openDb,
   outboxHeadersMigration,
   outboxMigration,
+  seenMigration,
   settingsMigration,
   SqliteOutboxStore,
+  SqliteSeenStore,
   SqliteSettingsTable,
   withTransactionAsync,
   type Db,
@@ -79,6 +81,8 @@ export const sqliteMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS operations_due_idx ON operations (state, retry_at, created_at);`,
   },
+  // EP-24.6: the dedup marks of HSM's first broker consumer (`asset.deleted`).
+  seenMigration,
 ];
 
 const parse = <T>(row: { data: string } | undefined): T | undefined =>
@@ -88,6 +92,7 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const seen = new SqliteSeenStore(db);
   const settings = new SqliteSettingsTable();
   const configVersion = (): number =>
     Number(
@@ -204,6 +209,9 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           ifHolder ?? null,
         );
       return Number(r.changes) === 1;
+    },
+    async markSeen(messageId) {
+      return seen.mark(db, messageId);
     },
     async enqueue(record) {
       outbox.enqueue(record);
