@@ -35,6 +35,18 @@ We run Node **24** (engines, CI `node-version`, `node:24-alpine`), so the types 
 
 CI installs with `npm ci`, which REFUSES a `package-lock.json` out of sync with `package.json`. Nothing else locally does — `npm install` silently reconciles the two, so an override or a dep edit passes every local check and fails CI in 6 seconds. That is what `lock:check` is for; do not drop it from `verify`.
 
+## An Angular bump moves the root `overrides` too
+
+The root `package.json` pins the framework (`@angular/core`, `common`, `compiler`, `forms`,
+`platform-browser`, `router`) in `overrides`, so every workspace resolves ONE copy (#588's two-cores
+split). Dependabot's Angular group changes only `apps/studio/package.json`. The override then holds
+the old version against Studio's new range, and the lock comes out half-moved. In #688,
+`@angular/core` stayed hoisted at the old version while `@angular/compiler` nested under Studio:
+every Studio spec failed to load ("Cannot find package '@angular/compiler'"), and `npm ci` refused
+the lock. To fix it, move the override to the new version, drop the lock's `@angular/*` entries
+and re-resolve with `npm install`, then confirm with `npm ci --dry-run` and `npm ls @angular/core`
+(one copy).
+
 ## No `baseUrl`/`paths` in any tsconfig
 
 `baseUrl` is deprecated in TS 6 and stops working in 7. It only ever anchored `paths`, and `paths` was dead config: these are npm workspaces, so `@atlas/foo` resolves via the `node_modules` symlink and that package`s own `exports`. Do not add either back to "fix" an import — fix the workspace dep instead.
