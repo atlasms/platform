@@ -521,6 +521,27 @@ and attributes are escaped, and characters XML 1.0 cannot carry are dropped.
 The builder is served as the `epg-xmltv` kind of an outbound feed by the pull endpoint, `/pub/{slug}`
 (37.5).
 
+### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
+
+The second serializer behind the ONE builder (§13.10). What an EPG says of an airing is decided
+there and only written here. `toTvAnytime(services, programmes, { authority, lang? })` writes ETSI TS
+102 822-3-1's structure: `TVAMain` › `ProgramDescription`, with:
+
+- a `ProgramInformationTable`: per airing, a `BasicDescription` holding the programme's
+  `Title type="main"`, the airing's `Title type="episodeTitle"` and a `Synopsis`;
+- a `ProgramLocationTable`: per channel, a `Schedule` of `ScheduleEvent`s, each pointing at its
+  programme by CRID with `PublishedStartTime` (UTC), `PublishedDuration` (ISO-8601) and `Live`;
+- a `ServiceInformationTable`.
+
+A programme's CRID (RFC 4078) is `crid://<authority>/<channel>/<item>`. The authority is the
+deployment's, typically a broadcaster's domain, and the ids are URI-escaped. There is no `EpisodeOf`:
+TV-Anytime's names the series by CRID, which the builder does not carry, and a bare index would be
+invalid.
+
+**Not yet checked** against a TV-Anytime schema validator or a partner's ingest; that is for the
+first partner integration. Serving it as the `epg-tv-anytime` kind (with the authority as a
+deployment setting) follows the pull endpoint, §13.11.
+
 ### 13.13 As built — EP-37.12 (part 1), Studio: outbound feed authoring
 
 The Feeds panel lists the channel's OUTBOUND feeds beside the inbound ones (`feed:read`). A new one
