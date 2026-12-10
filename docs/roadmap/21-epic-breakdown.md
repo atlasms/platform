@@ -458,7 +458,7 @@ Source: [review-lifecycle plan](15-review-lifecycle-implementation-plan.md) WS-A
 | 24.5 | ✅ Expiry scheduler — an approved asset past `expiresAt` becomes `expired` with `asset.expired`, needing re-review (WS-D): a leaderless, idempotent sweep in MAM every 60 s; `asset.expired` names the `priorApprover` (mam.md §13z) | 5 |
 | 24.6 | ✅ Rejected-retention purge — past `retainUntil`, the asset is purged and its files released through HSM (touches HSM deletion) ◆ — a `purged` tombstone (decided 2026-12-10), every file deleted at once (mam.md §13ah, hsm.md §13c) | 5 |
 | 24.7 | ✅ Review points at several workflow positions (with EP-22.6) — decided 2026-11-06: only one point approves (marked, else the last); every other point's approval is a pass (`asset.reviewed`), retained; a rejection anywhere rejects (bms.md §13j, mam.md §13s) | 3 |
-| 24.8 | Air-gating at export — only approved, unexpired media reach air (with EP-31.5) ◆ | 3 |
+| 24.8 | ✅ Air-gating at export — only approved, unexpired media reach air (with EP-31.5) ◆ — the guard, `airGate` (decided 2026-12-10: built now, wired by send-to-air 31.7; scheduling.md §13d) | 3 |
 | 24.9 | ✅ Studio review queue + verdict UI — approve/reject with reason and expiry, history shown (WS-H): the asset editor's Review section, badges, the Media panel's *Needs review* (`?state=ready,expired`); fixed MAM's permanent and re-review expiry on the way (mam.md §13x) | 5 |
 
 **Not AI-fast-tracked (◆):** 24.6, 24.8 — 2 reviewers + pairing.
@@ -531,7 +531,7 @@ category's** — for subjects, classifications and tags alike; cast inherits **p
 | 28.4 | ✅ Xref defaults — subjects, classifications, tags on a category, inherited onto media; an asset's own list replaces the category's | 5 |
 | 28.5 | ✅ People register + cast & crew with **per-role** inheritance (FR-TAX-9a) | 5 |
 | 28.6 | ✅ Faceted search across category, subject, classification, tag and person — over EFFECTIVE values, so a category edit is findable at once (FR-TAX-5/6) | 8 |
-| 28.7 | Policies take effect — `reviewNeeded: false` **auto-approves on ready** (decided 2026-10-10; done); `keepDuration` handed to HSM tiering (waits for EP-36) | 3 |
+| 28.7 | ✅ Policies take effect — `reviewNeeded: false` **auto-approves on ready** (decided 2026-10-10); `keepDuration` **handed to HSM** on `asset.approved` (decided 2026-12-10) — the tiering that acts on it is EP-36's first story | 3 |
 
 **Decision points:** 28.6 must choose how inherited values reach the search index — resolve at
 query time (a category join) or project effective values and re-project a subtree on
@@ -578,7 +578,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.2 | ✅ Rights windows (#369, #370) | 3 |
 | 31.3 | ✅ Rendition availability, asked of HSM (#406) | 3 |
 | 31.4 | ✅ Copy a range onto another day (FR-SCH-13) (#407) | 3 |
-| 31.5 | Approved-and-not-expired guard at serialization ◆ | 3 |
+| 31.5 | ✅ Approved-and-not-expired guard at serialization ◆ — the air gate, with EP-24.8 (scheduling.md §13d); 31.7 calls it first | 3 |
 | 31.6 | MCRList serializer, pluggable, against real Cinegy samples ◆ | 8 |
 | 31.7 | Send-to-air export through HSM ◆ | 5 |
 | 31.8 | Control-room path rewrite ◆ | 3 |
@@ -624,7 +624,7 @@ Source: [configuration-and-reference-data.md](../architecture/configuration-and-
 |------|-----------------|
 | **EP-34 BMS v2** | Author/duplicate/modify flows in Studio · per-category/type/usage flow selection · flow-position visibility on the asset · SLA timers |
 | **EP-35 AI Enrichment** | Provider abstraction (online-first) · detection (objects/shots/scenes) · STT/subtitles · **face-matching against the people register** · suggestion queue (human-confirmed) · runs fully off the critical path |
-| **EP-36 HSM v2** ◆ | Near-line + offline tiers · tier policies (age/usage/proximity) · restore with ETA · **integrity sweeps** · quarantine on mismatch · pre-restore for near-air media |
+| **EP-36 HSM v2** ◆ | Near-line + offline tiers · tier policies (age/usage/proximity) — the first acting on the `keepDuration` MAM hands over on `asset.approved` (EP-28.7) · restore with ETA · **integrity sweeps** · quarantine on mismatch · pre-restore for near-air media |
 | **EP-37 Integration outbound** | Outbound API/feed authoring · EPG publish · HbbTV launchers · social/web publishing · delivery receipts |
 | **EP-38 Newsroom** | Rundowns · stories + status flow · scripts with media refs · wires → story promotion · assignment · `rundown.ready` → Scheduling |
 | **EP-39 RIM v2** | Stream/broadcast capture · segmentation (24 h → 1 h) · recorder scheduling · `recording.segment.completed` |

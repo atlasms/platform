@@ -103,11 +103,14 @@ to ~100k, past the pilot, but at the product owner's **5M** target text RELEVANC
 as-you-type **~46 s** — so a large-library deployment needs the OpenSearch text projection (`asset_facets`
 stays in Postgres); not a first-ship blocker. Numbers + harness in mam.md §13's search-store note.)
 A **WAL/PITR backup ADR** so the
-restore drill rehearses the production method (it must now also cover Temporal's database). EP-28's
-last piece, `keepDuration` (#413), waits for HSM tiering (EP-36). **Held for the product owner:**
+restore drill rehearses the production method (it must now also cover Temporal's database). EP-28 is
+complete: its last piece, `keepDuration` (#413), is handed to HSM on `asset.approved` (decided
+2026-12-10), and the tiering that acts on it is EP-36's. **Held for the product owner:**
 EP-25.7's eligibility rule (a security review on its PR). **Owed by people, not AI:** the §5.7
-paired review of HSM (ADR-0009) and of its new browser read path (ADR-0012, the media URL), **#577** (HSM's content read and placement compare no channel — found by EP-30.2), EP-24.6 (the purge, through HSM) and the air gate EP-24.8 / EP-31.5 — both built 2026-12-10,
-their PRs held for the paired review — and EP-31.6–31.9 (send-to-air). A new service starts with `npx nx g service <name>`.
+paired review of HSM (ADR-0009) and of its new browser read path (ADR-0012, the media URL), **#577** (HSM's content read and placement compare no channel — found by EP-30.2), and EP-31.6–31.9 (send-to-air).
+**EP-24 is complete**: the purge (24.6, #693) and the air gate (24.8 / 31.5, #692) were merged on the
+product owner's word 2026-12-10, AHEAD of the ◆ paired review the DoD asks — that review is still
+owed on both. A new service starts with `npx nx g service <name>`.
 
 > **Adapters are separate packages, held to shared conformance suites.** `@atlas/messaging` and
 > `@atlas/data` keep zero (or near-zero) runtime dependencies and define the rules;

@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, type Rule } from '@atlas/policy';
+import { validatePayload } from '@atlas/contracts';
 import {
   addDuration,
   expiryFrom,
@@ -458,6 +459,50 @@ test('EP-28.7: reviewNeeded: false approves on ready — by MAM, audited, with t
   const s2 = await h.service.category(h.caller(), series.id);
   await h.service.updateCategory(h.caller(), series.id, s2.version, { inherit: ['reviewNeeded'] });
   assert.equal((await make(season.id)).state, 'ready');
+});
+
+test('EP-28.7: keepDuration is handed to HSM — the chain’s value rides asset.approved, manual or automatic', async () => {
+  const h = harness();
+  const { series, season } = await tree(h);
+  const withKeep = await h.service.updateCategory(h.caller(), series.id, series.version, {
+    keepDuration: 'P90D',
+  });
+  const ready = async () => {
+    const a = await h.service.create(h.caller(), {
+      title: 'Kept',
+      mediaType: 'video',
+      fileType: 'mxf',
+      categoryId: season.id,
+    });
+    await h.service.attachRenditions(h.caller(), a.id);
+    await h.service.transition(h.caller(), a.id, 'startProcessing');
+    return h.service.transition(h.caller(), a.id, 'markReady');
+  };
+  const approvedPayload = (assetId: string) =>
+    (h.store.db.prepare('SELECT body FROM outbox ORDER BY rowid').all() as { body: string }[])
+      .map((r) => JSON.parse(r.body) as { type: string; payload: Record<string, unknown> })
+      .find((e) => e.type === 'asset.approved' && e.payload['assetId'] === assetId)?.payload;
+
+  // A person approves: the season takes the series' P90D over the department's P30D.
+  const manual = await ready();
+  await h.service.transition(h.caller(), manual.id, 'approve');
+  assert.equal(approvedPayload(manual.id)?.['keepDuration'], 'P90D');
+  assert.ok(validatePayload('asset.approved', approvedPayload(manual.id)).valid);
+
+  // MAM approves (reviewNeeded: false): the same hand-over.
+  await h.service.updateCategory(h.caller(), series.id, withKeep.version, { reviewNeeded: false });
+  const auto = await ready();
+  assert.equal(auto.state, 'approved');
+  assert.equal(approvedPayload(auto.id)?.['keepDuration'], 'P90D');
+
+  // The series gives it back: the department's P30D is what is handed over.
+  const s = await h.service.category(h.caller(), series.id);
+  await h.service.updateCategory(h.caller(), series.id, s.version, {
+    inherit: ['keepDuration', 'reviewNeeded'],
+  });
+  const none = await ready();
+  await h.service.transition(h.caller(), none.id, 'approve');
+  assert.equal(approvedPayload(none.id)?.['keepDuration'], 'P30D');
 });
 
 test('EP-37.2: the EPG fields — a programme sets them, its seasons inherit, a season overrides or resets', async () => {

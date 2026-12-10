@@ -1082,7 +1082,10 @@ export class MamService {
             approver: 'mam',
             approvedAt: updated.updatedAt,
             automatic: true,
-            ...defined({ expiresAt: updated.expiresAt }),
+            ...defined({
+              expiresAt: updated.expiresAt,
+              keepDuration: (await this.inheritanceOf(updated)).policies.keepDuration?.value,
+            }),
             createdBy: updated.createdBy,
             ...defined({ categoryPath: (await this.scopeOf(updated)).categoryPath }),
           } satisfies EventPayloads['asset.approved'],
@@ -1355,7 +1358,16 @@ export class MamService {
       existing,
       {
         type: eventType,
-        payload: this.payloadFor(caller, eventType, updated, { ...options, scope }),
+        payload: this.payloadFor(caller, eventType, updated, {
+          ...options,
+          scope,
+          // EP-28.7: the resolved keepDuration, handed to HSM with the approval.
+          ...(eventType === 'asset.approved'
+            ? defined({
+                keepDuration: (await this.inheritanceOf(updated)).policies.keepDuration?.value,
+              })
+            : {}),
+        }),
       },
       verdict ? (tx) => tx.appendVerdict(verdict) : undefined,
     );
@@ -4374,7 +4386,13 @@ export class MamService {
     caller: Caller,
     eventType: string,
     asset: Asset,
-    options: { reason?: string; retainUntil?: string; reviewPointId?: string; scope?: AssetScope },
+    options: {
+      reason?: string;
+      retainUntil?: string;
+      reviewPointId?: string;
+      scope?: AssetScope;
+      keepDuration?: string;
+    },
   ): Record<string, unknown> {
     // Who to tell, and what they must be able to read to be told (EP-25.5).
     const audience = {
@@ -4396,7 +4414,11 @@ export class MamService {
           assetId: asset.id,
           approver: caller.userId,
           approvedAt: at,
-          ...defined({ expiresAt: asset.expiresAt, reviewPointId: options.reviewPointId }),
+          ...defined({
+            expiresAt: asset.expiresAt,
+            keepDuration: options.keepDuration,
+            reviewPointId: options.reviewPointId,
+          }),
           ...audience,
         };
       case 'asset.rejected':
