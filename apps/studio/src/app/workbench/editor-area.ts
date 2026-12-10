@@ -8,6 +8,7 @@ import { RoleEditor } from '../editors/role-editor.ts';
 import { UserEditor } from '../editors/user-editor.ts';
 import { WatcherEditor } from '../editors/watcher-editor.ts';
 import { FeedEditor } from '../editors/feed-editor.ts';
+import { OutboundFeedEditor } from '../editors/outbound-feed-editor.ts';
 import { RegistryEntryEditor } from '../editors/registry-entry-editor.ts';
 import { RuleSetEditor } from '../editors/rule-set-editor.ts';
 import { RecorderEditor } from '../editors/recorder-editor.ts';
@@ -52,6 +53,7 @@ import { EditorStore } from './editor.store.ts';
     ProfileEditor,
     WatcherEditor,
     FeedEditor,
+    OutboundFeedEditor,
     RegistryEntryEditor,
     RuleSetEditor,
     RecorderEditor,
@@ -217,6 +219,15 @@ import { EditorStore } from './editor.store.ts';
                     @case ('feed') {
                       @defer (on immediate) {
                         <atlas-feed-editor [feedId]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
+                    @case ('outbound-feed') {
+                      @defer (on immediate) {
+                        <atlas-outbound-feed-editor [feedId]="tab.resourceId" [tabId]="tab.id" />
                       } @placeholder {
                         <p class="muted">{{ locale.t('editor.loading') }}</p>
                       } @error {

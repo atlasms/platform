@@ -1504,5 +1504,43 @@
         "other": "Other"
       }
     }
+  },
+  "outbound": {
+    "title": "Outbound feeds",
+    "new": "new",
+    "none": "No outbound feeds. Partners pull nothing from this channel yet.",
+    "loadError": "Could not load the outbound feeds.",
+    "name": "Name",
+    "slug": "Slug",
+    "slugHint": "Its name in the partner’s URL, /pub/<slug>: lower-case letters, digits and hyphens. It cannot change later.",
+    "slugFixed": "Fixed at creation — partners hold URLs with it.",
+    "kind": "Serves",
+    "description": "Description",
+    "enabled": "Enabled — a key opens it",
+    "pullAt": "Partners pull it at",
+    "conflict": "Someone changed this feed since you opened it.",
+    "reload": "Reload",
+    "keys": "API keys",
+    "keysWhy": "A key opens this feed and nothing else. To rotate: issue a new key, hand it over, then revoke the old one.",
+    "secretOnce": "Copy this key now. It is shown only once — Atlas keeps only a fingerprint of it.",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "stored": "I have stored it",
+    "labelHint": "Who it is for (optional)",
+    "issue": "Issue a key",
+    "keyCap": "Five live keys at most — revoke one first.",
+    "noKeys": "No keys yet: no partner can pull this feed.",
+    "prefix": "Key",
+    "label": "For",
+    "issued": "Issued",
+    "revoked": "Revoked",
+    "revoke": "Revoke",
+    "revokeConfirm": "Revoke this key? Partners using it are refused at once.",
+    "kinds": {
+      "epg-xmltv": "EPG (XMLTV)",
+      "epg-tv-anytime": "EPG (TV-Anytime)",
+      "hbbtv-launcher": "HbbTV launcher",
+      "custom": "Custom"
+    }
   }
 }

@@ -521,6 +521,23 @@ and attributes are escaped, and characters XML 1.0 cannot carry are dropped.
 The builder is served as the `epg-xmltv` kind of an outbound feed by the pull endpoint, `/pub/{slug}`
 (37.5).
 
+### 13.13 As built — EP-37.12 (part 1), Studio: outbound feed authoring
+
+The Feeds panel lists the channel's OUTBOUND feeds beside the inbound ones (`feed:read`). A new one
+(`feed:admin`; name, slug, kind) is created ENABLED, since it opens to no one until a key exists, and
+opens as its own tab. The tab shows:
+
+- **The definition.** It shows the URL partners pull (`/pub/<slug>`). The slug is shown and not
+  editable (fixed at creation). Name, description, kind and enabled are saved whole over the version
+  read, and a 409 is a reload.
+- **The keys, to `feed:admin` only.** A reader is not even asked for them. Issuing one, with an
+  optional label, shows its SECRET ONCE in a panel that says so and offers a copy. Studio keeps it
+  nowhere: dismissing the panel or closing the tab forgets it, and the key list carries only
+  `afk_<prefix>…`. Revoking asks first, and the revoked key stays listed. At five live keys, issuing
+  is held back until one is revoked (Integration's cap).
+
+The deliveries view waits on receipts (37.7). Strings are in en-US, ar-AE and fa-IR.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).
