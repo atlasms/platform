@@ -17,7 +17,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ValidationError } from '@atlas/service-kit';
-import { DESCRIPTION_MAX, NAME_MAX } from './feed.ts';
+import { DESCRIPTION_MAX, NAME_MAX, sourceUrlProblem } from './feed.ts';
 
 /**
  * What a feed serves. `custom` is a shape the administrator defines (EP-37.5); the EPG kinds are
@@ -33,7 +33,20 @@ export interface OutboundFeedInput {
   slug: string;
   kind: OutboundKind;
   enabled: boolean;
+  /** EP-37.11: an `hbbtv-launcher` feed's red-button apps (decided 2026-12-10). */
+  launcher?: { apps: LauncherApp[] };
 }
+
+/** One red-button app a launcher offers — always, or while its category's programmes air. */
+export interface LauncherApp {
+  name: string;
+  /** https only, no credentials — a definition is read by every `feed:read` holder. */
+  url: string;
+  /** Offered only while a programme in this category's subtree is on air. */
+  categoryId?: string;
+}
+
+export const LAUNCHER_APPS_MAX = 20;
 
 export interface OutboundFeed extends OutboundFeedInput {
   id: string;
@@ -54,7 +67,7 @@ export const LABEL_MAX = 120;
  */
 export const MAX_LIVE_KEYS = 5;
 
-const INPUT_KEYS = new Set(['name', 'description', 'slug', 'kind', 'enabled']);
+const INPUT_KEYS = new Set(['name', 'description', 'slug', 'kind', 'enabled', 'launcher']);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -94,6 +107,9 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
 
   if (typeof body['enabled'] !== 'boolean') problems.push('enabled: is required, true or false');
 
+  const launcher =
+    body['launcher'] === undefined ? undefined : parseLauncher(body['launcher'], kind, problems);
+
   if (problems.length > 0) throw new ValidationError(problems.join('; '), { problems });
   return {
     name: name!,
@@ -101,7 +117,62 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
     slug: slug as string,
     kind: kind as OutboundKind,
     enabled: body['enabled'] as boolean,
+    ...(launcher !== undefined ? { launcher } : {}),
   };
+}
+
+/** `launcher`: only an hbbtv-launcher feed has one — its apps, each by path. */
+function parseLauncher(
+  value: unknown,
+  kind: unknown,
+  problems: string[],
+): { apps: LauncherApp[] } | undefined {
+  if (kind !== 'hbbtv-launcher') {
+    problems.push('launcher: only an hbbtv-launcher feed has one');
+    return undefined;
+  }
+  if (!isObject(value) || !Array.isArray(value['apps'])) {
+    problems.push('launcher: must be { apps: [...] }');
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== 'apps') problems.push(`launcher.${key}: is not a field of a launcher`);
+  }
+  const raw = value['apps'] as unknown[];
+  if (raw.length > LAUNCHER_APPS_MAX) {
+    problems.push(`launcher.apps: at most ${LAUNCHER_APPS_MAX}`);
+  }
+  const apps: LauncherApp[] = [];
+  raw.slice(0, LAUNCHER_APPS_MAX).forEach((app, i) => {
+    const at = `launcher.apps[${i}]`;
+    if (!isObject(app)) {
+      problems.push(`${at}: must be an object with a name and a url`);
+      return;
+    }
+    for (const key of Object.keys(app)) {
+      if (key !== 'name' && key !== 'url' && key !== 'categoryId') {
+        problems.push(`${at}.${key}: is not a field of a launcher app`);
+      }
+    }
+    const appName = typeof app['name'] === 'string' ? app['name'].trim() : '';
+    if (appName === '' || appName.length > NAME_MAX) {
+      problems.push(`${at}.name: must be 1–${NAME_MAX} characters`);
+    }
+    const url = typeof app['url'] === 'string' ? app['url'].trim() : '';
+    const urlProblem = url === '' ? 'is required' : sourceUrlProblem(url);
+    if (urlProblem !== undefined) problems.push(`${at}.url: ${urlProblem}`);
+    else if (!url.startsWith('https:')) problems.push(`${at}.url: must be https`);
+    const categoryId = app['categoryId'];
+    if (categoryId !== undefined && (typeof categoryId !== 'string' || categoryId.trim() === '')) {
+      problems.push(`${at}.categoryId: must be a category id`);
+    }
+    apps.push({
+      name: appName,
+      url,
+      ...(typeof categoryId === 'string' ? { categoryId: categoryId.trim() } : {}),
+    });
+  });
+  return { apps };
 }
 
 /** A replace's body: the input plus the `version` it was read at — the compare-and-set. */

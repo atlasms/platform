@@ -1019,6 +1019,9 @@ function outboundRecord(
     slug: input.slug,
     kind: input.kind,
     enabled: input.enabled,
+    ...(input.launcher !== undefined
+      ? { launcher: { apps: input.launcher.apps.map((a) => ({ ...a })) } }
+      : {}),
     version: meta.version,
     createdBy: meta.createdBy,
     createdAt: meta.createdAt,

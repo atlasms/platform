@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Integration / Feeds API
-  version: 0.8.0
+  version: 0.9.0
   description: >-
     Integration / Feeds — inbound import feeds, outbound APIs/feeds, connectors, and delivery logs.
     External connectors are optional and disabled in air-gapped installs (FR-PLat-8). See
@@ -491,6 +491,23 @@ components:
           enum: [custom, epg-xmltv, epg-tv-anytime, hbbtv-launcher]
           description: 'What it serves: a custom shape (37.5), the EPG as XMLTV (37.8) or TV-Anytime (37.9), the HbbTV launcher (37.11).'
         enabled: { type: boolean, description: 'false: no key opens it. Feeds are disabled, never deleted.' }
+        launcher:
+          type: object
+          required: [apps]
+          additionalProperties: false
+          description: "EP-37.11: an hbbtv-launcher feed's red-button apps (only that kind has one; decided 2026-12-10)."
+          properties:
+            apps:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                required: [name, url]
+                additionalProperties: false
+                properties:
+                  name: { type: string, minLength: 1, maxLength: 120 }
+                  url: { type: string, format: uri, maxLength: 2048, description: 'https only, no credentials — every feed:read holder reads the definition.' }
+                  categoryId: { type: string, description: "Offered only while a programme in this category's subtree is on air." }
     OutboundFeedReplace:
       allOf:
         - $ref: '#/components/schemas/OutboundFeedInput'

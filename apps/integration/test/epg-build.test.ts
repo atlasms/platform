@@ -77,6 +77,7 @@ test('the title is the programme’s, the media title its sub-title; description
     subTitle: 'The Return',
     description: 'Three generations.',
     episode: 4,
+    categoryId: 's2',
   });
 });
 
