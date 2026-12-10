@@ -998,7 +998,8 @@
     "scopeCategory": "Category",
     "scopeMediaType": "Media type",
     "scopeAny": "Any",
-    "scopeHint": "For each asset, the most specific active workflow runs: a category beats a media type, which beats one for the whole channel."
+    "scopeHint": "For each asset, the most specific active workflow runs: a category beats a media type, which beats one for the whole channel.",
+    "fit": "Fit to view"
   },
   "stepPolicy": {
     "title": "Run-time policy",

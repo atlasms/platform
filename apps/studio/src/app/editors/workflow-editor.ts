@@ -3,16 +3,22 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
   input,
   signal,
   untracked,
+  viewChild,
   type OnInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  FCanvasComponent,
+  FFlowComponent,
   FFlowModule,
   type FCreateConnectionEvent,
   type FMoveNodesEvent,
@@ -61,8 +67,20 @@ import { SchemaField } from './schema-field.ts';
 /** How long the designer waits after an edit before asking BMS to judge the graph (DSL §12.2). */
 export const VALIDATE_DEBOUNCE_MS = 400;
 
-/** The graph part of a definition — what a save sends and what "dirty" compares. */
-const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.transitions });
+/**
+ * What a save sends and what "dirty" compares: the WHOLE editable definition. It used to be the
+ * graph alone (steps and transitions), so a change to the scope, the vars, the name or the
+ * description left Save disabled — the scope could not be saved on its own.
+ */
+const graphOf = (d: WorkflowDefinition) =>
+  JSON.stringify({
+    n: d.name,
+    d: d.description,
+    sc: d.scope,
+    v: d.vars,
+    s: d.steps,
+    t: d.transitions,
+  });
 
 /**
  * The workflow designer (EP-23.4; DSL doc §12): a workflow's graph on a Foblex Flow canvas, edited
@@ -84,6 +102,9 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
 @Component({
   selector: 'atlas-workflow-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // Focusable, so Delete reaches THIS designer — every tab stays mounted, so a document-wide
+  // listener would delete in every open workflow at once.
+  host: { tabindex: '-1', '(keydown)': 'onKey($event)' },
   imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel],
   template: `
     <atlas-flow-theme />
@@ -130,6 +151,14 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
             }
           </select>
         }
+        <button
+          type="button"
+          class="link fit"
+          [title]="locale.t('workflowEditor.fit')"
+          (click)="fit()"
+        >
+          ⤢ {{ locale.t('workflowEditor.fit') }}
+        </button>
         <span class="actions">
           @if (canEdit()) {
             <button type="button" [disabled]="busy() || !dirty()" (click)="save()">
@@ -202,6 +231,7 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
 
       <div class="body">
         <f-flow
+          (pointerdown)="focusCanvas($event)"
           fDraggable
           [fDraggableDisabled]="!canEdit()"
           (fCreateConnection)="onConnect($event)"
@@ -471,6 +501,9 @@ const graphOf = (d: WorkflowDefinition) => JSON.stringify({ s: d.steps, t: d.tra
     }
   `,
   styles: `
+    :host(:focus) {
+      outline: none;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -736,6 +769,10 @@ export class WorkflowEditor implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly flow = viewChild(FFlowComponent);
+  private readonly canvas = viewChild(FCanvasComponent);
   private validateTimer: ReturnType<typeof setTimeout> | undefined;
   private followTimer: ReturnType<typeof setInterval> | undefined;
   private validation = 0;
@@ -894,8 +931,11 @@ export class WorkflowEditor implements OnInit {
   private show(d: WorkflowDefinition, judge = true): void {
     this.def.set(d);
     this.saved.set(graphOf(d));
-    this.selectedSteps.set([]);
-    this.selectedEdges.set([]);
+    // What is still there stays selected — a save must not close the panel being worked in.
+    this.select(
+      this.selectedSteps().filter((id) => d.steps.some((s) => s.id === id)),
+      this.selectedEdges().filter((id) => d.transitions.some((t) => t.id === id)),
+    );
     if (judge) this.scheduleValidation(0);
     else {
       clearTimeout(this.validateTimer);
@@ -930,10 +970,10 @@ export class WorkflowEditor implements OnInit {
     if (!d || !this.canEdit()) return;
     const entry = this.palette().find((p) => p.kind === kind);
     const name = entry ? this.kindLabel(entry) : kind;
-    const { def, stepId } = addStep(d, kind, name, nextFreePoint(d));
+    const near = this.selectedSteps().length === 1 ? this.selectedSteps()[0] : undefined;
+    const { def, stepId } = addStep(d, kind, name, nextFreePoint(d, near));
     this.edit(def);
-    this.selectedSteps.set([stepId]);
-    this.selectedEdges.set([]);
+    this.select([stepId], []);
   }
 
   onConnect(event: FCreateConnectionEvent): void {
@@ -967,8 +1007,50 @@ export class WorkflowEditor implements OnInit {
     const edges = this.selectedEdges();
     if (steps.length + edges.length === 0) return;
     this.edit(removeSelection(d, steps, edges));
-    this.selectedSteps.set([]);
-    this.selectedEdges.set([]);
+    this.select([], []);
+  }
+
+  /**
+   * The selection, set FROM HERE — on the canvas too. Foblex keeps a selection of its own and emits
+   * `fSelectionChange` only when IT changes: a selection changed here alone left the two apart, so
+   * a click on what the canvas still thought selected emitted nothing (the panel never opened), and
+   * "Remove selected" removed what this side held, not what was highlighted. Once the canvas has
+   * rendered — a step just added is not a node yet.
+   */
+  private select(steps: string[], edges: string[]): void {
+    this.selectedSteps.set(steps);
+    this.selectedEdges.set(edges);
+    afterNextRender(
+      () => {
+        const flow = this.flow();
+        if (!flow) return;
+        if (steps.length + edges.length === 0) flow.clearSelection();
+        else flow.select(steps, edges, false);
+      },
+      { injector: this.injector },
+    );
+  }
+
+  /** The canvas takes the keyboard when it is pressed — Delete is this designer's, then. */
+  protected focusCanvas(event: PointerEvent): void {
+    const t = event.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable]')) return;
+    this.host.nativeElement.focus({ preventScroll: true });
+  }
+
+  /** Delete or Backspace removes the selection — never while typing in a field. */
+  protected onKey(event: KeyboardEvent): void {
+    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+    const t = event.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable]')) return;
+    if (this.selectedSteps().length + this.selectedEdges().length === 0) return;
+    event.preventDefault();
+    this.removeSelected();
+  }
+
+  /** Every step in view, whatever was added off to the side. */
+  protected fit(): void {
+    this.canvas()?.fitToScreen({ x: 40, y: 40 }, true);
   }
 
   rename(stepId: string, name: string): void {

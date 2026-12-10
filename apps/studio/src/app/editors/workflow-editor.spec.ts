@@ -203,6 +203,10 @@ interface Internal {
   overlay: () => WorkflowInstance | null;
   save(): void;
   revert(): void;
+  editScope(patch: { categoryId?: string; mediaType?: string }): void;
+  onKey(e: KeyboardEvent): void;
+  selectedSteps: () => string[];
+  selectedEdges: () => string[];
   def: () => WorkflowDefinition | null;
   dirty: () => boolean;
   canEdit: () => boolean;
@@ -331,6 +335,53 @@ describe('WorkflowEditor', () => {
     t.component.removeSelected();
     expect(t.component.def()!.steps.map((s) => s.id)).toEqual(['s_start', 's_end']);
     expect(t.component.def()!.transitions).toEqual([]);
+  });
+
+  it('a new step goes beside the selected one, never on top of another', () => {
+    const t = setup();
+    t.load();
+    t.component.onSelect({ nodeIds: ['s_start'], groupIds: [], connectionIds: [] });
+    t.component.add('timer');
+    const timer = t.component.def()!.steps.at(-1)!;
+    // Beside the start is the review (180, 0): taken, so one row down.
+    expect(timer.position).toEqual({ x: 180, y: 72 });
+    expect(t.component.selectedSteps()).toEqual([timer.id]);
+  });
+
+  it('a change outside the graph — the scope — is an edit too, and is what a save sends', () => {
+    const t = setup();
+    t.load();
+    expect(t.component.dirty()).toBe(false);
+    t.component.editScope({ categoryId: 'cat-news' });
+    expect(t.component.dirty()).toBe(true);
+    t.component.save();
+    expect(t.fake.saves.at(-1)?.input.scope).toEqual({ categoryId: 'cat-news' });
+  });
+
+  it('Delete removes the selection — and never while typing in a field', () => {
+    const t = setup();
+    t.load();
+    t.component.onSelect({ nodeIds: [], groupIds: [], connectionIds: ['t1'] });
+    const input = document.createElement('input');
+    t.component.onKey(new KeyboardEvent('keydown', { key: 'Delete' }));
+    expect(t.component.def()!.transitions.map((e) => e.id)).toEqual(['t2']);
+    t.component.onSelect({ nodeIds: ['s_review'], groupIds: [], connectionIds: [] });
+    const typing = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true });
+    Object.defineProperty(typing, 'target', { value: input });
+    t.component.onKey(typing);
+    expect(t.component.def()!.steps.map((s) => s.id)).toContain('s_review');
+  });
+
+  it('a save keeps what was selected, so the panel being worked in stays open', () => {
+    const t = setup();
+    t.load();
+    t.component.onSelect({ nodeIds: ['s_review'], groupIds: [], connectionIds: [] });
+    t.component.rename('s_review', 'Editor review');
+    t.component.save();
+    const saved = t.fake.saves.at(-1)!;
+    saved.result.next({ ...workflow(), revision: 2, draft: { ...t.component.def()! } });
+    t.fixture.detectChanges();
+    expect(t.component.selectedSteps()).toEqual(['s_review']);
   });
 
   it('validation waits for the edits to settle, and only the last run paints', () => {

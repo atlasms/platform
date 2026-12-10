@@ -148,10 +148,42 @@ export function addStep(
 }
 
 /** Where a step added with no drop point goes: one column right of everything there is. */
-export function nextFreePoint(def: WorkflowDefinition): Point {
+export const COLUMN = 180;
+export const ROW = 72;
+/** How many columns a row holds before a new step starts the next row. */
+export const ROW_COLUMNS = 5;
+
+/**
+ * Where a new step goes. Beside `nearStepId` (the step selected when it was added — the next step
+ * of a flow usually follows the one just made), else one column right of the rightmost step on the
+ * LAST row, wrapping after {@link ROW_COLUMNS} columns. It used to be one column right of every
+ * step, always on the first row: a flow ran off the canvas, under the property panel, after five
+ * steps. Never on top of a step already there.
+ */
+export function nextFreePoint(def: WorkflowDefinition, nearStepId?: string): Point {
   if (def.steps.length === 0) return { x: 0, y: 0 };
-  const xs = def.steps.map((s) => s.position?.x ?? 0);
-  return { x: Math.max(...xs) + 180, y: 0 };
+  const taken = (p: Point) =>
+    def.steps.some(
+      (s) =>
+        Math.abs((s.position?.x ?? 0) - p.x) < COLUMN / 2 &&
+        Math.abs((s.position?.y ?? 0) - p.y) < ROW / 2,
+    );
+  const free = (p: Point): Point => {
+    let q = p;
+    while (taken(q)) q = { x: q.x, y: q.y + ROW };
+    return q;
+  };
+  const near = nearStepId === undefined ? undefined : def.steps.find((s) => s.id === nearStepId);
+  if (near) {
+    const at = near.position ?? { x: 0, y: 0 };
+    return free({ x: at.x + COLUMN, y: at.y });
+  }
+  const lastRow = Math.max(...def.steps.map((s) => s.position?.y ?? 0));
+  const onLast = def.steps.filter((s) => (s.position?.y ?? 0) === lastRow);
+  const right = Math.max(...onLast.map((s) => s.position?.x ?? 0));
+  return right + COLUMN >= COLUMN * ROW_COLUMNS
+    ? free({ x: 0, y: lastRow + ROW })
+    : free({ x: right + COLUMN, y: lastRow });
 }
 
 export type ConnectRefusal = 'self' | 'duplicate' | 'into-start' | 'out-of-end' | 'unknown-step';
