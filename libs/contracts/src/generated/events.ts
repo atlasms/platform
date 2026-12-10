@@ -199,6 +199,8 @@ export interface AssetApprovedPayload {
   categoryPath?: string;
   /** When the media becomes unusable and requires re-review. Absent = permanent approval. Defaults from the asset's category (FR-TAX-7), overridable per asset. */
   expiresAt?: string;
+  /** EP-28.7: the asset's keepDuration as its category chain resolves it at approval (an ISO-8601 duration: how long the media stays ONLINE after use). Handed to HSM, whose tiering (EP-36) acts on it; absent when the chain sets none. */
+  keepDuration?: string;
   /** Optional id of the workflow review step that produced this verdict (FR-APP-5). */
   reviewPointId?: string;
 }

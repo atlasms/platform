@@ -41,6 +41,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`asset.approved` carries `keepDuration`** (EP-28.7; data-model §2.7, decided 2026-12-10):
+  the asset's keepDuration as its category chain resolves it at approval — MAM's hand-over to HSM,
+  whose tiering (EP-36) acts on it. Absent when the chain sets none.
+
 - **`schedule.updated` carries `version` and `liveItems`** (EP-39.4; rim.md, scheduling.md §13c): the
   schedule's version after the change and its top-level live items as `{ itemId, start, end }` —
   the whole set, so the list replaces what a consumer knew. RIM records them for recorders that
