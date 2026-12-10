@@ -491,7 +491,35 @@ event from a producer older than EP-37.8 is ignored (no programmes) or keeps the
 (no `epg`). The consumer is idempotent: its seen-mark commits with the writes. It validates each
 payload against its schema and is retried, then dead-lettered.
 
-The builder that turns these into programmes, and XMLTV, is part 2 of 37.8.
+The builder that turns these into programmes, and XMLTV, is part 2 of 37.8 (§13.10).
+
+### 13.10 As built — EP-37.8 (part 2), the EPG builder and XMLTV
+
+ONE builder (`buildEpg`, `epg-build.ts`) turns the held schedules and categories (§13.9) into
+programmes, and each serializer writes them: XMLTV here, TV-Anytime with 37.9. The builder decides
+what an EPG says of an airing:
+
+- **Which airings.** Only programmes: Scheduling has already left out titles, fillers and breaks. An
+  airing is also left out when its category chain says `showInEpg: false`, so a filler subtree under
+  a programme may hide.
+- **Title.** The programme's: the chain's `epgTitle`, else the category's own label (held from
+  `taxonomy.updated`, and kept when a change does not carry one), else the airing's media title.
+  Where the title is the category's, the media title (the episode's) becomes the SUB-TITLE. This is
+  "refined per airing" (data-model §2.3).
+- **Other fields.** The description is the chain's `epgDescription`, and the episode number is
+  carried when the item has one.
+- **Untitled airings.** An airing with no title anywhere is left out rather than published
+  untitled. An entry a viewer cannot read is worse than a gap, and the gap is the schedule's to fill.
+- **Scope.** Categories are another channel's never. The output runs across days and schedules,
+  ordered by start.
+
+`toXmltv(channels, programmes)` writes xmltv.dtd's document: each channel, then each programme in
+UTC times (`YYYYMMDDHHMMSS +0000`) with `title`, `sub-title`, `desc` and the episode number written
+twice (`xmltv_ns` zero-based for machines when it is 1 or more, `onscreen` `E<n>` for people). Text
+and attributes are escaped, and characters XML 1.0 cannot carry are dropped.
+
+The builder is served as the `epg-xmltv` kind of an outbound feed by the pull endpoint, `/pub/{slug}`
+(37.5).
 
 ## 14. Open questions / future
 

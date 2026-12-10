@@ -46,6 +46,8 @@ export interface EpgCategory {
   path: string;
   /** Absent only for a descendant whose path a move rewrote before its own change arrived. */
   version?: number;
+  /** EP-37.8 part 2: the category's label — the programme's title where no `epgTitle` is set. */
+  label?: string;
   epg: EpgFields;
 }
 
@@ -127,6 +129,7 @@ async function applyCategory(
       categoryId: p.id,
       path: p.path!,
       ...(p.version !== undefined ? { version: p.version } : {}),
+      ...((p.label ?? mine?.label) !== undefined ? { label: (p.label ?? mine?.label)! } : {}),
       // An event from before EP-37.8 carries no `epg`: keep what is held rather than erase it.
       epg: p.epg ?? mine?.epg ?? {},
     });

@@ -101,6 +101,14 @@ export {
   type EpgSchedule,
   type Programme,
 } from './epg.ts';
+export {
+  buildEpg,
+  toXmltv,
+  xmlText,
+  xmltvTime,
+  type EpgProgramme,
+  type XmltvChannel,
+} from './epg-build.ts';
 export type { IntegrationStore, IntegrationTx } from './store.ts';
 export { sqliteIntegrationStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgIntegrationStore, pgMigrations } from './store-pg.ts';
