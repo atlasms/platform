@@ -21,15 +21,6 @@ release is a statement of what changed, not a deploy step.
 
 ## [Unreleased]
 
-### Added
-
-- **`schedule.updated` carries the schedule's programmes** (EP-37.8; integration-feeds §13.9,
-  decided 2026-12-08 — events carry the EPG's data): `broadcastDate`, `timezone` and `items`, every
-  top-level media and live item with its times, media, title, category and episode. Additive;
-  `liveItems` stays for RIM.
-- **`taxonomy.updated` carries a category's own EPG fields** (EP-37.8): `epg` — `showInEpg`,
-  `epgTitle`, `epgDescription` as the node sets them, for a consumer that resolves them itself.
-
 ### Changed
 
 - **`recording.segment.completed`'s `tcIn`/`tcOut` are filled** (EP-39.3; rim.md): the time of day
@@ -49,6 +40,17 @@ release is a statement of what changed, not a deploy step.
   is now off its schema.
 
 ### Added
+
+- **`schedule.updated` carries the schedule's programmes** (EP-37.8; integration-feeds §13.9,
+  decided 2026-12-08 — events carry the EPG's data): `broadcastDate`, `timezone` and `items`, every
+  top-level media and live item with its times, media, title, category and episode. Additive;
+  `liveItems` stays for RIM.
+- **`taxonomy.updated` carries a category's own EPG fields** (EP-37.8): `epg` — `showInEpg`,
+  `epgTitle`, `epgDescription` as the node sets them, for a consumer that resolves them itself.
+
+- **`asset.approved` carries `keepDuration`** (EP-28.7; data-model §2.7, decided 2026-12-10):
+  the asset's keepDuration as its category chain resolves it at approval — MAM's hand-over to HSM,
+  whose tiering (EP-36) acts on it. Absent when the chain sets none.
 
 - **`schedule.updated` carries `version` and `liveItems`** (EP-39.4; rim.md, scheduling.md §13c): the
   schedule's version after the change and its top-level live items as `{ itemId, start, end }` —
