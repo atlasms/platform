@@ -23,7 +23,7 @@
     "@atlas/service-kit": "*",
     "@atlas/settings": "*",
     "fastify": "^5.12.8",
-    "jose": "^6.2.18"
+    "jose": "^6.3.0"
   },
   "devDependencies": {
     "tsx": "^4.23.13"
