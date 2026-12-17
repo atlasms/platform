@@ -9,7 +9,8 @@ overlays/dev/        local kind cluster — NodePort, single replicas, local ima
 overlays/staging/    the production shape — registry images, an Ingress, PDBs, sized data plane
 ```
 
-**A customer installs with Helm.** The chart under [`infra/helm/atlas`](../helm/) is GENERATED
+**A customer installs with Helm**, following the
+[deployment guide](../../docs/operations/deployment-guide.md). The chart under [`infra/helm/atlas`](../helm/) is GENERATED
 from `base/` ([ADR-0006](../../docs/adr/0006-helm-chart.md)) — one source, so the two paths cannot
 drift, and `npm run k8s:check` fails if a manifest changes without `npm run helm:build`. Kustomize
 stays the way OUR environments are configured; values are the way a site's are.
@@ -19,7 +20,7 @@ stays the way OUR environments are configured; values are the way a site's are.
 ```sh
 kind create cluster --config infra/k8s/kind-cluster.yaml
 npm run k8s:up            # build images, load them into the node, apply the overlay
-npm run smoke             # 37 checks against http://localhost:30080 (and ws://localhost:30081)
+npm run smoke             # every hop, against http://localhost:30080 (and ws://localhost:30081)
 npm run acceptance        # EP-21.1: ONE file from upload to a validated program table
 npm run isolation         # EP-30.2: a rival in ch99 reaches for everything made in ch12, and finds nothing
 npm run perf              # EP-21.4: 40 users for a minute, percentiles against the MVP NFRs
@@ -89,6 +90,11 @@ and a body cap above the gateway's), and there is **no seeded account**.
 cp infra/k8s/overlays/staging/postgres.env.example infra/k8s/overlays/staging/postgres.env   # then edit
 kubectl apply -k infra/k8s/overlays/staging
 ```
+
+Three things it does not bring, each with its steps in the
+[deployment guide](../../docs/operations/deployment-guide.md): the **signing-key Secrets** (§4; the
+recorder pods do not start without `rim-internal-keys`), **Studio** (§6; this Ingress sends `/` to the
+gateway), and the **first administrator** (§8).
 
 **`npm run k8s:check`** ([`scripts/check-k8s.mjs`](../../scripts/check-k8s.mjs), part of
 `verify` and CI) renders every overlay with `kubectl kustomize` — so a patch whose path moved

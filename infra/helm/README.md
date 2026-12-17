@@ -12,15 +12,24 @@ shaped like production.
 
 ## Install
 
+**Installing a real site? Follow the [deployment guide](../../docs/operations/deployment-guide.md)**:
+it covers what the chart does not — building and publishing the images, Studio, the first
+administrator, network policy, backup and restore. This page is the chart's reference.
+
 ```sh
 # The credentials first: every service reads the database through this Secret, and the chart
 # refuses to render without one rather than leaving you with seven crash-looping pods.
 kubectl create namespace atlas
 kubectl -n atlas create secret generic postgres-credentials \
-  --from-literal=username=atlas --from-literal=password="$(openssl rand -base64 24)"
+  --from-literal=username=atlas --from-literal=password="$(openssl rand -hex 24)"
+
+# Then the signing keys (below): the recorder pods do not start without `rim-internal-keys`.
 
 helm install atlas infra/helm/atlas --namespace atlas
 ```
+
+**Use a hex password.** It is placed inside a `postgres://` URL, so a `/` in it — common in base64 —
+stops every service with `Invalid URL`.
 
 A real deployment wants an origin and a certificate:
 
@@ -31,20 +40,29 @@ helm install atlas infra/helm/atlas --namespace atlas \
   --set ingress.tls.secretName=atlas-tls
 ```
 
-There is no seeded account: create the first administrator with the runbook's bootstrap
-procedure ([operations runbook](../../docs/operations/17-operations-runbook.md)).
+**The chart does not deploy Studio**, and this Ingress sends `/` to the gateway, so a browser gets JSON.
+A site where people sign in leaves `ingress.enabled` off and uses the guide's
+[Studio and Ingress manifests](../../docs/operations/deployment-guide.md#6-install) instead.
+
+There is no seeded account: [create the first
+administrator](../../docs/operations/deployment-guide.md#8-create-the-first-administrator).
+
+> ⚠️ **`helm uninstall` deletes the `hsm-storage`, `rim-staging` and `rim-watch` claims.** If their
+> StorageClass reclaims by `Delete`, the media library goes with them. Set the volume to `Retain` first
+> ([how](../../docs/operations/deployment-guide.md#12-upgrade-roll-back-resize)).
 
 ### The internal signing keys — create them before the first install
 
 Services that call each other's `/internal/` routes sign the request with a shared key
 ([ADR-0008](../../docs/adr/0008-internal-signed-calls.md)). Each pair has its OWN Secret, mounted
 into exactly the services that sign and verify with it. The chart references them **optionally**,
-so an install without them starts cleanly — and then refuses those calls, which is easy to miss:
+so an install without them starts cleanly — and then refuses those calls, which is easy to miss. The
+one exception is `rim-internal-keys`, which the recorder pods require:
 
 | Secret              | Mounted into                      | Without it                                                                 |
 | ------------------- | --------------------------------- | -------------------------------------------------------------------------- |
 | `hsm-internal-keys` | `hsm`, `mts`, `rim`               | nothing is placed in storage: no originals from ingest, no renditions      |
-| `rim-internal-keys` | `rim`, `rim-recorder`             | recordings are captured but never handed over to ingest                    |
+| `rim-internal-keys` | `rim`, `rim-recorder`             | `rim-recorder` does not start (`CreateContainerConfigError`)                    |
 | `hsm-read-keys`     | `hsm`, `scheduling`               | schedule validation reports availability as `unchecked`                    |
 | `iam-read-keys`     | `iam`, `notifications`            | inboxes show only tasks assigned by name (`partial: true`), and a task offered to a role cannot be claimed |
 | `mam-read-keys`     | `mam`, `rim`                      | an upload, watch folder or recorder that names a category is a 503 (EP-34.2) |
@@ -63,7 +81,9 @@ done
 An S3-compatible storage target's credentials are another Secret, `hsm-storage-credentials`,
 mounted into HSM alone and named by the target's `credentialRef`
 ([ADR-0009](../../docs/adr/0009-hsm-storage-and-placement.md)); a site with only filesystem targets
-needs none.
+needs none. HSM reads `<credentialRef>/accessKeyId`, and a Secret key cannot hold a `/`, so the mount
+needs an `items:` mapping the chart does not have yet: [the
+patch](../../docs/operations/deployment-guide.md#or-use-an-s3-compatible-store).
 
 ## What the cluster has to provide
 
@@ -79,7 +99,8 @@ The chart installs the platform, not the platform's surroundings:
 
 ## An air-gapped site
 
-Mirror every image into one registry and set it once. `image.registry` applies to the data plane
+Mirror every image into one registry ([how](../../docs/operations/deployment-guide.md#14-a-site-with-no-internet))
+and set it once. `image.registry` applies to the data plane
 too — the half a chart usually forgets:
 
 ```sh
@@ -94,7 +115,9 @@ dependencies and no repository.
 ## Using your own data plane
 
 Each of the three data-plane components can be left uninstalled and pointed at what the site
-already runs. Nothing else changes — the services only need the address to answer:
+already runs. Nothing else changes — the services only need the address to answer. The
+Postgres role must own the database and have `CREATEDB` (Temporal creates two beside it), and there is
+no TLS setting for these connections yet:
 
 ```yaml
 postgres:

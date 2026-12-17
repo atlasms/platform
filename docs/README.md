@@ -33,6 +33,7 @@ area you care about.
 | 06 | [Non-Functional Requirements](requirements/06-non-functional-requirements.md) | Architects, QA, ops | Performance, availability, security, compliance targets. |
 | 07 | [Hardware & Infrastructure](requirements/07-hardware-requirements.md) | Ops, sales engineering | Minimum and recommended hardware per deployment tier. |
 | 17 | [Operations Runbook](operations/17-operations-runbook.md) | Ops, SRE | Install (incl. air-gapped), zero-downtime upgrade/rollback, backup & restore (RPO), disaster recovery (RTO), cutover, and the smoke/health suite. |
+| 17+ | [Deployment Guide](operations/deployment-guide.md) | Ops, whoever installs | A real site step by step: images, secrets, storage, Helm, Studio, TLS, the first administrator, backup, restore, upgrade, monitoring, troubleshooting, known limits. |
 | — | [Pilot feedback & defect triage](operations/pilot-feedback.md) | Delivery, support, the pilot | How pilot reports reach the team, severity clocks, the daily/weekly rhythm, escaped defects. |
 | — | [Engineering traps](engineering/) | Engineers, agents | Every trap already paid for, by area — toolchain, services, Studio, cluster — and how to lift a package from `reference/`. AGENTS.md §6 keeps the ten most tasks hit and points here. |
 | 08 | [Delivery Roadmap](roadmap/08-roadmap.md) | Leadership, delivery | Phased plan from MVP to first stable full-feature release (v1.0). |

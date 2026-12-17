@@ -1,10 +1,9 @@
 # The MVP pilot — the minimum viable footprint (EP-21.2; docs/requirements/07 §9).
 #
-#   helm install atlas infra/helm/atlas -n atlas --create-namespace \
-#     -f infra/helm/profiles/pilot.yaml \
-#     --set image.registry=<your registry> --set image.tag=<release> \
-#     --set ingress.enabled=true --set ingress.host=<the pilot's host> \
-#     --set postgres.auth.existingSecret=<a Secret you created>
+#   helm upgrade --install atlas infra/helm/atlas -n atlas \
+#     -f infra/helm/profiles/pilot.yaml -f site.yaml --wait --timeout 15m
+#
+# with the Secrets, site.yaml, Studio and Ingress of docs/operations/deployment-guide.md, in its order.
 #
 # §9's footprint: a 3-node cluster of 8–16 vCPU / 32–64 GB each, one channel, ingest → metadata →
 # transcode → search → schedule, with ONE GPU MTS worker or TWO CPU ones, and a single-instance data

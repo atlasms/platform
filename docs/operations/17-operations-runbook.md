@@ -6,20 +6,22 @@
 > to the [hardware requirements](../requirements/07-hardware-requirements.md) (sizing) and the
 > [system implementation plan](../roadmap/16-system-implementation-plan.md) (building).
 >
+> **Installing or restoring a site now? Use the [deployment guide](deployment-guide.md)** — every command,
+> in order. This runbook holds the principles, targets and scenarios behind it.
+>
 > Audience: ops / SRE / deployment engineers. Scope: **on-prem, hybrid, and SaaS**
 > ([deployment shapes](../architecture/02-system-architecture.md#7-deployment-shapes)).
 
 ## 1. Principles
 
 1. **Everything is a container + a contract.** Services are stateless deployables; **all durable
-   state is in the data plane** (Postgres, Mongo, object storage, OpenSearch, broker) — so recovery
+   state is in the data plane** (Postgres, the media storage, OpenSearch, broker) — so recovery
    is "restore the data plane, redeploy the stateless tier."
 2. **Config is data, secrets are mounted.** [Bootstrap config](../architecture/configuration-and-reference-data.md#3-what-this-is-not-bootstrap-configuration)
    is env/secret; [reference data](../architecture/configuration-and-reference-data.md) is seeded and
    promotable. Neither is hand-typed on a live box.
 3. **No step assumes the internet.** Every procedure has an **air-gapped path**
-   ([A9](../README.md#assumptions-register)); the offline bundle is the source of truth on isolated
-   sites.
+   ([A9](../README.md#assumptions-register)).
 4. **Rehearse recovery, don't discover it.** Backups are worthless until a restore drill has passed;
    DR is a scheduled exercise, not a first-time event during an incident.
 5. **Forward-only schema, expand→migrate→contract.** Upgrades never require downtime for a schema
@@ -28,63 +30,62 @@
 ## 2. Topology recap (what has to come up, in order)
 
 ```
-data plane   →  backbone            →  domain services        →  edge
-Postgres        broker (JetStream)      IAM, MAM, HSM, MTS,       API Gateway
-Mongo           vault                   RIM, Scheduling, BMS,     WebSocket
-object store    (Temporal for BMS)      Notifications, …          Studio (static)
-OpenSearch
-Redis
+data plane              →  domain services                       →  edge
+Postgres                   IAM, MAM, HSM, MTS, RIM (+ recorders),    API Gateway
+NATS (JetStream)           Scheduling, BMS, Notifications,           WebSocket
+OpenSearch                 Integration, Logging                      Studio (static files)
+Temporal (on Postgres)
 ```
 
-**Boot order matters only at cold start:** data plane and broker/vault first (health-gated), then
-services (they retry their dependencies via `service-kit` readiness), then the edge. Kubernetes
-readiness probes enforce this without manual sequencing.
+No manual sequencing: services wait for Postgres for up to two minutes, retry the broker in the
+background, and Kubernetes readiness probes keep traffic away until they are ready.
+
+> **Designed, not deployed.** Design documents also name MongoDB, Redis and a vault. No service uses
+> them today: structured and document state is in Postgres, MAM's cache is in-process, and secrets are
+> Kubernetes Secrets. Nor is there an `atlas` command-line tool: where an older document says
+> `atlas migrate`, `atlas ref`, `atlas doctor` or `atlas bundle`, use §3, §4 and §9 here.
 
 ## 3. Installation
 
-### 3.1 Prerequisites
-- Kubernetes (or the single-node compose profile for MVP/pilot), a container registry reachable by
-  the cluster, block + object storage classes, and a secrets backend (vault / sealed-secrets).
-- Sizing per [hardware requirements](../requirements/07-hardware-requirements.md) for the tier.
+**The procedure is the [deployment guide](deployment-guide.md)**: images, secrets, storage, the chart,
+Studio, TLS, the first administrator, configuration and verification, in order and rehearsed. This
+section says which path applies and why.
 
-### 3.2 Connected install
-> **As built:** the platform is Kustomize, not Helm ([ADR-0002](../adr/0002-deployment-target.md)),
-> and [`infra/k8s/overlays/staging`](../../infra/k8s/overlays/staging/) is the production-shaped
-> overlay an install starts from — registry images by release tag, one TLS Ingress, PDBs, a sized
-> data plane, credentials from a Secret git never sees. `npm run k8s:check` holds every overlay to
-> those conventions in CI. A Helm chart for customer distribution remains additive.
->
-> **The MVP pilot** ([EP-21.2](../roadmap/21-epic-breakdown.md)) installs with the chart
-> ([ADR-0006](../adr/0006-helm-chart.md)) and its pilot profile,
-> [`infra/helm/profiles/pilot.yaml`](../../infra/helm/profiles/pilot.yaml), sized for the
-> [minimum viable footprint](../requirements/07-hardware-requirements.md#9-minimum-viable-footprint-for-the-mvp-milestone)
-> at its small end (3 × 8 vCPU / 32 GiB, two CPU transcode workers):
->
-> ```sh
-> helm install atlas infra/helm/atlas -n atlas --create-namespace >   -f infra/helm/profiles/pilot.yaml >   --set image.registry=<registry> --set image.tag=<release> >   --set ingress.enabled=true --set ingress.host=<host> >   --set postgres.auth.existingSecret=<secret>
-> ```
->
-> `npm run k8s:check` renders the chart with that profile in CI and fails if its requests stop
-> fitting three such nodes with a quarter of each left over, or if one pod would not fit one node.
-> The nodes' local disk must hold each MTS worker's 200 GiB scratch (requested as ephemeral storage).
+| Path | Use it for |
+|------|------------|
+| [Helm chart](../../infra/helm/README.md) + the guide | Every production install, and the pilot |
+| [`infra/k8s/overlays/staging`](../../infra/k8s/README.md#the-staging-overlay-ep-075-the-production-shape-as-code) (Kustomize) | Our own staging environment |
+| [Offline bundle](offline-bundle.md) | Demonstrations. It carries the dev accounts; see the warning there |
+| `npm run k8s:up` ([SETUP](../../SETUP.md)) | A developer's machine |
 
-1. Point at the registry; apply the platform Helm umbrella chart (`values.yaml` sets channel(s),
-   storage classes, replica counts, external IdP if any).
-2. Provision the data plane (managed or in-cluster operators), broker, vault; load secrets.
-3. Run **migrations** (`atlas migrate up`) and **seed reference data** (`atlas ref seed`) — idempotent
-   ([Config §6](../architecture/configuration-and-reference-data.md#6-seed-as-code--environment-promotion)).
-4. Bring up services, then the edge; run the **smoke suite** (§8).
-5. Create the first admin; rotate the bootstrap credential.
+### 3.1 The MVP pilot
+
+[EP-21.2](../roadmap/21-epic-breakdown.md) installs with the chart
+([ADR-0006](../adr/0006-helm-chart.md)) and its pilot profile,
+[`infra/helm/profiles/pilot.yaml`](../../infra/helm/profiles/pilot.yaml), sized for the
+[minimum viable footprint](../requirements/07-hardware-requirements.md#9-minimum-viable-footprint-for-the-mvp-milestone)
+at its small end (3 × 8 vCPU / 32 GiB, two CPU transcode workers). `npm run k8s:check` renders the chart
+with that profile in CI and fails if its requests stop fitting three such nodes with a quarter of each
+left over, or if one pod would not fit one node. The nodes' local disk must hold each MTS worker's
+200 GiB scratch (requested as ephemeral storage).
+
+### 3.2 Migrations, reference data, the first administrator
+
+- **Migrations** run inside each service as it starts, in its own schema, under a lock. There is no
+  separate step and nothing to run by hand.
+- **Reference data** ships as code defaults, so a new install needs no seed. To carry settings and
+  vocabularies from staging to production use `npm run ref` ([tools/ref](../../tools/ref/README.md)).
+- **The first administrator** is created from inside the IAM pod:
+  [deployment guide §8](deployment-guide.md#8-create-the-first-administrator). No account is seeded, and
+  the dev cluster's `ATLAS_SEED_*` variables must never be set in production.
 
 ### 3.3 Air-gapped install ([FR-PLat-7](../requirements/05-functional-requirements.md#platform))
-Identical, but sourced from the **offline install bundle**
-([plan §7](../roadmap/16-system-implementation-plan.md#7-offline--air-gapped-delivery)):
-- The bundle contains **all container images, Helm charts, migration + seed files, and optional AI
-  models** — no external pulls.
-- Load images into the on-site registry (`atlas bundle load`), then follow §3.2 from step 1.
-- **Verify the bundle signature** before load; the manifest pins every artifact digest.
 
-### 3.4 SaaS / hybrid
+The same install from images carried in by hand:
+[deployment guide §14](deployment-guide.md#14-a-site-with-no-internet). Integrity is by checksum;
+signing the delivery is not implemented.
+
+### 3.4 SaaS / hybrid (design; the site connector is not built)
 Vendor-hosted control/data plane; the customer runs the **[site connector](../architecture/02-system-architecture.md#saas)**
 (a thin HSM edge) so send-to-air can write onto the control-room LAN. The connector is the only
 on-prem component and follows the same upgrade cadence.
@@ -100,43 +101,50 @@ Schema changes ship in **three separable steps across releases**, never one:
 This is what makes a rollback safe: release _N+1_ never removes what release _N_ needs.
 
 ### 4.2 Procedure
-1. Pre-flight: `atlas doctor` (versions, pending migrations, broker/DLQ depth, backup freshness).
-2. **Back up** the data plane (§5) and **snapshot reference data** (`atlas ref export`).
-3. Apply **expand** migrations (online, additive).
-4. **Rolling deploy** services (maxUnavailable 0); readiness-gated. Contracts are versioned, so a
-   new producer and an old consumer interoperate (tolerant-reader,
-   [Messaging §1.3](../architecture/04-messaging-and-data.md#13-message-envelope)).
-5. Run the smoke suite; watch error rate + DLQ for the bake period.
-6. Schedule the **contract** migration for a subsequent release.
+Commands: [deployment guide §12](deployment-guide.md#12-upgrade-roll-back-resize).
+
+1. Pre-flight: every pod Ready, the dead-letter count 0 (`scripts/dlq.mjs count`), free space on every
+   volume, last night's backup succeeded.
+2. **Back up** the databases (§5) and **snapshot reference data** (`npm run ref -- export`).
+3. `helm upgrade` to the new image tag. Each service applies its own **expand** migrations as it starts,
+   then takes traffic when ready. Contracts are versioned, so a new producer and an old consumer
+   interoperate (tolerant-reader,
+   [Messaging §1.3](../architecture/04-messaging-and-data.md#13-message-envelope)). Services with one
+   replica (IAM, HSM, RIM and others) are briefly unavailable.
+4. Verify (§8); watch error rate + DLQ for the bake period.
+5. Schedule the **contract** migration for a subsequent release.
 
 ### 4.3 Rollback
 - **Code:** redeploy the previous image tag (Helm rollback). Safe because the schema is still in its
   expanded, backward-compatible state.
-- **Data:** only if a migration corrupted data — restore from the pre-upgrade backup (§5) and replay
-  the broker from the last consumed offset where applicable.
+- **Data:** only if a migration corrupted data — restore the pre-upgrade backup
+  ([deployment guide §11](deployment-guide.md#11-restore)). What was written since is lost.
 - **Never** run a *contract* migration you cannot roll back without a restore; that is the whole
   point of deferring it.
-- **Studio** is static assets; roll back by republishing the prior bundle (it revalidates against the
-  API version and the reference `configVersion`).
+- **Studio** is static files in an image of its own; roll back by redeploying its previous tag.
 
 ## 5. Backup & restore (meeting RPO < 5 min)
+
+> **What exists today:** a nightly logical dump and a rehearsed restore —
+> [deployment guide §10–11](deployment-guide.md#10-back-up) has the job and the commands for a site. That
+> is an RPO of a day, not five minutes. Continuous WAL archiving is not stood up; a site that needs the
+> target runs its own PostgreSQL with point-in-time recovery. The table is the target design.
 
 | Store | What | Method | Cadence → RPO |
 |-------|------|--------|---------------|
 | **Postgres** (metadata, identity, ledger, schedules) | the SoR for structured state | streaming WAL / PITR + nightly base backup | continuous → **< 5 min** ([NFR-AVAIL-6](../requirements/06-non-functional-requirements.md#availability)) |
 | **Temporal** (BMS's running workflows — [ADR-0010](../adr/0010-bms-durable-runtime.md)) | instance state + history | **two databases beside `atlas` on the same Postgres** (`temporal`, `temporal_visibility`) — backed up with it, by the same method; a dump of `atlas` alone restores every definition and loses every running workflow | as Postgres |
-| **Mongo** (extensible metadata, edit projects, scripts) | document state | oplog tailing / managed continuous backup | continuous → < 5 min |
 | **Object storage** (asset files) | the bytes | tier replication + versioning; masters protected by [tiering + checksum](../architecture/services/hsm.md) | replicated; **RPO = last placement** |
 | **OpenSearch** (search + audit/history) | projections | rebuildable from events; snapshot the audit index (compliance) | snapshot hourly; **rebuild** for search |
 | **Broker** (JetStream) | in-flight + retained streams | replicated streams; periodic stream backup | replicated |
-| **Vault** | secrets | vault's own backup/HA | per vault policy |
-| **Reference data** | vocabularies/settings/registries | `atlas ref export` bundle | per change + nightly |
+| **Secrets** (database password, signing keys, storage credentials) | Kubernetes Secrets | a copy in the site's password manager or secrets backend | per change |
+| **Reference data** | vocabularies/settings/registries | `npm run ref -- export` bundle (a convenience: it is in Postgres too) | per change |
 
 **Key point:** search and history indices are **projections** — treat them as rebuildable from the
 audit/event log rather than as primary backups. Only the audit store itself (compliance record) and
 the structured/document/object stores are authoritative.
 
-**Restore drill (quarterly, required before v1.0 GA):** restore Postgres+Mongo to a scratch
+**Restore drill (quarterly, required before v1.0 GA):** restore Postgres to a scratch
 namespace at a chosen PITR timestamp, rebuild indices from events, verify a sample of assets resolve
 end-to-end (metadata ↔ file ledger ↔ bytes ↔ checksum). A restore is not "done" until the smoke
 suite passes against it.
@@ -219,7 +227,7 @@ restored with `atlas`, and it is stopped with the services during the quiesce (t
 | Scenario | Response |
 |----------|----------|
 | **Single service/pod loss** | Kubernetes reschedules; HA replicas absorb it ([NFR-AVAIL-2](../requirements/06-non-functional-requirements.md#availability)). No procedure. |
-| **Data-plane node loss** | Operator failover (Postgres replica promote, JetStream re-replicate). Automatic; verify. |
+| **Data-plane node loss** | *Today:* each component is one instance. Kubernetes restarts it on another node if its volume can move there; with node-local storage, restore from backup. *Target (EP-42):* automatic failover (Postgres replica promote, JetStream re-replicate). |
 | **Zone/site loss** | Fail over to the standby target: restore data plane from PITR + replicated object storage, redeploy the stateless tier from the registry/bundle, repoint the edge. Budget the hour: ~min restore + redeploy + smoke. |
 | **Corruption / bad migration** | §4.3 data rollback: restore to the last good PITR, replay events forward. |
 | **Checksum mismatch on a master** | HSM quarantines and restores from a replica/near-line copy ([HSM §6.2](../architecture/services/hsm.md#62-integrity-sweep)); no full-DR needed. |
@@ -242,9 +250,11 @@ a data import:
 
 - **Health/readiness:** every service exposes `service-kit` `/healthz` (liveness) and `/readyz`
   (dependencies) ([system plan §3.6](../roadmap/16-system-implementation-plan.md#36-observability-baseline)).
-- **Smoke suite** (post-install/upgrade/restore): auth round-trip; create→transcode→approve an
-  asset; schedule it; **dry-run** a send-to-air export and verify path-rewrite + checksum at the
-  destination; confirm one event flows gateway→broker→consumer (the "hello asset" trace).
+- **On a site** (post-install/upgrade/restore): `npm run acceptance` — one real file from upload through
+  transcode, search and approval to a validated schedule, with its audit history and live events
+  ([deployment guide §9](deployment-guide.md#9-configure-the-site)). It leaves a test asset behind.
+- **On the dev cluster:** `npm run smoke` and the other suites, which need its seeded accounts. Checking
+  a send-to-air export at the destination joins them when the export is built (EP-31.7–31.9).
 - **Golden signals** per service (latency, error rate, saturation) + Atlas specifics: **DLQ depth,
   restore-ETA accuracy, checksum-mismatch count, export duration** ([HSM §12](../architecture/services/hsm.md#12-observability)).
 
@@ -256,13 +266,13 @@ triage runs daily during pilot weeks.
 
 | Task | How |
 |------|-----|
-| Add a channel/tenant | Helm value + `atlas ref seed --channel`; scoped roles auto-apply. |
-| Rotate a secret/credential | Update vault; services re-read on the next lease. Storage creds live only in HSM ([NFR-SEC-4](../requirements/06-non-functional-requirements.md#security--privacy)). The internal signing keys (`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys`, `iam-read-keys`, `mam-read-keys` — [ADR-0008](../adr/0008-internal-signed-calls.md)) rotate without downtime: each Secret's `keys` is a list the verifier accepts whole and the signer reads from the front — put the new key FIRST, roll the services that mount it, then remove the old one ([helm README](../../infra/helm/README.md#the-internal-signing-keys--create-them-before-the-first-install)). |
-| Change reference data | Admin UI or `atlas ref import` → emits `config.changed`; no redeploy. |
-| Scale MTS for a spike | Raise worker replicas / KEDA on queue depth; drains when idle. |
-| Drain a node | Cordon + rolling evict; stateless services move freely, data-plane operators handle their own. |
+| Add a channel/tenant | Create its first user with the new `channelId`, then its categories and grants ([deployment guide §9](deployment-guide.md#9-configure-the-site)). There is no channel registry. |
+| Rotate a secret/credential | Update the Kubernetes Secret and restart the services that mount it. **The database password:** `ALTER ROLE` in Postgres first, then the Secret, then restart every service and Temporal — Postgres ignores a changed Secret. Storage creds live only in HSM ([NFR-SEC-4](../requirements/06-non-functional-requirements.md#security--privacy)). The internal signing keys (`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys`, `iam-read-keys`, `mam-read-keys`, `media-url-keys` — [ADR-0008](../adr/0008-internal-signed-calls.md)) rotate without downtime: each Secret's `keys` is a list the verifier accepts whole and the signer reads from the front — put the new key FIRST, roll the services that mount it, then remove the old one ([helm README](../../infra/helm/README.md#the-internal-signing-keys--create-them-before-the-first-install)). |
+| Change reference data | Admin UI or `npm run ref -- import` → emits `config.changed`; no redeploy. |
+| Scale MTS for a spike | Raise `replicas.mts`, or let [KEDA](../../infra/helm/README.md#autoscaling-mts) follow the queue; a removed worker's job goes back on the queue. |
+| Drain a node | `kubectl drain --ignore-daemonsets --delete-emptydir-data`. Two-replica services stay up; a single-replica one (IAM, HSM, Postgres, …) is down while it moves, and cannot move if its volume is node-local. |
 | Inspect a stuck flow | BMS instance view + the correlation id across logs/traces. |
-| Replay a DLQ'd message | After fixing the cause, requeue from the DLQ tool; consumers are idempotent. |
+| Replay a DLQ'd message | After fixing the cause, `scripts/dlq.mjs replay <id>` ([how to reach the broker](deployment-guide.md#13-monitor)); consumers are idempotent. |
 
 ## 10. Observability & alerting baseline
 
@@ -280,7 +290,7 @@ to raw logs is itself audited ([FR-AUD](../requirements/05-functional-requiremen
 - Per-tenant encryption-key rotation runbook for the dedicated-tenancy tier.
 
 ---
-_Related: [Hardware & Infrastructure](../requirements/07-hardware-requirements.md) ·
+_Related: [Deployment Guide](deployment-guide.md) · [Hardware & Infrastructure](../requirements/07-hardware-requirements.md) ·
 [System Architecture §7–8](../architecture/02-system-architecture.md#7-deployment-shapes) ·
 [System Implementation Plan](../roadmap/16-system-implementation-plan.md) ·
 [Configuration & Reference Data](../architecture/configuration-and-reference-data.md) ·
