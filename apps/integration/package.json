@@ -22,10 +22,10 @@
     "@atlas/reference": "*",
     "@atlas/service-kit": "*",
     "@atlas/settings": "*",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.9",
     "saxes": "^6.0.0"
   },
   "devDependencies": {
-    "tsx": "^4.23.13"
+    "tsx": "^4.23.16"
   }
 }
