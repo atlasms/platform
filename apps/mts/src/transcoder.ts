@@ -135,6 +135,59 @@ const REFUSAL_PATTERNS = [
   /there must be exactly one video stream/i,
 ];
 
+/**
+ * Reads FFmpeg's `-progress pipe:1` stream, a block of `key=value` lines at a time, and reports a
+ * percentage of `durationSec` when each block ends.
+ *
+ * Exported so the parsing is tested on the exact lines FFmpeg prints rather than on whatever one
+ * run of the real binary happens to print (#718).
+ */
+export function progressReader(
+  durationSec: number | undefined,
+  onProgress?: (percent: number, speed?: number) => void,
+): { push(chunk: string): void; outputDurationSec(): number | undefined } {
+  let outputDurationSec: number | undefined;
+  let speed: number | undefined;
+  // A chunk is whatever the pipe delivered, not a line: one can end mid-line, and the rest of
+  // that line opens the next chunk. Split per chunk and `out_time_us=12` + `34000` reads as 12.
+  let partial = '';
+
+  const line = (text: string): void => {
+    const [key, value] = text.trim().split('=');
+    if (key === 'out_time_us' || key === 'out_time_ms') {
+      // `out_time_ms` is a misnomer in FFmpeg's own output: it is MICROseconds, the same as
+      // `out_time_us`. Reading it as milliseconds makes every progress report 1000x too small,
+      // which looks like a stuck job rather than a wrong unit.
+      const seconds = Number(value) / 1_000_000;
+      // NEGATIVE early on: an encoder that reorders frames (x264's B-frames) starts its output
+      // timeline a frame before zero, so the first block of a proxy can say `-40000` (-1 frame at
+      // 25 fps). It is a position before the start, i.e. 0 — not a fault, and not a percentage
+      // below zero, which is what the port promised never to report (#718). `N/A` is not finite.
+      if (Number.isFinite(seconds)) outputDurationSec = Math.max(0, seconds);
+    } else if (key === 'speed') {
+      // `speed=2.34x`, or `N/A` until FFmpeg has timed enough frames to say.
+      const factor = Number.parseFloat(value ?? '');
+      speed = Number.isFinite(factor) ? factor : undefined;
+    } else if (key === 'progress') {
+      // Each block ENDS with `progress=continue|end`, and that is when to report: `speed` comes
+      // AFTER `out_time` within a block, so reporting on `out_time` always carried the previous
+      // block's speed — `N/A` on a short job. The real-binary test caught it.
+      if (outputDurationSec !== undefined && durationSec && durationSec > 0 && onProgress) {
+        onProgress(Math.min(100, (outputDurationSec / durationSec) * 100), speed);
+      }
+    }
+  };
+
+  return {
+    push(chunk) {
+      const lines = (partial + chunk).split('\n');
+      partial = lines.pop() ?? '';
+      for (const text of lines) line(text);
+    },
+    outputDurationSec: () => outputDurationSec,
+  };
+}
+
 export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
   const binary = options.binary ?? 'ffmpeg';
   const probeBinary = options.probeBinary ?? 'ffprobe';
@@ -160,8 +213,6 @@ export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
       ];
 
       const stderr: string[] = [];
-      let outputDurationSec: number | undefined;
-      let speed: number | undefined;
 
       const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -188,38 +239,9 @@ export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
       };
       runOptions.signal?.addEventListener('abort', onAbort, { once: true });
 
+      const progress = progressReader(spec.durationSec, runOptions.onProgress);
       child.stdout?.setEncoding('utf8');
-      child.stdout?.on('data', (chunk: string) => {
-        for (const line of chunk.split('\n')) {
-          const [key, value] = line.split('=');
-          if (key === 'out_time_us' || key === 'out_time_ms') {
-            // `out_time_ms` is a misnomer in FFmpeg's own output: it is MICROseconds, the same as
-            // `out_time_us`. Reading it as milliseconds makes every progress report 1000x too
-            // small, which looks like a stuck job rather than a wrong unit.
-            const seconds = Number(value) / 1_000_000;
-            if (Number.isFinite(seconds)) outputDurationSec = seconds;
-          } else if (key === 'speed') {
-            // `speed=2.34x`, or `N/A` until FFmpeg has timed enough frames to say.
-            const factor = Number.parseFloat(value ?? '');
-            speed = Number.isFinite(factor) ? factor : undefined;
-          } else if (key === 'progress') {
-            // Each block ENDS with `progress=continue|end`, and that is when to report: `speed`
-            // comes AFTER `out_time` within a block, so reporting on `out_time` always carried the
-            // previous block's speed — `N/A` on a short job. The real-binary test caught it.
-            if (
-              outputDurationSec !== undefined &&
-              spec.durationSec &&
-              spec.durationSec > 0 &&
-              runOptions.onProgress
-            ) {
-              runOptions.onProgress(
-                Math.min(100, (outputDurationSec / spec.durationSec) * 100),
-                speed,
-              );
-            }
-          }
-        }
-      });
+      child.stdout?.on('data', (chunk: string) => progress.push(chunk));
       child.stderr?.setEncoding('utf8');
       child.stderr?.on('data', (chunk: string) => {
         stderr.push(chunk);
@@ -251,10 +273,8 @@ export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
         throw new TranscodeRefusal(message || 'ffmpeg produced no output');
       }
 
-      return {
-        sizeBytes: info.size,
-        ...(outputDurationSec !== undefined ? { durationSec: outputDurationSec } : {}),
-      };
+      const durationSec = progress.outputDurationSec();
+      return { sizeBytes: info.size, ...(durationSec !== undefined ? { durationSec } : {}) };
     },
 
     async probeDuration(inputPath) {

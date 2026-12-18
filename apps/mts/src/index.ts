@@ -64,6 +64,7 @@ export {
   TranscodeRefusal,
   ffmpegTranscoder,
   parseFrameRate,
+  progressReader,
   type FfmpegOptions,
   type Transcoder,
   type TranscodeInput,
