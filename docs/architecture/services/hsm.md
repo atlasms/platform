@@ -200,7 +200,8 @@ follows from them. In short:
   writes them. One conformance suite — fs everywhere, a real S3-compatible server (SeaweedFS) in CI.
 - **Storage targets** (`targets.ts`) are a registry (`storage:admin`, audited, compare-and-set,
   disabled never deleted): tier, kind, non-secret settings, and for S3 a `credentialRef` — the NAME
-  of an entry in the `hsm-storage-credentials` Secret mounted into HSM alone. An fs root must lie
+  of an entry in the `hsm-storage-credentials` Secret mounted into HSM alone (`<ref>.accessKeyId`,
+  `<ref>.secretAccessKey`; #713). An fs root must lie
   under the storage mounted into HSM (`ATLAS_HSM_FS_BASE`). One default per (scope, tier); a
   channel's own default wins over the platform's. The platform's first online target is made once
   from `ATLAS_HSM_BOOTSTRAP_ROOT`.

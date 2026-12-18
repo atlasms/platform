@@ -58,8 +58,9 @@ retry is where the subtle bugs are, and this code is correctness-critical.
 
 A **storage target** is a Tier-1 registry row (`storage:admin`, audited): `tier`, `kind`
 (`fs`|`s3`), the non-secret settings (a root; an endpoint, bucket, region, key prefix, path-style
-flag) and a **`credentialRef`** — the NAME of a directory in HSM's credentials Secret, mounted only
-into the HSM pod (`<ref>/accessKeyId`, `<ref>/secretAccessKey`). No credential is in the database, a
+flag) and a **`credentialRef`** — the NAME of an entry in HSM's credentials Secret, mounted only
+into the HSM pod (`<ref>.accessKeyId`, `<ref>.secretAccessKey`, the names a Secret key can hold; the
+`<ref>/…` directory form is read too — #713). No credential is in the database, a
 request, a response, an event or a log. A platform-wide target (no `channelId`) needs an unscoped
 grant; a channel may have its own, which wins. A target is **disabled, never deleted** — ledger rows
 name it.

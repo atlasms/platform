@@ -160,8 +160,8 @@ ADR-0003 measured this stack at **392 MiB of images** against a 117 MB offline b
 the memory of the entire platform it watches**. That is the honest headline and the main argument
 against shipping it by default — which is why it is an overlay and not part of `base`.
 
-It is **not** in the offline bundle: `scripts/build-bundle.mjs` builds from the dev overlay, and this
-directory is not referenced by it. That is the ADR's decision, not an oversight — a site that wants
+It is **not** in the offline bundle: `scripts/build-bundle.mjs` renders the Helm chart, and this
+directory is not part of it. That is the ADR's decision, not an oversight — a site that wants
 the stack offline adds these images deliberately.
 
 ## Retention
