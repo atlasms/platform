@@ -58,8 +58,10 @@ spec:
                 secretKeyRef:
                   name: {{ include "atlas.postgresSecretName" . }}
                   key: {{ .Values.postgres.auth.passwordKey }}
+            # No credential in the URL: pg reads PGUSER/PGPASSWORD above, so a password may hold any
+            # character. Pasted in here, a `/` or `@` broke the URL and every service with it (#712).
             - name: ATLAS_PG_URL
-              value: postgres://$(PGUSER):$(PGPASSWORD)@{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}
+              value: postgres://{{ .Values.postgres.host }}:{{ .Values.postgres.port }}/{{ .Values.postgres.database }}
             # The staging area (EP-15.1): where uploaded parts land and a completed upload is
             # assembled. RIM's own landing zone on a volume of its own — NOT the platform's
             # storage, which only HSM writes (FR-HSM-5). The root filesystem is read-only, so the
@@ -160,6 +162,8 @@ metadata:
     app.kubernetes.io/name: rim
     app.kubernetes.io/part-of: atlas
     {{- include "atlas.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -181,6 +185,8 @@ metadata:
     app.kubernetes.io/name: rim
     app.kubernetes.io/part-of: atlas
     {{- include "atlas.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:

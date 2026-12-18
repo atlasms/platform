@@ -1,8 +1,8 @@
 Atlas {{ .Chart.AppVersion }} is installed as "{{ .Release.Name }}" in namespace {{ .Release.Namespace }}.
 
 {{ if .Values.ingress.enabled -}}
-Reach it at https://{{ .Values.ingress.host }} — the browser talks to one origin; /ws is the
-WebSocket service and everything else is the gateway.
+Reach it at https://{{ .Values.ingress.host }} — the browser talks to one origin: /ws is the
+WebSocket service, /api /auth /media /pub the gateway{{ if .Values.studio.enabled }}, and everything else Studio{{ end }}.
 {{- else -}}
 No Ingress was requested. To reach the gateway without one:
 
@@ -32,5 +32,9 @@ Database credentials were created as the Secret "{{ .Release.Name }}-postgres" f
 them into a Secret your secrets backend manages, then set postgres.auth.existingSecret.
 {{- end }}
 
-There is no seeded account: create the first administrator with the runbook's bootstrap procedure
-(docs/operations/17-operations-runbook.md).
+There is no seeded account. Create the first administrator once, from inside IAM — the password
+is read from stdin, so it is in neither the shell history nor the process list:
+
+  kubectl -n {{ .Release.Namespace }} exec -i deploy/iam -- node apps/iam/src/bootstrap-admin.ts <username> <home-channel>
+
+(docs/operations/deployment-guide.md §8.)
