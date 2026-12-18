@@ -279,6 +279,12 @@ Details and reasons: [`apps/mts/README.md`](../../../apps/mts/README.md).
   replayed or audited (messaging §1.1) — throttled to about one per job per second; and `percent`
   on the job row for anyone who polls. Never through the outbox: a per-tick message there would
   cost what a domain event costs and be hash-chained into the audit log once per tick.
+- **A percentage is 0–100, and FFmpeg's own numbers are not** (#718). `out_time_ms` is
+  microseconds despite its name, and an encoder that reorders frames (x264's B-frames, the proxy)
+  can start its output a frame BEFORE zero, so the first block says `out_time_us=-40000`. That is
+  read as 0, not -1.3%. `progressReader` in `transcoder.ts` does the parsing, buffers a line split
+  across two pipe chunks, and is tested on FFmpeg's exact lines rather than on whatever one real run
+  happens to print.
 - **Outputs are named by job and preset** (`renditions/<jobId>/<preset>.<ext>`), which gives the
   convergence this section asks of content addressing without hashing a file before it exists.
 - `inputPath` must resolve inside MTS's own work root — per-pod scratch, so only the sample clip
