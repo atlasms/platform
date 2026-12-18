@@ -406,7 +406,7 @@ test('runs and settings over HTTP: run now is a 202, the runs list newest first,
   assert.equal(view.statusCode, 200, view.body);
   assert.deepEqual(
     view.json<{ settings: { key: string }[] }>().settings.map((s) => s.key),
-    ['feeds.egressAllowlist'],
+    ['feeds.egressAllowlist', 'feeds.receiptRetention'],
   );
   const set = await app.inject({
     method: 'PUT',

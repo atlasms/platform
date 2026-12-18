@@ -3,6 +3,7 @@
 
 import { defineSettings } from '@atlas/reference';
 import { SettingsAdmin } from '@atlas/settings';
+import { RECEIPT_RETENTION_DEFAULT } from './receipt.ts';
 
 /** One host per line — a name exactly, or `*.` for every subdomain — blank lines allowed. */
 const ALLOWLIST_PATTERN =
@@ -24,6 +25,20 @@ export const integrationSettings = defineSettings('integration', {
       'One host per line, in lower case: a name exactly (wire.example.com), or every subdomain of one (*.example.com — not the name itself). Empty: no feed is fetched. A host that resolves to a private, loopback or link-local address is refused whatever this says.',
     maxLength: 8000,
     pattern: ALLOWLIST_PATTERN,
+  },
+  /**
+   * §13.15 (EP-37.7): how long a delivery receipt is kept. DEPLOYMENT scope: the table is the
+   * deployment's, and a partner polling every minute is 1,440 receipts a day. Pruned by every
+   * replica at most hourly.
+   */
+  'feeds.receiptRetention': {
+    type: 'duration',
+    scope: 'deployment',
+    group: 'feeds',
+    label: 'Keep delivery receipts for',
+    description:
+      'How long the record of each pull (and push) of an outbound feed is kept (ISO-8601, e.g. P90D). Older receipts are deleted within the hour.',
+    default: RECEIPT_RETENTION_DEFAULT,
   },
 });
 

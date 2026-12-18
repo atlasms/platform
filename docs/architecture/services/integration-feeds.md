@@ -309,7 +309,9 @@ network cannot be fetched today; an install that needs one needs a deliberate, s
 at `/settings/integration` like MAM's; the worker reads it fresh for every fetch, so a change takes
 effect at the next run with nothing to invalidate. The area's `configVersion` is the sum of its rows'
 versions — monotonic, because a row is never deleted (a reset keeps it) and every write raises one
-version by one — so Integration needs no version table of its own.
+version by one — so Integration needs no version table of its own. `feeds.receiptRetention`
+(EP-37.7, §13.15) is the second: a `duration`, `deployment` scope, default `P90D`, read at each
+hourly prune.
 
 ### 13.4 As built — EP-32.5, items into MAM: dedupe, `feed.item.received`, the asset
 
@@ -538,7 +540,7 @@ only and is rate limited per address. In Integration:
   names Integration can hold. The answer is `Cache-Control: private, max-age=60`: a partner's copy,
   never a shared cache's. The other kinds (custom shapes, TV-Anytime, the HbbTV launcher) answer 404
   behind the key until they are built. Custom shapes are part 2 of 37.5.
-- Pulls are not yet recorded as receipts; that is 37.7.
+- Every pull the key opened is recorded as a delivery receipt (37.7, §13.15).
 
 ### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
 
@@ -599,6 +601,42 @@ path. The builder's programmes now carry their `categoryId` for this targeting.
 
 Serving it (the `hbbtv-launcher` kind) follows the pull endpoint, §13.11, and editing the apps in
 Studio follows 37.12's editor.
+
+### 13.15 As built — EP-37.7, delivery receipts
+
+Every pull of an outbound feed, and every push once 37.6 pushes, is a **delivery receipt**: a row
+of `outbound_receipts` in schema `integration`. It records what was delivered to whom and when, and
+it answers a partner who says "we got nothing" with the record of what they were sent.
+
+- **A receipt** is `{ id, feedId, channelId, kind, at, status, bytes?, keyId?, method?, from?, to?,
+  detail?, correlationId? }`. The id is a ULID. `kind` is `pull` or `push`, and `channelId` is the
+  feed's. For a pull, `status` is what Atlas answered, `bytes` the body's size, `keyId` the key that
+  opened the feed, `method` GET or HEAD, `from`/`to` the broadcast days an EPG served, and `detail` a
+  refusal's reason. For a push (37.6), `status` will be what the receiver answered (0 when it
+  answered nothing) and `detail` why it failed.
+- **Which pulls are recorded: every pull the KEY OPENED**, whatever it answered: the document (200),
+  a kind not served yet (404) or an unreadable range (422). A pull the key did not open is not
+  recorded, because it names no feed it may write to. An unknown slug names none at all, and
+  writing a wrong key's attempt into a feed's receipts would let anyone fill a partner's record.
+  Those are the gateway's to count: they are rate limited per address and in its logs.
+- **Recorded before the answer is sent, or no answer.** The receipt is written once the body is
+  built. If it cannot be written, the pull is a 500, and "every pull is a receipt" stays true. The
+  database that wrote it is the one the pull just read from, so this adds no new way to fail.
+- **Not an event, not audited.** Nothing changed: a partner read a feed. The receipt is itself the
+  record, as the inbound delivery log (§13.5) is, and it is not announced. A key's issue and
+  revocation stay audited (§13.8).
+- **Kept for `feeds.receiptRetention`**, a deployment setting (ISO-8601, default `P90D`). A partner
+  polling every minute is 1,440 receipts a day, so without a limit the table only grows. Every
+  replica prunes on its schedule tick, at most once an hour. The cut-off is now minus the duration
+  measured from now; the hour or so a calendar month can differ by does not matter for a record
+  kept for months.
+- `GET /feeds/out/{id}/deliveries` (**`feed:admin`**, the same as the key list: a receipt names the
+  key, and who holds a key is the administrator's business). Newest first, by `at` then `id`,
+  `?kind`, `?keyId`, `?limit` (1–200, default 50) and an opaque `?cursor`. It is a separate path
+  from the inbound log (`/feeds/{id}/deliveries`): a receipt and an announced item share neither
+  shape nor permission.
+
+Studio's view of these is 37.12's remainder. The push side writes its receipts with 37.6.
 
 ## 14. Open questions / future
 

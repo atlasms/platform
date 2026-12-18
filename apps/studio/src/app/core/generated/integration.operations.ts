@@ -37,6 +37,8 @@ export const IntegrationFeedsOperations = {
     path: '/api/v1/feeds/out/{id}/keys/{keyId}/revoke',
     params: ['id', 'keyId'],
   },
+  /** A feed's delivery receipts, newest first (feed:admin — a receipt names the key) */
+  listFeedReceipts: { method: 'GET', path: '/api/v1/feeds/out/{id}/deliveries', params: ['id'] },
   /** Run an inbound feed now (feed:run, or feed:admin) */
   runFeed: { method: 'POST', path: '/api/v1/feeds/{id}/run', params: ['id'] },
   /** A feed's runs, newest first (feed:read) */

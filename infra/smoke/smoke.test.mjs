@@ -5477,3 +5477,64 @@ test('smoke: EP-34.3 — an upload filed in a category starts the flow scoped to
   const job = json(await get(`/api/v1/ingest/${json(completed).id}`, { headers }));
   assert.equal(runs[0].assetId, job.assetId, 'started for the uploaded asset');
 });
+
+test('smoke: EP-37.5/37.7 — a partner pulls an outbound feed with its key through the gateway, and the pull is a receipt', async () => {
+  // The whole partner path on the cluster: the gateway's public /pub/ route forwarding the bearer
+  // as the feed key, Integration opening the feed by its hash, and the receipt written to Postgres
+  // before the answer — read back under feed:admin. A refused key is no receipt.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  // Slugs are unique across the deployment and fixed, and a local cluster outlives a run.
+  const slug = `smoke-epg-${Date.now().toString(36)}`;
+  const created = await get('/api/v1/feeds/out', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name: 'smoke EPG', slug, kind: 'epg-xmltv', enabled: true }),
+  });
+  assert.equal(created.status, 201, created.text);
+  const feed = json(created);
+  const issued = await get(`/api/v1/feeds/out/${feed.id}/keys`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ label: 'smoke partner' }),
+  });
+  assert.equal(issued.status, 201, issued.text);
+  const { key, secret } = json(issued);
+
+  const pulled = await get(`/pub/${slug}`, { headers: { authorization: `Bearer ${secret}` } });
+  assert.equal(pulled.status, 200, pulled.text);
+  assert.match(pulled.headers.get('content-type') ?? '', /xml/);
+  assert.match(pulled.text, /<tv[\s>]/);
+
+  const refused = await get(`/pub/${slug}`, { headers: { authorization: `Bearer ${secret}x` } });
+  assert.equal(refused.status, 401, refused.text);
+
+  const listed = await get(`/api/v1/feeds/out/${feed.id}/deliveries`, { headers });
+  assert.equal(listed.status, 200, listed.text);
+  const receipts = json(listed).items;
+  assert.equal(receipts.length, 1, 'the pull the key opened, and not the refused one');
+  assert.equal(receipts[0].kind, 'pull');
+  assert.equal(receipts[0].keyId, key.id);
+  assert.equal(receipts[0].status, 200);
+  assert.equal(receipts[0].bytes, Buffer.byteLength(pulled.text, 'utf8'));
+
+  // Left inert: the key revoked and the feed disabled (a feed is never deleted).
+  const revoked = await get(`/api/v1/feeds/out/${feed.id}/keys/${key.id}/revoke`, {
+    method: 'POST',
+    headers: { authorization: headers.authorization },
+  });
+  assert.equal(revoked.status, 200, revoked.text);
+  const disabled = await get(`/api/v1/feeds/out/${feed.id}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      name: 'smoke EPG',
+      slug,
+      kind: 'epg-xmltv',
+      enabled: false,
+      version: 1,
+    }),
+  });
+  assert.equal(disabled.status, 200, disabled.text);
+});

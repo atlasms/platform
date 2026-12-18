@@ -36,6 +36,17 @@ export {
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export {
+  decodeReceiptCursor,
+  encodeReceiptCursor,
+  RECEIPT_KINDS,
+  RECEIPT_PRUNE_EVERY_MS,
+  RECEIPT_RETENTION_DEFAULT,
+  type DeliveryReceipt,
+  type ReceiptKind,
+  type ReceiptPage,
+  type ReceiptQuery,
+} from './receipt.ts';
+export {
   decodeCursor,
   encodeCursor,
   IntegrationService,
