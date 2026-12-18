@@ -4,6 +4,12 @@ Atlas installs into air-gapped facilities ([A9 / FR-PLat-7](../requirements/05-f
 so the bundle is the only artifact an isolated site ever receives. Built by
 [`scripts/build-bundle.mjs`](../../scripts/build-bundle.mjs).
 
+> ⚠️ **Not for production as built.** The bundle is rendered from the **dev** overlay, so it installs the
+> accounts `dev` / `dev-password` and `rival` / `rival-password`, the database password `atlas`, signing
+> keys published in this repository, and unencrypted NodePorts. It also has no Studio. Use it to
+> demonstrate or rehearse. For a real isolated site follow the
+> [deployment guide §14](deployment-guide.md#14-a-site-with-no-internet).
+
 ```sh
 npm run bundle -- --version 0.1.0
 # → dist/bundle/atlas-0.1.0/
@@ -44,8 +50,8 @@ and `ctr -n k8s.io images import` otherwise, which is what a Kubernetes node act
 
 **Manifests are rendered, not templated.** The installing site needs `kubectl` and nothing else —
 no kustomize, no Helm, no chart repository. It also means what ships is exactly what was reviewed.
-Packaging as a Helm chart for customer distribution stays open
-([ADR-0002](../adr/0002-deployment-target.md)); it is additive.
+The [Helm chart](../../infra/helm/README.md) ([ADR-0006](../adr/0006-helm-chart.md)) is the path for
+customer installs.
 
 **Images are tagged with the bundle version, never `:dev` or `:latest`.** A floating tag inside an
 air-gapped bundle is a lie: the artifact is fixed at build time, so the tag has to say which one.

@@ -1,6 +1,8 @@
 # Local development infrastructure
 
-Real servers for local work: Postgres, NATS (JetStream) and RabbitMQ.
+Real servers for local work: Postgres, NATS (JetStream), OpenSearch, an S3-compatible store and
+RabbitMQ. To run the whole platform locally see [SETUP.md](../SETUP.md); to deploy it to a real site,
+the [deployment guide](../docs/operations/deployment-guide.md).
 
 ```sh
 docker compose -f infra/docker-compose.dev.yml up -d
@@ -16,6 +18,8 @@ Ports are deliberately non-default so this never collides with a Postgres or Red
 | Postgres               | `55432`   | `atlas` / `atlas`, db `atlas`           |
 | NATS client            | `54222`   | none                                    |
 | NATS monitoring        | `58222`   | none — `http://localhost:58222/healthz` |
+| OpenSearch             | `59200`   | none                                    |
+| S3 (SeaweedFS)         | `58333`   | any key is accepted                     |
 | RabbitMQ AMQP          | `55672`   | `atlas` / `atlas`                       |
 | RabbitMQ management UI | `15672`   | `atlas` / `atlas`                       |
 
@@ -25,11 +29,14 @@ NATS and the harness must stay re-runnable. **NATS JetStream is the broker Atlas
 ## Not a deployment topology
 
 Single node, no TLS, default credentials, data in named volumes. Production install, upgrade,
-backup and DR are in [the operations runbook](../docs/operations/17-operations-runbook.md).
+backup and restore are in the [deployment guide](../docs/operations/deployment-guide.md); DR and the
+principles behind them in [the operations runbook](../docs/operations/17-operations-runbook.md).
 
-## Tests do not need any of this
+## Unit tests do not need any of this
 
-CI runs no containers. `@atlas/data` uses `node:sqlite` in-memory and `@atlas/messaging` ships an
+The suites that need a real server skip without one locally and run against real containers in CI
+([SETUP §4](../SETUP.md#4-verify-without-any-infrastructure)). Everything else runs on doubles:
+`@atlas/data` uses `node:sqlite` in-memory and `@atlas/messaging` ships an
 `InMemoryBroker`. This compose file is for development and for spikes.
 
 ## Troubleshooting

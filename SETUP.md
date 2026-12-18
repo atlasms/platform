@@ -6,7 +6,8 @@ in. **`scripts/setup.sh` (Linux/macOS/Git Bash) and `scripts/setup.ps1` (Windows
 automate every step below**, starting with the requirements check — read this file once to know
 what they do, then run one of them.
 
-This is the _development_ environment. Production installation, upgrade and DR are in the
+This is the _development_ environment. **Deploying to a real site is the
+[deployment guide](docs/operations/deployment-guide.md)**; DR is in the
 [operations runbook](docs/operations/17-operations-runbook.md); sizing for a deployment tier is
 in [hardware requirements](docs/requirements/07-hardware-requirements.md).
 
@@ -15,7 +16,7 @@ in [hardware requirements](docs/requirements/07-hardware-requirements.md).
 ### Hardware
 
 The whole platform runs on one machine inside Docker: a single-node kind cluster hosting Postgres,
-NATS JetStream, OpenSearch (a JVM with a 512 MB heap, a ~1 GB image), seven Node services, and —
+NATS JetStream, OpenSearch (a JVM with a 512 MB heap, a ~1 GB image), Temporal, twelve Node services, and —
 outside the cluster — the Angular dev server and the test runners. The cluster's pods request about
 4 GB between them; the rest is the OS, Docker itself, your editor and Node.
 
@@ -139,7 +140,7 @@ table.
 
 ```sh
 kind create cluster --config infra/k8s/kind-cluster.yaml   # once; `kind get clusters` lists it
-npm run k8s:up                                              # build 7 images, load them into the node, apply the dev overlay
+npm run k8s:up                                              # build 12 images, load them into the node, apply the dev overlay
 ```
 
 `k8s:up` is `k8s:build` + `k8s:load` + `k8s:deploy`. The first run builds every image from
@@ -150,9 +151,8 @@ Hub — budget ten minutes. Then wait for everything to be ready:
 kubectl -n atlas rollout status statefulset/postgres --timeout=180s
 kubectl -n atlas rollout status statefulset/nats --timeout=180s
 kubectl -n atlas rollout status statefulset/opensearch --timeout=300s
-for d in iam mam websocket api-gateway logging scheduling rim; do
-  kubectl -n atlas rollout status deployment/$d --timeout=180s
-done
+kubectl -n atlas wait --for=condition=Available deployment --all --timeout=300s
+kubectl -n atlas rollout status statefulset/rim-recorder --timeout=180s
 kubectl -n atlas get pods      # all Running, 1/1
 ```
 
@@ -162,7 +162,7 @@ The gateway answers on `http://localhost:30080`, the WebSocket server on `ws://l
 ## 6. Smoke
 
 ```sh
-npm run smoke      # 37 checks against the live cluster
+npm run smoke      # every hop, against the live cluster
 npm run acceptance # the MVP journey: one file, upload → schedule, audited and live (EP-21.1)
 npm run isolation  # channel isolation: a rival channel reaches nothing of ch12 (EP-30.2)
 npm run perf       # performance sanity: 40 users, reads/search/live against the MVP NFRs (EP-21.4)
@@ -229,7 +229,7 @@ Tear down: `kind delete cluster --name atlas-dev` (the cluster and its volumes),
 | `kind load docker-image` refuses OpenSearch (`ctr: content digest … not found`)     | Docker Desktop's containerd image store. Only the images this repo builds are loaded; the node pulls OpenSearch itself. Nothing to do. |
 | I rebuilt a service but the cluster runs old code                                   | `imagePullPolicy: IfNotPresent` and an unchanged tag. `kubectl -n atlas rollout restart deployment/<name>` after `k8s:load`.           |
 | Smoke: `502 upstream "mam" unreachable` on the first request                        | kube-proxy had not programmed the endpoint yet. The suite's gate covers it; rerun.                                                     |
-| Smoke: all 23 tests skip                                                            | The seed account's login returned 401 — the dev overlay is not applied, or `iam` is not ready.                                         |
+| Smoke: every test skips                                                             | The seed account's login returned 401 — the dev overlay is not applied, or `iam` is not ready.                                         |
 | A port is taken: 30080, 30081 (cluster), 4200 (Studio), 55432/54222/59200 (compose) | Another Atlas checkout or an unrelated process. `kind delete cluster --name atlas-dev`, or stop the other process.                     |
 | `format:check` fails on files I did not touch (Windows)                             | CRLF checkout. `git config core.autocrlf false` and re-checkout; `.gitattributes` keeps the repo LF.                                   |
 | RIM's `probe.test.ts` is skipped                                                    | No `ffmpeg` on the PATH. Fine locally; CI installs it.                                                                                 |
