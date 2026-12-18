@@ -47,7 +47,6 @@ MIN_DISK_GB=25
 MIN_DOCKER_VM_GB=6
 
 CLUSTER=atlas-dev
-SERVICES="iam mam websocket api-gateway logging scheduling rim"
 
 # --- output -----------------------------------------------------------------------------------
 failures=0
@@ -169,17 +168,20 @@ else
 fi
 kubectl cluster-info --context "kind-$CLUSTER" >/dev/null
 
-step "npm run k8s:up (build 7 images, load, apply the dev overlay)"
+step "npm run k8s:up (build the images, load them, apply the dev overlay)"
 npm run k8s:up
 
 step "waiting for rollouts"
 kubectl -n atlas rollout status statefulset/postgres --timeout=180s
 kubectl -n atlas rollout status statefulset/nats --timeout=180s
 kubectl -n atlas rollout status statefulset/opensearch --timeout=300s   # first start is a ~1 GB pull
-for d in $SERVICES; do
-  # A rebuilt image under the same tag is not picked up by `apply`; restart so the pod runs this build.
-  kubectl -n atlas rollout restart "deployment/$d" >/dev/null
-  kubectl -n atlas rollout status "deployment/$d" --timeout=180s
+# A rebuilt image under the same tag is not picked up by `apply`; restart so every pod runs this
+# build. EVERY workload, read from the cluster (#715): a hand list here named seven of the twelve
+# services, so setup said "up", and smoke started, while the rest ran the previous image.
+kubectl -n atlas rollout restart deployment >/dev/null
+kubectl -n atlas rollout restart statefulset/rim-recorder >/dev/null
+for w in $(kubectl -n atlas get deployment -o name) statefulset/rim-recorder; do
+  kubectl -n atlas rollout status "$w" --timeout=300s
 done
 kubectl -n atlas get pods
 
