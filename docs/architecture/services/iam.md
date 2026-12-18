@@ -251,6 +251,27 @@ presentation state that nothing consumes, and every tab opened would otherwise b
 audit log. With §13c this is **UserPreferences** (§3) as built: the theme in the `studio` settings
 area, the workspace layout here; locale and timezone stay in the browser for now.
 
+## 13e. The first administrator (#711)
+
+No account ships, and every admin route needs `user:admin`, so the first administrator cannot come
+through the API. It comes from a command in IAM's image, run in the pod with the pod's own database
+credentials — the authority is whoever can `kubectl exec` there:
+
+```sh
+printf '%s' "$PASSWORD" | kubectl -n atlas exec -i deploy/iam -- node apps/iam/src/bootstrap-admin.ts <username> <home-channel>
+```
+
+`IamAdmin.bootstrapAdministrator` creates the user (password ≥ 12 characters, on stdin) with the
+`administrator` starter role (`*:*`, unscoped) and writes what `createUser` + `createAssignment` would:
+`user.created`, `permissions.changed`, and an `audit.recorded` for each of the two revisions — with
+the actor `{ kind: 'service', id: 'iam-bootstrap' }`, since no person exists yet to name. The running
+IAM's relay publishes them. It is **refused** once anyone holds `administrator`, directly or through a
+group; further accounts are made in Studio. Two bootstraps racing could both pass that check — it is
+run by hand, once, and a second account would be plain in Studio and the audit log.
+
+The dev cluster's `ATLAS_SEED_*` accounts are a different thing: channel-scoped test grants for the
+suites, never set in production.
+
 ## 14. Open questions / future
 
 - Explicit deny-rule semantics if a customer requires them ([FR-IAM-11](../../requirements/05-functional-requirements.md#iam)).

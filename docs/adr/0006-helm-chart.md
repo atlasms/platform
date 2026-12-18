@@ -110,6 +110,13 @@ promise stays "the installing site needs kubectl and nothing else — no kustomi
 chart repository". A site that wants Helm takes `npm run helm:package`; a site that wants to
 install from a tarball with one binary is not made to install Helm first.
 
+> **Amended 2026-12-18 ([#709](https://github.com/atlasms/platform/issues/709)).** The bundle rendered
+> the **dev** overlay, and so installed the dev accounts, the database password `atlas` and committed
+> signing keys at whatever site received it. It now renders **this chart**, with the site's values
+> files, at build time — the same "kubectl and nothing else" promise, and the same YAML `helm
+> template` gives — and carries no credential; the dev overlay remains as `--dev`, for
+> demonstrations. Studio, which has no counterpart in the base, is one of the chart's literals.
+
 ## Revisit when
 
 - A customer needs something that cannot be a value, twice. Two is a pattern; the answer is a new

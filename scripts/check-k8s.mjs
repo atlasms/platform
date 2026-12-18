@@ -85,6 +85,12 @@ function checkWorkload(overlay, doc) {
       if (c.securityContext?.allowPrivilegeEscalation !== false)
         problem(overlay, `${where}: allowPrivilegeEscalation must be false`);
     }
+    // #712: a credential pasted into the URL is not encoded, so a password with a `/` or `@` broke
+    // every service at startup. pg reads PGUSER and PGPASSWORD from the environment instead.
+    for (const env of c.env ?? []) {
+      if (env.name === 'ATLAS_PG_URL' && String(env.value ?? '').includes('@'))
+        problem(overlay, `${where}: ATLAS_PG_URL carries a credential — leave it to PGPASSWORD`);
+    }
   }
 }
 
@@ -213,12 +219,12 @@ function checkStaging(overlay, docs) {
 }
 
 /**
- * The offline bundle (#512) must ship every image the dev overlay deploys, or an air-gapped install
- * pulls from a registry it cannot reach. The bundle now DERIVES its list from these same manifests,
- * so it cannot miss one — but the hand-maintained `k8s:build` / `k8s:load` scripts still can. Hold
- * them to the manifests: every deployed Atlas image is a buildable service that both scripts name,
- * and neither script names a service nothing deploys. The dev overlay is the bundle's source and the
- * only overlay whose Atlas images are local (`atlas/<svc>:dev`), so the check runs on it alone.
+ * The dev cluster (`k8s:up`) must build and load every image the dev overlay deploys, or a pod waits
+ * on an image that exists nowhere (#298). The hand-maintained `k8s:build` / `k8s:load` scripts are
+ * held to the manifests: every deployed Atlas image is a buildable service that both scripts name,
+ * and neither script names a service nothing deploys. The dev overlay is the only overlay whose
+ * Atlas images are local (`atlas/<svc>:dev`), so the check runs on it alone. (The offline bundle
+ * renders the chart since #709; its images are held in checkHelmChart.)
  */
 function checkBundleImages(label, text) {
   const { atlas, thirdParty } = partitionImages(imageRefsFromManifests(text));
@@ -402,6 +408,17 @@ function checkChart(label, docs, { production }) {
       );
   }
 
+  // #708: `helm uninstall` deleted the media library with its claim. Every claim the chart owns is
+  // kept; a StatefulSet's are its controller's, which Helm never deletes.
+  for (const c of docs.filter((d) => d.kind === 'PersistentVolumeClaim')) {
+    if (c.metadata?.annotations?.['helm.sh/resource-policy'] !== 'keep')
+      problem(
+        label,
+        `PersistentVolumeClaim/${c.metadata?.name}: needs helm.sh/resource-policy: keep — an uninstall would delete it`,
+      );
+  }
+
+  const studio = docs.some((d) => d.kind === 'Deployment' && d.metadata?.name === 'studio');
   const ingresses = docs.filter((d) => d.kind === 'Ingress');
   if (!production) {
     if (ingresses.length !== 0)
@@ -417,8 +434,31 @@ function checkChart(label, docs, { production }) {
   const paths = (ing.spec?.rules ?? []).flatMap((r) => r.http?.paths ?? []);
   const to = (path) => paths.find((p) => p.path === path)?.backend?.service?.name;
   if (to('/ws') !== 'websocket') problem(label, 'Ingress: /ws must route to the websocket service');
-  if (to('/') !== 'api-gateway') problem(label, 'Ingress: / must route to the api-gateway service');
+  // #710: with Studio, `/` is Studio and the gateway is reached by its own prefixes — every one the
+  // gateway's routing table answers at the top level, or a browser gets Studio's index.html for an
+  // API call. Without Studio, `/` is the gateway, as before.
+  if (studio) {
+    if (to('/') !== 'studio') problem(label, 'Ingress: / must route to the studio service');
+    for (const prefix of GATEWAY_PREFIXES) {
+      if (to(prefix) !== 'api-gateway')
+        problem(label, `Ingress: ${prefix} must route to the api-gateway service`);
+    }
+  } else if (to('/') !== 'api-gateway') {
+    problem(label, 'Ingress: / must route to the api-gateway service');
+  }
 }
+
+/**
+ * The top-level path segments the gateway's routing table answers (`apps/api-gateway/src/
+ * routing.ts`), read from the source so a new one cannot be left out of the Ingress.
+ */
+const GATEWAY_PREFIXES = (() => {
+  const source = readFileSync(join(ROOT, 'apps/api-gateway/src/routing.ts'), 'utf8');
+  const tops = new Set();
+  for (const m of source.matchAll(/prefix: '(\/[a-z][a-z0-9-]*)/g)) tops.add(m[1]);
+  for (const m of source.matchAll(/'(\/api)\/v1\//g)) tops.add(m[1]);
+  return [...tops].sort();
+})();
 
 /** Every workload the manifests define is in the chart, under the same name. */
 function checkChartParity(label, chartDocs) {
@@ -464,10 +504,38 @@ function checkHelmChart() {
 
   helm(['lint', CHART]);
 
-  const defaults = parse(helm(['template', 'atlas', CHART]));
+  const defaultsText = helm(['template', 'atlas', CHART]);
+  const defaults = parse(defaultsText);
   const production = parse(
     helm(['template', 'atlas', CHART, ...CHART_PRODUCTION_VALUES.flatMap((v) => ['--set', v])]),
   );
+  // Studio off (#710): no Studio workload, and `/` is the gateway again.
+  const withoutStudio = parse(
+    helm([
+      'template',
+      'atlas',
+      CHART,
+      ...[...CHART_PRODUCTION_VALUES, 'studio.enabled=false'].flatMap((v) => ['--set', v]),
+    ]),
+  );
+  if (withoutStudio.some((d) => d.metadata?.name === 'studio'))
+    problem(`${label} (studio off)`, 'studio.enabled=false still renders Studio');
+  checkChart(`${label} (studio off)`, withoutStudio, { production: true });
+
+  // The offline bundle builds every Atlas image the chart names (#709): each must be a service the
+  // Node Dockerfile builds, or Studio, which has its own.
+  const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
+  const built = new Set(
+    [...scripts['k8s:build'].matchAll(/SERVICE=([a-z0-9-]+)/g)].map((m) => m[1]),
+  );
+  for (const { service } of partitionImages(imageRefsFromManifests(defaultsText)).atlas) {
+    if (service === 'studio') {
+      if (!existsSync(join(ROOT, 'infra/docker/studio.Dockerfile')))
+        problem(label, 'atlas/studio is rendered but infra/docker/studio.Dockerfile is missing');
+    } else if (!built.has(service)) {
+      problem(label, `atlas/${service} is rendered but k8s:build never builds it`);
+    }
+  }
 
   for (const docs of [defaults, production]) {
     for (const doc of docs) {

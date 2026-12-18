@@ -9,8 +9,11 @@
 >
 > **Rehearsed 2026-12-17** on a fresh single-node Kubernetes 1.34 cluster: a private registry, the
 > Helm chart, Traefik with TLS, Studio, the first administrator, the MVP acceptance journey (12/12),
-> backup, restore (12/12 again), upgrade and rollback. What that rehearsal did **not** cover is in
-> [§15](#15-known-limits); read it before you commit to a date.
+> backup, restore (12/12 again), upgrade and rollback. **Again 2026-12-18**, after the fixes that
+> rehearsal found (#708–#715): the chart's own Studio and Ingress, a database password full of URL
+> characters, `bootstrap-admin.ts`, S3 credentials from a plain Secret, `helm uninstall` and reinstall
+> with the media volume intact, the offline bundle (§14), and the acceptance journey (12/12). What
+> neither covered is in [§15](#15-known-limits); read it before you commit to a date.
 
 ## 1. The scenario
 
@@ -93,36 +96,10 @@ for i in postgres:17-alpine nats:2.12-alpine opensearchproject/opensearch:2.19.3
 done
 ```
 
-**Studio.** The chart does not include Studio, so you build a small nginx image for it.
+**Studio** has a Dockerfile of its own: the production build, served by an unprivileged nginx.
 
 ```sh
-npm run build -w @atlas/studio          # → apps/studio/dist/studio/browser
-mkdir -p dist/studio-image && cp -r apps/studio/dist/studio/browser dist/studio-image/
-cat > dist/studio-image/default.conf <<'EOF'
-server {
-  listen 8080;
-  root /usr/share/nginx/html;
-
-  # index.html and the locale files keep their names across releases: revalidate them every time.
-  add_header Cache-Control "no-cache";
-  add_header X-Content-Type-Options "nosniff";
-
-  location / { try_files $uri $uri/ /index.html; }
-
-  # Hashed names (main-AB12CD34.js): a new build is a new name, so these never change.
-  location ~* "-[A-Za-z0-9_-]{8}\.(js|css)$" {
-    add_header Cache-Control "public, max-age=31536000, immutable";
-    add_header X-Content-Type-Options "nosniff";
-    try_files $uri =404;
-  }
-}
-EOF
-cat > dist/studio-image/Dockerfile <<'EOF'
-FROM nginxinc/nginx-unprivileged:stable-alpine
-COPY default.conf /etc/nginx/conf.d/default.conf
-COPY browser /usr/share/nginx/html
-EOF
-docker build -t $REGISTRY/atlas/studio:$VERSION dist/studio-image
+docker build -f infra/docker/studio.Dockerfile -t $REGISTRY/atlas/studio:$VERSION .
 docker push $REGISTRY/atlas/studio:$VERSION
 ```
 
@@ -136,8 +113,6 @@ the database password is needed to restore a backup.
 ```sh
 kubectl create namespace atlas
 
-# Hex, not base64: the password is placed inside a postgres:// URL, and a `/` in it stops every
-# service with "Invalid URL".
 kubectl -n atlas create secret generic postgres-credentials \
   --from-literal=username=atlas --from-literal=password="$(openssl rand -hex 24)"
 
@@ -184,29 +159,17 @@ with the name `rim-watch` and at least `storage.rimWatch`.
 
 ### Or use an S3-compatible store
 
-Install with the default volume, then register the store in §9. HSM reads each credential as a file at
-`<ref>/accessKeyId` and `<ref>/secretAccessKey`. A Secret key cannot contain `/`, so map the keys to
-those paths with a patch, applied once after the install:
+Install with the default volume, then register the store in §9. Its credentials go in one Secret, with
+two keys per store, each named after the `credentialRef` you will give the store. Create it with the
+others in §4, so HSM mounts it when it starts:
 
 ```sh
 kubectl -n atlas create secret generic hsm-storage-credentials \
   --from-literal=minio.accessKeyId=<id> --from-literal=minio.secretAccessKey=<secret>
-cat > hsm-s3.yaml <<'EOF'
-spec:
-  template:
-    spec:
-      volumes:
-        - name: storage-credentials
-          secret:
-            secretName: hsm-storage-credentials
-            items:
-              - { key: minio.accessKeyId, path: minio/accessKeyId }
-              - { key: minio.secretAccessKey, path: minio/secretAccessKey }
-EOF
-kubectl -n atlas patch deployment hsm --patch-file hsm-s3.yaml
 ```
 
-The `credentialRef` to enter in §9 is then `minio`.
+The `credentialRef` to enter in §9 is then `minio`. Only HSM mounts this Secret. If you add a store
+later, add its two keys to the Secret and restart HSM (`kubectl -n atlas rollout restart deployment/hsm`).
 
 ### The values file
 
@@ -222,10 +185,18 @@ imagePullSecrets: [{ name: registry-pull }]   # remove if the registry needs no 
 # Empty: the cluster's default StorageClass.
 storageClass: ""
 
-# The chart's own Ingress sends `/` to the API gateway and knows nothing of Studio. §6 has ours.
+# One address for everything: /ws → websocket, /api /auth /media /pub → the gateway, / → Studio.
 ingress:
-  enabled: false
+  enabled: true
+  className: traefik            # your controller's IngressClass: kubectl get ingressclass
+  host: atlas.example.com
+  tls: { enabled: true, secretName: atlas-tls }
 ```
+
+The chart's Ingress carries ingress-nginx's annotations: an idle WebSocket kept open for an hour and
+request bodies up to 16 MiB. Another controller ignores them; give it the same two limits its own way,
+through `ingress.annotations` or the controller's configuration. (The rehearsal ran Traefik 3 at its
+defaults; it did not hold a WebSocket idle for an hour.)
 
 Sizes come from the [pilot profile](../../infra/helm/profiles/pilot.yaml): three 8 vCPU / 32 GB nodes,
 two transcode workers, 100 Gi for Postgres, 2 Ti for media. On a one-node trial leave that profile out;
@@ -256,69 +227,10 @@ kubectl -n atlas get pods              # every pod Running, 1/1
 ```
 
 Each service creates and migrates its own schema when it starts; there is no separate migration step.
+Studio and the Ingress come with the chart. `https://atlas.example.com` should now show Studio's sign-in
+page; there is no one to sign in as until §8.
 
-Then Studio and the Ingress. Replace the registry, version, host and Ingress class:
-
-```yaml
-# studio.yaml — kubectl apply -f studio.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: studio, namespace: atlas }
-spec:
-  replicas: 2
-  selector: { matchLabels: { app.kubernetes.io/name: studio } }
-  template:
-    metadata: { labels: { app.kubernetes.io/name: studio } }
-    spec:
-      imagePullSecrets: [{ name: registry-pull }]
-      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
-      containers:
-        - name: studio
-          image: registry.example.com/atlas/studio:0.1.0
-          ports: [{ name: http, containerPort: 8080 }]
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: { drop: ["ALL"] }
-          resources: { requests: { cpu: 20m, memory: 32Mi }, limits: { memory: 64Mi } }
-          readinessProbe: { httpGet: { path: /, port: http } }
-          volumeMounts: [{ name: tmp, mountPath: /tmp }]
-      volumes: [{ name: tmp, emptyDir: {} }]
----
-apiVersion: v1
-kind: Service
-metadata: { name: studio, namespace: atlas }
-spec:
-  selector: { app.kubernetes.io/name: studio }
-  ports: [{ name: http, port: 8080, targetPort: http }]
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: atlas
-  namespace: atlas
-  annotations:
-    # ingress-nginx only. Any controller must keep an idle WebSocket open, and must accept a 8 MiB
-    # upload part: set its equivalents.
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-body-size: 16m
-spec:
-  ingressClassName: traefik
-  tls: [{ hosts: [atlas.example.com], secretName: atlas-tls }]
-  rules:
-    - host: atlas.example.com
-      http:
-        paths:
-          - { path: /ws, pathType: Prefix, backend: { service: { name: websocket, port: { number: 3000 } } } }
-          - { path: /api, pathType: Prefix, backend: { service: { name: api-gateway, port: { number: 8080 } } } }
-          - { path: /auth, pathType: Prefix, backend: { service: { name: api-gateway, port: { number: 8080 } } } }
-          - { path: /media, pathType: Prefix, backend: { service: { name: api-gateway, port: { number: 8080 } } } }
-          - { path: /pub, pathType: Prefix, backend: { service: { name: api-gateway, port: { number: 8080 } } } }
-          - { path: /, pathType: Prefix, backend: { service: { name: studio, port: { number: 8080 } } } }
-```
-
-`/pub` is where partners pull outbound feeds; remove that line if the site publishes none.
+`/pub` is the gateway's prefix for outbound partner feeds (EP-37).
 
 ## 7. Secure the edge
 
@@ -388,38 +300,20 @@ encoder's address, or have the recorder call the encoder (SRT).
 ## 8. Create the first administrator
 
 No account ships with Atlas, and the API needs an administrator to create one, so the first is made
-from inside the IAM pod. Do it once.
+with a command inside the IAM pod. It takes a username and a home channel, and reads the password
+(12 characters or more) from stdin:
 
 ```sh
-cat > first-admin.mjs <<'EOF'
-// Creates ONE administrator: the given home channel, the `administrator` role, every channel.
-import { openPool } from '@atlas/data-pg';
-import { IamService, KeyRing, pgIamStore } from '/app/apps/iam/src/index.ts';
-
-const [username, channelId] = process.argv.slice(1);
-const password = (await new Response(process.stdin).text()).trim();
-if (!username || !channelId || password.length < 12)
-  throw new Error('usage: <username> <home-channel>, and a password of 12+ characters on stdin');
-
-const pool = openPool({ connectionString: process.env.ATLAS_PG_URL, schema: 'iam' });
-const store = pgIamStore(pool);
-const iam = new IamService({ keyRing: await KeyRing.create(), store, issuer: 'atlas-iam', audience: 'atlas' });
-const user = await iam.createUser({ username, password, channelId });
-await store.transaction((tx) =>
-  tx.putAssignment({ id: `first-admin-${user.id}`, userId: user.id, roleId: 'administrator' }),
-);
-console.log(`created ${username} (${user.id}), home channel ${channelId}`);
-await pool.end();
-EOF
-
 read -rs PASSWORD     # type it; it is not echoed and not in the shell history
 printf '%s' "$PASSWORD" | kubectl -n atlas exec -i deploy/iam -- \
-  node --input-type=module -e "$(cat first-admin.mjs)" -- admin ch1
+  node apps/iam/src/bootstrap-admin.ts admin ch1
 ```
 
+It works once. When anyone holds the `administrator` role it refuses, and accounts are made in Studio.
+
 Open `https://atlas.example.com`, sign in, and create a named account for each person (**Admin →
-Users**). This account can do everything in every channel: keep it for emergencies. Its creation is the
-one administrative act that is not in the audit log; write down who did it and when.
+Users**). This account can do everything in every channel: keep it for emergencies. Its creation is in
+the audit log like any other, made by `iam-bootstrap`.
 
 > **Never** set `ATLAS_SEED_USERNAME` / `ATLAS_SEED_PASSWORD` in production. They are the dev cluster's
 > shortcut, and the account they create cannot administer the platform.
@@ -542,7 +436,7 @@ k get deploy,statefulset -l app.kubernetes.io/instance=atlas --no-headers \
   -o custom-columns=K:.kind,N:.metadata.name,R:.spec.replicas \
   | grep -vE ' (postgres|opensearch|nats) ' | tee replicas.txt
 while read kind name n; do k scale "$kind/$name" --replicas=0; done < replicas.txt
-k get pods                  # wait until only postgres, opensearch, nats and studio remain
+k get pods                  # wait until only postgres, opensearch and nats remain
 ```
 
 Start a pod that can see both the backups and Postgres:
@@ -606,20 +500,18 @@ section; skip §8, because the accounts are in the backup.
 # 3. Set image.tag in site.yaml, then:
 helm upgrade atlas infra/helm/atlas -n atlas \
   -f infra/helm/profiles/pilot.yaml -f site.yaml --wait --timeout 15m
-kubectl -n atlas set image deployment/studio studio=$REGISTRY/atlas/studio:<version>
 ```
 
 Run `helm upgrade` from a checkout of the **same commit** as the images: the chart is generated from it.
-Deployments with two replicas roll without an outage; IAM, RIM, HSM and the others with one are briefly
-unavailable, and Postgres, if its settings changed, restarts. Choose a quiet hour. The gateway and HSM
-settings from §5 and §7 survive an upgrade and a rollback, but **not** an uninstall.
+Deployments with two replicas, Studio among them, roll without an outage; IAM, RIM, HSM and the others
+with one are briefly unavailable, and Postgres, if its settings changed, restarts. Choose a quiet hour.
+The gateway setting from §7 survives an upgrade and a rollback, but **not** an uninstall.
 
 Something wrong? Return to the previous release:
 
 ```sh
 helm history atlas -n atlas
 helm rollback atlas <revision> -n atlas --wait
-kubectl -n atlas set image deployment/studio studio=$REGISTRY/atlas/studio:<old version>
 ```
 
 Database migrations are not undone by a rollback. They are additive by rule
@@ -637,9 +529,13 @@ kubectl -n atlas delete statefulset postgres --cascade=orphan     # the pod and 
 # now set storage.postgres: 200Gi and run the helm upgrade
 ```
 
-> ⚠️ **`helm uninstall` deletes the `hsm-storage` claim.** With a StorageClass that reclaims by
-> `Delete`, which is the usual default, the **media library goes with it**. Before going live, check the
-> policy of the volume behind it, and change it if it is not `Retain`:
+**Uninstalling keeps the data.** `helm uninstall` leaves every claim in place: `hsm-storage`,
+`rim-staging` and `rim-watch` are marked to be kept, and the StatefulSets' claims are never Helm's to
+delete. `helm install` under the same release name and namespace picks them up again. Removing the
+data is a separate, deliberate `kubectl -n atlas delete pvc …`.
+
+> ⚠️ A deleted claim still takes its volume with it when the StorageClass reclaims by `Delete`, which is
+> the usual default. Before going live, make the media library's volume `Retain`:
 >
 > ```sh
 > PV=$(kubectl -n atlas get pvc hsm-storage -o jsonpath='{.spec.volumeName}')
@@ -647,7 +543,7 @@ kubectl -n atlas delete statefulset postgres --cascade=orphan     # the pod and 
 > kubectl patch pv $PV -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
 > ```
 >
-> To reattach a retained volume after an uninstall, remove `/spec/claimRef/uid` and
+> To reattach a retained volume after its claim was deleted, remove `/spec/claimRef/uid` and
 > `/spec/claimRef/resourceVersion` from it with `kubectl patch pv $PV --type json`, then install again.
 
 ## 13. Monitor
@@ -680,8 +576,30 @@ Find one failed request everywhere: `kubectl -n atlas logs -l app.kubernetes.io/
 
 ## 14. A site with no internet
 
-Do §3 on a connected machine, save the images, and carry them in with the chart and a copy of the
-repository (§9, §13 use its scripts; run `npm ci` before copying, on the same operating system).
+Prepare everything on a connected machine, then carry it in. Either way, bring a copy of the
+repository too: §9 and §13 use its scripts (run `npm ci` before copying, on the same operating system).
+
+**Without a registry on site: the offline bundle.** One directory holding every image, the chart
+rendered with your values, and an `install.sh` that needs only `kubectl` and a container runtime. It
+holds no password or key: you create §4's Secrets on site, and `install.sh` stops until they exist.
+
+```sh
+# Connected side. site.yaml as in §5, but without image.registry or imagePullSecrets.
+npm run bundle -- --version $VERSION -f infra/helm/profiles/pilot.yaml -f site.yaml
+# → dist/bundle/atlas-$VERSION/   copy the whole directory in
+
+# On site: on EVERY node that will run Atlas, load the images where the kubelet can find them.
+sudo ./install.sh --load-only
+# Then once, from the workstation, after §4:
+./install.sh                   # checks the checksums and the Secrets, applies, prints what's next
+```
+
+Then §7 onwards. `install.sh` applies plain manifests; it does not use Helm, so for §12 install the next
+version's bundle the same way, and remove by hand anything a release drops. `bundle.json` lists the
+images, the values the bundle was rendered with, and the Secrets it expects.
+
+**With a registry on site** (and to keep using Helm): save the images after §3, and carry them in with
+the chart.
 
 ```sh
 # Connected side, after §3:
@@ -698,9 +616,9 @@ Use the site's registry name as `REGISTRY` from the start. The second `grep` als
 versions on the machine, so start from a clean one. Include your Ingress controller's images. Then
 follow §4 onwards, with `dist/atlas-0.1.0.tgz` in place of `infra/helm/atlas`.
 
-> ⚠️ **Do not put `npm run bundle` into production as it is.** The [offline bundle](offline-bundle.md)
-> is built from the **dev** overlay: it contains the accounts `dev` / `dev-password` and `rival`, the
-> database password `atlas`, published signing keys and open NodePorts. It suits a demonstration.
+> ⚠️ `npm run bundle -- --dev` builds a bundle of the **dev** cluster instead: its accounts
+> (`dev` / `dev-password`), database password and signing keys are published in the repository. It is
+> for demonstrations; never install it at a site. [More on the bundle](offline-bundle.md).
 
 ## 15. Known limits
 
@@ -725,13 +643,14 @@ depend on in staging.
 
 | Symptom | Cause → fix |
 |---|---|
-| Services restart; logs say `database unavailable` … `Invalid URL` | The database password contains `/` or another URL character. Reinstall with a hex password (§4). On an existing database, also `ALTER ROLE` to the new one. |
 | `database unavailable` … `password authentication failed` | The Secret changed after Postgres first started. It keeps its first password; change it with `ALTER ROLE` too. |
 | `rim-recorder` in `CreateContainerConfigError` | The Secret `rim-internal-keys` is missing (§4). |
 | `ImagePullBackOff` on `postgres`, `nats`, `opensearch`, `temporal` | Third-party images are not in your registry (§3). On an Atlas image: the tag, or the pull Secret. |
 | `mts` is `Pending` | No node has 3 free vCPU and 200 GiB of ephemeral storage. Lower `resources.mts` and `scratch.mts`. |
 | `hsm` is `Pending`, or cannot write | The claim did not bind (§5: `storageClassName`, size), or the share is not writable by uid 1000. |
-| The site answers JSON `NOT_FOUND` instead of Studio | `ingress.enabled: true` in the chart: its Ingress sends `/` to the gateway. Use the one in §6. |
+| The site answers JSON `NOT_FOUND` instead of Studio | `studio.enabled` is `false`, or an Ingress other than the chart's sends `/` to the gateway. |
+| `bootstrap-admin.ts` says `an administrator already exists` | Someone holds the `administrator` role, directly or through a group. Sign in as them. |
+| An S3 storage target says `credentials "<ref>" are not mounted` | `hsm-storage-credentials` lacks `<ref>.accessKeyId` or `<ref>.secretAccessKey`, or HSM was not restarted after they were added (§5). |
 | Studio works but never updates by itself | `/ws` is not reaching `websocket`, or the proxy closes idle connections. |
 | Large uploads fail at once with 413 | The Ingress controller's body limit is below 8 MiB. |
 | Many people see "too many requests" together | `ATLAS_TRUST_PROXY` is not set, or the controller does not see client addresses (§7). |

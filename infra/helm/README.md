@@ -13,8 +13,8 @@ shaped like production.
 ## Install
 
 **Installing a real site? Follow the [deployment guide](../../docs/operations/deployment-guide.md)**:
-it covers what the chart does not — building and publishing the images, Studio, the first
-administrator, network policy, backup and restore. This page is the chart's reference.
+it covers what the chart does not — building and publishing the images, the first administrator,
+network policy, backup and restore. This page is the chart's reference.
 
 ```sh
 # The credentials first: every service reads the database through this Secret, and the chart
@@ -28,9 +28,6 @@ kubectl -n atlas create secret generic postgres-credentials \
 helm install atlas infra/helm/atlas --namespace atlas
 ```
 
-**Use a hex password.** It is placed inside a `postgres://` URL, so a `/` in it — common in base64 —
-stops every service with `Invalid URL`.
-
 A real deployment wants an origin and a certificate:
 
 ```sh
@@ -40,16 +37,23 @@ helm install atlas infra/helm/atlas --namespace atlas \
   --set ingress.tls.secretName=atlas-tls
 ```
 
-**The chart does not deploy Studio**, and this Ingress sends `/` to the gateway, so a browser gets JSON.
-A site where people sign in leaves `ingress.enabled` off and uses the guide's
-[Studio and Ingress manifests](../../docs/operations/deployment-guide.md#6-install) instead.
+That Ingress is the site's one origin: `/ws` to the WebSocket service, `/api`, `/auth`, `/media` and
+`/pub` to the gateway, and everything else to **Studio**, which the chart deploys from the
+`atlas/studio` image ([`infra/docker/studio.Dockerfile`](../docker/studio.Dockerfile)). With
+`studio.enabled: false` there is no Studio and `/` goes to the gateway.
 
-There is no seeded account: [create the first
-administrator](../../docs/operations/deployment-guide.md#8-create-the-first-administrator).
+There is no seeded account. Create the first administrator, once, from inside IAM — the password on
+stdin ([guide §8](../../docs/operations/deployment-guide.md#8-create-the-first-administrator)):
 
-> ⚠️ **`helm uninstall` deletes the `hsm-storage`, `rim-staging` and `rim-watch` claims.** If their
-> StorageClass reclaims by `Delete`, the media library goes with them. Set the volume to `Retain` first
-> ([how](../../docs/operations/deployment-guide.md#12-upgrade-roll-back-resize)).
+```sh
+kubectl -n atlas exec -i deploy/iam -- node apps/iam/src/bootstrap-admin.ts <username> <home-channel>
+```
+
+**`helm uninstall` keeps the data.** The claims the chart creates (`hsm-storage`, `rim-staging`,
+`rim-watch`) carry `helm.sh/resource-policy: keep`, and the StatefulSets' claims are not Helm's to
+delete; a reinstall under the same release name picks them up. Deleting a claim is a deliberate
+`kubectl delete pvc`, and with a StorageClass that reclaims by `Delete` it takes the volume with it:
+set the media library's volume to `Retain` ([how](../../docs/operations/deployment-guide.md#12-upgrade-roll-back-resize)).
 
 ### The internal signing keys — create them before the first install
 
@@ -81,9 +85,12 @@ done
 An S3-compatible storage target's credentials are another Secret, `hsm-storage-credentials`,
 mounted into HSM alone and named by the target's `credentialRef`
 ([ADR-0009](../../docs/adr/0009-hsm-storage-and-placement.md)); a site with only filesystem targets
-needs none. HSM reads `<credentialRef>/accessKeyId`, and a Secret key cannot hold a `/`, so the mount
-needs an `items:` mapping the chart does not have yet: [the
-patch](../../docs/operations/deployment-guide.md#or-use-an-s3-compatible-store).
+needs none. Two keys per target, named after its `credentialRef`:
+
+```sh
+kubectl -n atlas create secret generic hsm-storage-credentials \
+  --from-literal=minio.accessKeyId=<id> --from-literal=minio.secretAccessKey=<secret>
+```
 
 ## What the cluster has to provide
 
@@ -92,7 +99,7 @@ The chart installs the platform, not the platform's surroundings:
 | Needed                             | Why                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------ |
 | A default StorageClass             | Postgres, NATS, OpenSearch and RIM's staging area all claim volumes            |
-| An Ingress controller              | Only if `ingress.enabled` — otherwise reach the gateway by `port-forward`      |
+| An Ingress controller              | Only if `ingress.enabled` — otherwise reach Studio and the gateway by `port-forward` |
 | A certificate, or cert-manager     | `ingress.tls.secretName` names a Secret; cert-manager users add their issuer   |
 | A Secret with database credentials | Or `postgres.auth.username`/`password`, which has the chart create one         |
 | The internal signing-key Secrets   | See above — optional to the chart, required for ingest, recording and inboxes  |
@@ -100,7 +107,8 @@ The chart installs the platform, not the platform's surroundings:
 ## An air-gapped site
 
 Mirror every image into one registry ([how](../../docs/operations/deployment-guide.md#14-a-site-with-no-internet))
-and set it once. `image.registry` applies to the data plane
+and set it once — or, with no registry at all, carry in the [offline bundle](../../docs/operations/offline-bundle.md),
+which is this chart rendered with the site's values. `image.registry` applies to the data plane
 too — the half a chart usually forgets:
 
 ```sh
@@ -184,6 +192,8 @@ slow (the window, then a pod a minute). A cluster with a NetworkPolicy default-d
 `npm run k8s:check` (in `npm run verify` and in CI) renders every Kustomize overlay AND the chart,
 and holds both to the same conventions — probes, resource requests, memory limits, a read-only
 root filesystem — plus the chart's own: images from the configured registry, no seeded account, no
-credential as a literal environment value, the PDB rule in both directions, no Ingress unless
-asked for and TLS with `/ws` and `/` when it is. It also asserts every workload in the manifests
-is in the chart, so a new service cannot be missing from it.
+credential as a literal environment value or inside `ATLAS_PG_URL`, every claim kept on uninstall,
+the PDB rule in both directions, no Ingress unless asked for, and TLS with `/ws`, every gateway
+prefix and `/` routed when it is (with Studio on and off). It also asserts every workload in the
+manifests is in the chart, so a new service cannot be missing from it, and that every Atlas image the
+chart names can be built.

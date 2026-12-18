@@ -93,8 +93,8 @@ kubectl apply -k infra/k8s/overlays/staging
 
 Three things it does not bring, each with its steps in the
 [deployment guide](../../docs/operations/deployment-guide.md): the **signing-key Secrets** (§4; the
-recorder pods do not start without `rim-internal-keys`), **Studio** (§6; this Ingress sends `/` to the
-gateway), and the **first administrator** (§8).
+recorder pods do not start without `rim-internal-keys`), **Studio** (this Ingress sends `/` to the
+gateway; the Helm chart deploys Studio, this overlay does not yet), and the **first administrator** (§8).
 
 **`npm run k8s:check`** ([`scripts/check-k8s.mjs`](../../scripts/check-k8s.mjs), part of
 `verify` and CI) renders every overlay with `kubectl kustomize` — so a patch whose path moved
@@ -166,12 +166,13 @@ rebuild is the operation ADR-0005 designed for.
 ## Shipping to an air-gapped site
 
 ```sh
-npm run bundle -- --version 0.1.0
+npm run bundle -- --version 0.1.0 -f site.yaml
 ```
 
-Produces a self-contained directory with image tarballs, **rendered** manifests, checksums and an
-installer that needs no network and no kustomize — see
-[the offline bundle](../../docs/operations/offline-bundle.md).
+Produces a self-contained directory with image tarballs, the Helm chart **rendered** with the site's
+values, checksums and an installer that needs no network, no kustomize and no Helm — see
+[the offline bundle](../../docs/operations/offline-bundle.md). `--dev` bundles this dev overlay
+instead, for a demonstration only: its accounts and keys are the committed ones.
 
 ## Related
 

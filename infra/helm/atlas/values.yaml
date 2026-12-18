@@ -61,6 +61,9 @@ images:
   scheduling:
     repository: atlas/scheduling
     tag: ""
+  studio:
+    repository: atlas/studio
+    tag: ""
   temporal:
     repository: temporalio/server
     tag: 1.32.1
@@ -93,6 +96,7 @@ replicas:
   notifications: 1
   rimRecorder: 2
   scheduling: 1
+  studio: 2
   websocket: 1
 
 resources:
@@ -186,6 +190,12 @@ resources:
       memory: 128Mi
     limits:
       memory: 384Mi
+  studio:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
   temporal:
     requests:
       cpu: 200m
@@ -292,12 +302,22 @@ temporal:
   host: temporal
   port: 7233
 
+# --- Studio ------------------------------------------------------------------
+#
+# The browser application: static files behind an unprivileged nginx, built from
+# infra/docker/studio.Dockerfile as `atlas/studio`. It calls its own origin, so the image is the
+# same for every site. Turn it off only to serve Studio some other way: the Ingress then sends `/`
+# to the gateway, as it did before Studio was in the chart.
+studio:
+  enabled: true
+
 # --- ingress -----------------------------------------------------------------
 #
 # ONE origin for the browser: /ws reaches the WebSocket service, which authenticates its own
-# upgrade and cannot be proxied by the gateway's fetch client; everything else reaches the
-# gateway. Off by default — a cluster without an ingress controller would get an Ingress nothing
-# serves, and this is the one setting that cannot have a sensible default.
+# upgrade and cannot be proxied by the gateway's fetch client; /api, /auth, /media and /pub reach
+# the gateway; everything else is Studio. Off by default — a cluster without an ingress controller
+# would get an Ingress nothing serves, and this is the one setting that cannot have a sensible
+# default.
 ingress:
   enabled: false
   className: nginx

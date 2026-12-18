@@ -34,44 +34,37 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseAllDocuments } from 'yaml';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const NS = 'atlas';
-const CONTEXT = 'kind-atlas-dev';
+// Another kind cluster made from the same config, to rehearse without touching the dev cluster's data:
+//   kind create cluster --name atlas-drill --config infra/k8s/kind-cluster.yaml
+//   ATLAS_DRILL_CONTEXT=kind-atlas-drill npm run drill -- --yes
+// A kind context only: this deletes a namespace, and never one on a real cluster.
+const CONTEXT = process.env['ATLAS_DRILL_CONTEXT'] ?? 'kind-atlas-dev';
 const OUT = join(ROOT, 'tmp', 'drill');
-const SERVICES = [
-  'api-gateway',
-  'iam',
-  'mam',
-  'websocket',
-  'logging',
-  'scheduling',
-  'rim',
-  'mts',
-  'hsm',
-  'bms',
-  'notifications',
-  // BMS's workflow runtime (ADR-0010): it writes Temporal's databases, so it stops with the rest.
-  'temporal',
-];
-const SCHEMAS = [
-  'iam',
-  'mam',
-  'logging',
-  'scheduling',
-  'rim',
-  'mts',
-  'hsm',
-  'bms',
-  'notifications',
-];
+const OVERLAY = join(ROOT, 'infra/k8s/overlays/dev');
+
+/**
+ * Every Deployment the overlay runs — each service, and Temporal, which writes its own databases —
+ * with the replica count it is restored to. READ from the manifests the drill reinstalls from, not
+ * listed (#714): a hand list here left out `integration`, so the drill backed it up while it was
+ * still writing and never compared its tables, and "the drill passed" said nothing about it.
+ */
+const WORKLOADS = parseAllDocuments(
+  execFileSync('kubectl', ['kustomize', OVERLAY], { encoding: 'utf8', maxBuffer: 64 << 20 }),
+)
+  .map((d) => d.toJS())
+  .filter((d) => d?.kind === 'Deployment' || d?.metadata?.name === 'rim-recorder');
+const SERVICES = WORKLOADS.filter((d) => d.kind === 'Deployment').map((d) => d.metadata.name);
+const REPLICAS = Object.fromEntries(WORKLOADS.map((d) => [d.metadata.name, d.spec.replicas ?? 1]));
+
 /**
  * Temporal's state is in databases of its own, beside `atlas` (ADR-0010) — a dump of `atlas` alone
  * would restore every definition and lose every running workflow.
  */
 const TEMPORAL_DBS = ['temporal', 'temporal_visibility'];
-/** The schemas with an outbox — logging is the sink, and appends directly. */
-const OUTBOXES = SCHEMAS.filter((s) => s !== 'logging');
 
 const started = Date.now();
 const elapsed = () => `${((Date.now() - started) / 1000).toFixed(0)}s`;
@@ -112,20 +105,46 @@ function waitFor(what, check, budgetMs = 600_000) {
   }
 }
 
+/** `replicas` for each, or undefined: back to what the overlay runs. */
 function scale(names, replicas) {
   for (const name of names) {
-    kubectl(['scale', `deployment/${name}`, `--replicas=${replicas}`]);
+    kubectl(['scale', `deployment/${name}`, `--replicas=${replicas ?? REPLICAS[name]}`]);
   }
 }
 /** The recorder workers plan and lease captures in RIM's tables — they are writers too. */
 const scaleRecorders = (replicas) =>
-  kubectl(['scale', 'statefulset/rim-recorder', `--replicas=${replicas}`]);
+  kubectl([
+    'scale',
+    'statefulset/rim-recorder',
+    `--replicas=${replicas ?? REPLICAS['rim-recorder'] ?? 0}`,
+  ]);
+
+/**
+ * The service schemas, read from the database (#714): whatever exists is fingerprinted, so a new
+ * service's tables are compared without anyone remembering this file. `public` holds nothing of
+ * ours, and Temporal's state is in databases of its own.
+ */
+const schemas = () =>
+  psql(
+    `select schema_name from information_schema.schemata
+     where schema_name not in ('public', 'information_schema') and schema_name not like 'pg\\_%'
+     order by 1`,
+  )
+    .split('\n')
+    .filter(Boolean);
+/** The schemas with an outbox — logging is the sink, and appends directly. */
+const outboxes = () =>
+  psql(`select table_schema from information_schema.tables where table_name = 'outbox' order by 1`)
+    .split('\n')
+    .filter(Boolean);
 
 /** Rows per table in every service schema, the audit chain heads, and the live files' checksums. */
 function fingerprint() {
   const tables = psql(
     `select table_schema||'.'||table_name from information_schema.tables
-     where table_schema in (${SCHEMAS.map((s) => `'${s}'`).join(',')}) and table_type='BASE TABLE'
+     where table_schema in (${schemas()
+       .map((s) => `'${s}'`)
+       .join(',')}) and table_type='BASE TABLE'
      order by 1`,
   )
     .split('\n')
@@ -286,8 +305,8 @@ if (!process.argv.includes('--yes')) {
 const contexts = execFileSync('kubectl', ['config', 'get-contexts', '-o', 'name'], {
   encoding: 'utf8',
 });
-if (!contexts.split('\n').includes(CONTEXT)) {
-  console.error(`no kubectl context ${CONTEXT} — the drill only runs against the kind dev cluster`);
+if (!CONTEXT.startsWith('kind-') || !contexts.split('\n').includes(CONTEXT)) {
+  console.error(`no kind context ${CONTEXT} — the drill only runs against a kind cluster`);
   process.exit(2);
 }
 mkdirSync(OUT, { recursive: true });
@@ -311,8 +330,12 @@ if (fromBackup) {
   // --- 1. quiesce --------------------------------------------------------------
 
   step('quiesce: wait for every outbox to drain, then stop every service');
+  const drained = outboxes();
+  console.log(
+    `  ${SERVICES.length} deployments, ${drained.length} outboxes: ${drained.join(', ')}`,
+  );
   waitFor('every outbox to drain', () =>
-    OUTBOXES.every((s) => psql(`select count(*) from ${s}.outbox where sent_at is null`) === '0'),
+    drained.every((s) => psql(`select count(*) from ${s}.outbox where sent_at is null`) === '0'),
   );
   // HSM stays up for its bytes; everything else stops writing.
   scale(
@@ -320,15 +343,13 @@ if (fromBackup) {
     0,
   );
   scaleRecorders(0);
+  const stopped = new RegExp(
+    `^pod/(${[...SERVICES.filter((s) => s !== 'hsm'), 'rim-recorder'].join('|')})-`,
+  );
   waitFor('the services to stop', () =>
     kubectl(['get', 'pods', '-o', 'name'])
       .split('\n')
-      .every(
-        (p) =>
-          !/pod\/(api-gateway|iam|mam|websocket|logging|scheduling|rim|mts|bms|temporal|rim-recorder)-/.test(
-            p,
-          ),
-      ),
+      .every((p) => !stopped.test(p)),
   );
   // HSM's own queue (copies, moves, releases) must be idle, then it stops writing too.
   waitFor('HSM operations to settle', () =>
@@ -434,13 +455,9 @@ execFileSync('kubectl', ['--context', CONTEXT, 'delete', 'namespace', NS, '--wai
 });
 
 step('reinstall from the same manifests, services held at zero');
-execFileSync(
-  'kubectl',
-  ['--context', CONTEXT, 'apply', '-k', join(ROOT, 'infra/k8s/overlays/dev')],
-  {
-    stdio: 'ignore',
-  },
-);
+execFileSync('kubectl', ['--context', CONTEXT, 'apply', '-k', OVERLAY], {
+  stdio: 'ignore',
+});
 scale(SERVICES, 0);
 scaleRecorders(0);
 kubectl(['rollout', 'status', 'statefulset/postgres', '--timeout=300s'], { stdio: 'inherit' });
@@ -580,9 +597,8 @@ console.log(`  ✔ ${checked} files: bytes ↔ ledger checksum`);
 // --- 6. services, then the suites --------------------------------------------
 
 step('start every service; OpenSearch is rebuilt by the projector, not restored');
-scale(SERVICES, 1);
-kubectl(['scale', 'deployment/mts', '--replicas=2']);
-scaleRecorders(2);
+scale(SERVICES);
+scaleRecorders();
 for (const name of SERVICES) {
   kubectl(['rollout', 'status', `deployment/${name}`, '--timeout=400s'], { stdio: 'inherit' });
 }

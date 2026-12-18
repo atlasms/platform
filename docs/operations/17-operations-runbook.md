@@ -55,7 +55,7 @@ section says which path applies and why.
 |------|------------|
 | [Helm chart](../../infra/helm/README.md) + the guide | Every production install, and the pilot |
 | [`infra/k8s/overlays/staging`](../../infra/k8s/README.md#the-staging-overlay-ep-075-the-production-shape-as-code) (Kustomize) | Our own staging environment |
-| [Offline bundle](offline-bundle.md) | Demonstrations. It carries the dev accounts; see the warning there |
+| [Offline bundle](offline-bundle.md) | A site with no registry: the chart rendered with its values, every image, `kubectl` to install |
 | `npm run k8s:up` ([SETUP](../../SETUP.md)) | A developer's machine |
 
 ### 3.1 The MVP pilot
@@ -75,14 +75,15 @@ left over, or if one pod would not fit one node. The nodes' local disk must hold
   separate step and nothing to run by hand.
 - **Reference data** ships as code defaults, so a new install needs no seed. To carry settings and
   vocabularies from staging to production use `npm run ref` ([tools/ref](../../tools/ref/README.md)).
-- **The first administrator** is created from inside the IAM pod:
-  [deployment guide §8](deployment-guide.md#8-create-the-first-administrator). No account is seeded, and
-  the dev cluster's `ATLAS_SEED_*` variables must never be set in production.
+- **The first administrator** is created once, from inside the IAM pod, with
+  `node apps/iam/src/bootstrap-admin.ts` ([deployment guide §8](deployment-guide.md#8-create-the-first-administrator)).
+  It is audited like any account creation and refused once an administrator exists. No account is
+  seeded, and the dev cluster's `ATLAS_SEED_*` variables must never be set in production.
 
 ### 3.3 Air-gapped install ([FR-PLat-7](../requirements/05-functional-requirements.md#platform))
 
-The same install from images carried in by hand:
-[deployment guide §14](deployment-guide.md#14-a-site-with-no-internet). Integrity is by checksum;
+The same install, from the [offline bundle](offline-bundle.md) or from images carried in by hand to a
+site registry: [deployment guide §14](deployment-guide.md#14-a-site-with-no-internet). Integrity is by checksum;
 signing the delivery is not implemented.
 
 ### 3.4 SaaS / hybrid (design; the site connector is not built)

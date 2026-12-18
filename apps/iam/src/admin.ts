@@ -37,7 +37,26 @@ export interface AdminCaller {
   /** The channel the caller acts in — the default for what they create. */
   channelId?: string;
   correlationId?: string;
+  /**
+   * Who the envelope says acted. A person by default; `service` only for the bootstrap (#711),
+   * where there is no person in the system yet to name.
+   */
+  actorKind?: 'service' | 'user';
 }
+
+/** The role the first administrator holds, and the actor the bootstrap writes as (#711). */
+export const ADMINISTRATOR_ROLE = 'administrator';
+export const BOOTSTRAP_ACTOR = 'iam-bootstrap';
+
+export interface BootstrapInput {
+  username: string;
+  password: string;
+  /** The administrator's home channel. Their grant reaches every channel. */
+  channelId: string;
+}
+
+/** Long enough that the account everything else is granted through is not the weak link. */
+export const BOOTSTRAP_MIN_PASSWORD = 12;
 
 export interface IamAdminOptions {
   service: IamService;
@@ -163,6 +182,73 @@ export class IamAdmin {
       await tx.enqueue(this.audit(caller, 'user', user.id, user, undefined, 'user.created'));
     });
     return user;
+  }
+
+  /**
+   * The first administrator (#711): the one account made without an administrator to authorize it,
+   * so its authority is whoever can run code inside IAM's pod — `src/bootstrap-admin.ts` through
+   * `kubectl exec`. It is refused once anyone holds the role, directly or through a group: after
+   * that, accounts are made in Studio by a person, under `user:admin`.
+   *
+   * It writes what an administrator's `createUser` and `createAssignment` would: the user, the
+   * grant, `user.created`, `permissions.changed` and an `audit.recorded` for each revision — with
+   * `iam-bootstrap` as the service that acted, so the audit log says how the account came to be.
+   *
+   * Two bootstraps racing could both pass the holders check. It is run by hand, once; the second
+   * account would be visible in Studio and in the audit log, and the username is still unique.
+   */
+  async bootstrapAdministrator(input: BootstrapInput): Promise<User> {
+    const username = typeof input.username === 'string' ? input.username.trim() : '';
+    if (username === '') throw new ValidationError('username is required');
+    if (typeof input.channelId !== 'string' || !ID_RE.test(input.channelId)) {
+      throw new ValidationError('the home channel is an id: lowercase letters, digits and -');
+    }
+    if (typeof input.password !== 'string' || input.password.length < BOOTSTRAP_MIN_PASSWORD) {
+      throw new ValidationError(
+        `the password must be at least ${BOOTSTRAP_MIN_PASSWORD} characters`,
+      );
+    }
+    if (!(await this.store.role(ADMINISTRATOR_ROLE))) {
+      throw new ValidationError(
+        `the ${ADMINISTRATOR_ROLE} role is not registered: IAM registers it when it starts`,
+      );
+    }
+    if ((await this.holdersOf(ADMINISTRATOR_ROLE)).length > 0) {
+      throw new Conflict(
+        'an administrator already exists: sign in as them and create further accounts in Studio',
+      );
+    }
+
+    const caller: AdminCaller = { userId: BOOTSTRAP_ACTOR, actorKind: 'service' };
+    const user = await this.service.createUser({
+      username,
+      password: input.password,
+      channelId: input.channelId,
+    });
+    const assignment: Assignment = { id: ulid(), userId: user.id, roleId: ADMINISTRATOR_ROLE };
+    const after = { ...user, permVersion: user.permVersion + 1, version: user.version + 1 };
+    // As in createUser: the record was written by the service, which hashes outside a transaction.
+    await this.store.transaction(async (tx) => {
+      await tx.putAssignment(assignment);
+      await tx.putUser(after);
+      await tx.enqueue(
+        this.record(caller, channelOf(user), 'user.created', {
+          userId: user.id,
+          username: user.username,
+          state: user.state,
+          createdBy: BOOTSTRAP_ACTOR,
+          createdAt: user.createdAt,
+        } satisfies EventPayloads['user.created']),
+      );
+      await tx.enqueue(this.audit(caller, 'user', user.id, user, undefined, 'user.created'));
+      await tx.enqueue(this.permissionsChanged(caller, after));
+      await tx.enqueue(
+        this.audit(caller, 'user', user.id, after, user, 'user.updated', {
+          assignments: { before: [], after: [summary(assignment)] },
+        }),
+      );
+    });
+    return after;
   }
 
   async updateUser(caller: AdminCaller, id: string, patch: UpdateUserInput): Promise<User> {
@@ -744,7 +830,7 @@ export class IamAdmin {
       type,
       channelId,
       payload: payload as Record<string, unknown>,
-      actor: { kind: 'user', id: caller.userId },
+      actor: { kind: caller.actorKind ?? 'user', id: caller.userId },
       ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
     });
     const headers = this.traceHeaders();

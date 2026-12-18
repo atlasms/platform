@@ -55,8 +55,10 @@ spec:
                 secretKeyRef:
                   name: postgres-credentials
                   key: password
+            # No credential in the URL: pg reads PGUSER/PGPASSWORD above, so a password may hold any
+            # character. Pasted in here, a `/` or `@` broke the URL and every service with it (#712).
             - name: ATLAS_PG_URL
-              value: postgres://$(PGUSER):$(PGPASSWORD)@postgres:5432/atlas
+              value: postgres://postgres:5432/atlas
             # The staging area (EP-15.1): where uploaded parts land and a completed upload is
             # assembled. RIM's own landing zone on a volume of its own — NOT the platform's
             # storage, which only HSM writes (FR-HSM-5). The root filesystem is read-only, so the
