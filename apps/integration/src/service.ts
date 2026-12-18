@@ -18,8 +18,15 @@ import {
 import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { StaleSetting } from '@atlas/data';
-import type { SettingValue } from '@atlas/reference';
-import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
+import { addDuration, type SettingValue } from '@atlas/reference';
+import {
+  AppError,
+  Conflict,
+  Forbidden,
+  NotFound,
+  Unauthorized,
+  ValidationError,
+} from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
 import {
   allowlistOf,
@@ -39,6 +46,15 @@ import {
   type FeedRun,
 } from './run.ts';
 import { integrationSettingsAdmin } from './settings.ts';
+import {
+  decodeReceiptCursor,
+  encodeReceiptCursor,
+  RECEIPT_PRUNE_EVERY_MS,
+  RECEIPT_RETENTION_DEFAULT,
+  type DeliveryReceipt,
+  type ReceiptPage,
+  type ReceiptQuery,
+} from './receipt.ts';
 import type { FeedFormat, InboundFeed, InboundFeedInput } from './feed.ts';
 import {
   DocumentError,
@@ -372,12 +388,55 @@ export class IntegrationService {
     slug: string,
     secret: string | undefined,
     range: { from?: string; to?: string },
+    request: { method?: 'GET' | 'HEAD'; correlationId?: string } = {},
   ): Promise<{ contentType: string; body: string }> {
     const opened = secret === undefined ? undefined : await this.authenticateFeedKey(slug, secret);
     if (!opened) throw new Unauthorized('a valid key for this feed is required');
-    const { feed } = opened;
+    const { feed, keyId } = opened;
+    // Every pull the key OPENED is a receipt (EP-37.7; §13.15), whatever it answered.
+    const receipt = (fields: Pick<DeliveryReceipt, 'status'> & Partial<DeliveryReceipt>) =>
+      this.store.transaction((tx) =>
+        tx.insertReceipt({
+          id: ulid(),
+          feedId: feed.id,
+          channelId: feed.channelId,
+          kind: 'pull',
+          at: this.now().toISOString(),
+          keyId,
+          method: request.method ?? 'GET',
+          ...(request.correlationId !== undefined ? { correlationId: request.correlationId } : {}),
+          ...fields,
+        }),
+      );
+
+    let served: { contentType: string; body: string; from: string; to: string };
+    try {
+      served = await this.serve(feed, range);
+    } catch (err) {
+      const status = err instanceof AppError ? err.status : 500;
+      // Best-effort HERE only: the partner is answered with an error whatever happens, and a
+      // receipt that cannot be written must not replace the reason they are given with its own.
+      await receipt({ status, detail: (err as Error).message }).catch(() => undefined);
+      throw err;
+    }
+    // Written before the answer is sent, or there is no answer: a document with no receipt would
+    // make "every pull is a receipt" false the first time the database refused the write.
+    await receipt({
+      status: 200,
+      from: served.from,
+      to: served.to,
+      ...(request.method === 'HEAD' ? {} : { bytes: Buffer.byteLength(served.body, 'utf8') }),
+    });
+    return { contentType: served.contentType, body: served.body };
+  }
+
+  /** What a feed's kind serves (§13.11). The other kinds answer 404 until they are built. */
+  private async serve(
+    feed: OutboundFeed,
+    range: { from?: string; to?: string },
+  ): Promise<{ contentType: string; body: string; from: string; to: string }> {
     if (feed.kind !== 'epg-xmltv') {
-      throw new NotFound(`feed ${slug} serves ${feed.kind}, which is not served yet`);
+      throw new NotFound(`feed ${feed.slug} serves ${feed.kind}, which is not served yet`);
     }
     const { from, to } = pullRange(range, this.now());
     const [schedules, categories] = await Promise.all([
@@ -390,7 +449,57 @@ export class IntegrationService {
         [{ id: feed.channelId, displayName: feed.channelId }],
         buildEpg(schedules, categories),
       ),
+      from,
+      to,
     };
+  }
+
+  /**
+   * A feed's delivery receipts (EP-37.7; §13.15), newest first. `feed:admin`, as its keys are: a
+   * receipt names the key that opened the feed, and who holds a key is the administrator's business.
+   */
+  async listReceipts(
+    caller: ServiceCaller,
+    feedId: string,
+    query: Omit<ReceiptQuery, 'before'> & { cursor?: string },
+  ): Promise<ReceiptPage> {
+    this.authorize(caller, 'feed:admin');
+    await this.feedOut(caller, feedId);
+    const limit = Math.min(Math.max(query.limit, 1), 200);
+    const { cursor, ...filter } = query;
+    const items = await this.store.receipts(feedId, {
+      ...filter,
+      limit: limit + 1,
+      ...(cursor !== undefined ? { before: decodeReceiptCursor(cursor) } : {}),
+    });
+    const page = items.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: page,
+      ...(items.length > limit && last ? { next: encodeReceiptCursor(last) } : {}),
+    };
+  }
+
+  /** When this replica last pruned receipts — at most once per RECEIPT_PRUNE_EVERY_MS. */
+  private receiptsPrunedAt = Number.NEGATIVE_INFINITY;
+
+  /**
+   * Delete the receipts older than `feeds.receiptRetention` (§13.15). Called from every replica's
+   * schedule tick; does nothing until an hour has passed since it last ran here. The cut-off is now
+   * minus the duration measured FROM now — a calendar month's hour or so of skew does not matter to
+   * a record kept for months. Answers how many went, or `undefined` when it did not run.
+   */
+  async pruneReceipts(): Promise<number | undefined> {
+    const now = this.now();
+    if (now.getTime() - this.receiptsPrunedAt < RECEIPT_PRUNE_EVERY_MS) return undefined;
+    this.receiptsPrunedAt = now.getTime();
+    // Deployment rows are every channel's; any channel id reads them.
+    const rows = await this.store.settings({ channelId: '' });
+    const value = integrationSettingsAdmin.resolve('feeds.receiptRetention', rows, {}).value;
+    const retention = typeof value === 'string' ? value : RECEIPT_RETENTION_DEFAULT;
+    const span = addDuration(now, retention).getTime() - now.getTime();
+    const before = new Date(now.getTime() - span).toISOString();
+    return this.store.transaction((tx) => tx.pruneReceipts(before));
   }
 
   /**

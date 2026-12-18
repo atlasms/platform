@@ -163,6 +163,38 @@ export type OutboundFeed = OutboundFeedInput & {
   updatedAt: string;
 };
 
+/** pull - a partner fetched /pub/{slug} with one of the feed's keys; push - the feed POSTed to its webhook (EP-37.6). */
+export type ReceiptKind = 'pull' | 'push';
+
+export interface DeliveryReceipt {
+  id: Ulid;
+  feedId: Ulid;
+  channelId: string;
+  kind: ReceiptKind;
+  at: string;
+  /** A pull: what Atlas answered. A push: what the receiver answered - 0 when it answered nothing. */
+  status: number;
+  /** The body's size, when one was sent. */
+  bytes?: number;
+  /** A pull: the key that opened the feed. */
+  keyId?: Ulid;
+  /** A pull: how it was asked. */
+  method?: 'GET' | 'HEAD';
+  /** An EPG pull: the first broadcast day served. */
+  from?: string;
+  /** An EPG pull: the last broadcast day served. */
+  to?: string;
+  /** Why it was not a delivery: a refused pull's reason or a failed push's. */
+  detail?: string;
+  correlationId?: string;
+}
+
+export interface ReceiptPage {
+  items: DeliveryReceipt[];
+  /** Pass as cursor for the next page; absent on the last. */
+  next?: string;
+}
+
 export interface FeedKeyRequest {
   /** Whom the key is for, in the administrator's words. Trimmed. */
   label?: string;

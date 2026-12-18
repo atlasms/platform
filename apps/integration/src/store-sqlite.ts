@@ -17,6 +17,7 @@ import {
 import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
+import type { DeliveryReceipt } from './receipt.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -126,6 +127,22 @@ export const sqliteMigrations: Migration[] = [
            data        TEXT NOT NULL,
            PRIMARY KEY (channel_id, category_id)
          );`,
+  },
+  {
+    // EP-37.7: delivery receipts — every pull a feed's key opened (and every push, with 37.6).
+    // Listed per feed newest first; pruned by age across feeds (integration-feeds §13.15).
+    id: 'integration_outbound_receipts',
+    up: `CREATE TABLE IF NOT EXISTS outbound_receipts (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           feed_id    TEXT NOT NULL,
+           kind       TEXT NOT NULL,
+           key_id     TEXT,
+           at         TEXT NOT NULL,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_receipts_feed_idx ON outbound_receipts (feed_id, at, id);
+         CREATE INDEX IF NOT EXISTS outbound_receipts_at_idx ON outbound_receipts (at);`,
   },
 ];
 
@@ -299,6 +316,15 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         .run(at, at, by, id);
       return Number(result.changes) === 1;
     },
+    async insertReceipt(r) {
+      db.prepare(
+        `INSERT INTO outbound_receipts (channel_id, feed_id, kind, key_id, at, data, id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id);
+    },
+    async pruneReceipts(before) {
+      return Number(db.prepare('DELETE FROM outbound_receipts WHERE at < ?').run(before).changes);
+    },
     async putSetting(row, ifVersion) {
       settings.put(db, { ...row, area: AREA }, ifVersion);
       return configVersion();
@@ -349,6 +375,29 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .all(feedId) as { data: string }[];
       return rows.map(toKey);
+    },
+    async receipts(feedId, query) {
+      const where = ['feed_id = ?'];
+      const params: (string | number)[] = [feedId];
+      if (query.kind !== undefined) {
+        where.push('kind = ?');
+        params.push(query.kind);
+      }
+      if (query.keyId !== undefined) {
+        where.push('key_id = ?');
+        params.push(query.keyId);
+      }
+      if (query.before !== undefined) {
+        where.push('(at < ? OR (at = ? AND id < ?))');
+        params.push(query.before.at, query.before.at, query.before.id);
+      }
+      const rows = db
+        .prepare(
+          `SELECT data FROM outbound_receipts WHERE ${where.join(' AND ')}
+           ORDER BY at DESC, id DESC LIMIT ?`,
+        )
+        .all(...params, query.limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as DeliveryReceipt);
     },
     async epgSchedule(scheduleId) {
       const row = db

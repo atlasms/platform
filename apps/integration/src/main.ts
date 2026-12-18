@@ -252,6 +252,13 @@ const schedule = async (): Promise<void> => {
   } catch (err) {
     log.error('feed scheduling failed', { error: (err as Error).message });
   }
+  // Delivery receipts past `feeds.receiptRetention` (EP-37.7; §13.15): at most hourly per replica.
+  try {
+    const pruned = await service.pruneReceipts();
+    if (pruned) log.info('delivery receipts pruned', { pruned });
+  } catch (err) {
+    log.error('pruning delivery receipts failed', { error: (err as Error).message });
+  }
   if (!draining) scheduleTimer = setTimeout(() => void schedule(), config.scheduleIntervalMs);
 };
 

@@ -34,6 +34,7 @@ import {
   PREVIEW_ITEMS,
 } from './feed.ts';
 import { DELIVERY_STATUSES, type DeliveryStatus } from './run.ts';
+import { RECEIPT_KINDS, type ReceiptKind } from './receipt.ts';
 import { parseKeyRequest, parseOutboundFeedInput, parseOutboundFeedReplace } from './outbound.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
@@ -301,10 +302,16 @@ export async function buildIntegrationApp(
       try {
         const key = req.headers[INTERNAL_HEADERS.feedKey];
         const { from, to } = req.query;
-        const out = await service.pull(req.params.slug, typeof key === 'string' ? key : undefined, {
-          ...(from !== undefined ? { from } : {}),
-          ...(to !== undefined ? { to } : {}),
-        });
+        const out = await service.pull(
+          req.params.slug,
+          typeof key === 'string' ? key : undefined,
+          {
+            ...(from !== undefined ? { from } : {}),
+            ...(to !== undefined ? { to } : {}),
+          },
+          // Fastify answers HEAD from this GET route; the receipt says which was asked (§13.15).
+          { method: req.method === 'HEAD' ? 'HEAD' : 'GET', correlationId: req.correlationId },
+        );
         // Private: a partner's copy, never a shared cache's — the key opened it.
         return reply
           .code(200)
@@ -343,6 +350,31 @@ export async function buildIntegrationApp(
     handle(req, reply, 200, (caller) =>
       service.replaceOutboundFeed(caller, req.params.id, parseOutboundFeedReplace(req.body)),
     ),
+  );
+
+  // EP-37.7 (§13.15): the feed's delivery receipts — `feed:admin`, as its keys are.
+  app.get<{
+    Params: P;
+    Querystring: { limit?: string; kind?: string; keyId?: string; cursor?: string };
+  }>('/api/v1/feeds/out/:id/deliveries', (req, reply) =>
+    handle(req, reply, 200, (caller) => {
+      const { limit, kind, keyId, cursor } = req.query;
+      if (limit !== undefined && (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200)) {
+        throw new ValidationError('limit must be a whole number from 1 to 200');
+      }
+      if (kind !== undefined && !(RECEIPT_KINDS as readonly string[]).includes(kind)) {
+        throw new ValidationError(`kind must be one of ${RECEIPT_KINDS.join(', ')}`);
+      }
+      if (keyId !== undefined && !isUlid(keyId)) {
+        throw new ValidationError('keyId must be a key id');
+      }
+      return service.listReceipts(caller, req.params.id, {
+        limit: limit === undefined ? 50 : Number(limit),
+        ...(kind !== undefined ? { kind: kind as ReceiptKind } : {}),
+        ...(keyId !== undefined ? { keyId } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+    }),
   );
 
   app.get<{ Params: P }>('/api/v1/feeds/out/:id/keys', (req, reply) =>

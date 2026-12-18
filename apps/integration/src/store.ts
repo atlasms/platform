@@ -9,6 +9,7 @@ import type { StoredSetting } from '@atlas/data';
 import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
+import type { DeliveryReceipt, ReceiptQuery } from './receipt.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -29,6 +30,11 @@ export interface IntegrationStore {
   feedKey(id: string): Promise<FeedKey | undefined>;
   /** A feed's keys, revoked ones too, newest first. */
   feedKeys(feedId: string): Promise<FeedKey[]>;
+  /**
+   * A feed's delivery receipts (EP-37.7), newest first — by `at`, then `id`, both descending, in
+   * byte order — optionally of one kind or one key, after a keyset cursor.
+   */
+  receipts(feedId: string, query: ReceiptQuery): Promise<DeliveryReceipt[]>;
 
   // --- the EPG's read models (EP-37.8) ---
   epgSchedule(scheduleId: string): Promise<EpgSchedule | undefined>;
@@ -86,6 +92,10 @@ export interface IntegrationTx {
   insertFeedKey(key: FeedKey): Promise<void>;
   /** Revoke a live key: `false` when it is already revoked (or is not there). */
   revokeFeedKey(id: string, at: string, by: string): Promise<boolean>;
+  /** Record a delivery receipt (EP-37.7). Ids are fresh ULIDs: it never collides. */
+  insertReceipt(receipt: DeliveryReceipt): Promise<void>;
+  /** Delete every receipt from before `before` (an instant); how many went. */
+  pruneReceipts(before: string): Promise<number>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
   putEpgSchedule(schedule: EpgSchedule): Promise<void>;

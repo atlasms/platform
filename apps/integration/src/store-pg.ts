@@ -15,6 +15,7 @@ import {
 import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
+import type { DeliveryReceipt } from './receipt.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -125,6 +126,24 @@ export const pgMigrations: Migration[] = [
            data        jsonb NOT NULL,
            PRIMARY KEY (channel_id, category_id)
          );`,
+  },
+  {
+    // EP-37.7: delivery receipts — every pull a feed's key opened (and every push, with 37.6).
+    // Listed per feed newest first (byte order, as sqlite sorts); pruned by age across feeds
+    // (integration-feeds §13.15).
+    id: 'integration_outbound_receipts',
+    up: `CREATE TABLE IF NOT EXISTS outbound_receipts (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           feed_id    text NOT NULL,
+           kind       text NOT NULL,
+           key_id     text,
+           at         text NOT NULL,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_receipts_feed_idx
+           ON outbound_receipts (feed_id, at COLLATE "C", id COLLATE "C");
+         CREATE INDEX IF NOT EXISTS outbound_receipts_at_idx ON outbound_receipts (at COLLATE "C");`,
   },
 ];
 
@@ -302,6 +321,20 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
             );
             return result.rowCount === 1;
           },
+          async insertReceipt(r) {
+            await client.query(
+              `INSERT INTO outbound_receipts (channel_id, feed_id, kind, key_id, at, data, id)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+              [r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id],
+            );
+          },
+          async pruneReceipts(before) {
+            const result = await client.query(
+              'DELETE FROM outbound_receipts WHERE at COLLATE "C" < $1',
+              [before],
+            );
+            return result.rowCount ?? 0;
+          },
           async putSetting(row, ifVersion) {
             await settings.put(client, { ...row, area: AREA }, ifVersion);
             // On THIS client: the sum includes the row just written, in the transaction that wrote it.
@@ -352,6 +385,27 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         `SELECT data FROM outbound_feed_keys WHERE feed_id = $1
           ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
         [feedId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async receipts(feedId, query) {
+      const params: (string | number)[] = [feedId];
+      const where = ['feed_id = $1'];
+      const param = (v: string | number): string => {
+        params.push(v);
+        return `$${params.length}`;
+      };
+      if (query.kind !== undefined) where.push(`kind = ${param(query.kind)}`);
+      if (query.keyId !== undefined) where.push(`key_id = ${param(query.keyId)}`);
+      if (query.before !== undefined) {
+        const at = param(query.before.at);
+        const id = param(query.before.id);
+        where.push(`(at COLLATE "C" < ${at} OR (at = ${at} AND id COLLATE "C" < ${id}))`);
+      }
+      const { rows } = await pool.query<{ data: DeliveryReceipt }>(
+        `SELECT data FROM outbound_receipts WHERE ${where.join(' AND ')}
+         ORDER BY at COLLATE "C" DESC, id COLLATE "C" DESC LIMIT ${param(query.limit)}`,
+        params,
       );
       return rows.map((r) => r.data);
     },

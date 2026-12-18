@@ -14,6 +14,7 @@ import { applyEpgEvent, resolveEpg } from './epg.ts';
 import type { InboundFeedInput } from './feed.ts';
 import type { OutboundFeedInput } from './outbound.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
+import type { DeliveryReceipt } from './receipt.ts';
 import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
 
@@ -706,6 +707,80 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
       // Another vocabulary is not this copy's.
       const tag = message('taxonomy.updated', { kind: 'tag', action: 'created', id: ulid() });
       assert.equal(await applyEpgEvent(h.store, tag), 'ignored');
+    },
+  );
+
+  run(
+    'delivery receipts: newest first with ties by id, by kind or key, after a cursor; pruned by age',
+    async (h) => {
+      const feedId = ulid();
+      const other = ulid();
+      const keyA = ulid();
+      const keyB = ulid();
+      const receipt = (id: string, at: string, over: Partial<DeliveryReceipt> = {}) => ({
+        id,
+        feedId,
+        channelId: 'ch12',
+        kind: 'pull' as const,
+        at,
+        status: 200,
+        keyId: keyA,
+        method: 'GET' as const,
+        ...over,
+      });
+      // Ids chosen so byte order decides the tie at 10:00; a JS sort would agree.
+      const rows = [
+        receipt('01J00000000000000000000001', '2026-12-08T09:00:00.000Z'),
+        receipt('01J00000000000000000000003', '2026-12-08T10:00:00.000Z', { keyId: keyB }),
+        receipt('01J0000000000000000000000Z', '2026-12-08T10:00:00.000Z', { bytes: 12 }),
+        receipt('01J00000000000000000000004', '2026-12-08T11:00:00.000Z', {
+          kind: 'push',
+          status: 0,
+          detail: 'connection refused',
+        }),
+        receipt('01J00000000000000000000005', '2026-12-08T12:00:00.000Z', { feedId: other }),
+      ];
+      for (const row of rows) {
+        const { keyId, ...rest } = row;
+        const stored: DeliveryReceipt = row.kind === 'push' ? rest : { ...rest, keyId };
+        await h.store.transaction((tx) => tx.insertReceipt(stored));
+      }
+
+      const ids = (list: DeliveryReceipt[]) => list.map((r) => r.id);
+      const all = await h.store.receipts(feedId, { limit: 10 });
+      assert.deepEqual(ids(all), [
+        '01J00000000000000000000004',
+        '01J0000000000000000000000Z',
+        '01J00000000000000000000003',
+        '01J00000000000000000000001',
+      ]);
+      assert.equal(all[1]?.bytes, 12, 'the receipt comes back whole');
+      assert.equal(all[0]?.keyId, undefined);
+      assert.equal(all[0]?.detail, 'connection refused');
+
+      assert.deepEqual(ids(await h.store.receipts(feedId, { kind: 'push', limit: 10 })), [
+        '01J00000000000000000000004',
+      ]);
+      assert.deepEqual(ids(await h.store.receipts(feedId, { keyId: keyB, limit: 10 })), [
+        '01J00000000000000000000003',
+      ]);
+      // A cursor INSIDE the tie: the next page starts at the other receipt of 10:00.
+      const after = { at: '2026-12-08T10:00:00.000Z', id: '01J0000000000000000000000Z' };
+      assert.deepEqual(ids(await h.store.receipts(feedId, { before: after, limit: 10 })), [
+        '01J00000000000000000000003',
+        '01J00000000000000000000001',
+      ]);
+      assert.deepEqual(ids(await h.store.receipts(feedId, { limit: 2 })), ids(all).slice(0, 2));
+
+      // Pruned by age across feeds: everything before 11:00 goes, whichever feed holds it.
+      assert.equal(
+        await h.store.transaction((tx) => tx.pruneReceipts('2026-12-08T11:00:00.000Z')),
+        3,
+      );
+      assert.deepEqual(ids(await h.store.receipts(feedId, { limit: 10 })), [
+        '01J00000000000000000000004',
+      ]);
+      assert.equal((await h.store.receipts(other, { limit: 10 })).length, 1);
     },
   );
 }
