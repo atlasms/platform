@@ -16,7 +16,8 @@
 // account doing 40 people's work would be measuring that limit rather than the platform. Each user
 // issues one Studio request every THINK_MS (default 6 s, jittered): ~400/min across all 40, under the
 // gateway's per-address limit (600/min per replica) — the building's budget, which a facility of 40
-// shares, and which is why a 429 here is reported as a finding rather than retried.
+// shares, and which is why a 429 in the measured minute is reported as a finding rather than
+// retried. Setup is not the measurement: it waits out a 429 as it is told to (#717, `setup`).
 //
 // Plain .mjs, no @atlas/* imports, HTTP and WebSocket only — the smoke suite's rules.
 
@@ -38,6 +39,29 @@ const TARGETS = {
   live: { nfr: 'NFR-PERF-3', p95: 1_000 },
 };
 
+/** How many times a SETUP request waits out the gateway's rate limit before the 429 is the answer. */
+const RATE_LIMIT_RETRIES = 4;
+
+/**
+ * A setup request: the sign-ins, users, grants and library the measurement needs, not the
+ * measurement. These run as the dev account, and the steps before this one in CI (smoke,
+ * acceptance, isolation) sign in as that same account: on a fast runner they leave little of its
+ * 300-a-minute principal quota, and "asset create: 429 rate limit exceeded (principal)" failed the
+ * check before it had measured anything (#717). The gateway says how long to wait (`Retry-After`,
+ * seconds, at least 1); setup waits it, as the smoke suite has since #700. The measured minute does
+ * NOT — it goes through `call`, and a 429 there is still the finding this check exists to report.
+ */
+async function setup(path, init = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await call(path, init);
+    if (res.status !== 429 || attempt >= RATE_LIMIT_RETRIES) return res;
+    const seconds = Number(res.headers.get('retry-after'));
+    const waitMs = (Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 65) : 1) * 1000;
+    console.log(`  setup: ${path.split('?')[0]} rate-limited; waiting ${waitMs / 1000}s as told`);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
 async function call(path, init = {}) {
   const started = performance.now();
   const response = await fetch(new URL(path, BASE), {
@@ -51,7 +75,13 @@ async function call(path, init = {}) {
   } catch {
     body = undefined;
   }
-  return { status: response.status, text, body, ms: performance.now() - started };
+  return {
+    status: response.status,
+    headers: response.headers,
+    text,
+    body,
+    ms: performance.now() - started,
+  };
 }
 
 const json = (token) => ({
@@ -60,7 +90,7 @@ const json = (token) => ({
 });
 
 async function login(username, password) {
-  const res = await call('/auth/login', {
+  const res = await setup('/auth/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -78,13 +108,13 @@ async function principals(admin) {
     const username = `perf-vu-${String(i).padStart(2, '0')}`;
     let token = await login(username, PASSWORD);
     if (!token) {
-      const created = await call('/api/v1/users', {
+      const created = await setup('/api/v1/users', {
         method: 'POST',
         headers: json(admin),
         body: JSON.stringify({ username, password: PASSWORD, name: `Perf user ${i}` }),
       });
       if (created.status !== 201) throw new Error(`creating ${username}: ${created.text}`);
-      const grant = await call(`/api/v1/users/${created.body.id}/assignments`, {
+      const grant = await setup(`/api/v1/users/${created.body.id}/assignments`, {
         method: 'POST',
         headers: json(admin),
         body: JSON.stringify({
@@ -108,10 +138,10 @@ async function principals(admin) {
 /** Assets to read and a word to search for — made by the admin, once per run. */
 async function library(admin, word) {
   // A real category (#260): found by its path, or made once.
-  const listed = await call('/api/v1/categories', { headers: json(admin) });
+  const listed = await setup('/api/v1/categories', { headers: json(admin) });
   let categoryId = listed.body?.find((c) => c.path === '/perf/')?.id;
   if (!categoryId) {
-    const made = await call('/api/v1/categories', {
+    const made = await setup('/api/v1/categories', {
       method: 'POST',
       headers: json(admin),
       body: JSON.stringify({ key: 'perf', labels: { en: 'Performance sanity' } }),
@@ -121,7 +151,7 @@ async function library(admin, word) {
   }
   const ids = [];
   for (let i = 0; i < 30; i++) {
-    const res = await call('/api/v1/assets', {
+    const res = await setup('/api/v1/assets', {
       method: 'POST',
       headers: json(admin),
       body: JSON.stringify({
