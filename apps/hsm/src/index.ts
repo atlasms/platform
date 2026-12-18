@@ -59,7 +59,9 @@ export { pgHsmStore, pgMigrations } from './store-pg.ts';
 export {
   driverFactory,
   parseTargetInput,
+  readCredentials,
   type DriverFactory,
+  type S3Credentials,
   type StorageTarget,
   type StorageTargetInput,
 } from './targets.ts';

@@ -49,7 +49,7 @@ const config = loadConfig({
   // first online target, made once from config when the platform has none.
   fsBase: { env: 'ATLAS_HSM_FS_BASE', type: 'string', default: '/storage' },
   bootstrapRoot: { env: 'ATLAS_HSM_BOOTSTRAP_ROOT', type: 'string', default: '/storage/online' },
-  // The storage credentials Secret, mounted here only: `<credentialRef>/accessKeyId|secretAccessKey`.
+  // The storage credentials Secret, mounted here only: `<credentialRef>.accessKeyId|secretAccessKey`.
   credentialsDir: {
     env: 'ATLAS_HSM_CREDENTIALS_DIR',
     type: 'string',

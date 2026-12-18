@@ -1,9 +1,10 @@
 // Storage targets (EP-14.2; ADR-0009 §2) — where bytes can live, as data. Credentials are NOT data.
 //
 // A target is a Tier-1 registry row: its tier, its kind (`fs` or `s3`) and the non-secret settings.
-// An S3 target names a `credentialRef` — a directory in HSM's credentials Secret, mounted only into
-// the HSM pod — and HSM reads `<ref>/accessKeyId` and `<ref>/secretAccessKey` from there when it
-// builds the driver. No credential is ever in the database, a request, a response, an event or a log.
+// An S3 target names a `credentialRef` — an entry in HSM's credentials Secret, mounted only into the
+// HSM pod — and HSM reads `<ref>.accessKeyId` and `<ref>.secretAccessKey` (or `<ref>/…`, see
+// `readCredentials`) from there when it builds the driver. No credential is ever in the database, a
+// request, a response, an event or a log.
 //
 // An `fs` target's root must lie under the deployment's storage base (`ATLAS_HSM_FS_BASE`): a
 // storage administrator chooses among the volumes mounted into HSM, never an arbitrary path in its
@@ -161,6 +162,37 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
 /** Builds a target's driver. Injected, so the suites run on temporary directories. */
 export type DriverFactory = (target: StorageTarget) => Promise<StorageDriver>;
 
+export interface S3Credentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+/**
+ * One `credentialRef`'s pair from the mounted Secret, or undefined when it is not there (#713).
+ *
+ * Two layouts. `<ref>.accessKeyId` / `<ref>.secretAccessKey` are what a Secret created the plain
+ * way mounts as — `kubectl create secret generic hsm-storage-credentials
+ * --from-literal=minio.accessKeyId=…` — because a Secret KEY cannot contain `/`. The directory form,
+ * `<ref>/accessKeyId`, is what a volume with `items:` paths mounts, and it is kept: a site that
+ * followed the earlier instructions keeps working, and where both exist it wins. `ref` is checked
+ * by `parseTargetInput` (lowercase letters, digits and `-`), so neither form leaves the directory.
+ */
+export async function readCredentials(
+  credentialsDir: string,
+  ref: string,
+): Promise<S3Credentials | undefined> {
+  const pair = (id: string, secret: string) =>
+    Promise.all([
+      readFile(join(credentialsDir, id), 'utf8'),
+      readFile(join(credentialsDir, secret), 'utf8'),
+    ]);
+  const found = await pair(join(ref, 'accessKeyId'), join(ref, 'secretAccessKey'))
+    .catch(() => pair(`${ref}.accessKeyId`, `${ref}.secretAccessKey`))
+    .catch(() => undefined);
+  if (found === undefined) return undefined;
+  return { accessKeyId: found[0].trim(), secretAccessKey: found[1].trim() };
+}
+
 /**
  * The production factory: fs from the root; s3 with credentials read from the mounted Secret. A
  * driver is cached per target VERSION, so an edited target is rebuilt on its next use.
@@ -176,19 +208,16 @@ export function driverFactory(options: { credentialsDir: string }): DriverFactor
       driver = fsDriver(target.root!);
     } else {
       const s3 = target.s3!;
-      let credentials: { accessKeyId: string; secretAccessKey: string } | undefined;
+      let credentials: S3Credentials | undefined;
       if (target.credentialRef !== undefined) {
-        const dir = join(options.credentialsDir, target.credentialRef);
-        const [accessKeyId, secretAccessKey] = await Promise.all([
-          readFile(join(dir, 'accessKeyId'), 'utf8'),
-          readFile(join(dir, 'secretAccessKey'), 'utf8'),
-        ]).catch(() => {
-          // Which file, never what is in it.
+        credentials = await readCredentials(options.credentialsDir, target.credentialRef);
+        if (credentials === undefined) {
+          // Which entry, never what is in it.
           throw new Error(
-            `storage target ${target.id}: credentials "${target.credentialRef}" are not mounted`,
+            `storage target ${target.id}: credentials "${target.credentialRef}" are not mounted ` +
+              `(expected ${target.credentialRef}.accessKeyId and ${target.credentialRef}.secretAccessKey)`,
           );
-        });
-        credentials = { accessKeyId: accessKeyId.trim(), secretAccessKey: secretAccessKey.trim() };
+        }
       }
       driver = s3Driver({ ...s3, ...(credentials !== undefined ? { credentials } : {}) });
     }
