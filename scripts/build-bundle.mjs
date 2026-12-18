@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 // Build the offline install bundle (EP-01.7) — A9 / FR-PLat-7.
 //
-//   node scripts/build-bundle.mjs --version 0.1.0
-//   node scripts/build-bundle.mjs --version 0.1.0 --with-keda <keda version>   # + MTS autoscaling
-//
-// `--with-keda <version>` downloads that KEDA release's manifest (or `--keda-manifest <file>` takes
-// a copy already fetched), ships its images, and adds the chart's ScaledObject for MTS: installed,
-// MTS scales on its queue depth (EP-29.3, mts.md §6.2). Without it MTS runs the overlay's replicas.
+//   node scripts/build-bundle.mjs --version 0.1.0 -f site.yaml            # a site's install
+//   node scripts/build-bundle.mjs --version 0.1.0 -f pilot.yaml -f site.yaml --with-keda 2.21.1
+//   node scripts/build-bundle.mjs --version 0.1.0 --dev                    # a demonstration
 //
 // Produces a self-contained directory that installs Atlas onto a Kubernetes cluster with NO
 // network access of any kind: no registry, no npm, no chart repository.
+//
+// WHAT IT RENDERS (#709). The Helm chart — the production shape: no seeded account, no committed
+// key, no NodePort, Studio included — rendered here with the site's values files (`-f`, as many as
+// helm takes), so the site still needs `kubectl` and nothing else (ADR-0006). It ships NO
+// credential: the chart names the Secrets a site creates, and `install.sh` refuses to apply until
+// they exist. The bundle used to render the dev overlay, and so installed `dev` / `dev-password`,
+// the database password `atlas` and signing keys published in this repository on whatever site
+// received it. That is still available, as `--dev`, for a demonstration or a rehearsal — the smoke
+// suite needs its seeded account — and says so when it runs.
+//
+// `--with-keda <version>` downloads that KEDA release's manifest (or `--keda-manifest <file>` takes
+// a copy already fetched), ships its images, and renders the chart's ScaledObject for MTS: installed,
+// MTS scales on its queue depth (EP-29.3, mts.md §6.2).
 //
 // What the bundle deliberately does NOT contain: Kubernetes itself. A site brings its own cluster
 // (or a distribution bundle from its vendor); pretending otherwise would mean shipping a whole
@@ -18,22 +28,26 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import {
-  imageRefsFromManifests,
-  partitionImages,
-  ATLAS_EXTRA_BUILD_ARGS,
-} from './lib/manifest-images.mjs';
+import { basename, join, relative } from 'node:path';
+import { parseAllDocuments } from 'yaml';
+import { buildArgsFor, imageRefsFromManifests, partitionImages } from './lib/manifest-images.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? fallback : args[i + 1];
 };
+/** Every value of a repeatable flag: `-f a.yaml -f b.yaml`, in order — helm's precedence. */
+const flags = (...names) =>
+  args.flatMap((a, i) => (names.includes(a) && args[i + 1] ? [args[i + 1]] : []));
 
 const VERSION = flag('version', readJson('package.json').version);
 const OUT_ROOT = flag('out', join('dist', 'bundle'));
-const OVERLAY = flag('overlay', 'infra/k8s/overlays/dev');
+const DEV = args.includes('--dev');
+/** The dev overlay (or another overlay) — the demonstration path. Absent: the chart. */
+const OVERLAY = flag('overlay', DEV ? 'infra/k8s/overlays/dev' : null);
+const VALUES = flags('-f', '--values');
+const CHART = 'infra/helm/atlas';
 
 const KEDA_VERSION = flag('with-keda', null);
 const KEDA_MANIFEST = flag('keda-manifest', null);
@@ -59,6 +73,11 @@ function walk(dir) {
   });
 }
 
+const docsOf = (text) =>
+  parseAllDocuments(text)
+    .map((d) => d.toJS())
+    .filter((d) => d && typeof d === 'object');
+
 /** `docker save` an image and record the artifact, pinned by its content-addressed image ID. */
 function saveImage(ref, fileName, service) {
   const file = join(BUNDLE, 'images', fileName);
@@ -69,24 +88,27 @@ function saveImage(ref, fileName, service) {
   return { ref, service, file: relative(BUNDLE, file), id };
 }
 
-console.log(`Building offline bundle atlas-${VERSION}\n`);
+if (OVERLAY && VALUES.length > 0) {
+  throw new Error('-f values are for the chart; --dev / --overlay render an overlay instead');
+}
+
+console.log(`Building offline bundle atlas-${VERSION}${OVERLAY ? ` from ${OVERLAY}` : ''}\n`);
+if (OVERLAY) {
+  console.log(
+    `  ⚠ ${OVERLAY} is a DEMONSTRATION install: its accounts, database password and signing keys\n` +
+      `    are committed to the repository. Never give this bundle to a site.\n`,
+  );
+}
 
 rmSync(BUNDLE, { recursive: true, force: true });
 mkdirSync(join(BUNDLE, 'images'), { recursive: true });
 mkdirSync(join(BUNDLE, 'manifests'), { recursive: true });
 
-// --- 1. the image list, derived from the manifests ---------------------------
-// Whatever the overlay deploys is what the bundle must ship (#512): a hand-maintained list drifts,
-// and a missing image fails nothing until an air-gapped install tries to pull it. So render first,
-// then bundle exactly the images the rendered documents reference — Atlas services AND the
-// third-party images (Postgres, NATS, OpenSearch, Temporal) an isolated site cannot otherwise get.
-console.log(`  rendering ${OVERLAY}`);
-let manifests = run('kubectl', ['kustomize', OVERLAY]);
-
-// KEDA, optional (EP-29.3): its release manifest ships as published — an operator in its own
-// namespace, applied server-side for its large CRDs — except that an image pinned `Always` becomes
-// `IfNotPresent`, or the air-gapped kubelet would ask the registry it cannot reach instead of using
-// the image install.sh loaded. Its images join the third-party list like any other.
+// --- 1. KEDA, optional (EP-29.3) ---------------------------------------------
+// Its release manifest ships as published — an operator in its own namespace, applied server-side
+// for its large CRDs — except that an image pinned `Always` becomes `IfNotPresent`, or the
+// air-gapped kubelet would ask the registry it cannot reach instead of using the image install.sh
+// loaded. Its images join the third-party list like any other.
 let keda = null;
 if (KEDA_VERSION || KEDA_MANIFEST) {
   if (KEDA_MANIFEST) {
@@ -101,68 +123,141 @@ if (KEDA_VERSION || KEDA_MANIFEST) {
   keda = keda.replace(/imagePullPolicy:[ \t]*Always/g, 'imagePullPolicy: IfNotPresent');
 }
 
-// The ScaledObject is the chart's, rendered as a cluster serving KEDA's API would render it — one
-// definition of the trigger, not a second copy here — in the namespace the overlay deploys MTS to.
+// --- 2. render ---------------------------------------------------------------
+// Whatever is rendered is what the bundle must ship (#512): the image list below is read from these
+// same documents, so it cannot miss one.
+let manifests;
 let scaledObject = null;
-if (keda) {
-  // MTS's Deployment gives up its fixed `replicas`, as the chart's does: KEDA owns the count, and a
-  // re-run of install.sh would otherwise reset it to the overlay's until KEDA next corrected it.
-  const docs = manifests.split(/^---$/m);
-  const at = docs.findIndex((d) => /^kind: Deployment$/m.test(d) && /^ {2}name: mts$/m.test(d));
-  if (at === -1) throw new Error(`--with-keda: ${OVERLAY} renders no mts Deployment`);
-  const namespace = /^ {2}namespace: (\S+)$/m.exec(docs[at])?.[1] ?? 'default';
-  docs[at] = docs[at].replace(/^ {2}replicas: \d+\n/m, '');
-  manifests = docs.join('---');
-  scaledObject = run('helm', [
+let namespace = flag('namespace', 'atlas');
+
+if (OVERLAY) {
+  console.log(`  rendering ${OVERLAY}`);
+  manifests = run('kubectl', ['kustomize', OVERLAY]);
+  namespace = /^ {2}namespace: (\S+)$/m.exec(manifests)?.[1] ?? namespace;
+  if (keda) {
+    // MTS's Deployment gives up its fixed `replicas`, as the chart's does: KEDA owns the count, and
+    // a re-run of install.sh would otherwise reset it to the overlay's until KEDA next corrected it.
+    const docs = manifests.split(/^---$/m);
+    const at = docs.findIndex((d) => /^kind: Deployment$/m.test(d) && /^ {2}name: mts$/m.test(d));
+    if (at === -1) throw new Error(`--with-keda: ${OVERLAY} renders no mts Deployment`);
+    docs[at] = docs[at].replace(/^ {2}replicas: \d+\n/m, '');
+    manifests = docs.join('---');
+    scaledObject = run('helm', [
+      'template',
+      'atlas',
+      CHART,
+      '--namespace',
+      namespace,
+      '--api-versions',
+      'keda.sh/v1alpha1/ScaledObject',
+      '--set',
+      'autoscaling.mts.enabled=true',
+      '--show-only',
+      'templates/scaledobject.yaml',
+    ]);
+  }
+} else {
+  console.log(
+    `  rendering ${CHART}${VALUES.length ? ` with ${VALUES.map((f) => basename(f)).join(', ')}` : ''}`,
+  );
+  const rendered = run('helm', [
     'template',
     'atlas',
-    'infra/helm/atlas',
+    CHART,
     '--namespace',
     namespace,
-    '--api-versions',
-    'keda.sh/v1alpha1/ScaledObject',
+    ...VALUES.flatMap((f) => ['-f', f]),
+    // The Atlas images are the ones built below, at this version — after the site's values, so a
+    // stale `image.tag` in a values file cannot point the install at images the bundle lacks.
     '--set',
-    'autoscaling.mts.enabled=true',
-    '--show-only',
-    'templates/scaledobject.yaml',
-  ])
-    .replace(
-      /^# Source: .*\n/m,
-      "# The Atlas chart's templates/scaledobject.yaml. Set min/max here.\n",
-    )
+    `image.tag=${VERSION}`,
+    ...(keda
+      ? ['--api-versions', 'keda.sh/v1alpha1/ScaledObject', '--set', 'autoscaling.mts.enabled=true']
+      : []),
+  ]);
+  const docs = docsOf(rendered);
+  // A credential in a values file would be a credential in every copy of this bundle.
+  const secret = docs.find((d) => d.kind === 'Secret');
+  if (secret) {
+    throw new Error(
+      `the render contains Secret/${secret.metadata?.name}: the bundle ships no credential. ` +
+        'Remove postgres.auth.username/password from the values and create the Secret on site.',
+    );
+  }
+  // The bundle loads its images onto the node; a registry prefix would send the kubelet to a
+  // registry for them instead. A site with a registry follows deployment-guide.md §14.
+  const prefixed = imageRefsFromManifests(rendered).find((r) => /^[^/]+\.[^/]+\/|:\d+\//.test(r));
+  if (prefixed) {
+    throw new Error(
+      `image ${prefixed} carries a registry: the bundle loads images onto the nodes. Leave ` +
+        'image.registry empty here, or push the images to the registry instead (deployment guide §14).',
+    );
+  }
+  // The ScaledObject is applied last, after KEDA is serving its API, as before.
+  const split = rendered.split(/^---$/m);
+  const isScaled = (d) => /^kind: ScaledObject$/m.test(d);
+  manifests = split.filter((d) => !isScaled(d)).join('---');
+  const scaled = split.filter(isScaled);
+  if (scaled.length > 0) scaledObject = `---${scaled.join('---')}`;
+}
+
+if (scaledObject) {
+  scaledObject = scaledObject
+    .replace(/^# Source: .*\n/m, "# The Atlas chart's templates/scaledobject.yaml.\n")
     .replace(/^metadata:\n/m, `metadata:\n  namespace: ${namespace}\n`);
 }
 
 const { atlas, thirdParty } = partitionImages(
   imageRefsFromManifests(keda ? `${manifests}\n---\n${keda}` : manifests),
 );
-console.log(`  ${atlas.length} Atlas services + ${thirdParty.length} third-party images\n`);
+console.log(`  ${atlas.length} Atlas images + ${thirdParty.length} third-party images\n`);
 
-// --- 2. images ---------------------------------------------------------------
+// --- 3. the Secrets a site creates -------------------------------------------
+// Read from what is rendered: every Secret a pod or the Ingress names. One the render defines
+// itself (the dev overlay's) needs nothing from the site. A REQUIRED one stops a pod starting; an
+// optional one leaves a feature off, which install.sh says out loud.
+const required = new Set();
+const optional = new Set();
+const defined = new Set();
+for (const doc of docsOf(manifests)) {
+  if (doc.kind === 'Secret') defined.add(doc.metadata?.name);
+  for (const tls of doc.kind === 'Ingress' ? (doc.spec?.tls ?? []) : []) {
+    if (tls.secretName) required.add(tls.secretName);
+  }
+  const spec =
+    doc.kind === 'CronJob' ? doc.spec?.jobTemplate?.spec?.template?.spec : doc.spec?.template?.spec;
+  if (!spec) continue;
+  const note = (name, isOptional) => name && (isOptional ? optional : required).add(name);
+  for (const c of [...(spec.containers ?? []), ...(spec.initContainers ?? [])]) {
+    for (const e of c.env ?? []) {
+      const ref = e.valueFrom?.secretKeyRef;
+      if (ref) note(ref.name, ref.optional === true);
+    }
+    for (const e of c.envFrom ?? []) {
+      if (e.secretRef) note(e.secretRef.name, e.secretRef.optional === true);
+    }
+  }
+  for (const v of spec.volumes ?? []) {
+    if (v.secret) note(v.secret.secretName, v.secret.optional === true);
+  }
+}
+for (const name of required) optional.delete(name);
+const mustExist = [...required].filter((n) => !defined.has(n)).sort();
+const mayExist = [...optional].filter((n) => !defined.has(n)).sort();
+
+// --- 4. images ---------------------------------------------------------------
 // Atlas images are BUILT from this repository at the bundle's version — never `:dev` or `:latest`,
 // because a floating tag inside an air-gapped bundle is a lie: the artifact is fixed at build time,
 // so the tag must say which one. Third-party images are PULLED and saved under their own fixed tags.
 const imageArtifacts = [];
 
-for (const { service } of atlas) {
+for (const { service, ref: rendered } of atlas) {
   const ref = `atlas/${service}:${VERSION}`;
-  const buildArgs = [`SERVICE=${service}`, ...(ATLAS_EXTRA_BUILD_ARGS[service] ?? [])];
   console.log(`  building ${ref}`);
-  run('docker', [
-    'build',
-    '-f',
-    'infra/docker/Dockerfile',
-    ...buildArgs.flatMap((a) => ['--build-arg', a]),
-    '-t',
-    ref,
-    '.',
-  ]);
+  run('docker', ['build', ...buildArgsFor(service), '-t', ref, '.']);
   imageArtifacts.push(saveImage(ref, `${service}.tar`, service));
-  // The overlay tagged this `:dev` for local work; the bundle ships the fixed version.
-  manifests = manifests.replaceAll(
-    `image: atlas/${service}:dev`,
-    `image: atlas/${service}:${VERSION}`,
-  );
+  // An overlay tags these `:dev` for local work; the bundle ships the fixed version.
+  manifests = manifests.replaceAll(`image: ${rendered}`, `image: ${ref}`);
 }
 
 for (const ref of thirdParty) {
@@ -172,35 +267,38 @@ for (const ref of thirdParty) {
   imageArtifacts.push(saveImage(ref, ref.replace(/[/:]/g, '-') + '.tar', null));
 }
 
-// --- 3. manifests ------------------------------------------------------------
+// --- 5. manifests ------------------------------------------------------------
 // RENDERED, not templated. The installing site needs kubectl and nothing else — no kustomize, no
-// helm, no chart repository. It also means what ships is exactly what was reviewed. The Atlas images
-// were retagged to the bundle version above; third-party refs ship as the overlay named them.
-const manifestFile = join(BUNDLE, 'manifests', 'atlas.yaml');
-writeFileSync(manifestFile, manifests);
+// helm, no chart repository. It also means what ships is exactly what was reviewed.
+writeFileSync(join(BUNDLE, 'manifests', 'atlas.yaml'), manifests);
 const manifestFiles = ['manifests/atlas.yaml'];
-if (keda && scaledObject) {
+if (keda) {
   writeFileSync(join(BUNDLE, 'manifests', 'keda.yaml'), keda);
-  writeFileSync(join(BUNDLE, 'manifests', 'mts-scaledobject.yaml'), scaledObject);
   manifestFiles.unshift('manifests/keda.yaml');
+}
+if (scaledObject) {
+  writeFileSync(join(BUNDLE, 'manifests', 'mts-scaledobject.yaml'), scaledObject);
   manifestFiles.push('manifests/mts-scaledobject.yaml');
 }
 
-// --- 4. install script -------------------------------------------------------
+// --- 6. install script -------------------------------------------------------
 writeFileSync(
   join(BUNDLE, 'install.sh'),
   `#!/usr/bin/env sh
-# Atlas ${VERSION} — offline install.
+# Atlas ${VERSION} — offline install${OVERLAY ? ` (DEMONSTRATION: ${OVERLAY})` : ''}.
 #
-#   ./install.sh                 # load images into containerd/docker, then apply
+#   ./install.sh                 # check the Secrets, load images into containerd/docker, apply
+#   ./install.sh --load-only     # load the images on THIS machine and stop: once per node
 #   ./install.sh --verify-only   # check integrity and stop
 #
 # Requires: kubectl with a working context, and a container runtime that can load an image
-# tarball. Nothing else, and no network.
+# tarball. The images are loaded where this runs: on a cluster of several nodes, run --load-only on
+# every node that will run Atlas first. Nothing else, and no network.
 set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$DIR"
+NAMESPACE=${namespace}
 
 echo "Verifying bundle integrity..."
 if command -v sha256sum >/dev/null 2>&1; then
@@ -214,18 +312,42 @@ fi
 
 [ "\${1:-}" = "--verify-only" ] && { echo "Bundle OK."; exit 0; }
 
-echo "Loading images..."
-for tar in images/*.tar; do
-  echo "  $tar"
-  if command -v docker >/dev/null 2>&1; then
-    docker load -i "$tar"
-  elif command -v ctr >/dev/null 2>&1; then
-    ctr -n k8s.io images import "$tar"
-  else
-    echo "no container runtime found to load images" >&2
-    exit 1
-  fi
+load_images() {
+  echo "Loading images..."
+  for tar in images/*.tar; do
+    echo "  $tar"
+    if command -v ctr >/dev/null 2>&1; then
+      # A Kubernetes node: containerd's own namespace for the kubelet.
+      ctr -n k8s.io images import "$tar"
+    elif command -v docker >/dev/null 2>&1; then
+      docker load -i "$tar"
+    else
+      echo "no container runtime found to load images" >&2
+      exit 1
+    fi
+  done
+}
+
+[ "\${1:-}" = "--load-only" ] && { load_images; echo "Images loaded on $(hostname)."; exit 0; }
+
+# The bundle carries no credential: the site creates these first (deployment guide §4). Checked
+# BEFORE anything is loaded or applied, so a missing one stops the install instead of leaving
+# pods that cannot start.
+kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || kubectl create namespace "$NAMESPACE"
+missing=""
+for s in ${mustExist.join(' ')}; do
+  kubectl -n "$NAMESPACE" get secret "$s" >/dev/null 2>&1 || missing="$missing $s"
 done
+if [ -n "$missing" ]; then
+  echo "Create these Secrets in namespace $NAMESPACE first (deployment guide §4):$missing" >&2
+  exit 1
+fi
+for s in ${mayExist.join(' ')}; do
+  kubectl -n "$NAMESPACE" get secret "$s" >/dev/null 2>&1 ||
+    echo "  note: Secret $s is absent — the feature it keys stays off (infra/helm/README.md)"
+done
+
+load_images
 
 if [ -f manifests/keda.yaml ]; then
   # KEDA first, server-side (its CRDs outgrow a client-side apply's annotation), and its API
@@ -238,20 +360,26 @@ if [ -f manifests/keda.yaml ]; then
 fi
 
 echo "Applying manifests..."
-kubectl apply -f manifests/atlas.yaml
+kubectl apply -n "$NAMESPACE" -f manifests/atlas.yaml
 
 if [ -f manifests/mts-scaledobject.yaml ]; then
-  # From here KEDA owns MTS's replica count, between the minimum and maximum in this file.
+  # From here KEDA owns MTS's replica count, between the minimum and maximum in the values.
   echo "Applying MTS autoscaling..."
   kubectl apply -f manifests/mts-scaledobject.yaml
 fi
 
-echo "Done. Watch rollout with: kubectl get pods -n atlas -w"
-`,
+echo "Done. Watch rollout with: kubectl -n $NAMESPACE get pods -w"
+${
+  OVERLAY
+    ? ''
+    : `echo "Then create the first administrator (deployment guide §8):"
+echo "  kubectl -n $NAMESPACE exec -i deploy/iam -- node apps/iam/src/bootstrap-admin.ts <username> <home-channel>"
+`
+}`,
   { mode: 0o755 },
 );
 
-// --- 5. the manifest of record ----------------------------------------------
+// --- 7. the manifest of record ----------------------------------------------
 const bundleManifest = {
   product: 'atlas',
   version: VERSION,
@@ -265,17 +393,24 @@ const bundleManifest = {
       return 'unknown';
     }
   })(),
+  // A values file by name and content, never by path: the path is the builder's machine.
+  source: OVERLAY
+    ? { overlay: OVERLAY, demonstration: true }
+    : { chart: CHART, values: VALUES.map((f) => ({ file: basename(f), sha256: sha256(f) })) },
+  namespace,
+  secrets: { required: mustExist, optional: mayExist },
   images: imageArtifacts,
   manifests: manifestFiles,
   keda: keda ? (KEDA_VERSION ?? 'from --keda-manifest') : null,
   notes: [
     'Contains no Kubernetes distribution: the site provides the cluster.',
+    'Contains no credential: the site creates the Secrets listed above before install.sh.',
     'Integrity is checksums only. Signing is a separate, unimplemented step (see the runbook).',
   ],
 };
 writeFileSync(join(BUNDLE, 'bundle.json'), JSON.stringify(bundleManifest, null, 2) + '\n');
 
-// --- 6. checksums ------------------------------------------------------------
+// --- 8. checksums ------------------------------------------------------------
 // Written last, over everything else. `sha256sum -c` expects paths relative to the bundle root,
 // which is why install.sh cd's there first.
 const sums = walk(BUNDLE)
@@ -288,4 +423,5 @@ writeFileSync(join(BUNDLE, 'SHA256SUMS'), sums + '\n');
 const totalBytes = walk(BUNDLE).reduce((n, f) => n + statSync(f).size, 0);
 console.log(`\nBundle: ${BUNDLE}`);
 console.log(`  ${imageArtifacts.length} images, ${(totalBytes / 1024 / 1024).toFixed(0)} MB total`);
+if (mustExist.length) console.log(`  the site creates first: ${mustExist.join(', ')}`);
 console.log(`  install with: cd ${BUNDLE} && ./install.sh`);

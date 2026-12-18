@@ -27,7 +27,7 @@ export function imageRefsFromManifests(yamlText) {
  * Split refs into the Atlas images built from this repository (`atlas/<service>:<tag>`) and the
  * third-party images pulled from their own registries (everything else). An Atlas ref carries no
  * registry host; a `registry.example/atlas/mam:…` from a production overlay is third-party here,
- * which is why the bundle is built from the DEV overlay, whose Atlas images are local.
+ * which is why the bundle renders the chart with `image.registry` empty, and refuses one (#709).
  */
 export function partitionImages(refs) {
   const atlas = [];
@@ -50,3 +50,19 @@ export const ATLAS_EXTRA_BUILD_ARGS = {
   mts: ['APK_PACKAGES=ffmpeg'],
   bms: ['BASE_IMAGE=node:24-slim'],
 };
+
+/**
+ * The `docker build` arguments for one Atlas image. Every service is the one Node Dockerfile with
+ * `SERVICE=<name>`; Studio (#710) is static files behind nginx and has a Dockerfile of its own.
+ */
+export function buildArgsFor(service) {
+  if (service === 'studio') return ['-f', 'infra/docker/studio.Dockerfile'];
+  return [
+    '-f',
+    'infra/docker/Dockerfile',
+    ...[`SERVICE=${service}`, ...(ATLAS_EXTRA_BUILD_ARGS[service] ?? [])].flatMap((a) => [
+      '--build-arg',
+      a,
+    ]),
+  ];
+}
