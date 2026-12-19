@@ -11,6 +11,8 @@
 export const IamOperations = {
   /** Authenticate; returns access + refresh (or triggers MFA/SSO) */
   login: { method: 'POST', path: '/auth/login', params: [] },
+  /** A service principal trades a client secret for a 5-minute access token in one channel */
+  serviceToken: { method: 'POST', path: '/auth/token', params: [] },
   /** Rotate the refresh token and mint a new access token */
   refresh: { method: 'POST', path: '/auth/refresh', params: [] },
   /** Move the session to another channel - a refresh whose access token is for channelId */
@@ -31,6 +33,16 @@ export const IamOperations = {
   getUser: { method: 'GET', path: '/api/v1/users/{id}', params: ['id'] },
   /** Update a user's profile, state or password; emits user.updated */
   updateUser: { method: 'PATCH', path: '/api/v1/users/{id}', params: ['id'] },
+  /** A service principal's client secrets, revoked ones too, newest first — no secrets */
+  listClientSecrets: { method: 'GET', path: '/api/v1/users/{id}/client-secrets', params: ['id'] },
+  /** Issue a client secret — shown in this answer and never again; 409 at two live */
+  issueClientSecret: { method: 'POST', path: '/api/v1/users/{id}/client-secrets', params: ['id'] },
+  /** Revoke a client secret at once; kept, never deleted; revoking twice is a 409 */
+  revokeClientSecret: {
+    method: 'POST',
+    path: '/api/v1/users/{id}/client-secrets/{secretId}/revoke',
+    params: ['id', 'secretId'],
+  },
   /** The user's direct grants — roles by id and inline rules */
   listAssignments: { method: 'GET', path: '/api/v1/users/{id}/assignments', params: ['id'] },
   /** Grant a role or a rule to the user; emits permissions.changed */

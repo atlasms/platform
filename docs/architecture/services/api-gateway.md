@@ -163,7 +163,11 @@ it must be HA (≥2 replicas) at v1.0 ([NFR-AVAIL-2](../../requirements/06-non-f
 - **Coarse scopes only** here; resource-level checks are enforced in depth by each service —
   the gateway is a filter, never the sole authority
   ([NFR-SEC-3](../../requirements/06-non-functional-requirements.md#security--privacy)).
-- WAF rules, request/body size caps, and per-principal quotas blunt abuse.
+- WAF rules, request/body size caps, and per-principal quotas blunt abuse. A SERVICE principal's
+  token (`kind: 'service'`, [ADR-0013](../../adr/0013-service-principals.md)) has its own quota,
+  `ATLAS_SERVICE_PRINCIPAL_RATE_LIMIT` (default 3000 per window, against 300 for a person), because one
+  principal does many partners' work. It is keyed on the verified `sub` like a person's, and the
+  per-address limit applies to it unchanged.
 - Holds **no secrets** beyond the internal-header signing key (from the vault) and public JWKS.
 
 ## 11. Configuration

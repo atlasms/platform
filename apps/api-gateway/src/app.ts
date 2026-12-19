@@ -97,6 +97,12 @@ export interface GatewayOptions {
    */
   principalRateLimit?: RateLimitPolicy;
   /**
+   * The per-principal quota of a SERVICE principal's token (`kind: 'service'`, ADR-0013): one
+   * principal does many partners' work, so it gets its own, larger budget. Keyed on the verified
+   * `sub` like a person's; the per-address limit still applies.
+   */
+  servicePrincipalRateLimit?: RateLimitPolicy;
+  /**
    * Honour `x-forwarded-for` when choosing the rate-limit key. **Off by default, deliberately** —
    * see {@link clientAddress}. Turn it on only when a proxy that OVERWRITES the header is in front.
    */
@@ -133,6 +139,8 @@ const BEARER = /^Bearer (.+)$/i;
  * where the key is the account rather than the building.
  */
 const DEFAULT_ADDRESS_LIMIT: RateLimitPolicy = { limit: 600, windowMs: 60_000 };
+/** A service principal's per-subject budget (ADR-0013): ten people's. */
+const DEFAULT_SERVICE_PRINCIPAL_LIMIT: RateLimitPolicy = { limit: 3_000, windowMs: 60_000 };
 /**
  * What a streaming route relays back (ADR-0012): the byte-range answer, and the headers that keep a
  * media URL on the platform's origin from ever being a page.
@@ -179,6 +187,9 @@ export function buildGateway(options: GatewayOptions): FastifyInstance {
 
   const addressLimiter = new RateLimiter(options.rateLimit ?? DEFAULT_ADDRESS_LIMIT);
   const principalLimiter = new RateLimiter(options.principalRateLimit ?? DEFAULT_PRINCIPAL_LIMIT);
+  const serviceLimiter = new RateLimiter(
+    options.servicePrincipalRateLimit ?? DEFAULT_SERVICE_PRINCIPAL_LIMIT,
+  );
   // One limiter per route that overrides the default, built once rather than per request.
   const routeLimiters = new Map<string, RateLimiter>(
     routes
@@ -469,7 +480,10 @@ export function buildGateway(options: GatewayOptions): FastifyInstance {
       // PRINCIPAL quota (§10). Only now is there a principal to key on, and only a verified one —
       // keying on an unverified `sub` would let a client pick its own quota bucket.
       if (claims.sub !== undefined) {
-        if (refuse(principalLimiter.check(claims.sub), 'principal', req, reply)) return reply;
+        // A service principal's token (ADR-0013) draws on its own budget — chosen from a VERIFIED
+        // claim, so a client cannot pick the larger bucket by saying so.
+        const limiter = claims.kind === 'service' ? serviceLimiter : principalLimiter;
+        if (refuse(limiter.check(claims.sub), 'principal', req, reply)) return reply;
       }
 
       if (claims.sub !== undefined) headers[INTERNAL_HEADERS.user] = claims.sub;

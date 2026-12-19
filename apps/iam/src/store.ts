@@ -10,13 +10,19 @@
 import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { Rule, Role } from '@atlas/policy';
+import type { ClientSecret } from './client-secrets.ts';
 
 export type UserState = 'active' | 'disabled' | 'locked' | 'invited';
+
+/** A person, or a SERVICE principal (ADR-0013). Absent on a record means `user`. */
+export type UserKind = 'user' | 'service';
 
 export interface User {
   id: string;
   channelId?: string;
   username: string;
+  /** Set at creation, never changed. A `service` principal never holds a password. */
+  kind?: UserKind;
   name?: string;
   state: UserState;
   /** Bumped on ANY grant or membership change (authorization-model.md §6). */
@@ -183,6 +189,9 @@ export interface IamStore {
   /** A person's workspace in one channel (EP-30.7). */
   workspace(userId: string, channelId: string): Promise<Workspace | undefined>;
 
+  /** A service principal's client secrets (ADR-0013), revoked ones too, newest first. */
+  clientSecrets(userId: string): Promise<ClientSecret[]>;
+
   close(): Promise<void>;
 }
 
@@ -225,4 +234,9 @@ export interface IamTx {
    * otherwise only that version is replaced. False when it lost — the caller's 409.
    */
   putWorkspace(workspace: Workspace, ifVersion: number): Promise<boolean>;
+
+  /** Insert a client secret (ADR-0013). Ids are fresh ULIDs and hashes of fresh secrets. */
+  insertClientSecret(secret: ClientSecret): Promise<void>;
+  /** Revoke a live secret: `false` when it is already revoked (or is not there). */
+  revokeClientSecret(id: string, at: string, by: string): Promise<boolean>;
 }

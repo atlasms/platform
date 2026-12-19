@@ -16,6 +16,8 @@ export interface Claims extends JWTPayload {
   permissions?: string[];
   permVersion?: number;
   channelId?: string;
+  /** ADR-0013: `service` on a service principal's token; absent on a person's. */
+  kind?: 'service';
 }
 export interface VerifyOptions {
   issuer?: string;

@@ -392,3 +392,34 @@ test('a body within the cap still proxies byte-for-byte', async () => {
   assert.equal(res.statusCode, 200);
   assert.equal(seen, payload);
 });
+
+test('a SERVICE principal’s token draws on its own, larger budget (ADR-0013) — chosen from the verified claim', async () => {
+  const { app, key } = await gateway({
+    rateLimit: { limit: 1000, windowMs: 60_000 },
+    principalRateLimit: { limit: 1, windowMs: 60_000 },
+    servicePrincipalRateLimit: { limit: 3, windowMs: 60_000 },
+  });
+  const as = (t: string) =>
+    app.inject({ method: 'GET', url: '/api/v1/assets', headers: { authorization: `Bearer ${t}` } });
+
+  const service = await key.sign({
+    sub: 'svc-1',
+    permissions: [],
+    permVersion: 1,
+    kind: 'service',
+  });
+  for (let i = 0; i < 3; i++) assert.equal((await as(service)).statusCode, 200, `request ${i + 1}`);
+  const refused = await as(service);
+  assert.equal(refused.statusCode, 429);
+  assert.match(refused.json<{ message: string }>().message, /principal/);
+
+  // A person keeps the person's budget.
+  const person = await key.sign({ sub: 'user-1', permissions: [], permVersion: 1 });
+  assert.equal((await as(person)).statusCode, 200);
+  assert.equal((await as(person)).statusCode, 429);
+
+  // Claiming `kind: service` in a token the gateway did not verify buys nothing: it is a 401.
+  const [h, , s] = person.split('.');
+  const forged = `${h}.${Buffer.from(JSON.stringify({ sub: 'user-1', kind: 'service', permVersion: 1 })).toString('base64url')}.${s}`;
+  assert.equal((await as(forged)).statusCode, 401);
+});

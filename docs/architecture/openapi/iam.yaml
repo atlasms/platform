@@ -49,6 +49,32 @@ paths:
       responses:
         '200': { description: Tokens, content: { application/json: { schema: { $ref: '#/components/schemas/TokenPair' } } } }
         '401': { $ref: '#/components/responses/Error' }
+  /auth/token:
+    # ADR-0013 — a SERVICE principal's token: its id, a live client secret and the channel it acts
+    # in. The ordinary access token with `kind: service`, five minutes, no refresh token. Every
+    # refusal is the same 401 (unknown id, a person's id, a wrong or revoked secret, not active, no
+    # grant in the channel). iam.md §13f.
+    servers: [{ url: 'https://{host}', variables: { host: { default: atlas.example } } }]
+    post:
+      operationId: serviceToken
+      tags: [auth]
+      summary: A service principal trades a client secret for a 5-minute access token in one channel
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientId, clientSecret, channelId]
+              properties:
+                clientId: { $ref: '#/components/schemas/Ulid' }
+                clientSecret: { type: string, pattern: '^asc_[A-Za-z0-9_-]{43}$' }
+                channelId: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '200': { description: Token, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceToken' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /auth/refresh:
     servers: [{ url: 'https://{host}', variables: { host: { default: atlas.example } } }]
     post:
@@ -198,6 +224,38 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateUser' } } } }
       responses:
         '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /users/{id}/client-secrets:
+    # ADR-0013 — a SERVICE principal's client secrets. The secret is in the issue answer ONCE
+    # (Cache-Control: no-store) and stored only as its SHA-256; a list carries neither. At most two
+    # live: rotate by issuing, deploying, then revoking. A person has none (422).
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: listClientSecrets
+      tags: [admin]
+      summary: 'A service principal''s client secrets, revoked ones too, newest first — no secrets'
+      responses:
+        '200': { description: Secrets, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ClientSecret' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: issueClientSecret
+      tags: [admin]
+      summary: 'Issue a client secret — shown in this answer and never again; 409 at two live'
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/ClientSecretRequest' } } } }
+      responses:
+        '201': { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedClientSecret' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /users/{id}/client-secrets/{secretId}/revoke:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      - { name: secretId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: revokeClientSecret
+      tags: [admin]
+      summary: 'Revoke a client secret at once; kept, never deleted; revoking twice is a 409'
+      responses:
+        '200': { description: Revoked, content: { application/json: { schema: { $ref: '#/components/schemas/ClientSecret' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
   /users/{id}/assignments:
     parameters:
@@ -495,6 +553,46 @@ components:
         refreshToken: { type: string }
         expiresIn: { type: string, description: 'Access-token lifetime, e.g. "15m".' }
         permVersion: { type: integer }
+    UserKind:
+      type: string
+      enum: [user, service]
+      default: user
+      description: 'A person, or a SERVICE principal (ADR-0013) — set at creation, never changed. Absent means user.'
+    ServiceToken:
+      type: object
+      required: [accessToken, expiresIn, permVersion]
+      properties:
+        accessToken: { type: string, description: 'The ordinary access token, with kind service and the asked channel.' }
+        expiresIn: { type: string, description: 'Always "5m" - there is no refresh token; ask again.' }
+        permVersion: { type: integer }
+    ClientSecretRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 120, description: 'Where it is deployed, in the administrator''s words. Trimmed.' }
+    ClientSecret:
+      type: object
+      required: [id, userId, prefix, createdBy, createdAt]
+      description: A client secret's record — never the secret, never its hash.
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        userId: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        prefix: { type: string, minLength: 8, maxLength: 8, description: 'The secret''s first characters after asc_ — how a person tells secrets apart.' }
+        label: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        revokedAt: { type: string, format: date-time, description: 'Set: it opens nothing.' }
+    IssuedClientSecret:
+      type: object
+      required: [secret, clientSecret]
+      properties:
+        secret: { $ref: '#/components/schemas/ClientSecret' }
+        clientSecret:
+          type: string
+          pattern: '^asc_[A-Za-z0-9_-]{43}$'
+          description: The secret itself — shown in this answer only. Put it in the service's Secret now; it cannot be shown again.
     UserState:
       type: string
       enum: [active, disabled, locked, invited]
@@ -506,6 +604,7 @@ components:
         id: { $ref: '#/components/schemas/Ulid' }
         channelId: { type: string, description: 'Absent for a platform-wide account.' }
         username: { type: string }
+        kind: { $ref: '#/components/schemas/UserKind' }
         name: { type: string }
         state: { $ref: '#/components/schemas/UserState' }
         permVersion: { type: integer, description: 'Bumped on ANY change to what the user may do; tokens below it are refused at the edge.' }
@@ -524,8 +623,9 @@ components:
       type: object
       required: [username]
       properties:
-        username: { type: string, minLength: 1 }
-        password: { type: string, format: password, description: 'Omit for an SSO-only account.' }
+        username: { type: string, minLength: 1, description: 'A service principal''s starts svc- and only a service principal''s may.' }
+        kind: { $ref: '#/components/schemas/UserKind' }
+        password: { type: string, format: password, description: 'Omit for an SSO-only account. A service principal never has one (422).' }
         name: { type: string }
         channelId: { type: string, description: 'Defaults to the caller''s channel. Null for platform-wide, which needs an unscoped user:admin.', nullable: true }
         state: { type: string, enum: [active, invited], default: active }

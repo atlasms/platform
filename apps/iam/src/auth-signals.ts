@@ -28,7 +28,7 @@ export type RefreshOutcome =
   'success' | 'unknown_token' | 'reuse_detected' | 'expired' | 'inactive_account';
 
 /** What produced a token pair: the credential exchange, or a rotation. */
-export type Grant = 'password' | 'refresh';
+export type Grant = 'password' | 'refresh' | 'client_credentials';
 
 /** Why a set of refresh tokens was revoked. */
 export type RevocationReason = 'reuse' | 'logout';

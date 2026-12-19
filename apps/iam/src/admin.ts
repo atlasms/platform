@@ -28,9 +28,20 @@ import {
 import type { OutboxRecord } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy, type Rule } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
+import {
+  MAX_LIVE_SECRETS,
+  SERVICE_USERNAME,
+  hashClientSecret,
+  newClientSecret,
+  prefixOfSecret,
+  secretView,
+  type ClientSecret,
+  type ClientSecretView,
+  type IssuedClientSecret,
+} from './client-secrets.ts';
 import { hashPassword } from './passwords.ts';
 import type { IamService } from './service.ts';
-import type { Assignment, Group, IamStore, IamTx, StoredRole, User } from './store.ts';
+import type { Assignment, Group, IamStore, IamTx, StoredRole, User, UserKind } from './store.ts';
 
 export interface AdminCaller {
   userId: string;
@@ -68,6 +79,8 @@ export interface IamAdminOptions {
 
 export interface CreateUserInput {
   username: string;
+  /** ADR-0013: `service` for a service principal — `svc-` username, never a password. */
+  kind?: UserKind;
   password?: string;
   name?: string;
   /** `null` is platform-wide; absent is the caller's channel. */
@@ -158,8 +171,27 @@ export class IamAdmin {
     if (typeof input.username !== 'string' || input.username.trim() === '') {
       throw new ValidationError('username is required');
     }
+    const kind = input.kind ?? 'user';
+    if (kind !== 'user' && kind !== 'service') {
+      throw new ValidationError('kind must be user or service');
+    }
+    const username = input.username.trim();
+    // ADR-0013: a service principal is recognisable by its name alone, and nothing else is.
+    if (kind === 'service') {
+      if (!SERVICE_USERNAME.test(username)) {
+        throw new ValidationError(
+          'a service principal is named svc- and a lower-case name (svc-integration)',
+        );
+      }
+      if (input.password !== undefined) {
+        throw new ValidationError('a service principal has no password: issue it a client secret');
+      }
+    } else if (username.startsWith('svc-')) {
+      throw new ValidationError('svc- names are for service principals (kind: service)');
+    }
     const user = await this.service.createUser({
-      username: input.username.trim(),
+      username,
+      ...(kind === 'service' ? { kind } : {}),
       ...(input.password !== undefined ? { password: input.password } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(channelId !== undefined ? { channelId } : {}),
@@ -254,6 +286,9 @@ export class IamAdmin {
   async updateUser(caller: AdminCaller, id: string, patch: UpdateUserInput): Promise<User> {
     const policy = await this.policy(caller);
     const before = await this.userFor(policy, id);
+    if (before.kind === 'service' && patch.password !== undefined) {
+      throw new ValidationError('a service principal has no password: issue it a client secret');
+    }
     if (patch.state !== undefined && patch.state !== 'active' && patch.state !== 'disabled') {
       throw new ValidationError('state must be active or disabled');
     }
@@ -318,6 +353,104 @@ export class IamAdmin {
       await this.userFor(policy, id);
     }
     return this.service.effectivePolicy(id);
+  }
+
+  // --- a service principal's client secrets (ADR-0013; iam.md §13f) ----------------------------
+
+  /** A service principal's secrets, revoked ones too, newest first — never a secret, never a hash. */
+  async listClientSecrets(caller: AdminCaller, userId: string): Promise<ClientSecretView[]> {
+    const policy = await this.policy(caller);
+    const user = await this.userFor(policy, userId);
+    this.servicePrincipal(user);
+    return (await this.store.clientSecrets(userId)).map(secretView);
+  }
+
+  /**
+   * Issue a secret. It is in THIS answer and nowhere else: what is stored is its hash, and the
+   * audit names it by id and prefix. At most MAX_LIVE_SECRETS live — checked before the write, so
+   * two racing issues may each pass; a soft cap, which is all rotation needs.
+   */
+  async issueClientSecret(
+    caller: AdminCaller,
+    userId: string,
+    input: { label?: string },
+  ): Promise<IssuedClientSecret> {
+    const policy = await this.policy(caller);
+    const user = await this.userFor(policy, userId);
+    this.servicePrincipal(user);
+    const live = (await this.store.clientSecrets(userId)).filter((s) => s.revokedAt === undefined);
+    if (live.length >= MAX_LIVE_SECRETS) {
+      throw new Conflict(
+        `${user.username} already has ${MAX_LIVE_SECRETS} live client secrets: revoke one first`,
+      );
+    }
+    const clientSecret = newClientSecret();
+    const record: ClientSecret = {
+      id: ulid(),
+      userId,
+      ...(user.channelId !== undefined ? { channelId: user.channelId } : {}),
+      prefix: prefixOfSecret(clientSecret),
+      hash: hashClientSecret(clientSecret),
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      createdBy: caller.userId,
+      createdAt: this.iso(),
+    };
+    const view = secretView(record);
+    await this.store.transaction(async (tx) => {
+      await tx.insertClientSecret(record);
+      await tx.enqueue(
+        this.audit(
+          caller,
+          'client-secret',
+          record.id,
+          { ...view, version: 1 },
+          undefined,
+          'client-secret.issued',
+        ),
+      );
+    });
+    return { secret: view, clientSecret };
+  }
+
+  /** Revoke a secret at once. It is kept: its audit names it. Revoking twice is a 409. */
+  async revokeClientSecret(
+    caller: AdminCaller,
+    userId: string,
+    secretId: string,
+  ): Promise<ClientSecretView> {
+    const policy = await this.policy(caller);
+    const user = await this.userFor(policy, userId);
+    this.servicePrincipal(user);
+    const before = (await this.store.clientSecrets(userId)).find((s) => s.id === secretId);
+    if (!before) throw new NotFound(`client secret ${secretId}`);
+    if (before.revokedAt !== undefined)
+      throw new Conflict(`client secret ${secretId} is already revoked`);
+    const at = this.iso();
+    const after = secretView({ ...before, revokedAt: at, revokedBy: caller.userId });
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.revokeClientSecret(secretId, at, caller.userId))) {
+        throw new Conflict(`client secret ${secretId} is already revoked`);
+      }
+      await tx.enqueue(
+        this.audit(
+          caller,
+          'client-secret',
+          secretId,
+          { ...after, version: 2 },
+          { ...secretView(before), version: 1 },
+          'client-secret.revoked',
+        ),
+      );
+    });
+    return after;
+  }
+
+  private servicePrincipal(user: User): void {
+    if (user.kind !== 'service') {
+      throw new ValidationError(
+        `${user.username} is a person: only a service principal has client secrets`,
+      );
+    }
   }
 
   // --- assignments ------------------------------------------------------------------------------------
@@ -782,7 +915,7 @@ export class IamAdmin {
 
   private audit(
     caller: AdminCaller,
-    entityType: 'user' | 'group' | 'role',
+    entityType: 'user' | 'group' | 'role' | 'client-secret',
     entityId: string,
     after: object | undefined,
     before: object | undefined,

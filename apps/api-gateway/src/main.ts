@@ -50,6 +50,12 @@ const config = loadConfig({
   rateLimit: { env: 'ATLAS_RATE_LIMIT', type: 'number', default: 600 },
   rateLimitWindowMs: { env: 'ATLAS_RATE_LIMIT_WINDOW_MS', type: 'number', default: 60_000 },
   principalRateLimit: { env: 'ATLAS_PRINCIPAL_RATE_LIMIT', type: 'number', default: 300 },
+  // ADR-0013: a service principal's token (kind: service) — one principal, many partners' work.
+  servicePrincipalRateLimit: {
+    env: 'ATLAS_SERVICE_PRINCIPAL_RATE_LIMIT',
+    type: 'number',
+    default: 3000,
+  },
   bodyLimit: { env: 'ATLAS_BODY_LIMIT_BYTES', type: 'number', default: 1024 * 1024 },
   // Off unless a proxy that OVERWRITES x-forwarded-for is in front. With the gateway exposed
   // directly, honouring the header lets a client choose its own rate-limit key — see rate-limit.ts.
@@ -118,6 +124,10 @@ const app = buildGateway({
   health,
   rateLimit: { limit: config.rateLimit, windowMs: config.rateLimitWindowMs },
   principalRateLimit: { limit: config.principalRateLimit, windowMs: config.rateLimitWindowMs },
+  servicePrincipalRateLimit: {
+    limit: config.servicePrincipalRateLimit,
+    windowMs: config.rateLimitWindowMs,
+  },
   bodyLimit: config.bodyLimit,
   trustProxy: config.trustProxy,
   tracer,
@@ -132,6 +142,7 @@ const app = buildGateway({
 log.info('rate limits are per replica', {
   addressLimit: config.rateLimit,
   principalLimit: config.principalRateLimit,
+  servicePrincipalLimit: config.servicePrincipalRateLimit,
   windowMs: config.rateLimitWindowMs,
   trustProxy: config.trustProxy,
 });
