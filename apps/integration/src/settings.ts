@@ -9,6 +9,10 @@ import { RECEIPT_RETENTION_DEFAULT } from './receipt.ts';
 const ALLOWLIST_PATTERN =
   '^(?:[ \\t]*(?:(?:\\*\\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)?[ \\t]*(?:\\r?\\n|$))*$';
 
+/** A lower-case DNS name with at least one dot — what a CRID's authority is (RFC 4078). */
+const AUTHORITY_PATTERN =
+  '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$';
+
 export const integrationSettings = defineSettings('integration', {
   /**
    * §10 (decided 2026-12-04): the hosts a feed may be fetched from. DEPLOYMENT scope — only an
@@ -39,6 +43,21 @@ export const integrationSettings = defineSettings('integration', {
     description:
       'How long the record of each pull (and push) of an outbound feed is kept (ISO-8601, e.g. P90D). Older receipts are deleted within the hour.',
     default: RECEIPT_RETENTION_DEFAULT,
+  },
+  /**
+   * §13.16 (EP-37.9): the naming authority in every TV-Anytime CRID (`crid://<authority>/…`).
+   * DEPLOYMENT scope and NO default: a partner stores CRIDs, so they must not change once served,
+   * and no default is anyone's. A TV-Anytime pull is a 409 until it is set.
+   */
+  'feeds.tvaAuthority': {
+    type: 'text',
+    scope: 'deployment',
+    group: 'feeds',
+    label: 'TV-Anytime naming authority',
+    description:
+      'The DNS name programme identifiers are minted under (crid://<this>/…), usually the broadcaster’s domain, in lower case. Partners store these identifiers: set it once. A TV-Anytime feed answers nothing until it is set.',
+    maxLength: 253,
+    pattern: AUTHORITY_PATTERN,
   },
 });
 

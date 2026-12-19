@@ -312,10 +312,11 @@ export async function buildIntegrationApp(
           // Fastify answers HEAD from this GET route; the receipt says which was asked (§13.15).
           { method: req.method === 'HEAD' ? 'HEAD' : 'GET', correlationId: req.correlationId },
         );
-        // Private: a partner's copy, never a shared cache's — the key opened it.
+        // Private: a partner's copy, never a shared cache's — the key opened it. How long, the kind
+        // decides: an EPG for a minute, a launcher's now/next for seconds (§13.16).
         return reply
           .code(200)
-          .header('cache-control', 'private, max-age=60')
+          .header('cache-control', out.cacheControl)
           .type(out.contentType)
           .send(out.body);
       } catch (err) {

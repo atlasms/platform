@@ -163,6 +163,18 @@ export type OutboundFeed = OutboundFeedInput & {
   updatedAt: string;
 };
 
+/** What an HbbTV launcher polls (EP-37.11; integration-feeds.md §13.14). */
+export interface LauncherDocument {
+  channel: string;
+  generatedAt: string;
+  /** The programme on air - null when nothing is. */
+  now: { title: string; subTitle?: string; start: string; end: string; live?: boolean } | null;
+  /** The one after it - null when nothing follows. */
+  next: { title: string; subTitle?: string; start: string; end: string; live?: boolean } | null;
+  /** The feed's red-button apps offered now - an app with a category only while that subtree is on air. */
+  apps: { name: string; url: string }[];
+}
+
 /** pull - a partner fetched /pub/{slug} with one of the feed's keys; push - the feed POSTed to its webhook (EP-37.6). */
 export type ReceiptKind = 'pull' | 'push';
 

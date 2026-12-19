@@ -1546,7 +1546,7 @@ test('smoke: EP-32.4 — a run is worked on the cluster, and the egress guard re
   assert.equal(settings.status, 200, settings.text);
   assert.deepEqual(
     json(settings).settings.map((v) => v.key),
-    ['feeds.egressAllowlist', 'feeds.receiptRetention'],
+    ['feeds.egressAllowlist', 'feeds.receiptRetention', 'feeds.tvaAuthority'],
   );
   const opened = await get('/api/v1/settings/integration/feeds.egressAllowlist', {
     method: 'PUT',

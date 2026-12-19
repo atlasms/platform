@@ -250,20 +250,29 @@ paths:
     get:
       operationId: pullFeed
       tags: [feeds-out]
-      summary: "Pull an outbound feed with its key — the EPG as XMLTV (EP-37.8); other kinds are 404 until built"
+      summary: "Pull an outbound feed with its key — XMLTV, TV-Anytime or the HbbTV launcher; custom shapes are 404 until built"
       description: >-
         Every way the key does not open the feed — no key, a wrong or revoked one, another feed's,
         an unknown slug, a disabled feed — is the SAME 401 with `WWW-Authenticate: Bearer`, so a
         prober learns nothing. An `epg-xmltv` feed answers XMLTV (application/xml) for broadcast days
         [from, to] of the feed's channel, built from the programmes and category EPG fields
-        Integration holds; `Cache-Control: private, max-age=60`.
+        Integration holds; `Cache-Control: private, max-age=60`. An `epg-tv-anytime` feed answers
+        TV-Anytime (application/xml) over the same range, and is a 409 until the deployment's
+        feeds.tvaAuthority is set (EP-37.9). An `hbbtv-launcher` feed answers the launcher's JSON:
+        now, next and the red-button apps at the moment of the pull; it takes no range;
+        `Cache-Control: private, max-age=15` (EP-37.11). Every pull the key opened is a delivery
+        receipt (EP-37.7), integration-feeds.md §13.16.
       security: [{ feedKey: [] }]
       parameters:
         - { name: slug, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$' } }
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: 'First broadcast day; default today (UTC).' }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: 'Last broadcast day; default from + 6. At most 14 days in all.' }
       responses:
-        '200': { description: The feed, content: { application/xml: { schema: { type: string } } } }
+        '200':
+          description: The feed
+          content:
+            application/xml: { schema: { type: string } }
+            application/json: { schema: { $ref: '#/components/schemas/LauncherDocument' } }
         '4XX': { $ref: '#/components/responses/Error' }
   /connectors:
     get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
@@ -544,6 +553,42 @@ components:
             createdBy: { type: string }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
+    LauncherDocument:
+      type: object
+      description: What an HbbTV launcher polls (EP-37.11; integration-feeds.md §13.14).
+      required: [channel, generatedAt, now, next, apps]
+      properties:
+        channel: { type: string }
+        generatedAt: { type: string, format: date-time }
+        now:
+          type: [object, 'null']
+          description: The programme on air - null when nothing is.
+          required: [title, start, end]
+          properties:
+            title: { type: string }
+            subTitle: { type: string }
+            start: { type: string, format: date-time }
+            end: { type: string, format: date-time }
+            live: { type: boolean }
+        next:
+          type: [object, 'null']
+          description: The one after it - null when nothing follows.
+          required: [title, start, end]
+          properties:
+            title: { type: string }
+            subTitle: { type: string }
+            start: { type: string, format: date-time }
+            end: { type: string, format: date-time }
+            live: { type: boolean }
+        apps:
+          type: array
+          description: The feed's red-button apps offered now - an app with a category only while that subtree is on air.
+          items:
+            type: object
+            required: [name, url]
+            properties:
+              name: { type: string }
+              url: { type: string, format: uri }
     ReceiptKind:
       type: string
       enum: [pull, push]

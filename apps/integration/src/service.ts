@@ -66,6 +66,8 @@ import {
 } from './mapping.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 import { buildEpg, toXmltv } from './epg-build.ts';
+import { toHbbtvLauncher } from './hbbtv.ts';
+import { toTvAnytime } from './tv-anytime.ts';
 import {
   hashSecret,
   MAX_LIVE_KEYS,
@@ -109,6 +111,15 @@ export interface DeliveryPage {
   counts: DeliveryCounts;
   /** Pass as `cursor` for the next page; absent on the last. */
   next?: string;
+}
+
+/** What a pull serves: the body and how it may be cached, and the broadcast days it read. */
+interface Served {
+  contentType: string;
+  cacheControl: string;
+  body: string;
+  from: string;
+  to: string;
 }
 
 /** What recording one of MAM's answers did — `skipped`: not an item a feed announced. */
@@ -380,16 +391,16 @@ export class IntegrationService {
    * A partner's PULL (EP-37.5; integration-feeds §13.11): `/pub/{slug}` with the feed's API key —
    * the only credential; there is no user. Every way the key does not open the feed (no key, a wrong
    * or revoked one, an unknown slug, a disabled feed) is the SAME 401, so a prober learns nothing.
-   * What it serves is the feed's kind: the EPG as XMLTV (37.8) over broadcast days `[from, to]`
-   * (default: today and six days on, UTC; at most PULL_MAX_DAYS). The other kinds answer 404 until
-   * they are built (custom shapes, TV-Anytime, the HbbTV launcher).
+   * What it serves is the feed's kind: the EPG as XMLTV (37.8) or TV-Anytime (37.9) over broadcast
+   * days `[from, to]` (default: today and six days on, UTC; at most PULL_MAX_DAYS), or the HbbTV
+   * launcher at this moment (37.11). Custom shapes answer 404 until they are built.
    */
   async pull(
     slug: string,
     secret: string | undefined,
     range: { from?: string; to?: string },
     request: { method?: 'GET' | 'HEAD'; correlationId?: string } = {},
-  ): Promise<{ contentType: string; body: string }> {
+  ): Promise<{ contentType: string; body: string; cacheControl: string }> {
     const opened = secret === undefined ? undefined : await this.authenticateFeedKey(slug, secret);
     if (!opened) throw new Unauthorized('a valid key for this feed is required');
     const { feed, keyId } = opened;
@@ -409,7 +420,7 @@ export class IntegrationService {
         }),
       );
 
-    let served: { contentType: string; body: string; from: string; to: string };
+    let served: Served;
     try {
       served = await this.serve(feed, range);
     } catch (err) {
@@ -427,31 +438,85 @@ export class IntegrationService {
       to: served.to,
       ...(request.method === 'HEAD' ? {} : { bytes: Buffer.byteLength(served.body, 'utf8') }),
     });
-    return { contentType: served.contentType, body: served.body };
+    return {
+      contentType: served.contentType,
+      body: served.body,
+      cacheControl: served.cacheControl,
+    };
   }
 
-  /** What a feed's kind serves (§13.11). The other kinds answer 404 until they are built. */
-  private async serve(
-    feed: OutboundFeed,
-    range: { from?: string; to?: string },
-  ): Promise<{ contentType: string; body: string; from: string; to: string }> {
-    if (feed.kind !== 'epg-xmltv') {
-      throw new NotFound(`feed ${feed.slug} serves ${feed.kind}, which is not served yet`);
+  /**
+   * What a feed's kind serves (§13.11, §13.16): XMLTV and TV-Anytime over broadcast days, the
+   * launcher at this moment. A custom feed answers 404 until it is built (37.5 part 2).
+   */
+  private async serve(feed: OutboundFeed, range: { from?: string; to?: string }): Promise<Served> {
+    const now = this.now();
+    if (feed.kind === 'epg-xmltv' || feed.kind === 'epg-tv-anytime') {
+      // The authority first: a feed that cannot be served is refused before anything is read.
+      const authority = feed.kind === 'epg-tv-anytime' ? await this.tvaAuthority() : undefined;
+      const { from, to } = pullRange(range, now);
+      const programmes = await this.programmes(feed.channelId, from, to);
+      const channel = { id: feed.channelId, name: feed.channelId };
+      return {
+        contentType: 'application/xml; charset=utf-8',
+        cacheControl: 'private, max-age=60',
+        body:
+          authority === undefined
+            ? toXmltv([{ id: channel.id, displayName: channel.name }], programmes)
+            : toTvAnytime([channel], programmes, { authority }),
+        from,
+        to,
+      };
     }
-    const { from, to } = pullRange(range, this.now());
+    if (feed.kind === 'hbbtv-launcher') {
+      // Yesterday to tomorrow: a programme that began before midnight is still "now", and the first
+      // after midnight can be "next". No range is taken — a launcher asks for this moment.
+      const day = (offset: number) =>
+        new Date(now.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+      const [from, to] = [day(-1), day(1)];
+      const [programmes, categories] = await Promise.all([
+        this.programmes(feed.channelId, from, to),
+        this.store.epgCategories(feed.channelId),
+      ]);
+      const document = toHbbtvLauncher({
+        channelId: feed.channelId,
+        at: now,
+        programmes,
+        apps: feed.launcher?.apps ?? [],
+        categories,
+      });
+      return {
+        contentType: 'application/json; charset=utf-8',
+        // A launcher polls, and now/next changes at every junction.
+        cacheControl: 'private, max-age=15',
+        body: JSON.stringify(document),
+        from,
+        to,
+      };
+    }
+    throw new NotFound(`feed ${feed.slug} serves ${feed.kind}, which is not served yet`);
+  }
+
+  /** The ONE builder's programmes for a channel's broadcast days `[from, to]` (§13.10). */
+  private async programmes(channelId: string, from: string, to: string) {
     const [schedules, categories] = await Promise.all([
-      this.store.epgSchedules(feed.channelId, from, to),
-      this.store.epgCategories(feed.channelId),
+      this.store.epgSchedules(channelId, from, to),
+      this.store.epgCategories(channelId),
     ]);
-    return {
-      contentType: 'application/xml; charset=utf-8',
-      body: toXmltv(
-        [{ id: feed.channelId, displayName: feed.channelId }],
-        buildEpg(schedules, categories),
-      ),
-      from,
-      to,
-    };
+    return buildEpg(schedules, categories);
+  }
+
+  /** `feeds.tvaAuthority`, read fresh for every pull; a 409 while it is unset (§13.16). */
+  private async tvaAuthority(): Promise<string> {
+    // Deployment rows are every channel's; any channel id reads them.
+    const rows = await this.store.settings({ channelId: '' });
+    const value = integrationSettingsAdmin.resolve('feeds.tvaAuthority', rows, {}).value;
+    if (typeof value !== 'string' || value === '') {
+      throw new Conflict(
+        'this TV-Anytime feed cannot be served until the deployment sets feeds.tvaAuthority',
+      );
+    }
+    return value;
   }
 
   /**
