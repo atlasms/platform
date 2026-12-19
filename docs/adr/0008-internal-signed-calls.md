@@ -96,6 +96,14 @@ small as before. The cost is operational — five internal Secrets to create and
 reader should not add a sixth key without that decision being made again explicitly; service
 principals (option 3) remain the alternative.
 
+## Amendment — the sixth reader is a service principal (2026-12-19)
+
+The next reader came: Integration, reading a category's approved assets from MAM for custom
+outbound feeds (EP-37.5). As the paragraph above required, the choice was made again, by the
+product owner, and option 3 was taken: [ADR-0013](0013-service-principals.md), IAM service
+principals calling MAM's public API through the gateway. No sixth key. The five keys above stay
+until each is moved by a decision of its own.
+
 ## Revisit when
 
 - A caller outside the service needs internal access (→ option 3).

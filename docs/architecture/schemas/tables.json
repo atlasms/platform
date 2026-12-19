@@ -7,6 +7,7 @@
     "asset_tags": "A join keyed by asset_id → assets.channel_id. Every read goes through the asset, which is the channel-scoped row.",
     "assignments": "A grant keyed by user_id → users.channel_id, addressable so it can be revoked by id. The grant's own reach is in its rule's scope, which may name several channels.",
     "credentials": "One row per user, keyed by user_id → users.channel_id. Never queried by channel; never queried by anything but the user.",
+    "client_secrets": "A service principal's client secrets (ADR-0013), keyed by user_id → users.channel_id like credentials. Looked up by the principal named in a token request, never by channel.",
     "login_events": "An attempt against a USERNAME, which may not exist — a failed login for an unknown name has no channel to scope by. Joined through user_id when the user does exist.",
     "mam_config": "A single-row version marker for the reference snapshot's ETag (EP-04.8). The service's schema IS its scope; the row is CHECK (id = 1).",
     "memberships": "A join keyed by (user_id, group_id), both of them channel-scoped rows; a platform group (groups.channel_id NULL) takes users from any channel.",

@@ -17,6 +17,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import { Conflict } from '@atlas/service-kit';
+import type { ClientSecret } from './client-secrets.ts';
 import type {
   Assignment,
   Credential,
@@ -127,6 +128,20 @@ export const sqliteMigrations: Migration[] = [
     // token issued before it reads as the user's home channel, as every token then was.
     id: 'iam_refresh_token_channel',
     up: `ALTER TABLE refresh_tokens ADD COLUMN channel_id TEXT;`,
+  },
+  {
+    // ADR-0013: a service principal's client secrets — hashed, revoked rather than deleted, keyed by
+    // the principal (credentials' rule: never queried by channel).
+    id: 'iam_client_secrets',
+    up: `CREATE TABLE IF NOT EXISTS client_secrets (
+           id         TEXT PRIMARY KEY,
+           user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           hash       TEXT NOT NULL UNIQUE,
+           created_at TEXT NOT NULL,
+           revoked_at TEXT,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS client_secrets_user_idx ON client_secrets (user_id, created_at, id);`,
   },
 ];
 
@@ -254,6 +269,21 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     async putSetting(row, ifVersion) {
       settings.put(db, row, ifVersion);
       return configVersion(row.area);
+    },
+    async insertClientSecret(secret) {
+      db.prepare(
+        `INSERT INTO client_secrets (id, user_id, hash, created_at, data) VALUES (?, ?, ?, ?, ?)`,
+      ).run(secret.id, secret.userId, secret.hash, secret.createdAt, JSON.stringify(secret));
+    },
+    async revokeClientSecret(id, at, by) {
+      const result = db
+        .prepare(
+          `UPDATE client_secrets
+              SET revoked_at = ?, data = json_set(data, '$.revokedAt', ?, '$.revokedBy', ?)
+            WHERE id = ? AND revoked_at IS NULL`,
+        )
+        .run(at, at, by, id);
+      return Number(result.changes) === 1;
     },
     async putWorkspace(w, ifVersion) {
       const params = [JSON.stringify(w.layout), w.version, w.updatedAt, w.userId, w.channelId];
@@ -423,6 +453,14 @@ export function sqliteIamStore(path = ':memory:'): IamStore & { db: Db } {
     },
     async configVersion(area) {
       return configVersion(area);
+    },
+    async clientSecrets(userId) {
+      const rows = db
+        .prepare(
+          'SELECT data FROM client_secrets WHERE user_id = ? ORDER BY created_at DESC, id DESC',
+        )
+        .all(userId) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as ClientSecret);
     },
     async workspace(userId, channelId) {
       const row = db

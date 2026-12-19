@@ -74,6 +74,8 @@ export interface AccessTokenInput {
   expiresIn?: string;
   issuer?: string;
   audience?: string;
+  /** ADR-0013: a service principal's token says so; the gateway gives it its own quota. */
+  kind?: 'service';
 }
 
 /**
@@ -90,6 +92,7 @@ export async function signAccessToken(ring: KeyRing, input: AccessTokenInput): P
     permissions: input.permissions,
     permVersion: input.permVersion,
     ...(input.channelId !== undefined ? { channelId: input.channelId } : {}),
+    ...(input.kind !== undefined ? { kind: input.kind } : {}),
   };
 
   let jwt = new SignJWT({ ...claims })

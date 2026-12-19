@@ -27,6 +27,43 @@ export interface TokenPair {
   permVersion: number;
 }
 
+/** A person, or a SERVICE principal (ADR-0013) — set at creation, never changed. Absent means user. */
+export type UserKind = 'user' | 'service';
+
+export interface ServiceToken {
+  /** The ordinary access token, with kind service and the asked channel. */
+  accessToken: string;
+  /** Always "5m" - there is no refresh token; ask again. */
+  expiresIn: string;
+  permVersion: number;
+}
+
+export interface ClientSecretRequest {
+  /** Where it is deployed, in the administrator's words. Trimmed. */
+  label?: string;
+}
+
+/** A client secret's record — never the secret, never its hash. */
+export interface ClientSecret {
+  id: Ulid;
+  userId: Ulid;
+  channelId?: string;
+  /** The secret's first characters after asc_ — how a person tells secrets apart. */
+  prefix: string;
+  label?: string;
+  createdBy: string;
+  createdAt: string;
+  revokedBy?: string;
+  /** Set: it opens nothing. */
+  revokedAt?: string;
+}
+
+export interface IssuedClientSecret {
+  secret: ClientSecret;
+  /** The secret itself — shown in this answer only. Put it in the service's Secret now; it cannot be shown again. */
+  clientSecret: string;
+}
+
 /** common.schema.json#/$defs/UserState. `locked` is the lockout policy's, `invited` the invitation flow's; an admin sets only active or disabled. */
 export type UserState = 'active' | 'disabled' | 'locked' | 'invited';
 
@@ -35,6 +72,7 @@ export interface User {
   /** Absent for a platform-wide account. */
   channelId?: string;
   username: string;
+  kind?: UserKind;
   name?: string;
   state: UserState;
   /** Bumped on ANY change to what the user may do; tokens below it are refused at the edge. */
@@ -53,8 +91,10 @@ export interface UserPage {
 }
 
 export interface CreateUser {
+  /** A service principal's starts svc- and only a service principal's may. */
   username: string;
-  /** Omit for an SSO-only account. */
+  kind?: UserKind;
+  /** Omit for an SSO-only account. A service principal never has one (422). */
   password?: string;
   name?: string;
   /** Defaults to the caller's channel. Null for platform-wide, which needs an unscoped user:admin. */

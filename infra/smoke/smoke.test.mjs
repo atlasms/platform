@@ -5538,3 +5538,92 @@ test('smoke: EP-37.5/37.7 — a partner pulls an outbound feed with its key thro
   });
   assert.equal(disabled.status, 200, disabled.text);
 });
+
+test('smoke: ADR-0013 — a service principal trades its client secret for a token and reads MAM under ITS OWN grant', async () => {
+  // The whole path on the cluster: IAM's principal, secret and /auth/token through the gateway;
+  // the gateway verifying a kind:service token; MAM resolving THAT principal's policy from IAM and
+  // enforcing its predicate asset by asset. The principal holds asset:read on approved assets only,
+  // so the draft the dev account makes here is invisible to it and visible to the dev account.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const channelId = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).channelId;
+  const username = `svc-smoke-${Date.now().toString(36)}`;
+
+  const created = await get('/api/v1/users', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ username, kind: 'service' }),
+  });
+  assert.equal(created.status, 201, created.text);
+  const principal = json(created);
+  assert.equal(principal.kind, 'service');
+  const grant = await get(`/api/v1/users/${principal.id}/assignments`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      rule: {
+        id: 'smoke-approved-reads',
+        permissions: ['asset:read'],
+        scope: { channelIds: [channelId], states: ['approved'] },
+      },
+    }),
+  });
+  assert.equal(grant.status, 201, grant.text);
+  const issued = await get(`/api/v1/users/${principal.id}/client-secrets`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ label: 'smoke' }),
+  });
+  assert.equal(issued.status, 201, issued.text);
+  const { clientSecret } = json(issued);
+
+  const refused = await get('/auth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      clientId: principal.id,
+      clientSecret: `asc_${'A'.repeat(43)}`,
+      channelId,
+    }),
+  });
+  assert.equal(refused.status, 401, refused.text);
+  const minted = await get('/auth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clientId: principal.id, clientSecret, channelId }),
+  });
+  assert.equal(minted.status, 200, minted.text);
+  const service = { authorization: `Bearer ${json(minted).accessToken}` };
+
+  const draft = await get('/api/v1/assets', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      title: `ADR-0013 smoke ${username}`,
+      mediaType: 'video',
+      fileType: 'mxf',
+    }),
+  });
+  assert.equal(draft.status, 201, draft.text);
+  const { id } = json(draft);
+
+  const mine = await get(`/api/v1/assets/${id}`, { headers });
+  assert.equal(mine.status, 200, 'the dev account reads its draft');
+  const theirs = await get(`/api/v1/assets/${id}`, { headers: service });
+  assert.ok(
+    theirs.status === 403 || theirs.status === 404,
+    `the principal may read approved assets only, got ${theirs.status}: ${theirs.text}`,
+  );
+  const listed = await get('/api/v1/assets?limit=200&order=desc', { headers: service });
+  assert.equal(listed.status, 200, listed.text);
+  assert.ok(!listed.text.includes(id), 'nor is the draft in its list');
+
+  // Left inert: the principal disabled (an account is never deleted).
+  const disabled = await get(`/api/v1/users/${principal.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ state: 'disabled' }),
+  });
+  assert.equal(disabled.status, 200, disabled.text);
+});

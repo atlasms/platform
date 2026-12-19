@@ -2,6 +2,7 @@
 // EP-10.5 — the compiled effective policy.
 // EP-10.8 — the login-event audit trail.
 
+import { SERVICE_TOKEN_TTL, clientSecretMatches, hashClientSecret } from './client-secrets.ts';
 import { ulid } from '@atlas/contracts';
 import {
   Forbidden,
@@ -120,6 +121,7 @@ export class IamService {
 
   async createUser(input: {
     username: string;
+    kind?: User['kind'];
     password?: string;
     name?: string;
     channelId?: string;
@@ -129,6 +131,7 @@ export class IamService {
     const user: User = {
       id: ulid(),
       username: input.username,
+      ...(input.kind === 'service' ? { kind: 'service' as const } : {}),
       state: input.state ?? 'active',
       permVersion: 1,
       version: 1,
@@ -204,6 +207,9 @@ export class IamService {
     }
 
     if (!cred) return fail('no_credential', 'no password credential (SSO-only user)', user);
+    // ADR-0013: a service principal never signs in with a password, whatever the store holds.
+    if (user.kind === 'service')
+      return fail('no_credential', 'a service principal has no password', user);
 
     if (!passwordOk) {
       // The run and the event, together: a crash between them would either lose a failure the
@@ -244,6 +250,76 @@ export class IamService {
       // A session starts in the user's home channel (studio-frontend §3a).
       return this.#issue(tx, user, ulid(), undefined, user.channelId);
     });
+  }
+
+  /**
+   * A SERVICE principal's token (ADR-0013; iam.md §13f): its id, a live client secret and the
+   * channel it acts in, for a five-minute access token with `kind: 'service'` and no refresh token.
+   *
+   * Every refusal is the SAME 401 — unknown id, a person's id, a wrong or revoked secret, a
+   * principal not active, no grant in the channel — so the route confirms nothing. Every live
+   * secret's hash is compared, in constant time each, and an unknown principal still pays for one
+   * comparison. Each answer is a LoginEvent, so the login history shows services too.
+   */
+  async serviceToken(
+    clientId: string,
+    clientSecret: string,
+    channelId: string,
+    ctx: LoginContext = {},
+  ): Promise<{ accessToken: string; expiresIn: string; permVersion: number }> {
+    const user = await this.store.user(clientId);
+    const secrets = user?.kind === 'service' ? await this.store.clientSecrets(user.id) : [];
+    let matched = false;
+    for (const s of secrets) {
+      if (s.revokedAt === undefined && clientSecretMatches(clientSecret, s.hash)) matched = true;
+    }
+    if (secrets.length === 0) clientSecretMatches(clientSecret, DUMMY_SECRET_HASH);
+
+    const refuse = async (reason: string): Promise<never> => {
+      await this.store.transaction((tx) =>
+        this.#audit(tx, {
+          username: user?.username ?? clientId,
+          ...(user ? { userId: user.id } : {}),
+          result: 'failure',
+          reason: `client credentials: ${reason}`,
+          ctx,
+        }),
+      );
+      throw new Unauthorized('invalid client credentials');
+    };
+    if (!user || user.kind !== 'service') return refuse('not a service principal');
+    if (!matched) return refuse('no live secret matches');
+    if (user.state !== 'active') return refuse(`principal is ${user.state}`);
+
+    const policy = await this.#compile(user);
+    // A grant in the channel, or one bounded by no channel (which reaches every channel).
+    const granted = policy.rules.some(
+      (r) => r.scope?.channelIds === undefined || r.scope.channelIds.includes(channelId),
+    );
+    if (!granted) return refuse(`no grant in channel ${channelId}`);
+
+    const permissions = [...new Set(policy.rules.flatMap((r) => r.permissions))].sort();
+    const accessToken = await signAccessToken(this.#ring, {
+      subject: user.id,
+      permissions,
+      permVersion: user.permVersion,
+      channelId,
+      kind: 'service',
+      expiresIn: SERVICE_TOKEN_TTL,
+      ...(this.#opts.issuer !== undefined ? { issuer: this.#opts.issuer } : {}),
+      ...(this.#opts.audience !== undefined ? { audience: this.#opts.audience } : {}),
+    });
+    await this.store.transaction((tx) =>
+      this.#audit(tx, {
+        username: user.username,
+        userId: user.id,
+        result: 'success',
+        reason: 'client credentials',
+        ctx,
+      }),
+    );
+    this.#signals.issued('client_credentials');
+    return { accessToken, expiresIn: SERVICE_TOKEN_TTL, permVersion: user.permVersion };
   }
 
   /**
@@ -567,6 +643,9 @@ export class IamService {
     });
   }
 }
+
+/** The SHA-256 of a secret nobody holds: what an unknown principal's attempt is compared with. */
+const DUMMY_SECRET_HASH = hashClientSecret(`asc_${'0'.repeat(43)}-unheld`);
 
 /**
  * A real argon2id hash of a value nobody knows, verified against when the username is unknown so

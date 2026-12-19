@@ -1,6 +1,7 @@
 // The Postgres adapter — production. Same tables and statements as store-sqlite.ts; the
 // differences are the dialect's.
 
+import type { ClientSecret } from './client-secrets.ts';
 import type { Migration } from '@atlas/data';
 import {
   outboxHeadersMigration,
@@ -127,6 +128,20 @@ export const pgMigrations: Migration[] = [
     id: 'iam_refresh_token_channel',
     up: `ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS channel_id text;`,
   },
+  {
+    // ADR-0013: a service principal's client secrets — hashed, revoked rather than deleted, keyed by
+    // the principal (credentials' rule: never queried by channel).
+    id: 'iam_client_secrets',
+    up: `CREATE TABLE IF NOT EXISTS client_secrets (
+           id         text PRIMARY KEY,
+           user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           hash       text NOT NULL UNIQUE,
+           created_at text NOT NULL,
+           revoked_at text,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS client_secrets_user_idx ON client_secrets (user_id, created_at, id);`,
+  },
 ];
 
 export function pgIamStore(pool: PgPool): IamStore {
@@ -168,6 +183,23 @@ export function pgIamStore(pool: PgPool): IamStore {
           },
           async deleteUser(id) {
             await client.query('DELETE FROM users WHERE id = $1', [id]);
+          },
+          async insertClientSecret(secret) {
+            await client.query(
+              `INSERT INTO client_secrets (id, user_id, hash, created_at, data)
+               VALUES ($1, $2, $3, $4, $5)`,
+              [secret.id, secret.userId, secret.hash, secret.createdAt, JSON.stringify(secret)],
+            );
+          },
+          async revokeClientSecret(id, at, by) {
+            const result = await client.query(
+              `UPDATE client_secrets
+                  SET revoked_at = $1,
+                      data = data || jsonb_build_object('revokedAt', $1::text, 'revokedBy', $2::text)
+                WHERE id = $3 AND revoked_at IS NULL`,
+              [at, by, id],
+            );
+            return result.rowCount === 1;
           },
           async putCredential(c) {
             await client.query(
@@ -424,6 +456,14 @@ export function pgIamStore(pool: PgPool): IamStore {
     async configVersion(area) {
       const { rows } = await pool.query<{ v: string }>(sumVersions, [area]);
       return Number(rows[0]?.v ?? 0);
+    },
+    async clientSecrets(userId) {
+      const { rows } = await pool.query<{ data: ClientSecret }>(
+        `SELECT data FROM client_secrets WHERE user_id = $1
+          ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
+        [userId],
+      );
+      return rows.map((r) => r.data);
     },
     async workspace(userId, channelId) {
       const { rows } = await pool.query<{

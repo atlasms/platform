@@ -22,6 +22,7 @@ import {
 import { ulid } from '@atlas/contracts';
 import { ValidationError } from '@atlas/service-kit';
 import { IamAdmin, type AdminCaller } from './admin.ts';
+import { parseClientSecretRequest, parseTokenRequest } from './client-secrets.ts';
 import { StudioSettings } from './studio-settings.ts';
 import { Workspaces } from './workspaces.ts';
 import type { IamService } from './service.ts';
@@ -225,6 +226,22 @@ export function buildIamApp(options: IamAppOptions): FastifyInstance {
     }
   });
 
+  // ADR-0013: a service principal's token. A malformed body is a 422; every refusal a 401.
+  app.post('/auth/token', async (req, reply) => {
+    try {
+      const { clientId, clientSecret, channelId } = parseTokenRequest(req.body);
+      const forwarded = req.headers['x-forwarded-for'];
+      const ip =
+        typeof forwarded === 'string' ? (forwarded.split(',')[0]?.trim() ?? req.ip) : req.ip;
+      return await service.serviceToken(clientId, clientSecret, channelId, {
+        ...(ip !== undefined ? { ip } : {}),
+      });
+    } catch (err) {
+      const p = toProblem(err, req.correlationId);
+      return reply.code(p.status).type(PROBLEM_CONTENT_TYPE).send(p);
+    }
+  });
+
   app.post('/auth/refresh', async (req, reply) => {
     const { refreshToken } = (req.body ?? {}) as RefreshBody;
     if (typeof refreshToken !== 'string') {
@@ -379,8 +396,13 @@ export function buildIamApp(options: IamAppOptions): FastifyInstance {
       if (state !== undefined && state !== 'active' && state !== 'invited') {
         throw new ValidationError('state must be active or invited');
       }
+      const kind = str(b['kind'], 'kind');
+      if (kind !== undefined && kind !== 'user' && kind !== 'service') {
+        throw new ValidationError('kind must be user or service');
+      }
       return admin.createUser(caller, {
         username: str(b['username'], 'username', true) as string,
+        ...(kind !== undefined ? { kind } : {}),
         ...(b['password'] !== undefined
           ? { password: str(b['password'], 'password') as string }
           : {}),
@@ -408,6 +430,25 @@ export function buildIamApp(options: IamAppOptions): FastifyInstance {
           : {}),
       });
     }),
+  );
+
+  // ADR-0013: a service principal's client secrets. The issue answer is the one that carries a
+  // secret: no cache, no proxy, no browser may keep it.
+  app.get<{ Params: P }>('/api/v1/users/:id/client-secrets', (req, reply) =>
+    handle(req, reply, 200, (caller) => admin.listClientSecrets(caller, req.params.id)),
+  );
+  app.post<{ Params: P }>('/api/v1/users/:id/client-secrets', (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return handle(req, reply, 201, (caller) =>
+      admin.issueClientSecret(caller, req.params.id, parseClientSecretRequest(req.body)),
+    );
+  });
+  app.post<{ Params: P & { secretId: string } }>(
+    '/api/v1/users/:id/client-secrets/:secretId/revoke',
+    (req, reply) =>
+      handle(req, reply, 200, (caller) =>
+        admin.revokeClientSecret(caller, req.params.id, req.params.secretId),
+      ),
   );
 
   app.get<{ Params: P }>('/api/v1/users/:id/assignments', (req, reply) =>

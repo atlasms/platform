@@ -363,4 +363,57 @@ export function iamStoreConformance(name: string, harness: IamStoreHarness): voi
       assert.equal(await store.workspace(jo.id, 'ch99'), undefined);
     });
   });
+
+  test(`[${name}] a service principal's kind and client secrets persist: newest first, revoked once, a hash taken once`, async () => {
+    await withService(async (service, store) => {
+      const svc = await service.createUser({
+        username: 'svc-integration',
+        kind: 'service',
+        channelId: 'ch12',
+      });
+      assert.equal((await store.user(svc.id))?.kind, 'service', 'kind round-trips');
+      const secret = (id: string, createdAt: string, hash: string) => ({
+        id,
+        userId: svc.id,
+        channelId: 'ch12',
+        prefix: 'abcdefgh',
+        hash,
+        createdBy: 'admin-1',
+        createdAt,
+      });
+      const a = secret('01J00000000000000000000001', '2026-12-19T09:00:00.000Z', 'a'.repeat(64));
+      const b = secret('01J0000000000000000000000Z', '2026-12-19T10:00:00.000Z', 'b'.repeat(64));
+      const c = secret('01J00000000000000000000003', '2026-12-19T10:00:00.000Z', 'c'.repeat(64));
+      for (const x of [a, b, c]) await store.transaction((tx) => tx.insertClientSecret(x));
+      // Newest first; the tie at 10:00 by id, in byte order.
+      assert.deepEqual(
+        (await store.clientSecrets(svc.id)).map((x) => x.id),
+        [b.id, c.id, a.id],
+      );
+      assert.deepEqual(await store.clientSecrets('someone-else'), []);
+      // A hash is unique: the same secret cannot be recorded twice.
+      await assert.rejects(
+        store.transaction((tx) =>
+          tx.insertClientSecret({ ...a, id: '01J00000000000000000000009' }),
+        ),
+      );
+
+      const at = '2026-12-19T11:00:00.000Z';
+      assert.equal(
+        await store.transaction((tx) => tx.revokeClientSecret(a.id, at, 'admin-2')),
+        true,
+      );
+      assert.equal(
+        await store.transaction((tx) => tx.revokeClientSecret(a.id, at, 'admin-2')),
+        false,
+      );
+      assert.equal(await store.transaction((tx) => tx.revokeClientSecret('nope', at, 'x')), false);
+      const back = (await store.clientSecrets(svc.id)).find((x) => x.id === a.id);
+      assert.deepEqual(
+        back,
+        { ...a, revokedAt: at, revokedBy: 'admin-2' },
+        'revoked in the document too',
+      );
+    });
+  });
 }

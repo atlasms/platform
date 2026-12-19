@@ -272,6 +272,36 @@ run by hand, once, and a second account would be plain in Studio and the audit l
 The dev cluster's `ATLAS_SEED_*` accounts are a different thing: channel-scoped test grants for the
 suites, never set in production.
 
+## 13f. Service principals (ADR-0013, 2026-12-19)
+
+A service calls another service's PUBLIC API as itself, through the gateway, with a token
+([ADR-0013](../../adr/0013-service-principals.md)). In IAM that is three things:
+
+- **A user record of `kind: 'service'`.** `kind` is `user` (the default, absent on older rows) or
+  `service`, set at creation and never changed. A service principal's username starts `svc-`
+  (`svc-integration`) and only a service principal's does, so the two can never be confused. It
+  never holds a password: a create or a patch with one is a 422, and `/auth/login` refuses it like
+  any account without a credential. It holds grants exactly as a person does (assignments, groups,
+  roles), so `effective-permissions`, `permVersion` and `permissions.changed` work unchanged.
+- **Client secrets** (`client_secrets`, both adapters): `POST /api/v1/users/{id}/client-secrets`
+  issues `asc_` + 32 random bytes in base64url, shown once (`no-store`), stored as SHA-256 with an
+  8-character `prefix` and an optional `label`. At most **two live** (rotation: issue, deploy,
+  revoke the old); revoked, never deleted; each issue and revocation is an `audit.recorded` of
+  entity `client-secret` (revision 1, then 2) whose delta carries no hash. Only a `service` principal
+  has secrets (422 otherwise). The admin rules are the user's: `user:admin` in the principal's
+  channel, unscoped for a platform-wide one.
+- **`POST /auth/token { clientId, clientSecret, channelId }`** — the principal's id, a live secret
+  and the channel it acts in. It answers `{ accessToken, expiresIn: '5m', permVersion }`: the
+  ordinary access token with `kind: 'service'`, for that channel, and no refresh token. Every
+  refusal is the SAME 401 — unknown id, a person's id, a wrong or revoked secret, a principal not
+  `active`, or no grant in the channel (an unscoped grant counts as one everywhere) — so the route
+  confirms nothing to a prober. A malformed body is a 422. Each answer is a `LoginEvent`
+  (`reason: client credentials`), so the login history shows services too.
+
+The gateway gives a `kind: 'service'` token its own per-principal quota
+(`ATLAS_SERVICE_PRINCIPAL_RATE_LIMIT`, default 3000 per window), because one principal does many
+partners' work; the per-address limit still applies (api-gateway.md §10).
+
 ## 14. Open questions / future
 
 - Explicit deny-rule semantics if a customer requires them ([FR-IAM-11](../../requirements/05-functional-requirements.md#iam)).
