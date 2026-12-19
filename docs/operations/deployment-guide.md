@@ -338,6 +338,8 @@ In this order, in Studio's **Admin** panel unless noted:
    two workers overlap at each cut and a unicast UDP push reaches only one).
 6. **Partner feeds.** `feeds.egressAllowlist` in Integration's settings: the hosts Atlas may call.
    `feeds.receiptRetention` (default `P90D`) is how long the record of each partner pull is kept.
+   `feeds.tvaAuthority` is the broadcaster's domain that TV-Anytime programme ids are minted under:
+   set it once, before a partner first pulls a TV-Anytime feed (until then such a feed answers 409).
 7. **Retention** of the audit log, per channel.
 
 Now prove it. This runs one real file from upload to a validated schedule. It leaves a test asset and

@@ -311,7 +311,8 @@ effect at the next run with nothing to invalidate. The area's `configVersion` is
 versions — monotonic, because a row is never deleted (a reset keeps it) and every write raises one
 version by one — so Integration needs no version table of its own. `feeds.receiptRetention`
 (EP-37.7, §13.15) is the second: a `duration`, `deployment` scope, default `P90D`, read at each
-hourly prune.
+hourly prune. `feeds.tvaAuthority` (EP-37.9, §13.16) is the third: `text`, `deployment`, no
+default; a TV-Anytime feed is a 409 until it is set.
 
 ### 13.4 As built — EP-32.5, items into MAM: dedupe, `feed.item.received`, the asset
 
@@ -538,8 +539,8 @@ only and is rate limited per address. In Integration:
   `[from, to]` of the feed's channel: by default today (UTC) and six days on, at most 14 days, and an
   unreadable or backward range is a 422. The channel's `display-name` is its id until channels have
   names Integration can hold. The answer is `Cache-Control: private, max-age=60`: a partner's copy,
-  never a shared cache's. The other kinds (custom shapes, TV-Anytime, the HbbTV launcher) answer 404
-  behind the key until they are built. Custom shapes are part 2 of 37.5.
+  never a shared cache's. TV-Anytime and the HbbTV launcher are served too (§13.16). Custom shapes
+  answer 404 behind the key until they are built (37.5 part 2).
 - Every pull the key opened is recorded as a delivery receipt (37.7, §13.15).
 
 ### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
@@ -560,8 +561,8 @@ TV-Anytime's names the series by CRID, which the builder does not carry, and a b
 invalid.
 
 **Not yet checked** against a TV-Anytime schema validator or a partner's ingest; that is for the
-first partner integration. Serving it as the `epg-tv-anytime` kind (with the authority as a
-deployment setting) follows the pull endpoint, §13.11.
+first partner integration. It is served as the `epg-tv-anytime` kind, with the authority as a
+deployment setting (§13.16).
 
 ### 13.13 As built — EP-37.12 (part 1), Studio: outbound feed authoring
 
@@ -599,8 +600,8 @@ The apps are the feed's `launcher: { apps: [{ name, url, categoryId? }] }`. Only
 (every `feed:read` holder reads the definition). The parser is strict, every problem reported by
 path. The builder's programmes now carry their `categoryId` for this targeting.
 
-Serving it (the `hbbtv-launcher` kind) follows the pull endpoint, §13.11, and editing the apps in
-Studio follows 37.12's editor.
+It is served as the `hbbtv-launcher` kind (§13.16). Editing the apps in Studio follows 37.12's
+editor.
 
 ### 13.15 As built — EP-37.7, delivery receipts
 
@@ -637,6 +638,28 @@ it answers a partner who says "we got nothing" with the record of what they were
   shape nor permission.
 
 Studio's view of these is 37.12's remainder. The push side writes its receipts with 37.6.
+
+### 13.16 As built — EP-37.9 and EP-37.11, TV-Anytime and the launcher served at `/pub`
+
+The pull endpoint (§13.11) now serves the two other built kinds, with the same key, the same single
+401 and a receipt for every pull the key opened (§13.15):
+
+- **`epg-tv-anytime`** answers the TV-Anytime document of §13.12 for broadcast days `[from, to]`,
+  ranged exactly as XMLTV (default today and six days on, at most 14), as
+  `application/xml; charset=utf-8` with `Cache-Control: private, max-age=60`. Its CRIDs need the
+  deployment's naming authority, **`feeds.tvaAuthority`**: a `text` setting at `deployment` scope,
+  a lower-case DNS name such as `broadcaster.example`. It has no default, because CRIDs a partner
+  stores must not change later. Until an operator sets it, a pull is a **409** saying so. The 409
+  is a receipt like any refusal behind the key, so the administrator sees a partner trying.
+- **`hbbtv-launcher`** answers the launcher document of §13.14 as `application/json; charset=utf-8`,
+  computed at the moment of the pull: now and next over the broadcast days yesterday, today and
+  tomorrow (UTC), so a programme that began before midnight is still "now" and the first one after
+  midnight can be "next". It takes no range: `from`/`to` are ignored. It is
+  `Cache-Control: private, max-age=15`, because a launcher polls and now/next changes at every
+  junction. The receipt records the days it read.
+
+A TV-Anytime document is still not checked against the ETSI schema (§13.12); that waits for the first
+partner's ingest.
 
 ## 14. Open questions / future
 
