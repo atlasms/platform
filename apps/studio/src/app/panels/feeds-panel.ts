@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { FeedsService } from '../core/feeds.service.ts';
-import type { InboundFeed, OutboundFeed } from '../core/generated/integration.types.ts';
+import type { InboundFeed, OutboundFeed, WebTarget } from '../core/generated/integration.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { openFeed } from '../editors/feed-editor.ts';
@@ -18,6 +18,8 @@ import {
   type OutboundKind,
 } from '../editors/outbound-feed-editor.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
+import { WebConnectorService } from '../core/web-connector.service.ts';
+import { openWebPublications, openWebTarget } from '../editors/web-tabs.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
 /**
@@ -159,6 +161,72 @@ import { EditorStore } from '../workbench/editor.store.ts';
         }
       </ul>
     }
+
+    <!-- EP-37.10: the web connector — the sites categories publish to, and what was published. -->
+    <h3 class="panel-title outbound-title">{{ locale.t('webSites.title') }}</h3>
+    @if (canAdmin()) {
+      <details class="new" [open]="creatingSite()">
+        <summary (click)="creatingSite.set(!creatingSite()); $event.preventDefault()">
+          {{ locale.t('webSites.new') }}
+        </summary>
+        <form (ngSubmit)="createSite()">
+          <label>
+            <span>{{ locale.t('webSites.name') }}</span>
+            <input name="siteName" [(ngModel)]="siteName" autocomplete="off" required />
+          </label>
+          <label>
+            <span>{{ locale.t('webSites.key') }}</span>
+            <input
+              name="siteKey"
+              dir="ltr"
+              [(ngModel)]="siteKey"
+              autocomplete="off"
+              pattern="[a-z0-9][a-z0-9-]{1,62}[a-z0-9]"
+            />
+            <small class="muted">{{ locale.t('webSites.keyHint') }}</small>
+          </label>
+          <label>
+            <span>{{ locale.t('webSites.url') }}</span>
+            <input name="siteUrl" dir="ltr" type="url" [(ngModel)]="siteUrl" autocomplete="off" />
+          </label>
+          @if (createSiteError()) {
+            <p class="error" role="alert">{{ createSiteError() }}</p>
+          }
+          <button
+            type="submit"
+            [disabled]="busy() || !siteName.trim() || !siteKey.trim() || !siteUrl.trim()"
+          >
+            {{ locale.t('admin.create') }}
+          </button>
+        </form>
+      </details>
+    }
+    @if (sitesError()) {
+      <p class="error" role="alert">{{ sitesError() }}</p>
+    } @else if (sitesLoaded() && sites().length === 0) {
+      <p class="muted">{{ locale.t('webSites.none') }}</p>
+    } @else {
+      <ul class="items" data-part="sites">
+        @for (t of sites(); track t.id) {
+          <li>
+            <button type="button" (click)="openSite(t)">
+              <span class="title">{{ t.name }}</span>
+              <span class="muted" dir="ltr">{{ t.key }}</span>
+              <span class="state" [attr.data-state]="t.enabled ? null : 'disabled'">{{
+                t.enabled
+                  ? t.hasSecret
+                    ? locale.t('webSites.ready')
+                    : locale.t('webSites.noSecretShort')
+                  : locale.t('feeds.disabled')
+              }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+    <button type="button" class="link" data-part="publications" (click)="openPublications()">
+      {{ locale.t('webPublications.title') }}
+    </button>
   `,
   styleUrl: './admin/admin-view.scss',
   styles: `
@@ -170,6 +238,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 export class FeedsPanel implements OnInit {
   private readonly api = inject(FeedsService);
   private readonly outApi = inject(OutboundFeedsService);
+  private readonly webApi = inject(WebConnectorService);
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
@@ -193,6 +262,15 @@ export class FeedsPanel implements OnInit {
   protected readonly outError = signal<string | null>(null);
   protected readonly creatingOut = signal(false);
   protected readonly createOutError = signal<string | null>(null);
+  // EP-37.10: the web connector's sites.
+  protected readonly sites = signal<WebTarget[]>([]);
+  protected readonly sitesLoaded = signal(false);
+  protected readonly sitesError = signal<string | null>(null);
+  protected readonly creatingSite = signal(false);
+  protected readonly createSiteError = signal<string | null>(null);
+  protected siteName = '';
+  protected siteKey = '';
+  protected siteUrl = '';
   protected outName = '';
   protected outSlug = '';
   protected outKind: OutboundKind = 'epg-xmltv';
@@ -212,6 +290,51 @@ export class FeedsPanel implements OnInit {
       },
       error: () => this.outError.set(this.locale.t('outbound.loadError')),
     });
+    this.webApi.sites().subscribe({
+      next: (sites) => {
+        this.sites.set(sites);
+        this.sitesLoaded.set(true);
+      },
+      error: () => this.sitesError.set(this.locale.t('webSites.loadError')),
+    });
+  }
+
+  /**
+   * A new site is created ENABLED and without a secret: nothing is sent to it until its tab issues
+   * one, which is the next thing the tab offers.
+   */
+  protected createSite(): void {
+    const name = this.siteName.trim();
+    const key = this.siteKey.trim();
+    const url = this.siteUrl.trim();
+    if (!name || !key || !url || this.busy()) return;
+    this.busy.set(true);
+    this.createSiteError.set(null);
+    this.webApi.createSite({ key, name, url, enabled: true }).subscribe({
+      next: (site) => {
+        this.siteName = '';
+        this.siteKey = '';
+        this.siteUrl = '';
+        this.busy.set(false);
+        this.creatingSite.set(false);
+        this.sites.update((ts) =>
+          [...ts, site].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+        );
+        this.openSite(site);
+      },
+      error: (err: { error?: { message?: string } }) => {
+        this.createSiteError.set(err.error?.message ?? this.locale.t('admin.createError'));
+        this.busy.set(false);
+      },
+    });
+  }
+
+  protected openSite(site: WebTarget): void {
+    openWebTarget(this.editors, site);
+  }
+
+  protected openPublications(): void {
+    openWebPublications(this.editors, this.locale.t('webPublications.title'));
   }
 
   /**

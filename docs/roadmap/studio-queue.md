@@ -11,25 +11,19 @@ to show (AGENTS.md §6).
 
 ## Integration — outbound feeds (EP-37)
 
-Studio's outbound feed editor (`editors/outbound-feed-editor.ts`) already creates feeds and issues
-and revokes their keys. It does not yet cover the rest of what a feed holds:
-
-| Screen | Calls | Permission | Read |
-| --- | --- | --- | --- |
-| **Deliveries** tab on a feed: every pull and push, newest first, filtered by kind or key, paged | `listFeedReceipts` (`GET /feeds/out/{id}/deliveries`) | `feed:admin` | integration-feeds §13.15 |
-| **Custom feed definition**: source (approved assets of a category subtree, or the schedule), format (JSON/XML), fields picked from a list and renamed | `createOutboundFeed` / `replaceOutboundFeed` with `custom: { source, format, fields }`; the field lists are in §13.17 | `feed:admin` | §13.17 |
-| **HbbTV launcher apps**: name, https URL, optional category | `replaceOutboundFeed` with `launcher: { apps }` | `feed:admin` | §13.14 |
-| **Push**: the URL, the signing secret shown once, the push state (last delivered, attempts, last error), a *Push now* button | `replaceOutboundFeed` with `push: { url }`; `issuePushSecret`; `getPushState`; `pushNow` | read `feed:read`, the rest `feed:admin` | §13.18 |
+Done (#729, #730): the outbound feed editor edits the whole definition (custom, launcher apps, push
+address), shows the push state with the secret once and *Push now*, and lists deliveries.
 
 Settings Studio's generated settings screen already shows without any work:
 `feeds.receiptRetention`, `feeds.tvaAuthority` (Integration's area).
 
 ## Integration — the web publish connector (EP-37.10)
 
+Done (#731): the feeds panel's *Web sites* section and site tab (the secret once), and the *Web
+publications* tab (filter, publish, withdraw).
+
 | Screen | Calls | Permission | Read |
 | --- | --- | --- | --- |
-| **Web sites** (a list and an editor): key, name, https URL, enabled; the signing secret shown once | `listWebTargets`, `createWebTarget`, `getWebTarget`, `replaceWebTarget`, `issueWebTargetSecret` | read `feed:read`, write `feed:admin` | integration-feeds §13.19 |
-| **Web publications**: newest first by state, with *Publish* for an approved asset and *Withdraw* for a published record | `listWebPublications`, `publishToWeb`, `withdrawFromWeb` | read `feed:read`, act `feed:admin` | §13.19 |
 | **Category editor, Web publishing section**: a *site* picker (`webTarget`, the site's key) beside the ten fields already there | `updateCategory` with `webTarget`; the sites from `listWebTargets` | `taxonomy:admin` | data-model §2.4 |
 | **Schedule item editor**: the airing's own web title, summary and description, which win over the category's | `replaceScheduleItems` with `webTitle`, `webSummary`, `webDescription` on an item | `schedule:write` | scheduling.md §3 |
 

@@ -1622,5 +1622,57 @@
       "noAnswer": "No answer",
       "more": "Show older"
     }
+  },
+  "webSites": {
+    "title": "Web sites",
+    "new": "new",
+    "none": "No web sites. Categories publish to the web only once a site is set up.",
+    "loadError": "Could not load the web sites.",
+    "name": "Name",
+    "key": "Key",
+    "keyHint": "What categories name it by: lower-case letters, digits and hyphens. It cannot change later.",
+    "keyFixed": "Fixed at creation — categories name the site by it.",
+    "url": "Address (https)",
+    "urlWhy": "Web records are POSTed here, signed. Its host must be on the deployment’s allowlist.",
+    "enabled": "Enabled — records are sent to it",
+    "conflict": "Someone changed this site since you opened it.",
+    "secret": "Signing secret",
+    "secretWhy": "The site checks every record it receives with this secret.",
+    "secretOnce": "Give this secret to the site now. It is shown only once.",
+    "hasSecret": "A secret is issued.",
+    "noSecret": "No secret yet: nothing is sent to this site until one is issued.",
+    "rotate": "Replace the secret",
+    "issue": "Issue a secret",
+    "rotateConfirm": "Replace the secret? The site must switch to the new one at once.",
+    "ready": "Ready",
+    "noSecretShort": "No secret"
+  },
+  "webPublications": {
+    "title": "Web publications",
+    "why": "What was sent to web sites — on approval, at an airing’s scheduled start, or by hand — and when it comes down.",
+    "assetHint": "Asset id to publish",
+    "publish": "Publish",
+    "allStates": "Every state",
+    "refresh": "Refresh",
+    "none": "Nothing published to the web yet.",
+    "asset": "Asset",
+    "site": "Site",
+    "source": "Why",
+    "state": "State",
+    "when": "When",
+    "withdraw": "Withdraw",
+    "withdrawConfirm": "Withdraw this from the site now?",
+    "states": {
+      "queued": "Queued",
+      "published": "Published",
+      "withdrawn": "Withdrawn",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "sources": {
+      "approval": "On approval",
+      "broadcast": "On broadcast",
+      "manual": "By hand"
+    }
   }
 }

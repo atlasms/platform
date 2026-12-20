@@ -10,6 +10,8 @@ import type { OutboundFeed, OutboundFeedInput } from '../core/generated/integrat
 import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { WebConnectorService } from '../core/web-connector.service.ts';
+import type { WebTarget, WebTargetInput } from '../core/generated/integration.types.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { FeedsPanel } from './feeds-panel.ts';
 
@@ -25,12 +27,25 @@ class FakeOutbound {
   }
 }
 
+class FakeWeb {
+  readonly creates: Array<{ input: WebTargetInput; result: Subject<WebTarget> }> = [];
+  sites() {
+    return of([] as WebTarget[]);
+  }
+  createSite(input: WebTargetInput) {
+    const result = new Subject<WebTarget>();
+    this.creates.push({ input, result });
+    return result;
+  }
+}
+
 function mount() {
   TestBed.configureTestingModule({
     providers: [
       EditorStore,
       { provide: FeedsService, useValue: { list: () => of([]) } },
       { provide: OutboundFeedsService, useValue: new FakeOutbound() },
+      { provide: WebConnectorService, useValue: new FakeWeb() },
       { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
@@ -46,7 +61,8 @@ function mount() {
   const fixture = TestBed.createComponent(FeedsPanel);
   fixture.detectChanges();
   const api = TestBed.inject(OutboundFeedsService) as unknown as FakeOutbound;
-  return { fixture, api, el: fixture.nativeElement as HTMLElement };
+  const web = TestBed.inject(WebConnectorService) as unknown as FakeWeb;
+  return { fixture, api, web, el: fixture.nativeElement as HTMLElement };
 }
 
 async function create(kind: string) {
@@ -94,5 +110,30 @@ describe('the feeds panel', () => {
       kind: 'epg-xmltv',
       enabled: true,
     });
+  });
+});
+
+describe('the web sites section', () => {
+  it('creates a site enabled, from its name, key and address', async () => {
+    const { fixture, web, el } = mount();
+    await fixture.whenStable();
+    const type = (name: string, value: string) => {
+      const field = el.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+      field.value = value;
+      field.dispatchEvent(new Event('input'));
+    };
+    type('siteName', 'Main site');
+    type('siteKey', 'main-site');
+    type('siteUrl', 'https://www.example/atlas');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    el.querySelector('[name="siteName"]')!.closest('form')!.dispatchEvent(new Event('submit'));
+    expect(web.creates[0]?.input).toEqual({
+      key: 'main-site',
+      name: 'Main site',
+      url: 'https://www.example/atlas',
+      enabled: true,
+    });
+    expect(el.textContent).toContain('webSites.none');
   });
 });
