@@ -407,6 +407,29 @@ describe('the outbound feed editor', () => {
     expect(button(el, 'outbound.push.queued').disabled).toBe(true);
   });
 
+  it('a save that adds a push address reads the push state, so the panel can act at once', async () => {
+    const { api, el, render, fixture } = mount();
+    api.gets[0]!.next(feed());
+    api.keyLists[0]!.next([]);
+    api.receiptQueries[0]!.result.next({ items: [] });
+    render();
+    await fixture.whenStable();
+    const url = el.querySelector<HTMLInputElement>('input[name="pushUrl"]')!;
+    url.value = 'https://partner.example/hook';
+    url.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    render();
+    button(el, 'admin.save').click();
+    expect(api.pushStates).toHaveLength(0);
+    api.replaces[0]!.result.next(
+      feed({ version: 3, push: { url: 'https://partner.example/hook' } }),
+    );
+    expect(api.pushStates).toHaveLength(1);
+    api.pushStates[0]!.next({ feedId: ID, hasSecret: false, attempt: 0 });
+    render();
+    expect(button(el, 'outbound.push.issue')).toBeDefined();
+  });
+
   it('a feed without a push address shows no push panel', () => {
     const { api, el, render } = mount();
     api.gets[0]!.next(feed());

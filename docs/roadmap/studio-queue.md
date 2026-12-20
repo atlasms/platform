@@ -10,8 +10,17 @@ to read first. Permissions are enforced by the service; in Studio, lenient `can(
 to show (AGENTS.md §6).
 
 **Status (2026-12-21):** every screen below now has a first, plain version, in the style of the
-editors around it, for the product owner to redesign. Each is covered by specs; none has yet been
-tried in a real browser against a running cluster, which is the next thing each of them needs.
+editors around it, for the product owner to redesign. Each is covered by specs and was walked in a
+real browser (Chrome, driven by a script) against the dev cluster on 2026-12-21: create a custom
+feed and edit its fields and push address, create a site and issue its secret, open the
+publications, create a service principal and issue its secret, pick a site on a category, and the
+feeds panel in Arabic. No browser console error and no failed API call. The walk found three defects
+(the push panel needed reopening after a save added a push address; the rule form's states choice
+and the secret panel were mislaid; the site picker widened its column), all fixed in #734.
+
+**Known, left for the redesign:** the side panels read their lists once, so a site shows *No
+secret* in the feeds panel until the panel is read again after its tab issued one, and an open
+category tab offers the sites as they were when it opened.
 
 ## Integration — outbound feeds (EP-37)
 

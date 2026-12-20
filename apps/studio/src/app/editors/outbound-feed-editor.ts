@@ -917,6 +917,10 @@ export class OutboundFeedEditor implements OnInit {
       next: (saved) => {
         this.busy.set(false);
         this.adopt(saved);
+        // A push address added (or changed) by this save: its state was never read, so the panel
+        // would show the address and nothing to act on (found in a browser, 2026-12-21).
+        if (saved.push && saved.kind !== 'hbbtv-launcher') this.loadPush();
+        else this.push.set(null);
       },
       error: (err: { status?: number; error?: { message?: string } }) => this.fail(err),
     });

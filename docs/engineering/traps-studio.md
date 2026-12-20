@@ -47,6 +47,15 @@ IAM rotates refresh tokens and treats a reused one as a breach signal, revoking 
 
 `setDirty` READS the layout signal it writes, so an `effect(() => editors.setDirty(tab, dirty()))` depends on its own write and never settles — the designer's spec hung its worker for six minutes with no error and `tests 0ms`. The other editors call `setDirty` imperatively; an effect reads its inputs, then writes inside `untracked(() => …)` (`workflow-editor.ts`). Related: jsdom has no `ResizeObserver`, which Foblex Flow constructs for every node — `test-setup.ts` stubs one.
 
+## Driving Studio from a script: navigate inside the app
+
+A browser walk (Playwright against `ng serve`) must not `page.goto` after signing in: Studio keeps its
+token in memory only (above), so every reload is a sign-out, and every step after the first lands on
+`/signin`. Navigate with `history.pushState` plus a `popstate` event, which Angular's router follows.
+And the workspace is restored FROM IAM per person (EP-30.7), so tabs a previous run opened are in
+the DOM again, hidden: a selector like `[data-part="custom"]` matches the stale copy first and
+waits for it to become visible forever. Scope every selector to `:visible`.
+
 ---
 
 _Back to [AGENTS.md](../../AGENTS.md)._
