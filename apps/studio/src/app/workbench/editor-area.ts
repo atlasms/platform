@@ -9,6 +9,8 @@ import { UserEditor } from '../editors/user-editor.ts';
 import { WatcherEditor } from '../editors/watcher-editor.ts';
 import { FeedEditor } from '../editors/feed-editor.ts';
 import { OutboundFeedEditor } from '../editors/outbound-feed-editor.ts';
+import { WebPublicationsEditor } from '../editors/web-publications-editor.ts';
+import { WebTargetEditor } from '../editors/web-target-editor.ts';
 import { RegistryEntryEditor } from '../editors/registry-entry-editor.ts';
 import { RuleSetEditor } from '../editors/rule-set-editor.ts';
 import { RecorderEditor } from '../editors/recorder-editor.ts';
@@ -54,6 +56,8 @@ import { EditorStore } from './editor.store.ts';
     WatcherEditor,
     FeedEditor,
     OutboundFeedEditor,
+    WebTargetEditor,
+    WebPublicationsEditor,
     RegistryEntryEditor,
     RuleSetEditor,
     RecorderEditor,
@@ -228,6 +232,24 @@ import { EditorStore } from './editor.store.ts';
                     @case ('outbound-feed') {
                       @defer (on immediate) {
                         <atlas-outbound-feed-editor [feedId]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
+                    @case ('web-target') {
+                      @defer (on immediate) {
+                        <atlas-web-target-editor [siteId]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
+                    @case ('web-publications') {
+                      @defer (on immediate) {
+                        <atlas-web-publications-editor [tabId]="tab.id" />
                       } @placeholder {
                         <p class="muted">{{ locale.t('editor.loading') }}</p>
                       } @error {
