@@ -9,6 +9,10 @@ Each row gives the screen, the calls behind it, the permission that gates it, an
 to read first. Permissions are enforced by the service; in Studio, lenient `can()` only decides what
 to show (AGENTS.md §6).
 
+**Status (2026-12-21):** every screen below now has a first, plain version, in the style of the
+editors around it, for the product owner to redesign. Each is covered by specs; none has yet been
+tried in a real browser against a running cluster, which is the next thing each of them needs.
+
 ## Integration — outbound feeds (EP-37)
 
 Done (#729, #730): the outbound feed editor edits the whole definition (custom, launcher apps, push
@@ -25,14 +29,10 @@ item's *Web* overrides, which the reel now carries through a save.
 
 ## IAM — service principals (ADR-0013)
 
-| Screen | Calls | Permission | Read |
-| --- | --- | --- | --- |
-| **Users list**: show a principal's kind (a person or a service, `svc-…`) | `listUsers` (the `kind` field) | `user:admin` | iam.md §13f |
-| **Create a service principal**: a `svc-` name and no password field | `createUser` with `kind: 'service'` | `user:admin` | §13f |
-| **Client secrets** of a service principal: issue (shown once), list, revoke; two live at most | `listClientSecrets`, `issueClientSecret`, `revokeClientSecret` | `user:admin` | §13f |
-
-Setting up `svc-integration` for custom feeds and the web connector is in the deployment guide,
-§9 step 6. Until Studio has these screens, it is done with the API calls shown there.
+Done: the users view creates a service principal (no password) and marks one in the list; its tab
+issues client secrets (shown once, with the client id), lists and revokes them; and a rule may be
+narrowed to lifecycle states, which is the approved-only grant `svc-integration` needs (deployment
+guide §9 step 6, now doable in Studio).
 
 ## Still owed from earlier work
 

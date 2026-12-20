@@ -563,7 +563,23 @@
     "notifications": "Notifications",
     "storage": "Storage",
     "maintenance": "Maintenance",
-    "registries": "Registries"
+    "registries": "Registries",
+    "ruleStates": "Only media in these states (none: any)",
+    "service": {
+      "kind": "Service principal (a service, not a person)",
+      "createHint": "Named svc- and a lower-case name (svc-integration). It has no password: issue it a client secret on its tab.",
+      "badge": "Service",
+      "noPassword": "A service principal has no password: it signs in with a client secret.",
+      "secrets": "Client secrets",
+      "secretsWhy": "The service trades a secret for a five-minute token. To rotate: issue a second, deploy it, then revoke the old one.",
+      "secretOnce": "Put this secret into the service’s Secret now. It is shown only once.",
+      "clientId": "Client id:",
+      "labelHint": "Where it is deployed (optional)",
+      "issue": "Issue a client secret",
+      "cap": "Two live secrets at most — revoke one first.",
+      "none": "No secrets yet: this service cannot sign in.",
+      "revokeConfirm": "Revoke this secret? A service still using it is refused at once."
+    }
   },
   "watchers": {
     "new": "New watcher",

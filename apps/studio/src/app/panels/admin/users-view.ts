@@ -28,16 +28,24 @@ import { EditorStore } from '../../workbench/editor.store.ts';
           <span>{{ locale.t('admin.name') }}</span>
           <input name="name" [(ngModel)]="name" autocomplete="off" />
         </label>
-        <label>
-          <span>{{ locale.t('auth.password') }}</span>
-          <!-- Optional: an account without one is SSO-only (iam.yaml CreateUser). -->
-          <input
-            name="password"
-            type="password"
-            [(ngModel)]="password"
-            autocomplete="new-password"
-          />
+        <label class="check">
+          <input type="checkbox" name="service" [(ngModel)]="service" />
+          <span>{{ locale.t('admin.service.kind') }}</span>
         </label>
+        @if (service) {
+          <p class="muted">{{ locale.t('admin.service.createHint') }}</p>
+        } @else {
+          <label>
+            <span>{{ locale.t('auth.password') }}</span>
+            <!-- Optional: an account without one is SSO-only (iam.yaml CreateUser). -->
+            <input
+              name="password"
+              type="password"
+              [(ngModel)]="password"
+              autocomplete="new-password"
+            />
+          </label>
+        }
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
@@ -60,6 +68,11 @@ import { EditorStore } from '../../workbench/editor.store.ts';
           <li>
             <button type="button" (click)="open(user)">
               <span class="title">{{ user.username }}</span>
+              @if (user.kind === 'service') {
+                <span class="state" data-state="service">{{
+                  locale.t('admin.service.badge')
+                }}</span>
+              }
               @if (user.name) {
                 <span class="muted">{{ user.name }}</span>
               }
@@ -95,6 +108,8 @@ export class UsersView {
   protected username = '';
   protected name = '';
   protected password = '';
+  /** ADR-0013: a service principal — `svc-` name, no password. */
+  protected service = false;
 
   constructor() {
     this.load();
@@ -127,7 +142,8 @@ export class UsersView {
       .create({
         username,
         ...(name ? { name } : {}),
-        ...(this.password ? { password: this.password } : {}),
+        ...(this.service ? { kind: 'service' as const } : {}),
+        ...(!this.service && this.password ? { password: this.password } : {}),
       })
       .subscribe({
         next: (user) => {
@@ -135,6 +151,7 @@ export class UsersView {
           this.username = '';
           this.name = '';
           this.password = '';
+          this.service = false;
           this.busy.set(false);
           this.creating.set(false);
           this.open(user);

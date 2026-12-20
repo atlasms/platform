@@ -8,7 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { Assignment, Role, Rule, User } from '../core/generated/iam.types.ts';
+import type { Assignment, ClientSecret, Role, Rule, User } from '../core/generated/iam.types.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -30,6 +30,10 @@ import { EditorStore } from '../workbench/editor.store.ts';
  * pretend to know the effective policy; `GET /effective-permissions` does, and that is the
  * permissions view, not this story.
  */
+
+/** An asset's lifecycle states (mam.yaml Asset.state) — what a rule may be narrowed to. */
+const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', 'rejected'] as const;
+
 @Component({
   selector: 'atlas-user-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -101,22 +105,91 @@ import { EditorStore } from '../workbench/editor.store.ts';
             <span class="muted">{{ locale.t('admin.disableWhy') }}</span>
           }
         </div>
-        <form class="row" (ngSubmit)="setPassword()">
-          <label>
-            <span>{{ locale.t('admin.newPassword') }}</span>
-            <input
-              name="password"
-              type="password"
-              autocomplete="new-password"
-              [(ngModel)]="password"
-              minlength="8"
-            />
-          </label>
-          <button type="submit" [disabled]="busy() || password.length < 8">
-            {{ locale.t('admin.setPassword') }}
-          </button>
-        </form>
+        @if (isService()) {
+          <p class="muted">{{ locale.t('admin.service.noPassword') }}</p>
+        } @else {
+          <form class="row" (ngSubmit)="setPassword()">
+            <label>
+              <span>{{ locale.t('admin.newPassword') }}</span>
+              <input
+                name="password"
+                type="password"
+                autocomplete="new-password"
+                [(ngModel)]="password"
+                minlength="8"
+              />
+            </label>
+            <button type="submit" [disabled]="busy() || password.length < 8">
+              {{ locale.t('admin.setPassword') }}
+            </button>
+          </form>
+        }
       </section>
+
+      @if (isService()) {
+        <section data-part="client-secrets">
+          <h3>{{ locale.t('admin.service.secrets') }}</h3>
+          <p class="muted">{{ locale.t('admin.service.secretsWhy') }}</p>
+          @if (secret(); as s) {
+            <div class="secret" role="alert">
+              <p>
+                <strong>{{ locale.t('admin.service.secretOnce') }}</strong>
+              </p>
+              <p class="muted">
+                {{ locale.t('admin.service.clientId') }} <code dir="ltr">{{ user()!.id }}</code>
+              </p>
+              <code dir="ltr" class="value">{{ s }}</code>
+              <div class="row">
+                <button type="button" (click)="copy(s)">{{ locale.t('outbound.copy') }}</button>
+                <button type="button" class="link" (click)="secret.set(null)">
+                  {{ locale.t('outbound.stored') }}
+                </button>
+              </div>
+            </div>
+          }
+          <form class="row" (ngSubmit)="issueSecret()">
+            <input
+              name="secretLabel"
+              [(ngModel)]="secretLabel"
+              maxlength="120"
+              autocomplete="off"
+              [placeholder]="locale.t('admin.service.labelHint')"
+            />
+            <button type="submit" [disabled]="busy() || liveSecrets() >= 2">
+              {{ locale.t('admin.service.issue') }}
+            </button>
+            @if (liveSecrets() >= 2) {
+              <span class="muted">{{ locale.t('admin.service.cap') }}</span>
+            }
+          </form>
+          @if (secrets().length === 0) {
+            <p class="muted">{{ locale.t('admin.service.none') }}</p>
+          } @else {
+            <ul class="grants">
+              @for (c of secrets(); track c.id) {
+                <li [class.revoked]="c.revokedAt">
+                  <code dir="ltr">asc_{{ c.prefix }}…</code>
+                  <span class="what">{{ c.label ?? '' }} · {{ c.createdAt }}</span>
+                  @if (c.revokedAt) {
+                    <span class="state" data-state="disabled"
+                      >{{ locale.t('outbound.revoked') }} {{ c.revokedAt }}</span
+                    >
+                  } @else {
+                    <button
+                      type="button"
+                      class="link"
+                      [disabled]="busy()"
+                      (click)="revokeSecret(c)"
+                    >
+                      {{ locale.t('admin.revoke') }}
+                    </button>
+                  }
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      }
 
       <section>
         <h3>{{ locale.t('admin.grants') }}</h3>
@@ -165,6 +238,20 @@ import { EditorStore } from '../workbench/editor.store.ts';
             />
           </label>
           <atlas-category-scope [(paths)]="categoryPaths" />
+          <fieldset class="states">
+            <legend>{{ locale.t('admin.ruleStates') }}</legend>
+            @for (s of assetStates; track s) {
+              <label class="check">
+                <input
+                  type="checkbox"
+                  [name]="'state-' + s"
+                  [checked]="ruleStates().includes(s)"
+                  (change)="toggleState(s, $any($event.target).checked)"
+                />
+                <span>{{ s }}</span>
+              </label>
+            }
+          </fieldset>
           <button type="submit" [disabled]="busy() || parsedPermissions().length === 0">
             {{ locale.t('admin.grant') }}
           </button>
@@ -193,7 +280,18 @@ export class UserEditor implements OnInit {
   protected readonly name = signal('');
   protected readonly dirty = signal(false);
   protected password = '';
+  protected secretLabel = '';
   protected roleId = '';
+  /** ADR-0013: a service principal's client secrets, and the one just issued — held until dismissed. */
+  protected readonly secrets = signal<ClientSecret[]>([]);
+  protected readonly secret = signal<string | null>(null);
+  protected readonly isService = computed(() => this.user()?.kind === 'service');
+  protected readonly liveSecrets = computed(
+    () => this.secrets().filter((c) => !c.revokedAt).length,
+  );
+  /** The lifecycle states the next rule is narrowed to (authorization-model §5); none = any. */
+  protected readonly assetStates = ASSET_STATES;
+  protected readonly ruleStates = signal<string[]>([]);
   protected permissions = '';
 
   /** Disabling yourself would revoke the session doing it — refused here before IAM refuses it. */
@@ -219,6 +317,7 @@ export class UserEditor implements OnInit {
         this.user.set(user);
         this.name.set(user.name ?? '');
         this.setDirty(false);
+        if (user.kind === 'service') this.loadSecrets();
       },
       error: () => this.loadError.set(this.locale.t('admin.loadError')),
     });
@@ -249,6 +348,53 @@ export class UserEditor implements OnInit {
     this.write({ password: this.password }, () => (this.password = ''));
   }
 
+  protected issueSecret(): void {
+    if (this.busy() || !this.isService()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    const label = this.secretLabel.trim();
+    this.api.issueClientSecret(this.userId(), label === '' ? undefined : label).subscribe({
+      next: ({ secret, clientSecret }) => {
+        this.busy.set(false);
+        this.secretLabel = '';
+        this.secret.set(clientSecret);
+        this.secrets.update((list) => [secret, ...list]);
+      },
+      error: (err) => this.fail(err),
+    });
+  }
+
+  protected revokeSecret(c: ClientSecret): void {
+    if (this.busy()) return;
+    if (!globalThis.confirm?.(this.locale.t('admin.service.revokeConfirm'))) return;
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.revokeClientSecret(this.userId(), c.id).subscribe({
+      next: (revoked) => {
+        this.busy.set(false);
+        this.secrets.update((list) => list.map((x) => (x.id === revoked.id ? revoked : x)));
+      },
+      error: (err) => this.fail(err),
+    });
+  }
+
+  protected copy(secret: string): void {
+    void globalThis.navigator?.clipboard?.writeText(secret);
+  }
+
+  protected toggleState(state: string, on: boolean): void {
+    this.ruleStates.update((list) =>
+      on ? [...new Set([...list, state])] : list.filter((s) => s !== state),
+    );
+  }
+
+  private loadSecrets(): void {
+    this.api.clientSecrets(this.userId()).subscribe({
+      next: (list) => this.secrets.set(list),
+      error: () => this.error.set(this.locale.t('admin.loadError')),
+    });
+  }
+
   protected grantRole(): void {
     if (!this.roleId) return;
     this.grant({ roleId: this.roleId }, () => (this.roleId = ''));
@@ -262,11 +408,13 @@ export class UserEditor implements OnInit {
     channelId: string | null | undefined,
   ): { scope: NonNullable<Rule['scope']> } | Record<string, never> {
     const paths = this.categoryPaths();
-    if (!channelId && paths.length === 0) return {};
+    const states = this.ruleStates();
+    if (!channelId && paths.length === 0 && states.length === 0) return {};
     return {
       scope: {
         ...(channelId ? { channelIds: [channelId] } : {}),
         ...(paths.length > 0 ? { categoryPaths: paths } : {}),
+        ...(states.length > 0 ? { states } : {}),
       },
     };
   }
@@ -288,6 +436,7 @@ export class UserEditor implements OnInit {
       () => {
         this.permissions = '';
         this.categoryPaths.set([]);
+        this.ruleStates.set([]);
       },
     );
   }

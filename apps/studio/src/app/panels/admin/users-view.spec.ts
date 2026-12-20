@@ -42,6 +42,7 @@ interface Internal {
   createError: () => string | null;
   username: string;
   password: string;
+  service: boolean;
   create(): void;
   load(after?: string): void;
 }
@@ -114,6 +115,24 @@ describe('UsersView', () => {
     t.fixture.detectChanges();
     expect(t.component.createError()).toBe('admin.usernameTaken');
     expect(t.component.users()).toHaveLength(1);
+  });
+
+  it('creates a service principal: kind service, never a password; the list marks it', () => {
+    const t = setup();
+    t.fake.lists[0]?.result.next({ items: [] });
+    t.component.username = 'svc-integration';
+    t.component.password = 'left-over';
+    t.component.service = true;
+    t.component.create();
+    expect(t.fake.creates[0]?.body).toEqual({ username: 'svc-integration', kind: 'service' });
+    t.fake.creates[0]?.result.next(
+      user({ id: '01H0000000000000000000000S', username: 'svc-integration', kind: 'service' }),
+    );
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('[data-state="service"]')?.textContent).toContain(
+      'admin.service.badge',
+    );
+    expect(t.component.service).toBe(false);
   });
 
   it('a failed list reports rather than staying on "loading"', () => {

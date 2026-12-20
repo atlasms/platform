@@ -3,6 +3,8 @@ import { ApiClient } from './api-client.ts';
 import type {
   Assignment,
   AssignmentInput,
+  ClientSecret,
+  IssuedClientSecret,
   CreateUser,
   Role,
   UpdateUser,
@@ -67,5 +69,21 @@ export class UsersService {
   /** The roles a grant can name: the channel's own and the platform-wide starter roles. */
   roles() {
     return this.api.call(ops.listRoles).as<Role[]>();
+  }
+
+  /** ADR-0013: a service principal's client secrets, revoked ones too — never a secret. */
+  clientSecrets(id: string) {
+    return this.api.call(ops.listClientSecrets, { params: { id } }).as<ClientSecret[]>();
+  }
+
+  /** A new client secret — the answer carries it, this once; two live at most (a 409). */
+  issueClientSecret(id: string, label?: string) {
+    return this.api
+      .call(ops.issueClientSecret, { params: { id }, body: label !== undefined ? { label } : {} })
+      .as<IssuedClientSecret>();
+  }
+
+  revokeClientSecret(id: string, secretId: string) {
+    return this.api.call(ops.revokeClientSecret, { params: { id, secretId } }).as<ClientSecret>();
   }
 }

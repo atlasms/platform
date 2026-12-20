@@ -79,9 +79,11 @@ export class CategoryScope implements OnInit {
 
 /** How a rule's scope reads in a list: its channels, and its category subtrees when narrowed. */
 export function describeScope(
-  scope: { channelIds?: string[]; categoryPaths?: string[] } | undefined,
+  scope: { channelIds?: string[]; categoryPaths?: string[]; states?: string[] } | undefined,
 ): string {
   const channels = scope?.channelIds?.length ? ` @ ${scope.channelIds.join(', ')}` : '';
   const paths = scope?.categoryPaths?.length ? ` in ${scope.categoryPaths.join(', ')}` : '';
-  return `${channels}${paths}`;
+  // ADR-0013: a grant narrowed by lifecycle state (a service principal reading approved media).
+  const states = scope?.states?.length ? ` [${scope.states.join(', ')}]` : '';
+  return `${channels}${paths}${states}`;
 }
