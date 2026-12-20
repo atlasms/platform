@@ -9,6 +9,8 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CategoriesService } from '../core/categories.service.ts';
+import type { WebTarget } from '../core/generated/integration.types.ts';
+import { WebConnectorService } from '../core/web-connector.service.ts';
 import { categoryLabel, moveTargets } from '../core/category-tree.ts';
 import type {
   Category,
@@ -57,6 +59,8 @@ type WebText =
   | 'publishStart'
   | 'publishEnd'
   | 'webCategory'
+  // EP-37.10: the site (Integration's registry, by key) media here publish to.
+  | 'webTarget'
   | 'webTitle'
   | 'webSummary'
   | 'webDescription';
@@ -65,6 +69,7 @@ const WEB_TEXT: readonly WebText[] = [
   'publishStart',
   'publishEnd',
   'webCategory',
+  'webTarget',
   'webTitle',
   'webSummary',
   'webDescription',
@@ -634,6 +639,25 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               </select>
             </label>
             <label>
+              <span>{{ locale.t('categories.webTarget') }}</span>
+              <select
+                name="webTarget"
+                [ngModel]="d().web.webTarget"
+                (ngModelChange)="setWeb('webTarget', $event)"
+              >
+                <option value="">
+                  {{ locale.t('categories.inherit')
+                  }}{{ inherited('webTarget') ? ' (' + inherited('webTarget') + ')' : '' }}
+                </option>
+                @for (key of siteKeys(); track key) {
+                  <option [value]="key">{{ siteName(key) }}</option>
+                }
+              </select>
+              @if (origin('webTarget'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
               <span>{{ locale.t('categories.publishStart') }}</span>
               <input
                 name="publishStart"
@@ -847,6 +871,18 @@ export class CategoryEditor implements OnInit {
   readonly tabId = input.required<string>();
 
   private readonly api = inject(CategoriesService);
+  private readonly webApi = inject(WebConnectorService);
+  /** EP-37.10: the channel's web sites — what `webTarget` picks from (empty without `feed:read`). */
+  protected readonly sites = signal<WebTarget[]>([]);
+  /**
+   * The keys the picker offers: the channel's sites, and the node's own value even when the list
+   * lacks it (a reader without `feed:read`, a site since removed), so a save never drops it.
+   */
+  protected readonly siteKeys = computed(() => {
+    const keys = this.sites().map((t) => t.key);
+    const own = this.draft()?.web.webTarget ?? '';
+    return own !== '' && !keys.includes(own) ? [...keys, own] : keys;
+  });
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
@@ -904,6 +940,11 @@ export class CategoryEditor implements OnInit {
 
   ngOnInit(): void {
     this.reload();
+    this.webApi.sites().subscribe({
+      next: (sites) => this.sites.set(sites),
+      // Without feed:read the picker offers only the node's own value; MAM still checks the shape.
+      error: () => undefined,
+    });
     const vocabularies = {
       ...TERM_FIELD_VOCABULARY,
       subjectIds: 'subject',
@@ -1022,6 +1063,12 @@ export class CategoryEditor implements OnInit {
   protected inheritedChoice(field: Policy): string {
     const v = this.inherited(field);
     return v === '' ? '' : ` (${this.locale.t(CHOICE_KEYS[v] ?? v)})`;
+  }
+
+  /** A site's name and key, as the picker shows it; a key the list lacks shows alone. */
+  protected siteName(key: string): string {
+    const site = this.sites().find((t) => t.key === key);
+    return site ? `${site.name} (${key})` : key;
   }
 
   protected setWeb(field: WebText, value: string): void {

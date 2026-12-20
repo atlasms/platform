@@ -226,6 +226,16 @@ describe('the wire', () => {
     expect(inputs[0]).not.toHaveProperty('end');
   });
 
+  it('an airing’s web overrides survive a load and a save — the reel is saved whole', () => {
+    const inputs = toInputs(
+      fromItems([item({ id: 'a', webTitle: 'Tonight: the final', webDescription: 'Live.' })]),
+    );
+    expect(inputs[0]).toEqual(
+      expect.objectContaining({ webTitle: 'Tonight: the final', webDescription: 'Live.' }),
+    );
+    expect(inputs[0]).not.toHaveProperty('webSummary');
+  });
+
   it('a new row has no id, and gets its position from where it sits after a move', () => {
     const rows = move([...fromItems([item({ id: 'a' })]), row('new', 0, 5)], 'new', 'up');
     const inputs = toInputs(rows);

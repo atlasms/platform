@@ -49,7 +49,18 @@ export interface ReelRow {
   readonly categoryId?: string;
   readonly categoryTitle?: string;
   readonly episode?: number;
+  /**
+   * EP-37.10: THIS airing's web title, summary and description — before its category's profile. The
+   * reel is saved whole, so a row must carry them or a save erases what was set.
+   */
+  readonly webTitle?: string;
+  readonly webSummary?: string;
+  readonly webDescription?: string;
 }
+
+/** The web overrides a row carries (EP-37.10), in the order the editor shows them. */
+export const WEB_OVERRIDES = ['webTitle', 'webSummary', 'webDescription'] as const;
+export type WebOverride = (typeof WEB_OVERRIDES)[number];
 
 /** What is wrong with, or worth noticing about, a row — keyed by the row it is reported on. */
 export interface ReelProblems {
@@ -84,6 +95,9 @@ export function fromItems(items: readonly ScheduleItem[]): ReelRow[] {
     ...(i.categoryId !== undefined ? { categoryId: i.categoryId } : {}),
     ...(i.categoryTitle !== undefined ? { categoryTitle: i.categoryTitle } : {}),
     ...(i.episode !== undefined ? { episode: i.episode } : {}),
+    ...(i.webTitle !== undefined ? { webTitle: i.webTitle } : {}),
+    ...(i.webSummary !== undefined ? { webSummary: i.webSummary } : {}),
+    ...(i.webDescription !== undefined ? { webDescription: i.webDescription } : {}),
   }));
 }
 
@@ -122,6 +136,9 @@ export function toInputs(rows: readonly ReelRow[]): ScheduleItemInput[] {
       ...(r.categoryId !== undefined ? { categoryId: r.categoryId } : {}),
       ...(r.categoryTitle !== undefined ? { categoryTitle: r.categoryTitle } : {}),
       ...(r.episode !== undefined ? { episode: r.episode } : {}),
+      ...(r.webTitle !== undefined ? { webTitle: r.webTitle } : {}),
+      ...(r.webSummary !== undefined ? { webSummary: r.webSummary } : {}),
+      ...(r.webDescription !== undefined ? { webDescription: r.webDescription } : {}),
     };
   };
   const out: ScheduleItemInput[] = [];

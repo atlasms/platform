@@ -366,7 +366,12 @@
       "done": "نُسخ {copied} عنصر إلى {date}؛ واستُبدل {removed}.",
       "conflict": "تغيّر اليوم الهدف أثناء النسخ. حاول مرة أخرى.",
       "error": "تعذّر نسخ الشريط."
-    }
+    },
+    "web": "الويب",
+    "webWhy": "بيانات الويب الخاصة بهذا البث — تتقدّم على ملف الفئة. الفارغ يستخدم ما في الفئة.",
+    "webTitle": "عنوان الويب",
+    "webSummary": "ملخص الويب",
+    "webDescription": "وصف الويب"
   },
   "schedulePanel": {
     "broadcastDay": "يوم البث",
@@ -778,7 +783,8 @@
     "webDescription": "وصف الويب",
     "featured": "مميز",
     "instantHint": "لحظة مع المنطقة الزمنية، مثل 2027-01-01T00:00:00Z",
-    "keepDurationHint": "مدة بصيغة ISO-8601، مثل P30D"
+    "keepDurationHint": "مدة بصيغة ISO-8601، مثل P30D",
+    "webTarget": "موقع الويب"
   },
   "vocab": {
     "vocabulary": "المفردات",

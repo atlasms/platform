@@ -19,13 +19,9 @@ Settings Studio's generated settings screen already shows without any work:
 
 ## Integration — the web publish connector (EP-37.10)
 
-Done (#731): the feeds panel's *Web sites* section and site tab (the secret once), and the *Web
-publications* tab (filter, publish, withdraw).
-
-| Screen | Calls | Permission | Read |
-| --- | --- | --- | --- |
-| **Category editor, Web publishing section**: a *site* picker (`webTarget`, the site's key) beside the ten fields already there | `updateCategory` with `webTarget`; the sites from `listWebTargets` | `taxonomy:admin` | data-model §2.4 |
-| **Schedule item editor**: the airing's own web title, summary and description, which win over the category's | `replaceScheduleItems` with `webTitle`, `webSummary`, `webDescription` on an item | `schedule:write` | scheduling.md §3 |
+Done: the feeds panel's *Web sites* section and site tab (the secret once) and the *Web
+publications* tab (#731); the category editor's *Web site* picker and each media or live schedule
+item's *Web* overrides, which the reel now carries through a save.
 
 ## IAM — service principals (ADR-0013)
 

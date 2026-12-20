@@ -366,7 +366,12 @@
       "done": "Copied {copied} item(s) to {date}; {removed} replaced.",
       "conflict": "The target day changed while you were copying. Try again.",
       "error": "Could not copy the reel."
-    }
+    },
+    "web": "Web",
+    "webWhy": "This airing’s own web metadata — it wins over the category’s profile. Empty uses the category’s.",
+    "webTitle": "Web title",
+    "webSummary": "Web summary",
+    "webDescription": "Web description"
   },
   "schedulePanel": {
     "broadcastDay": "Broadcast day",
@@ -778,7 +783,8 @@
     "webDescription": "Web description",
     "featured": "Featured",
     "instantHint": "An instant with a zone, e.g. 2027-01-01T00:00:00Z",
-    "keepDurationHint": "An ISO-8601 duration, e.g. P30D"
+    "keepDurationHint": "An ISO-8601 duration, e.g. P30D",
+    "webTarget": "Web site"
   },
   "vocab": {
     "vocabulary": "Vocabulary",
