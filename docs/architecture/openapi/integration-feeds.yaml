@@ -307,6 +307,53 @@ paths:
             application/xml: { schema: { type: string } }
             application/json: { schema: { $ref: '#/components/schemas/LauncherDocument' } }
         '4XX': { $ref: '#/components/responses/Error' }
+  /connectors/web-targets:
+    # EP-37.10 part 2 (integration-feeds.md §13.19) — the web connector's sites, per channel. A
+    # category's web profile names its site by `webTarget`, the site's key: unique in its channel,
+    # fixed at creation. Compare-and-set, audited (entity web-target); the secret never answered.
+    get:
+      operationId: listWebTargets
+      tags: [connectors]
+      summary: "The channel's sites, by name (feed:read)"
+      responses:
+        '200': { description: Sites, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/WebTarget' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createWebTarget
+      tags: [connectors]
+      summary: 'A new site; a key the channel uses is a 409 (feed:admin)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebTargetInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/WebTarget' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /connectors/web-targets/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getWebTarget
+      tags: [connectors]
+      summary: A site (feed:read)
+      responses:
+        '200': { description: Site, content: { application/json: { schema: { $ref: '#/components/schemas/WebTarget' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: replaceWebTarget
+      tags: [connectors]
+      summary: 'Replace over the version read; the key is fixed (feed:admin)'
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebTargetReplace' } } } }
+      responses:
+        '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/WebTarget' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /connectors/web-targets/{id}/secret:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: issueWebTargetSecret
+      tags: [connectors]
+      summary: "Issue the site's signing secret — shown in this answer only; replaces the last at once (feed:admin)"
+      responses:
+        '201': { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedWebTargetSecret' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /connectors:
     get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
     post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (feed:admin), responses: { '201': { description: Created } } }
@@ -661,6 +708,43 @@ components:
             properties:
               name: { type: string }
               url: { type: string, format: uri }
+    WebTargetInput:
+      type: object
+      required: [key, name, url, enabled]
+      additionalProperties: false
+      properties:
+        key: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$', description: "What a category's webTarget names - unique in its channel and fixed at creation." }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        url: { type: string, format: uri, maxLength: 2048, description: 'Where web records are POSTed: https, no credentials; its host must be on the egress allowlist.' }
+        enabled: { type: boolean }
+    WebTargetReplace:
+      allOf:
+        - $ref: '#/components/schemas/WebTargetInput'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1, description: The version being replaced. }
+    WebTarget:
+      allOf:
+        - $ref: '#/components/schemas/WebTargetInput'
+        - type: object
+          required: [id, channelId, version, hasSecret, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1 }
+            hasSecret: { type: boolean, description: 'Nothing is sent to a site until it has a secret.' }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    IssuedWebTargetSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          pattern: '^aws_[A-Za-z0-9_-]{43}$'
+          description: 'What the site checks every POST with: v1 = HMAC-SHA256(secret, "<t>.<body>"). Shown in this answer only.'
     PushState:
       type: object
       required: [feedId, hasSecret, attempt]

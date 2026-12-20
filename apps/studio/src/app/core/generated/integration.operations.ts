@@ -67,6 +67,20 @@ export const IntegrationFeedsOperations = {
   getFeedDeliveries: { method: 'GET', path: '/api/v1/feeds/{id}/deliveries', params: ['id'] },
   /** Pull an outbound feed with its key — XMLTV, TV-Anytime, the HbbTV launcher or a custom shape */
   pullFeed: { method: 'GET', path: '/pub/{slug}', params: ['slug'] },
+  /** The channel's sites, by name (feed:read) */
+  listWebTargets: { method: 'GET', path: '/api/v1/connectors/web-targets', params: [] },
+  /** A new site; a key the channel uses is a 409 (feed:admin) */
+  createWebTarget: { method: 'POST', path: '/api/v1/connectors/web-targets', params: [] },
+  /** A site (feed:read) */
+  getWebTarget: { method: 'GET', path: '/api/v1/connectors/web-targets/{id}', params: ['id'] },
+  /** Replace over the version read; the key is fixed (feed:admin) */
+  replaceWebTarget: { method: 'PUT', path: '/api/v1/connectors/web-targets/{id}', params: ['id'] },
+  /** Issue the site's signing secret — shown in this answer only; replaces the last at once (feed:admin) */
+  issueWebTargetSecret: {
+    method: 'POST',
+    path: '/api/v1/connectors/web-targets/{id}/secret',
+    params: ['id'],
+  },
   /** List connectors (EPG/HbbTV/social/web) (feed:read) */
   listConnectors: { method: 'GET', path: '/api/v1/connectors', params: [] },
   /** Configure a connector (feed:admin) */

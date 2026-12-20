@@ -5,6 +5,14 @@
 // Authorization is `canEnforce` — never lenient `can()` — with the channel in the context: a
 // predicate the context cannot answer must refuse, not widen the grant.
 
+import { randomBytes } from 'node:crypto';
+import {
+  WEB_SECRET_PREFIX,
+  webTargetView,
+  type WebTarget,
+  type WebTargetInput,
+  type WebTargetView,
+} from './web-target.ts';
 import {
   destinationOf,
   documentHash,
@@ -604,6 +612,129 @@ export class IntegrationService {
       if (k.startsWith(`${feed.id}@`) && k !== key) this.customCache.delete(k);
     }
     return { ...out, stableBody, cacheControl };
+  }
+
+  // --- the web connector's sites (EP-37.10 part 2; §13.19) ------------------------------------------
+
+  /** A channel's sites, by name — never a secret (`feed:read`). */
+  async listWebTargets(caller: ServiceCaller): Promise<WebTargetView[]> {
+    this.authorize(caller, 'feed:read');
+    return (await this.store.webTargets(caller.channelId)).map(webTargetView);
+  }
+
+  async getWebTarget(caller: ServiceCaller, id: string): Promise<WebTargetView> {
+    this.authorize(caller, 'feed:read');
+    return webTargetView(await this.webTargetIn(caller, id));
+  }
+
+  /** A new site (`feed:admin`, audited). A key the channel already uses is a 409. */
+  async createWebTarget(caller: ServiceCaller, input: WebTargetInput): Promise<WebTargetView> {
+    this.authorize(caller, 'feed:admin');
+    const at = this.now().toISOString();
+    const target: WebTarget = {
+      id: ulid(),
+      channelId: caller.channelId,
+      ...input,
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    const created = await this.store.transaction(async (tx) => {
+      if (!(await tx.putWebTarget(target))) return false;
+      await tx.enqueue(this.webTargetAudit(caller, 'web-target.created', undefined, target));
+      return true;
+    });
+    if (!created) throw new Conflict(`key ${target.key} is taken in channel ${caller.channelId}`);
+    return webTargetView(target);
+  }
+
+  /** Replace over the version read. The key is fixed: categories name the site by it. */
+  async replaceWebTarget(
+    caller: ServiceCaller,
+    id: string,
+    input: WebTargetInput & { version: number },
+  ): Promise<WebTargetView> {
+    this.authorize(caller, 'feed:admin');
+    const before = await this.webTargetIn(caller, id);
+    const { version, ...fields } = input;
+    if (fields.key !== before.key) {
+      throw new ValidationError(
+        `key: is fixed at creation (${before.key}) — categories name the site by it`,
+        { problems: [`key: is fixed at creation (${before.key})`] },
+      );
+    }
+    const after: WebTarget = {
+      ...before,
+      ...fields,
+      version: version + 1,
+      updatedAt: this.now().toISOString(),
+    };
+    const replaced = await this.store.transaction(async (tx) => {
+      if (!(await tx.putWebTarget(after, version))) return false;
+      await tx.enqueue(this.webTargetAudit(caller, 'web-target.replaced', before, after));
+      return true;
+    });
+    if (!replaced) {
+      throw new Conflict(
+        `web target ${id} is at version ${(await this.store.webTarget(id))?.version ?? before.version}, not ${version} — re-read it`,
+      );
+    }
+    return webTargetView(after);
+  }
+
+  /**
+   * Issue the site's signing secret — in THIS answer only, kept because it signs, replacing the last
+   * at once; a version of the site, audited without the secret (`feed:admin`).
+   */
+  async issueWebTargetSecret(caller: ServiceCaller, id: string): Promise<{ secret: string }> {
+    this.authorize(caller, 'feed:admin');
+    const before = await this.webTargetIn(caller, id);
+    const secret = WEB_SECRET_PREFIX + randomBytes(32).toString('base64url');
+    const after: WebTarget = {
+      ...before,
+      secret,
+      version: before.version + 1,
+      updatedAt: this.now().toISOString(),
+    };
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putWebTarget(after, before.version))) {
+        throw new Conflict(`web target ${id} changed meanwhile — try again`);
+      }
+      await tx.enqueue(
+        this.webTargetAudit(caller, 'web-target.secret-issued', before, after, {
+          secret: { after: '[issued]' },
+        }),
+      );
+    });
+    return { secret };
+  }
+
+  /** A site the caller's channel holds; another channel's is not found. */
+  private async webTargetIn(caller: ServiceCaller, id: string): Promise<WebTarget> {
+    const target = await this.store.webTarget(id);
+    if (!target || target.channelId !== caller.channelId) throw new NotFound(`web target ${id}`);
+    return target;
+  }
+
+  /** A site's audit record: entity `web-target`, revision its version; the secret never in it. */
+  private webTargetAudit(
+    caller: ServiceCaller,
+    action: string,
+    before: WebTarget | undefined,
+    after: WebTarget,
+    extra: Record<string, { before?: unknown; after?: unknown }> = {},
+  ): OutboxRecord {
+    const plain = (t: WebTarget | undefined) =>
+      t === undefined ? undefined : (webTargetView(t) as unknown as Record<string, unknown>);
+    return this.event(caller, after.channelId, 'audit.recorded', {
+      entityType: 'web-target',
+      entityId: after.id,
+      revision: after.version,
+      action,
+      origin: { service: 'integration' },
+      delta: { ...delta(plain(before), plain(after)!), ...extra },
+    } satisfies EventPayloads['audit.recorded']);
   }
 
   // --- push delivery (EP-37.6; §13.18) ----------------------------------------------------------------

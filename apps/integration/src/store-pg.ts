@@ -17,6 +17,7 @@ import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
+import type { WebTarget } from './web-target.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -159,6 +160,21 @@ export const pgMigrations: Migration[] = [
            data          jsonb NOT NULL
          );
          CREATE INDEX IF NOT EXISTS outbound_push_due_idx ON outbound_push (next_check_at COLLATE "C");`,
+  },
+  {
+    // EP-37.10 part 2: the web connector's sites — a key unique in its channel (categories name it),
+    // a signing secret kept in the document (integration-feeds §13.19).
+    id: 'integration_web_targets',
+    up: `CREATE TABLE IF NOT EXISTS web_targets (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           key        text NOT NULL,
+           name       text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL,
+           UNIQUE (channel_id, key)
+         );
+         CREATE INDEX IF NOT EXISTS web_targets_channel_idx ON web_targets (channel_id, name, id);`,
   },
 ];
 
@@ -343,6 +359,22 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
               [r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id],
             );
           },
+          async putWebTarget(t, ifVersion) {
+            const params = [t.channelId, t.key, t.name, t.version, JSON.stringify(t), t.id];
+            const result =
+              ifVersion !== undefined
+                ? await client.query(
+                    `UPDATE web_targets SET channel_id = $1, key = $2, name = $3, version = $4, data = $5
+                     WHERE id = $6 AND version = $7`,
+                    [...params, ifVersion],
+                  )
+                : await client.query(
+                    `INSERT INTO web_targets (channel_id, key, name, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+                    params,
+                  );
+            return result.rowCount === 1;
+          },
           async putPushState(state, ifRevision) {
             const params = [
               state.channelId,
@@ -425,6 +457,28 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         [feedId],
       );
       return rows.map((r) => r.data);
+    },
+    async webTarget(id) {
+      const { rows } = await pool.query<{ data: WebTarget }>(
+        'SELECT data FROM web_targets WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async webTargets(channelId) {
+      const { rows } = await pool.query<{ data: WebTarget }>(
+        `SELECT data FROM web_targets WHERE channel_id = $1
+          ORDER BY name COLLATE "C", id COLLATE "C"`,
+        [channelId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async webTargetByKey(channelId, key) {
+      const { rows } = await pool.query<{ data: WebTarget }>(
+        'SELECT data FROM web_targets WHERE channel_id = $1 AND key = $2',
+        [channelId, key],
+      );
+      return rows[0]?.data;
     },
     async pushState(feedId) {
       const { rows } = await pool.query<{ data: PushState }>(
