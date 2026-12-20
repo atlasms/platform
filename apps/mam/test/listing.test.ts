@@ -326,3 +326,30 @@ test('counts: over HTTP the static segment is not read as an asset id', async ()
   assert.deepEqual(res.json(), { counts: {} });
   await app.close();
 });
+
+test('a grant narrowed by STATE reads assets in that state, and only those — list, get and search', async () => {
+  // authorization-model §5's `states` predicate. MAM supplied no state in its context until
+  // ADR-0013's first state-scoped grant (svc-integration: approved assets only) found it on the
+  // cluster: in strict mode a declared predicate with no supplied value matches nothing, so such a
+  // grant read NOTHING — not even an asset in the state it names.
+  const { service, caller } = harness();
+  const author = caller();
+  await seed(service, author, [{ title: 'Moving' }, { title: 'Still' }]);
+  const moving = (await service.list(author)).items.find((a) => a.title === 'Moving')!;
+  await service.transition(author, moving.id, 'startProcessing');
+  const still = (await service.list(author)).items.find((a) => a.title === 'Still')!;
+
+  const processingOnly = caller([
+    {
+      id: 'r',
+      permissions: ['asset:read'],
+      scope: { channelIds: [CHANNEL], states: ['processing'] },
+    },
+  ]);
+  assert.deepEqual(titles(await service.list(processingOnly)), ['Moving']);
+  assert.equal((await service.get(processingOnly, moving.id)).title, 'Moving');
+  await assert.rejects(() => service.get(processingOnly, still.id));
+  // Search filters its hits with the same per-asset check.
+  const hits = await service.search(processingOnly, 'Still').catch(() => []);
+  assert.ok(!hits.some((a) => a.id === still.id), 'a hit in another state is not answered');
+});

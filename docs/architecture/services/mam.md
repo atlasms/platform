@@ -265,7 +265,11 @@ MAM owns the category tree ([data model §2.6](../data-model.md#26-as-built--the
 the tree under `vocabularies.category`, so a client validates against the snapshot. `GET /assets`
 takes `categoryId` (and `subtree=true` for everything below it) — the Media panel's browse tree.
 An asset's `categoryId` is validated on create/update and resolved to its `path` for every
-authorization check and for field-schema selection.
+authorization check and for field-schema selection. Every per-asset check also carries the asset's
+lifecycle `state`, so a grant narrowed by `states` (authorization-model §5) reads, and writes, assets
+in those states only. Until 2026-12-20 no check carried it, and in strict mode such a grant matched
+no asset at all; the first one written, svc-integration's `states: ["approved"]` (ADR-0013), found
+it on the cluster.
 
 ### Inheritance — defaults and policies (EP-28.2)
 
