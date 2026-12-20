@@ -183,6 +183,32 @@ export interface LauncherDocument {
   apps: { name: string; url: string }[];
 }
 
+export interface WebTargetInput {
+  /** What a category's webTarget names - unique in its channel and fixed at creation. */
+  key: string;
+  name: string;
+  /** Where web records are POSTed: https, no credentials; its host must be on the egress allowlist. */
+  url: string;
+  enabled: boolean;
+}
+
+export type WebTargetReplace = WebTargetInput & { version: number };
+
+export type WebTarget = WebTargetInput & {
+  id: Ulid;
+  channelId: string;
+  version: number;
+  hasSecret: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export interface IssuedWebTargetSecret {
+  /** What the site checks every POST with: v1 = HMAC-SHA256(secret, "<t>.<body>"). Shown in this answer only. */
+  secret: string;
+}
+
 export interface PushState {
   feedId: Ulid;
   /** The feed's push.url now; absent when it has none. */

@@ -803,6 +803,15 @@ and its secrets; (3) the connector — triggers, the window, delivery, withdrawa
 - A schedule item has optional `webTitle` (1–200), `webSummary` (1–500) and `webDescription`
   (1–5000), trimmed, and `schedule.updated`'s programmes carry them.
 
+**Part 2, as built (the sites):** `/connectors/web-targets` (`feed:read` to list and read,
+`feed:admin` to write), per channel: `{ key, name, url, enabled }`. The key is a feed-slug shape,
+unique in the channel and fixed at creation, because categories name the site by it. The URL is
+https without credentials; its host must be on the egress allowlist when a record is sent, not when
+the site is saved. Writes are compare-and-set on `version` and audited (entity `web-target`).
+`POST …/{id}/secret` issues the signing secret (`aws_` and 256 random bits, `no-store`), shown once
+and kept, because it signs. It is a new version of the site, audited without the secret, and it
+replaces the last at once. An answer says `hasSecret`, never the secret.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

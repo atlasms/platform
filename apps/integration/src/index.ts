@@ -36,6 +36,14 @@ export {
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export {
+  parseWebTargetInput,
+  parseWebTargetReplace,
+  webTargetView,
+  type WebTarget,
+  type WebTargetInput,
+  type WebTargetView,
+} from './web-target.ts';
+export {
   destinationOf,
   documentHash,
   parsePush,

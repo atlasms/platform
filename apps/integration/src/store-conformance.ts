@@ -16,6 +16,7 @@ import type { OutboundFeedInput } from './outbound.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
+import type { WebTarget } from './web-target.ts';
 import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
 
@@ -837,4 +838,46 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
       );
     },
   );
+
+  run('web targets: a key once per channel, compare-and-set, by name; found by key', async (h) => {
+    const target = (id: string, channelId: string, key: string, name: string): WebTarget => ({
+      id,
+      channelId,
+      key,
+      name,
+      url: 'https://www.example/atlas',
+      enabled: true,
+      version: 1,
+      createdBy: 'admin',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    });
+    const a = target('01J0000000000000000000000A', 'ch12', 'main-site', 'Main');
+    const b = target('01J0000000000000000000000B', 'ch12', 'news-site', 'Alpha');
+    assert.equal(await h.store.transaction((tx) => tx.putWebTarget(a)), true);
+    assert.equal(await h.store.transaction((tx) => tx.putWebTarget(b)), true);
+    const clash = target('01J0000000000000000000000C', 'ch12', 'main-site', 'Clash');
+    assert.equal(await h.store.transaction((tx) => tx.putWebTarget(clash)), false, 'key taken');
+    const elsewhere = target('01J0000000000000000000000D', 'ch99', 'main-site', 'Other');
+    assert.equal(
+      await h.store.transaction((tx) => tx.putWebTarget(elsewhere)),
+      true,
+      'per channel',
+    );
+
+    assert.deepEqual(
+      (await h.store.webTargets('ch12')).map((t) => t.name),
+      ['Alpha', 'Main'],
+    );
+    assert.equal((await h.store.webTargetByKey('ch99', 'main-site'))?.id, elsewhere.id);
+    assert.equal(await h.store.webTargetByKey('ch12', 'nope'), undefined);
+
+    const next = { ...a, name: 'Main website', secret: 'aws_x', version: 2 };
+    assert.equal(await h.store.transaction((tx) => tx.putWebTarget(next, 1)), true);
+    assert.equal(
+      await h.store.transaction((tx) => tx.putWebTarget({ ...next, version: 3 }, 1)),
+      false,
+    );
+    assert.deepEqual(await h.store.webTarget(a.id), next);
+  });
 }

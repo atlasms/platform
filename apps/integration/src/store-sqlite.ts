@@ -19,6 +19,7 @@ import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
+import type { WebTarget } from './web-target.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -158,6 +159,21 @@ export const sqliteMigrations: Migration[] = [
            data          TEXT NOT NULL
          );
          CREATE INDEX IF NOT EXISTS outbound_push_due_idx ON outbound_push (next_check_at);`,
+  },
+  {
+    // EP-37.10 part 2: the web connector's sites — a key unique in its channel (categories name it),
+    // a signing secret kept in the document (integration-feeds §13.19).
+    id: 'integration_web_targets',
+    up: `CREATE TABLE IF NOT EXISTS web_targets (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           key        TEXT NOT NULL,
+           name       TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL,
+           UNIQUE (channel_id, key)
+         );
+         CREATE INDEX IF NOT EXISTS web_targets_channel_idx ON web_targets (channel_id, name, id);`,
   },
 ];
 
@@ -337,6 +353,24 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id);
     },
+    async putWebTarget(t, ifVersion) {
+      const params = [t.channelId, t.key, t.name, t.version, JSON.stringify(t), t.id];
+      const result =
+        ifVersion !== undefined
+          ? db
+              .prepare(
+                `UPDATE web_targets SET channel_id = ?, key = ?, name = ?, version = ?, data = ?
+                 WHERE id = ? AND version = ?`,
+              )
+              .run(...params, ifVersion)
+          : db
+              .prepare(
+                `INSERT INTO web_targets (channel_id, key, name, version, data, id)
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              )
+              .run(...params);
+      return Number(result.changes) === 1;
+    },
     async putPushState(state, ifRevision) {
       const params = [
         state.channelId,
@@ -415,6 +449,23 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .all(feedId) as { data: string }[];
       return rows.map(toKey);
+    },
+    async webTarget(id) {
+      const row = db.prepare('SELECT data FROM web_targets WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as WebTarget) : undefined;
+    },
+    async webTargets(channelId) {
+      const rows = db
+        .prepare('SELECT data FROM web_targets WHERE channel_id = ? ORDER BY name, id')
+        .all(channelId) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as WebTarget);
+    },
+    async webTargetByKey(channelId, key) {
+      const row = db
+        .prepare('SELECT data FROM web_targets WHERE channel_id = ? AND key = ?')
+        .get(channelId, key) as { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as WebTarget) : undefined;
     },
     async pushState(feedId) {
       const row = db.prepare('SELECT data FROM outbound_push WHERE feed_id = ?').get(feedId) as

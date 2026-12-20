@@ -11,6 +11,7 @@ import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt, ReceiptQuery } from './receipt.ts';
 import type { PushState } from './push.ts';
+import type { WebTarget } from './web-target.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -36,6 +37,12 @@ export interface IntegrationStore {
    * byte order — optionally of one kind or one key, after a keyset cursor.
    */
   receipts(feedId: string, query: ReceiptQuery): Promise<DeliveryReceipt[]>;
+  /** A site of the web connector (EP-37.10), whatever its channel. */
+  webTarget(id: string): Promise<WebTarget | undefined>;
+  /** A channel's sites, by name then id. */
+  webTargets(channelId: string): Promise<WebTarget[]>;
+  /** The site a category's `webTarget` names in its channel. */
+  webTargetByKey(channelId: string, key: string): Promise<WebTarget | undefined>;
   /** A feed's push state (EP-37.6), if it has one. */
   pushState(feedId: string): Promise<PushState | undefined>;
   /** Push states due at `now` and not leased (or leased past it), soonest first. */
@@ -106,6 +113,11 @@ export interface IntegrationTx {
    * it replaces only that revision — compare-and-set, which is also how a replica CLAIMS a push.
    */
   putPushState(state: PushState, ifRevision?: number): Promise<boolean>;
+  /**
+   * Write a site — as `putOutboundFeed`: insert only without `ifVersion` (`false` when the id or
+   * the channel's key is taken), compare-and-set with it.
+   */
+  putWebTarget(target: WebTarget, ifVersion?: number): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
   putEpgSchedule(schedule: EpgSchedule): Promise<void>;

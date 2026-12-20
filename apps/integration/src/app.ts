@@ -35,6 +35,7 @@ import {
 } from './feed.ts';
 import { DELIVERY_STATUSES, type DeliveryStatus } from './run.ts';
 import { RECEIPT_KINDS, type ReceiptKind } from './receipt.ts';
+import { parseWebTargetInput, parseWebTargetReplace } from './web-target.ts';
 import { parseKeyRequest, parseOutboundFeedInput, parseOutboundFeedReplace } from './outbound.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
@@ -352,6 +353,28 @@ export async function buildIntegrationApp(
       service.replaceOutboundFeed(caller, req.params.id, parseOutboundFeedReplace(req.body)),
     ),
   );
+
+  // EP-37.10 part 2 (§13.19): the web connector's sites. The secret's answer is never cached.
+  app.get('/api/v1/connectors/web-targets', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.listWebTargets(caller)),
+  );
+  app.post('/api/v1/connectors/web-targets', (req, reply) =>
+    handle(req, reply, 201, (caller) =>
+      service.createWebTarget(caller, parseWebTargetInput(req.body)),
+    ),
+  );
+  app.get<{ Params: P }>('/api/v1/connectors/web-targets/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.getWebTarget(caller, req.params.id)),
+  );
+  app.put<{ Params: P }>('/api/v1/connectors/web-targets/:id', (req, reply) =>
+    handle(req, reply, 200, (caller) =>
+      service.replaceWebTarget(caller, req.params.id, parseWebTargetReplace(req.body)),
+    ),
+  );
+  app.post<{ Params: P }>('/api/v1/connectors/web-targets/:id/secret', (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return handle(req, reply, 201, (caller) => service.issueWebTargetSecret(caller, req.params.id));
+  });
 
   // EP-37.6 (§13.18): push delivery — the state, a push-now, and the signing secret (shown once).
   app.get<{ Params: P }>('/api/v1/feeds/out/:id/push', (req, reply) =>
