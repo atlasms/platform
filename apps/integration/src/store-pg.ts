@@ -18,6 +18,7 @@ import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
+import { itemKeyOf, type WebPublication } from './web.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -175,6 +176,28 @@ export const pgMigrations: Migration[] = [
            UNIQUE (channel_id, key)
          );
          CREATE INDEX IF NOT EXISTS web_targets_channel_idx ON web_targets (channel_id, name, id);`,
+  },
+  {
+    // EP-37.10 part 3: the web connector's publications — one per site, asset and airing ('' for
+    // none), due to publish or withdraw at `due_at`, claimed under a lease (integration-feeds §13.19).
+    id: 'integration_web_publications',
+    up: `CREATE TABLE IF NOT EXISTS web_publications (
+           id          text PRIMARY KEY,
+           channel_id  text NOT NULL,
+           target_key  text NOT NULL,
+           asset_id    text NOT NULL,
+           item_key    text NOT NULL,
+           state       text NOT NULL,
+           due_at      text,
+           lease_until text,
+           created_at  text NOT NULL,
+           revision    integer NOT NULL,
+           data        jsonb NOT NULL,
+           UNIQUE (channel_id, target_key, asset_id, item_key)
+         );
+         CREATE INDEX IF NOT EXISTS web_publications_due_idx ON web_publications (due_at COLLATE "C");
+         CREATE INDEX IF NOT EXISTS web_publications_channel_idx
+           ON web_publications (channel_id, created_at COLLATE "C", id COLLATE "C");`,
   },
 ];
 
@@ -359,6 +382,35 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
               [r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id],
             );
           },
+          async putWebPublication(p, ifRevision) {
+            const params = [
+              p.channelId,
+              p.targetKey,
+              p.assetId,
+              itemKeyOf(p),
+              p.state,
+              p.dueAt ?? null,
+              p.leaseUntil ?? null,
+              p.createdAt,
+              p.revision,
+              JSON.stringify(p),
+              p.id,
+            ];
+            const result =
+              ifRevision !== undefined
+                ? await client.query(
+                    `UPDATE web_publications SET channel_id = $1, target_key = $2, asset_id = $3, item_key = $4, state = $5,
+                       due_at = $6, lease_until = $7, created_at = $8, revision = $9, data = $10
+                     WHERE id = $11 AND revision = $12`,
+                    [...params, ifRevision],
+                  )
+                : await client.query(
+                    `INSERT INTO web_publications (channel_id, target_key, asset_id, item_key, state, due_at, lease_until, created_at, revision, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT DO NOTHING`,
+                    params,
+                  );
+            return result.rowCount === 1;
+          },
           async putWebTarget(t, ifVersion) {
             const params = [t.channelId, t.key, t.name, t.version, JSON.stringify(t), t.id];
             const result =
@@ -455,6 +507,39 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         `SELECT data FROM outbound_feed_keys WHERE feed_id = $1
           ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
         [feedId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async webPublication(id) {
+      const { rows } = await pool.query<{ data: WebPublication }>(
+        'SELECT data FROM web_publications WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async webPublicationFor(channelId, targetKey, assetId, itemKey) {
+      const { rows } = await pool.query<{ data: WebPublication }>(
+        `SELECT data FROM web_publications
+          WHERE channel_id = $1 AND target_key = $2 AND asset_id = $3 AND item_key = $4`,
+        [channelId, targetKey, assetId, itemKey],
+      );
+      return rows[0]?.data;
+    },
+    async webPublications(channelId, query) {
+      const { rows } = await pool.query<{ data: WebPublication }>(
+        `SELECT data FROM web_publications WHERE channel_id = $1 AND ($2::text IS NULL OR state = $2)
+          ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC LIMIT $3`,
+        [channelId, query.state ?? null, query.limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async dueWebPublications(now, limit) {
+      const { rows } = await pool.query<{ data: WebPublication }>(
+        `SELECT data FROM web_publications
+          WHERE due_at IS NOT NULL AND due_at COLLATE "C" <= $1
+            AND (lease_until IS NULL OR lease_until COLLATE "C" < $1)
+          ORDER BY due_at COLLATE "C", id COLLATE "C" LIMIT $2`,
+        [now, limit],
       );
       return rows.map((r) => r.data);
     },

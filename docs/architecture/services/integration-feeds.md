@@ -812,6 +812,43 @@ the site is saved. Writes are compare-and-set on `version` and audited (entity `
 and kept, because it signs. It is a new version of the site, audited without the secret, and it
 replaces the last at once. An answer says `hasSecret`, never the secret.
 
+**Part 3, as built (the connector):**
+
+- **Publications.** A publication is one asset on one site, for one airing when an airing triggered
+  it (`web_publications`, unique per site, asset and airing). Its state is `queued`, `published`,
+  `withdrawn`, `failed` or `skipped`, with a due time.
+- **What queues one.** A durable, idempotent consumer queues publications: the seen-mark commits with
+  what it queued.
+  - `asset.approved` in a category whose resolved profile is `published`, `on-approval` and names a
+    site: due now.
+  - `schedule.sent-to-air`: each held airing whose category is `on-broadcast`, due at its scheduled
+    start.
+  - Either way, never before `publishStart`. A slot already filled is left as it is, so a redelivery
+    or a schedule sent again publishes nothing twice.
+- **The worker.** Every replica's schedule tick claims due publications under a lease (compare-and-set)
+  and works each one:
+  - It reads the asset from MAM as `svc-integration` (ADR-0013). An asset MAM no longer answers for,
+    because it is no longer approved, is `skipped`, as is one whose window has closed.
+  - It resolves the profile again and builds the record: `{ action: "publish", publication, site,
+    asset: { id, durationSec?, episode? }, title, summary?, description?, webCategory?, featured,
+    window, airing?, publishedAt }`, with the airing's override first, then the profile, then the
+    asset.
+  - It POSTs the record through the egress guard, signed as a push is (§13.18) with the site's secret
+    (`x-atlas-site`, `x-atlas-publication`, `x-atlas-signature`).
+  - A delivery is `published`, due again for withdrawal at the earlier of `publishEnd` and
+    `publishedAt + webKeepDuration` (or never), and `publish.completed` of kind `web`. The withdrawal
+    is `{ action: "withdraw", publication, site, asset, withdrawnAt }`.
+  - A failure is retried 1, 2, 4 and 8 minutes on; the fifth attempt is `failed` and
+    `publish.failed`. A site that is unknown, disabled or without a secret is a failed attempt like
+    any other.
+- **By hand** (`feed:admin`, audited as `web-publication`):
+  - `POST /connectors/web-publications { assetId }` publishes an approved asset to its category's
+    site, queuing again a slot that was withdrawn, failed or skipped.
+  - `POST …/{id}/withdraw` withdraws a published record at once.
+  - `GET /connectors/web-publications` (`feed:read`) lists them, newest first, by `?state`.
+- **Not run end to end on the cluster.** As for push, the guard refuses every private address, and
+  CI has no outside site.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

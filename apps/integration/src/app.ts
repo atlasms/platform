@@ -36,6 +36,7 @@ import {
 import { DELIVERY_STATUSES, type DeliveryStatus } from './run.ts';
 import { RECEIPT_KINDS, type ReceiptKind } from './receipt.ts';
 import { parseWebTargetInput, parseWebTargetReplace } from './web-target.ts';
+import { PUBLICATION_STATES, type PublicationState } from './web.ts';
 import { parseKeyRequest, parseOutboundFeedInput, parseOutboundFeedReplace } from './outbound.ts';
 import type { IntegrationService, ServiceCaller } from './service.ts';
 
@@ -375,6 +376,37 @@ export async function buildIntegrationApp(
     reply.header('cache-control', 'no-store');
     return handle(req, reply, 201, (caller) => service.issueWebTargetSecret(caller, req.params.id));
   });
+
+  // EP-37.10 part 3 (§13.19): the web connector's publications — listed, published and withdrawn by hand.
+  app.get<{ Querystring: { state?: string; limit?: string } }>(
+    '/api/v1/connectors/web-publications',
+    (req, reply) =>
+      handle(req, reply, 200, (caller) => {
+        const { state, limit } = req.query;
+        if (state !== undefined && !(PUBLICATION_STATES as readonly string[]).includes(state)) {
+          throw new ValidationError(`state must be one of ${PUBLICATION_STATES.join(', ')}`);
+        }
+        if (limit !== undefined && (!/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 200)) {
+          throw new ValidationError('limit must be a whole number from 1 to 200');
+        }
+        return service.listWebPublications(caller, {
+          ...(state !== undefined ? { state: state as PublicationState } : {}),
+          ...(limit !== undefined ? { limit: Number(limit) } : {}),
+        });
+      }),
+  );
+  app.post('/api/v1/connectors/web-publications', (req, reply) =>
+    handle(req, reply, 202, (caller) => {
+      const assetId = (req.body as { assetId?: unknown } | undefined)?.assetId;
+      if (typeof assetId !== 'string' || !isUlid(assetId)) {
+        throw new ValidationError('assetId: is required, an asset id');
+      }
+      return service.publishToWeb(caller, assetId);
+    }),
+  );
+  app.post<{ Params: P }>('/api/v1/connectors/web-publications/:id/withdraw', (req, reply) =>
+    handle(req, reply, 202, (caller) => service.withdrawFromWeb(caller, req.params.id)),
+  );
 
   // EP-37.6 (§13.18): push delivery — the state, a push-now, and the signing secret (shown once).
   app.get<{ Params: P }>('/api/v1/feeds/out/:id/push', (req, reply) =>

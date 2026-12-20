@@ -35,6 +35,19 @@ export {
   type Transform,
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
+export { startWebConsumer, type WebConsumerOptions } from './web-consumer.ts';
+export {
+  airingOf,
+  notPublishing,
+  PUBLICATION_STATES,
+  WEB_PATTERNS,
+  webRecord,
+  withdrawAtOf,
+  type PublicationSource,
+  type PublicationState,
+  type WebPublication,
+  type WebRecord,
+} from './web.ts';
 export {
   parseWebTargetInput,
   parseWebTargetReplace,

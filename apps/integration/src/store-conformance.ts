@@ -17,6 +17,7 @@ import { IntegrationService, type ServiceCaller } from './service.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
+import type { WebPublication } from './web.ts';
 import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
 
@@ -880,4 +881,75 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
     );
     assert.deepEqual(await h.store.webTarget(a.id), next);
   });
+
+  run(
+    'web publications: one per slot, compare-and-set, due ones by time, leased ones skipped',
+    async (h) => {
+      const pub = (
+        id: string,
+        assetId: string,
+        dueAt: string | undefined,
+        over: Partial<WebPublication> = {},
+      ): WebPublication => ({
+        id,
+        channelId: 'ch12',
+        targetKey: 'main-site',
+        assetId,
+        source: 'approval',
+        state: 'queued',
+        ...(dueAt !== undefined ? { dueAt } : {}),
+        attempt: 0,
+        createdAt:
+          id === '01J0000000000000000000000A'
+            ? '2026-12-20T09:00:00.000Z'
+            : '2026-12-20T09:01:00.000Z',
+        revision: 1,
+        ...over,
+      });
+      const a = pub('01J0000000000000000000000A', 'asset-a', '2026-12-20T10:00:00.000Z');
+      const b = pub('01J0000000000000000000000B', 'asset-b', '2026-12-20T09:30:00.000Z');
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(a)), true);
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(b)), true);
+      // The slot (site, asset, airing) is taken; another airing of the same asset is its own slot.
+      const again = pub('01J0000000000000000000000C', 'asset-a', '2026-12-20T11:00:00.000Z');
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(again)), false);
+      const airing = {
+        scheduleId: 's1',
+        itemId: 'i1',
+        start: '2026-12-20T18:00:00.000Z',
+        end: '2026-12-20T18:30:00.000Z',
+      };
+      const aired = pub('01J0000000000000000000000D', 'asset-a', '2026-12-20T18:00:00.000Z', {
+        airing,
+        source: 'broadcast',
+      });
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(aired)), true);
+      assert.equal(
+        (await h.store.webPublicationFor('ch12', 'main-site', 'asset-a', 'i1'))?.id,
+        aired.id,
+      );
+      assert.equal((await h.store.webPublicationFor('ch12', 'main-site', 'asset-a', ''))?.id, a.id);
+
+      assert.deepEqual(
+        (await h.store.dueWebPublications('2026-12-20T12:00:00.000Z', 10)).map((p) => p.id),
+        [b.id, a.id],
+      );
+      const claimed = { ...b, leaseUntil: '2026-12-20T12:02:00.000Z', revision: 2 };
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(claimed, 1)), true);
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(claimed, 1)), false);
+      assert.deepEqual(
+        (await h.store.dueWebPublications('2026-12-20T12:00:00.000Z', 10)).map((p) => p.id),
+        [a.id],
+      );
+      const { dueAt: _d, ...settled } = { ...claimed, state: 'published' as const, revision: 3 };
+      delete (settled as { leaseUntil?: string }).leaseUntil;
+      assert.equal(await h.store.transaction((tx) => tx.putWebPublication(settled, 2)), true);
+      assert.deepEqual(
+        (await h.store.webPublications('ch12', { state: 'published', limit: 10 })).map((p) => p.id),
+        [b.id],
+      );
+      assert.equal((await h.store.webPublications('ch12', { limit: 10 })).length, 3);
+      assert.deepEqual(await h.store.webPublication(b.id), settled);
+    },
+  );
 }

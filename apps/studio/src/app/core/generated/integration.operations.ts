@@ -81,6 +81,16 @@ export const IntegrationFeedsOperations = {
     path: '/api/v1/connectors/web-targets/{id}/secret',
     params: ['id'],
   },
+  /** The channel's publications, newest first (feed:read) */
+  listWebPublications: { method: 'GET', path: '/api/v1/connectors/web-publications', params: [] },
+  /** Publish an approved asset to its category's site by hand - now, or when its window opens; audited (feed:admin) */
+  publishToWeb: { method: 'POST', path: '/api/v1/connectors/web-publications', params: [] },
+  /** Withdraw a published record now; audited (feed:admin). Anything not published is a 409. */
+  withdrawFromWeb: {
+    method: 'POST',
+    path: '/api/v1/connectors/web-publications/{id}/withdraw',
+    params: ['id'],
+  },
   /** List connectors (EPG/HbbTV/social/web) (feed:read) */
   listConnectors: { method: 'GET', path: '/api/v1/connectors', params: [] },
   /** Configure a connector (feed:admin) */

@@ -28,6 +28,7 @@ import {
   pgMigrations,
   startDeliveryConsumer,
   startEpgConsumer,
+  startWebConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -234,6 +235,21 @@ async function startBroker(): Promise<void> {
       }),
   });
 
+  // EP-37.10: approvals and schedules sent to air, into web publications (§13.19). Shared durables.
+  startWebConsumer({
+    broker,
+    service,
+    onQueued: (subject, queued) => {
+      if (queued > 0) log.info('web publications queued', { subject, queued });
+    },
+    onError: (err, msg) =>
+      log.warn('web consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
+
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });
   const tick = async (): Promise<void> => {
@@ -274,6 +290,13 @@ const schedule = async (): Promise<void> => {
     if (pushed > 0) log.info('feeds pushed', { pushed });
   } catch (err) {
     log.error('push delivery failed', { error: (err as Error).message });
+  }
+  // The web connector (EP-37.10; §13.19): publications due to publish or withdraw, under a lease.
+  try {
+    const published = await service.webDue();
+    if (published > 0) log.info('web records sent', { published });
+  } catch (err) {
+    log.error('web publishing failed', { error: (err as Error).message });
   }
   // Delivery receipts past `feeds.receiptRetention` (EP-37.7; §13.15): at most hourly per replica.
   try {

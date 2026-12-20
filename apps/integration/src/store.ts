@@ -12,6 +12,7 @@ import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt, ReceiptQuery } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
+import type { PublicationState, WebPublication } from './web.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -43,6 +44,22 @@ export interface IntegrationStore {
   webTargets(channelId: string): Promise<WebTarget[]>;
   /** The site a category's `webTarget` names in its channel. */
   webTargetByKey(channelId: string, key: string): Promise<WebTarget | undefined>;
+  /** A web publication (EP-37.10 part 3), whatever its channel. */
+  webPublication(id: string): Promise<WebPublication | undefined>;
+  /** The publication filling one slot: a site, an asset, an airing (`''` for none). */
+  webPublicationFor(
+    channelId: string,
+    targetKey: string,
+    assetId: string,
+    itemKey: string,
+  ): Promise<WebPublication | undefined>;
+  /** A channel's publications, newest first, optionally in one state. */
+  webPublications(
+    channelId: string,
+    query: { state?: PublicationState; limit: number },
+  ): Promise<WebPublication[]>;
+  /** Publications due at `now` and not leased (or leased past it), soonest first. */
+  dueWebPublications(now: string, limit: number): Promise<WebPublication[]>;
   /** A feed's push state (EP-37.6), if it has one. */
   pushState(feedId: string): Promise<PushState | undefined>;
   /** Push states due at `now` and not leased (or leased past it), soonest first. */
@@ -118,6 +135,11 @@ export interface IntegrationTx {
    * the channel's key is taken), compare-and-set with it.
    */
   putWebTarget(target: WebTarget, ifVersion?: number): Promise<boolean>;
+  /**
+   * Write a publication: insert only without `ifRevision` (`false` when its slot is taken — a site,
+   * an asset, an airing), compare-and-set with it, which is also how a replica claims one.
+   */
+  putWebPublication(publication: WebPublication, ifRevision?: number): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
   putEpgSchedule(schedule: EpgSchedule): Promise<void>;

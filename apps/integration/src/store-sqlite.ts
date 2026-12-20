@@ -20,6 +20,7 @@ import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
+import { itemKeyOf, type WebPublication } from './web.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -174,6 +175,28 @@ export const sqliteMigrations: Migration[] = [
            UNIQUE (channel_id, key)
          );
          CREATE INDEX IF NOT EXISTS web_targets_channel_idx ON web_targets (channel_id, name, id);`,
+  },
+  {
+    // EP-37.10 part 3: the web connector's publications — one per site, asset and airing ('' for
+    // none), due to publish or withdraw at `due_at`, claimed under a lease (integration-feeds §13.19).
+    id: 'integration_web_publications',
+    up: `CREATE TABLE IF NOT EXISTS web_publications (
+           id          TEXT PRIMARY KEY,
+           channel_id  TEXT NOT NULL,
+           target_key  TEXT NOT NULL,
+           asset_id    TEXT NOT NULL,
+           item_key    TEXT NOT NULL,
+           state       TEXT NOT NULL,
+           due_at      TEXT,
+           lease_until TEXT,
+           created_at  TEXT NOT NULL,
+           revision    INTEGER NOT NULL,
+           data        TEXT NOT NULL,
+           UNIQUE (channel_id, target_key, asset_id, item_key)
+         );
+         CREATE INDEX IF NOT EXISTS web_publications_due_idx ON web_publications (due_at);
+         CREATE INDEX IF NOT EXISTS web_publications_channel_idx
+           ON web_publications (channel_id, created_at, id);`,
   },
 ];
 
@@ -353,6 +376,37 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id);
     },
+    async putWebPublication(p, ifRevision) {
+      const params = [
+        p.channelId,
+        p.targetKey,
+        p.assetId,
+        itemKeyOf(p),
+        p.state,
+        p.dueAt ?? null,
+        p.leaseUntil ?? null,
+        p.createdAt,
+        p.revision,
+        JSON.stringify(p),
+        p.id,
+      ];
+      const result =
+        ifRevision !== undefined
+          ? db
+              .prepare(
+                `UPDATE web_publications SET channel_id = ?, target_key = ?, asset_id = ?, item_key = ?, state = ?,
+                   due_at = ?, lease_until = ?, created_at = ?, revision = ?, data = ?
+                 WHERE id = ? AND revision = ?`,
+              )
+              .run(...params, ifRevision)
+          : db
+              .prepare(
+                `INSERT INTO web_publications (channel_id, target_key, asset_id, item_key, state, due_at, lease_until, created_at, revision, data, id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              )
+              .run(...params);
+      return Number(result.changes) === 1;
+    },
     async putWebTarget(t, ifVersion) {
       const params = [t.channelId, t.key, t.name, t.version, JSON.stringify(t), t.id];
       const result =
@@ -449,6 +503,41 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .all(feedId) as { data: string }[];
       return rows.map(toKey);
+    },
+    async webPublication(id) {
+      const row = db.prepare('SELECT data FROM web_publications WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as WebPublication) : undefined;
+    },
+    async webPublicationFor(channelId, targetKey, assetId, itemKey) {
+      const row = db
+        .prepare(
+          `SELECT data FROM web_publications
+            WHERE channel_id = ? AND target_key = ? AND asset_id = ? AND item_key = ?`,
+        )
+        .get(channelId, targetKey, assetId, itemKey) as { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as WebPublication) : undefined;
+    },
+    async webPublications(channelId, query) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM web_publications WHERE channel_id = ? AND (? IS NULL OR state = ?)
+            ORDER BY created_at DESC, id DESC LIMIT ?`,
+        )
+        .all(channelId, query.state ?? null, query.state ?? null, query.limit) as {
+        data: string;
+      }[];
+      return rows.map((r) => JSON.parse(r.data) as WebPublication);
+    },
+    async dueWebPublications(now, limit) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM web_publications
+            WHERE due_at IS NOT NULL AND due_at <= ? AND (lease_until IS NULL OR lease_until < ?)
+            ORDER BY due_at, id LIMIT ?`,
+        )
+        .all(now, now, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as WebPublication);
     },
     async webTarget(id) {
       const row = db.prepare('SELECT data FROM web_targets WHERE id = ?').get(id) as
