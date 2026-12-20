@@ -204,6 +204,11 @@ export class AssetSourceError extends Error {
 
 /** The port: a category subtree's approved assets in a channel, newest first, at most `limit`. */
 export interface AssetSource {
+  /**
+   * One asset, as the principal may read it (EP-37.10: a web publication's). `undefined` when MAM
+   * answers 404 or 403 — not approved (the grant's `states`), gone, or another channel's.
+   */
+  asset?(channelId: string, assetId: string): Promise<Record<string, unknown> | undefined>;
   approvedAssets(
     channelId: string,
     categoryId: string,
@@ -236,7 +241,11 @@ export function mamAssetSource(options: MamAssetSourceOptions): AssetSource {
   const timeoutMs = options.timeoutMs ?? 10_000;
   const tokens = new Map<string, { token: string; until: number }>();
 
-  const call = async (path: string, init: RequestInit): Promise<unknown> => {
+  const call = async (
+    path: string,
+    init: RequestInit,
+    absent: readonly number[] = [],
+  ): Promise<unknown> => {
     let res: Response;
     try {
       res = await fetchImpl(new URL(path, options.gatewayOrigin), {
@@ -247,6 +256,7 @@ export function mamAssetSource(options: MamAssetSourceOptions): AssetSource {
       throw new AssetSourceError('failed', `${path.split('?')[0]}: ${(err as Error).message}`);
     }
     const text = await res.text();
+    if (absent.includes(res.status)) return undefined;
     if (!res.ok) {
       throw new AssetSourceError('failed', `${path.split('?')[0]} answered ${res.status}`);
     }
@@ -276,7 +286,23 @@ export function mamAssetSource(options: MamAssetSourceOptions): AssetSource {
     return token;
   };
 
+  const unconfigured = (): AssetSourceError =>
+    new AssetSourceError(
+      'unconfigured',
+      'reading MAM needs Integration’s service principal (ADR-0013): set ATLAS_INTEGRATION_CLIENT_ID and the integration-client-secret Secret',
+    );
+
   return {
+    async asset(channelId, assetId) {
+      if (!options.clientId || !options.clientSecret) throw unconfigured();
+      const token = await tokenFor(channelId);
+      const body = await call(
+        `/api/v1/assets/${encodeURIComponent(assetId)}`,
+        { headers: { authorization: `Bearer ${token}` } },
+        [403, 404],
+      );
+      return isObject(body) ? body : undefined;
+    },
     async approvedAssets(channelId, categoryId, limit) {
       if (!options.clientId || !options.clientSecret) {
         throw new AssetSourceError(

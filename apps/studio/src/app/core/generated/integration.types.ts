@@ -209,6 +209,35 @@ export interface IssuedWebTargetSecret {
   secret: string;
 }
 
+export interface WebPublication {
+  id: Ulid;
+  channelId: string;
+  /** The site's key, as the category's webTarget named it. */
+  targetKey: string;
+  assetId: string;
+  /** The airing that triggered it (on broadcast), with its web overrides. */
+  airing?: {
+    scheduleId: string;
+    itemId: string;
+    start: string;
+    end: string;
+    webTitle?: string;
+    webSummary?: string;
+    webDescription?: string;
+  };
+  source: 'approval' | 'broadcast' | 'manual';
+  state: 'queued' | 'published' | 'withdrawn' | 'failed' | 'skipped';
+  /** When it is next acted on: published (queued) or withdrawn (published). */
+  dueAt?: string;
+  withdrawRequested?: boolean;
+  publishedAt?: string;
+  withdrawnAt?: string;
+  attempt: number;
+  lastError?: string;
+  createdAt: string;
+  revision: number;
+}
+
 export interface PushState {
   feedId: Ulid;
   /** The feed's push.url now; absent when it has none. */

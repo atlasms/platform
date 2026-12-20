@@ -5,6 +5,16 @@
 // Authorization is `canEnforce` — never lenient `can()` — with the channel in the context: a
 // predicate the context cannot answer must refuse, not widen the grant.
 
+import {
+  airingOf,
+  notPublishing,
+  webRecord,
+  withdrawAtOf,
+  type PublicationSource,
+  type PublicationState,
+  type WebPublication,
+} from './web.ts';
+import { resolveWeb, type EpgCategory, type WebFields } from './epg.ts';
 import { randomBytes } from 'node:crypto';
 import {
   WEB_SECRET_PREFIX,
@@ -734,6 +744,377 @@ export class IntegrationService {
       action,
       origin: { service: 'integration' },
       delta: { ...delta(plain(before), plain(after)!), ...extra },
+    } satisfies EventPayloads['audit.recorded']);
+  }
+
+  // --- the web connector (EP-37.10 part 3; §13.19) ---------------------------------------------------
+
+  /**
+   * An event the connector acts on, from its durable consumer — idempotent: the seen-mark commits
+   * with the publications it queued. `asset.approved` queues an on-approval category's asset;
+   * `schedule.sent-to-air` queues each airing of an on-broadcast category at its scheduled start.
+   * Answers how many publications were queued.
+   */
+  async applyWebEvent(msg: Message): Promise<number> {
+    const shape = envelopeShapeErrors(msg.body);
+    if (!shape.valid) throw new ValidationError(`message ${msg.id} is not an envelope`);
+    const envelope = msg.body as Envelope;
+    const { type, channelId } = envelope;
+    if (type !== 'asset.approved' && type !== 'schedule.sent-to-air') return 0;
+    const check = validatePayload(type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `${type} ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const now = this.now();
+    const categories = await this.store.epgCategories(channelId);
+    const queued: WebPublication[] = [];
+    if (type === 'asset.approved') {
+      const p = envelope.payload as unknown as EventPayloads['asset.approved'];
+      if (p.categoryPath !== undefined) {
+        const profile = resolveWeb(categories, p.categoryPath);
+        if (notPublishing(profile, 'approval') === undefined) {
+          queued.push(this.newPublication(channelId, profile, p.assetId, 'approval', now));
+        }
+      }
+    } else {
+      const p = envelope.payload as unknown as EventPayloads['schedule.sent-to-air'];
+      const schedule = await this.store.epgSchedule(p.scheduleId);
+      if (schedule && schedule.channelId === channelId) {
+        for (const programme of schedule.programmes) {
+          if (programme.mediaId === undefined || programme.categoryId === undefined) continue;
+          const path = pathOfCategory(categories, programme.categoryId);
+          if (path === undefined) continue;
+          const profile = resolveWeb(categories, path);
+          if (notPublishing(profile, 'broadcast') !== undefined) continue;
+          queued.push(
+            this.newPublication(
+              channelId,
+              profile,
+              programme.mediaId,
+              'broadcast',
+              new Date(programme.start),
+              airingOf(p.scheduleId, programme),
+            ),
+          );
+        }
+      }
+    }
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(`web:${msg.id}`))) return 0;
+      let n = 0;
+      // A slot already filled (a site, an asset, an airing) is left as it is: a redelivery, or a
+      // schedule sent to air again, does not publish twice.
+      for (const publication of queued) if (await tx.putWebPublication(publication)) n++;
+      return n;
+    });
+  }
+
+  /**
+   * Publish an asset by hand (`feed:admin`): its category's site, now or when its window opens. A
+   * slot published before, then withdrawn, failed or skipped, is queued again. 202.
+   */
+  async publishToWeb(caller: ServiceCaller, assetId: string): Promise<WebPublication> {
+    this.authorize(caller, 'feed:admin');
+    if (!this.assetSource?.asset) {
+      throw new Conflict('web publishing needs Integration’s service principal (ADR-0013)');
+    }
+    let asset: Record<string, unknown> | undefined;
+    try {
+      asset = await this.assetSource.asset(caller.channelId, assetId);
+    } catch (err) {
+      if (err instanceof AssetSourceError && err.reason === 'unconfigured') {
+        throw new Conflict(err.message);
+      }
+      throw new Unavailable(`the asset could not be read from MAM: ${(err as Error).message}`);
+    }
+    if (!asset) throw new NotFound(`asset ${assetId} is not an approved asset of this channel`);
+    const categories = await this.store.epgCategories(caller.channelId);
+    const categoryId = typeof asset['categoryId'] === 'string' ? asset['categoryId'] : undefined;
+    const path = categoryId === undefined ? undefined : pathOfCategory(categories, categoryId);
+    const profile = path === undefined ? {} : resolveWeb(categories, path);
+    const why = notPublishing(profile, 'manual');
+    if (why !== undefined) throw new Conflict(`asset ${assetId} cannot be published: ${why}`);
+    const fresh = this.newPublication(caller.channelId, profile, assetId, 'manual', this.now());
+    const held = await this.store.webPublicationFor(caller.channelId, fresh.targetKey, assetId, '');
+    if (held && (held.state === 'queued' || held.state === 'published')) return held;
+    const next: WebPublication = held
+      ? { ...fresh, id: held.id, createdAt: held.createdAt, revision: held.revision + 1 }
+      : fresh;
+    const written = await this.store.transaction(async (tx) => {
+      if (!(await tx.putWebPublication(next, held?.revision))) return false;
+      await tx.enqueue(this.publicationAudit(caller, next, 'web-publication.requested'));
+      return true;
+    });
+    if (!written)
+      throw new Conflict(`asset ${assetId}'s publication changed meanwhile — try again`);
+    return next;
+  }
+
+  /** Withdraw a published record now (`feed:admin`): the worker sends the withdrawal at once. */
+  async withdrawFromWeb(caller: ServiceCaller, id: string): Promise<WebPublication> {
+    this.authorize(caller, 'feed:admin');
+    const held = await this.store.webPublication(id);
+    if (!held || held.channelId !== caller.channelId) throw new NotFound(`publication ${id}`);
+    if (held.state !== 'published') {
+      throw new Conflict(
+        `publication ${id} is ${held.state}: only a published record is withdrawn`,
+      );
+    }
+    const next: WebPublication = {
+      ...held,
+      withdrawRequested: true,
+      dueAt: this.now().toISOString(),
+      revision: held.revision + 1,
+    };
+    const written = await this.store.transaction(async (tx) => {
+      if (!(await tx.putWebPublication(next, held.revision))) return false;
+      await tx.enqueue(this.publicationAudit(caller, next, 'web-publication.withdraw-requested'));
+      return true;
+    });
+    if (!written) throw new Conflict(`publication ${id} changed meanwhile — try again`);
+    return next;
+  }
+
+  /** A channel's publications, newest first (`feed:read`). */
+  async listWebPublications(
+    caller: ServiceCaller,
+    query: { state?: PublicationState; limit?: number },
+  ): Promise<WebPublication[]> {
+    this.authorize(caller, 'feed:read');
+    return (
+      await this.store.webPublications(caller.channelId, {
+        ...(query.state !== undefined ? { state: query.state } : {}),
+        limit: Math.min(Math.max(query.limit ?? 50, 1), 200),
+      })
+    ).map(({ leaseUntil: _lease, ...rest }) => rest);
+  }
+
+  /**
+   * One tick of the connector, on every replica: each due publication CLAIMED (compare-and-set, a
+   * lease), then published or withdrawn. Answers how many records were sent.
+   */
+  async webDue(limit = 20): Promise<number> {
+    const now = this.now();
+    let sent = 0;
+    for (const due of await this.store.dueWebPublications(now.toISOString(), limit)) {
+      const claimed: WebPublication = {
+        ...due,
+        leaseUntil: new Date(now.getTime() + PUSH_LEASE_MS).toISOString(),
+        revision: due.revision + 1,
+      };
+      if (!(await this.store.transaction((tx) => tx.putWebPublication(claimed, due.revision)))) {
+        continue;
+      }
+      if (await this.sendPublication(claimed)) sent++;
+    }
+    return sent;
+  }
+
+  private newPublication(
+    channelId: string,
+    profile: WebFields,
+    assetId: string,
+    source: PublicationSource,
+    at: Date,
+    airing?: WebPublication['airing'],
+  ): WebPublication {
+    // Never before the window opens.
+    const opens = profile.publishStart !== undefined ? Date.parse(profile.publishStart) : 0;
+    return {
+      id: ulid(),
+      channelId,
+      targetKey: profile.webTarget!,
+      assetId,
+      ...(airing !== undefined ? { airing } : {}),
+      source,
+      state: 'queued',
+      dueAt: new Date(Math.max(at.getTime(), opens)).toISOString(),
+      attempt: 0,
+      createdAt: this.now().toISOString(),
+      revision: 1,
+    };
+  }
+
+  /** Publish or withdraw one claimed publication. True when a record was delivered. */
+  private async sendPublication(claimed: WebPublication): Promise<boolean> {
+    const now = this.now();
+    const iso = now.toISOString();
+    const { leaseUntil: _held, ...base } = claimed;
+    const withdrawing = claimed.state === 'published';
+    const settle = (
+      patch: { [K in keyof WebPublication]?: WebPublication[K] | undefined },
+      extra?: OutboxRecord,
+    ) =>
+      this.store.transaction(async (tx) => {
+        const next = { ...base, ...patch, revision: claimed.revision + 1 } as WebPublication;
+        for (const k of Object.keys(patch) as Array<keyof WebPublication>) {
+          if (patch[k] === undefined) delete next[k];
+        }
+        await tx.putWebPublication(next, claimed.revision);
+        if (extra) await tx.enqueue(extra);
+      });
+
+    const target = await this.store.webTargetByKey(claimed.channelId, claimed.targetKey);
+    const categories = await this.store.epgCategories(claimed.channelId);
+    let body: string | undefined;
+    let profile: WebFields = {};
+    let failure: string | undefined;
+
+    if (!target) failure = `no web target ${claimed.targetKey} in channel ${claimed.channelId}`;
+    else if (!target.enabled) failure = `web target ${claimed.targetKey} is disabled`;
+    else if (target.secret === undefined) failure = `web target ${claimed.targetKey} has no secret`;
+
+    if (!failure && !withdrawing) {
+      let asset: Record<string, unknown> | undefined;
+      try {
+        if (!this.assetSource?.asset) throw new AssetSourceError('unconfigured', 'no asset source');
+        asset = await this.assetSource.asset(claimed.channelId, claimed.assetId);
+      } catch (err) {
+        failure = `the asset could not be read from MAM: ${(err as Error).message}`;
+      }
+      if (!failure && !asset) {
+        await settle({
+          state: 'skipped',
+          dueAt: undefined,
+          lastError: 'the asset is no longer approved',
+        });
+        return false;
+      }
+      if (!failure && asset) {
+        const categoryId =
+          typeof asset['categoryId'] === 'string' ? asset['categoryId'] : undefined;
+        const path = categoryId === undefined ? undefined : pathOfCategory(categories, categoryId);
+        profile = path === undefined ? {} : resolveWeb(categories, path);
+        if (profile.publishEnd !== undefined && Date.parse(profile.publishEnd) <= now.getTime()) {
+          await settle({
+            state: 'skipped',
+            dueAt: undefined,
+            lastError: 'its publish window has closed',
+          });
+          return false;
+        }
+        body = JSON.stringify(webRecord(claimed, profile, asset, iso));
+      }
+    }
+    if (!failure && withdrawing) {
+      body = JSON.stringify({
+        action: 'withdraw',
+        publication: claimed.id,
+        site: claimed.targetKey,
+        asset: { id: claimed.assetId },
+        withdrawnAt: iso,
+      });
+    }
+
+    if (!failure && target && body !== undefined) {
+      try {
+        const posted = await guardedPost(
+          target.url,
+          {
+            body,
+            headers: {
+              'content-type': 'application/json; charset=utf-8',
+              'x-atlas-site': target.key,
+              'x-atlas-publication': claimed.id,
+              'x-atlas-signature': signPush(target.secret!, body, now),
+            },
+          },
+          { ...this.egress, allowlist: await this.allowlist() },
+        );
+        if (posted.status < 200 || posted.status >= 300) {
+          failure = `the site answered HTTP ${posted.status}${posted.excerpt ? `: ${posted.excerpt}` : ''}`;
+        }
+      } catch (err) {
+        failure = (err as Error).message;
+      }
+    }
+
+    const correlationId = ulid();
+    const subjectRef = { entityType: 'asset', entityId: claimed.assetId };
+    const destination = target ? destinationOf(target.url) : claimed.targetKey;
+    const connectorId = target?.id ?? claimed.id;
+
+    if (!failure) {
+      if (withdrawing) {
+        await settle({
+          state: 'withdrawn',
+          withdrawnAt: iso,
+          dueAt: undefined,
+          withdrawRequested: undefined,
+          attempt: 0,
+          lastError: undefined,
+        });
+        return true;
+      }
+      const withdrawAt = withdrawAtOf(profile, now, addDuration);
+      await settle(
+        {
+          state: 'published',
+          publishedAt: iso,
+          dueAt: withdrawAt,
+          attempt: 0,
+          lastError: undefined,
+        },
+        this.serviceEvent(claimed.channelId, correlationId, 'publish.completed', {
+          connectorId,
+          kind: 'web',
+          subjectRef,
+          destination,
+          receipt: claimed.id,
+          publishedAt: iso,
+        } satisfies EventPayloads['publish.completed']),
+      );
+      return true;
+    }
+
+    // A failed attempt: retried 1, 2, 4, 8 minutes on; the fifth gives up.
+    const attempt = claimed.attempt + 1;
+    if (attempt < PUSH_MAX_ATTEMPTS) {
+      await settle({
+        attempt,
+        lastError: failure,
+        dueAt: new Date(now.getTime() + retryDelayMs(attempt)).toISOString(),
+      });
+      return false;
+    }
+    await settle(
+      { state: 'failed', attempt, lastError: failure, dueAt: undefined },
+      this.serviceEvent(claimed.channelId, correlationId, 'publish.failed', {
+        connectorId,
+        kind: 'web',
+        subjectRef,
+        destination,
+        error: {
+          code: withdrawing ? 'WITHDRAW_FAILED' : 'PUBLISH_FAILED',
+          message: `${PUSH_MAX_ATTEMPTS} attempts failed; the last: ${failure}`,
+          retryable: false,
+        },
+        at: iso,
+      } satisfies EventPayloads['publish.failed']),
+    );
+    return false;
+  }
+
+  /** A publication's audit record: entity `web-publication`, revision its own. */
+  private publicationAudit(
+    caller: ServiceCaller,
+    publication: WebPublication,
+    action: string,
+  ): OutboxRecord {
+    return this.event(caller, publication.channelId, 'audit.recorded', {
+      entityType: 'web-publication',
+      entityId: publication.id,
+      revision: publication.revision,
+      action,
+      origin: { service: 'integration' },
+      delta: {
+        state: { after: publication.state },
+        assetId: { after: publication.assetId },
+        targetKey: { after: publication.targetKey },
+        ...(publication.withdrawRequested ? { withdrawRequested: { after: true } } : {}),
+      },
     } satisfies EventPayloads['audit.recorded']);
   }
 
@@ -1748,4 +2129,9 @@ export function pullRange(
     throw new ValidationError(`a pull spans at most ${PULL_MAX_DAYS} broadcast days`);
   }
   return { from, to };
+}
+
+/** A held category's path, by id — what a profile is resolved over. */
+function pathOfCategory(categories: readonly EpgCategory[], id: string): string | undefined {
+  return categories.find((c) => c.categoryId === id)?.path;
 }

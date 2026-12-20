@@ -354,6 +354,42 @@ paths:
       responses:
         '201': { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedWebTargetSecret' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
+  /connectors/web-publications:
+    # EP-37.10 part 3 (integration-feeds.md §13.19) — the web connector's publications: one asset on
+    # one site (for one airing, on broadcast), queued by an approval, a schedule sent to air or an
+    # operator, sent as a signed JSON POST when due, withdrawn when its window or keep-duration ends.
+    get:
+      operationId: listWebPublications
+      tags: [connectors]
+      summary: "The channel's publications, newest first (feed:read)"
+      parameters:
+        - { name: state, in: query, required: false, schema: { type: string, enum: [queued, published, withdrawn, failed, skipped] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: Publications, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/WebPublication' } } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: publishToWeb
+      tags: [connectors]
+      summary: "Publish an approved asset to its category's site by hand - now, or when its window opens; audited (feed:admin)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [assetId], additionalProperties: false, properties: { assetId: { $ref: '#/components/schemas/Ulid' } } }
+      responses:
+        '202': { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/WebPublication' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /connectors/web-publications/{id}/withdraw:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: withdrawFromWeb
+      tags: [connectors]
+      summary: 'Withdraw a published record now; audited (feed:admin). Anything not published is a 409.'
+      responses:
+        '202': { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/WebPublication' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /connectors:
     get: { operationId: listConnectors, tags: [connectors], summary: List connectors (EPG/HbbTV/social/web) (feed:read), responses: { '200': { description: Connectors } } }
     post: { operationId: createConnector, tags: [connectors], summary: Configure a connector (feed:admin), responses: { '201': { description: Created } } }
@@ -745,6 +781,36 @@ components:
           type: string
           pattern: '^aws_[A-Za-z0-9_-]{43}$'
           description: 'What the site checks every POST with: v1 = HMAC-SHA256(secret, "<t>.<body>"). Shown in this answer only.'
+    WebPublication:
+      type: object
+      required: [id, channelId, targetKey, assetId, source, state, attempt, createdAt, revision]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        targetKey: { type: string, description: "The site's key, as the category's webTarget named it." }
+        assetId: { type: string }
+        airing:
+          type: object
+          required: [scheduleId, itemId, start, end]
+          description: 'The airing that triggered it (on broadcast), with its web overrides.'
+          properties:
+            scheduleId: { type: string }
+            itemId: { type: string }
+            start: { type: string, format: date-time }
+            end: { type: string, format: date-time }
+            webTitle: { type: string }
+            webSummary: { type: string }
+            webDescription: { type: string }
+        source: { type: string, enum: [approval, broadcast, manual] }
+        state: { type: string, enum: [queued, published, withdrawn, failed, skipped] }
+        dueAt: { type: string, format: date-time, description: 'When it is next acted on: published (queued) or withdrawn (published).' }
+        withdrawRequested: { type: boolean }
+        publishedAt: { type: string, format: date-time }
+        withdrawnAt: { type: string, format: date-time }
+        attempt: { type: integer, minimum: 0 }
+        lastError: { type: string }
+        createdAt: { type: string, format: date-time }
+        revision: { type: integer, minimum: 1 }
     PushState:
       type: object
       required: [feedId, hasSecret, attempt]
