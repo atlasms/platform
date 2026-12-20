@@ -46,6 +46,11 @@ shipped, the defects found on the way, the test counts, and the current suggeste
 in [`docs/roadmap/STATUS.md`](docs/roadmap/STATUS.md). Read the row for the epic your task touches;
 most sessions never need the full status.
 
+⚠️ **The backend is frozen while Studio is built** (the product owner, 2026-12-19): no new services
+and no new backend epics. Studio work starts from [`docs/roadmap/studio-queue.md`](docs/roadmap/studio-queue.md),
+the screens the existing services already serve. A backend change a screen genuinely needs is a
+question for the product owner first.
+
 **Start here to understand how it fits together:** [`apps/walking-skeleton`](apps/walking-skeleton/)
 wires the whole spine in one process and proves it end to end — gateway auth → service authorization
 → atomic outbox → relay → broker → permission-checked fan-out, one correlation id through every hop.
