@@ -268,6 +268,13 @@ const schedule = async (): Promise<void> => {
   } catch (err) {
     log.error('feed scheduling failed', { error: (err as Error).message });
   }
+  // Push delivery (EP-37.6; §13.18): feeds whose document changed, each claimed under a lease.
+  try {
+    const pushed = await service.pushDue();
+    if (pushed > 0) log.info('feeds pushed', { pushed });
+  } catch (err) {
+    log.error('push delivery failed', { error: (err as Error).message });
+  }
   // Delivery receipts past `feeds.receiptRetention` (EP-37.7; §13.15): at most hourly per replica.
   try {
     const pruned = await service.pruneReceipts();

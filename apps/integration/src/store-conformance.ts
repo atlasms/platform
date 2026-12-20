@@ -15,6 +15,7 @@ import type { InboundFeedInput } from './feed.ts';
 import type { OutboundFeedInput } from './outbound.ts';
 import { IntegrationService, type ServiceCaller } from './service.ts';
 import type { DeliveryReceipt } from './receipt.ts';
+import type { PushState } from './push.ts';
 import type { FeedRun } from './run.ts';
 import type { IntegrationStore } from './store.ts';
 
@@ -781,6 +782,59 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
         '01J00000000000000000000004',
       ]);
       assert.equal((await h.store.receipts(other, { limit: 10 })).length, 1);
+    },
+  );
+
+  run(
+    'push state: insert once, compare-and-set after; due ones by time, leased ones skipped',
+    async (h) => {
+      const state = (
+        feedId: string,
+        nextCheckAt: string,
+        over: Partial<PushState> = {},
+      ): PushState => ({
+        feedId,
+        channelId: 'ch12',
+        nextCheckAt,
+        attempt: 0,
+        forced: false,
+        revision: 1,
+        ...over,
+      });
+      const a = state('01J0000000000000000000000A', '2026-12-08T09:00:00.000Z', {
+        secret: 'aps_x',
+      });
+      const b = state('01J0000000000000000000000B', '2026-12-08T08:00:00.000Z');
+      const c = state('01J0000000000000000000000C', '2026-12-08T10:00:00.000Z');
+      for (const x of [a, b, c])
+        assert.equal(await h.store.transaction((tx) => tx.putPushState(x)), true);
+      assert.equal(await h.store.transaction((tx) => tx.putPushState(a)), false, 'inserted once');
+      assert.deepEqual(
+        await h.store.pushState(a.feedId),
+        a,
+        'the document round-trips, secret and all',
+      );
+
+      const now = '2026-12-08T09:30:00.000Z';
+      assert.deepEqual(
+        (await h.store.duePushes(now, 10)).map((x) => x.feedId),
+        [b.feedId, a.feedId],
+        'due ones, soonest first; c is not due',
+      );
+      // A claim is a compare-and-set: the first wins, a second from the same revision loses.
+      const claimed = { ...a, leaseUntil: '2026-12-08T09:32:00.000Z', revision: 2 };
+      assert.equal(await h.store.transaction((tx) => tx.putPushState(claimed, 1)), true);
+      assert.equal(await h.store.transaction((tx) => tx.putPushState({ ...claimed }, 1)), false);
+      assert.deepEqual(
+        (await h.store.duePushes(now, 10)).map((x) => x.feedId),
+        [b.feedId],
+        'a leased push is not due to anyone else',
+      );
+      assert.deepEqual(
+        (await h.store.duePushes('2026-12-08T09:33:00.000Z', 10)).map((x) => x.feedId),
+        [b.feedId, a.feedId],
+        'a lease that lapsed is taken over',
+      );
     },
   );
 }

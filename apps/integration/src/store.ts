@@ -10,6 +10,7 @@ import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt, ReceiptQuery } from './receipt.ts';
+import type { PushState } from './push.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -35,6 +36,10 @@ export interface IntegrationStore {
    * byte order — optionally of one kind or one key, after a keyset cursor.
    */
   receipts(feedId: string, query: ReceiptQuery): Promise<DeliveryReceipt[]>;
+  /** A feed's push state (EP-37.6), if it has one. */
+  pushState(feedId: string): Promise<PushState | undefined>;
+  /** Push states due at `now` and not leased (or leased past it), soonest first. */
+  duePushes(now: string, limit: number): Promise<PushState[]>;
 
   // --- the EPG's read models (EP-37.8) ---
   epgSchedule(scheduleId: string): Promise<EpgSchedule | undefined>;
@@ -96,6 +101,11 @@ export interface IntegrationTx {
   insertReceipt(receipt: DeliveryReceipt): Promise<void>;
   /** Delete every receipt from before `before` (an instant); how many went. */
   pruneReceipts(before: string): Promise<number>;
+  /**
+   * Write a push state. Without `ifRevision` it INSERTS only (`false`: the feed has one); with it,
+   * it replaces only that revision — compare-and-set, which is also how a replica CLAIMS a push.
+   */
+  putPushState(state: PushState, ifRevision?: number): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** Write a schedule's programmes over what is held (EP-37.8; the caller judged the version). */
   putEpgSchedule(schedule: EpgSchedule): Promise<void>;

@@ -16,6 +16,7 @@
 //   (EP-37.7) name it.
 
 import { parseCustom, type CustomFeed } from './custom.ts';
+import { parsePush } from './push.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ValidationError } from '@atlas/service-kit';
 import { DESCRIPTION_MAX, NAME_MAX, sourceUrlProblem } from './feed.ts';
@@ -38,6 +39,8 @@ export interface OutboundFeedInput {
   launcher?: { apps: LauncherApp[] };
   /** EP-37.5 part 2: a `custom` feed's source, format and fields (§13.17) — and only its. */
   custom?: CustomFeed;
+  /** EP-37.6: where the document is POSTed when it changes (§13.18). */
+  push?: { url: string };
 }
 
 /** One red-button app a launcher offers — always, or while its category's programmes air. */
@@ -78,6 +81,7 @@ const INPUT_KEYS = new Set([
   'enabled',
   'launcher',
   'custom',
+  'push',
 ]);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -129,6 +133,8 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
     problems.push('custom: is required for a custom feed — { source, format, fields }');
   }
 
+  const push = body['push'] === undefined ? undefined : parsePush(body['push'], kind, problems);
+
   if (problems.length > 0) throw new ValidationError(problems.join('; '), { problems });
   return {
     name: name!,
@@ -138,6 +144,7 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
     enabled: body['enabled'] as boolean,
     ...(launcher !== undefined ? { launcher } : {}),
     ...(custom !== undefined ? { custom } : {}),
+    ...(push !== undefined ? { push } : {}),
   };
 }
 

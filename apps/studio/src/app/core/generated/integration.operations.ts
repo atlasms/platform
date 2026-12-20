@@ -37,6 +37,12 @@ export const IntegrationFeedsOperations = {
     path: '/api/v1/feeds/out/{id}/keys/{keyId}/revoke',
     params: ['id', 'keyId'],
   },
+  /** The feed's push state — never its secret (feed:read) */
+  getPushState: { method: 'GET', path: '/api/v1/feeds/out/{id}/push', params: ['id'] },
+  /** Push at the next tick, even if the document has not changed; audited (feed:admin) */
+  pushNow: { method: 'POST', path: '/api/v1/feeds/out/{id}/push', params: ['id'] },
+  /** Issue the feed's push signing secret — shown in this answer only; replaces the last at once (feed:admin) */
+  issuePushSecret: { method: 'POST', path: '/api/v1/feeds/out/{id}/push/secret', params: ['id'] },
   /** A feed's delivery receipts, newest first (feed:admin — a receipt names the key) */
   listFeedReceipts: { method: 'GET', path: '/api/v1/feeds/out/{id}/deliveries', params: ['id'] },
   /** Run an inbound feed now (feed:run, or feed:admin) */

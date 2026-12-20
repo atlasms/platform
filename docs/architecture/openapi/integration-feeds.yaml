@@ -143,6 +143,36 @@ paths:
       responses:
         '200': { description: Revoked, content: { application/json: { schema: { $ref: '#/components/schemas/FeedKey' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/out/{id}/push:
+    # EP-37.6 (integration-feeds.md §13.18) — push delivery: the feed's document POSTed to its
+    # push.url when it CHANGES (checked every 5 minutes), HMAC-signed with the feed's push secret,
+    # retried 1, 2, 4, 8 minutes, then publish.failed. Every attempt is a receipt of kind push.
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getPushState
+      tags: [feeds-out]
+      summary: 'The feed''s push state — never its secret (feed:read)'
+      responses:
+        '200': { description: State, content: { application/json: { schema: { $ref: '#/components/schemas/PushState' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: pushNow
+      tags: [feeds-out]
+      summary: 'Push at the next tick, even if the document has not changed; audited (feed:admin)'
+      responses:
+        '202': { description: Queued, content: { application/json: { schema: { $ref: '#/components/schemas/PushState' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/out/{id}/push/secret:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: issuePushSecret
+      tags: [feeds-out]
+      summary: 'Issue the feed''s push signing secret — shown in this answer only; replaces the last at once (feed:admin)'
+      responses:
+        '201': { description: Issued, content: { application/json: { schema: { $ref: '#/components/schemas/IssuedPushSecret' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /feeds/out/{id}/deliveries:
     # EP-37.7 (integration-feeds.md §13.15) — a feed's delivery receipts: every pull its keys opened
     # (and every push, with EP-37.6), newest first. A pull the key did not open names no feed and is
@@ -537,6 +567,13 @@ components:
                   name: { type: string, minLength: 1, maxLength: 120 }
                   url: { type: string, format: uri, maxLength: 2048, description: 'https only, no credentials — every feed:read holder reads the definition.' }
                   categoryId: { type: string, description: "Offered only while a programme in this category's subtree is on air." }
+        push:
+          type: object
+          required: [url]
+          additionalProperties: false
+          description: "EP-37.6: where the feed's document is POSTed when it changes - XMLTV, TV-Anytime and custom feeds only. The host must be on the egress allowlist when a push is made (integration-feeds.md §13.18)."
+          properties:
+            url: { type: string, format: uri, maxLength: 2048, description: 'https, no credentials.' }
         custom:
           type: object
           required: [source, format, fields]
@@ -624,6 +661,27 @@ components:
             properties:
               name: { type: string }
               url: { type: string, format: uri }
+    PushState:
+      type: object
+      required: [feedId, hasSecret, attempt]
+      properties:
+        feedId: { $ref: '#/components/schemas/Ulid' }
+        url: { type: string, description: "The feed's push.url now; absent when it has none." }
+        hasSecret: { type: boolean, description: 'Nothing is pushed until a secret is issued.' }
+        lastPushedAt: { type: string, format: date-time, description: 'The last delivery.' }
+        lastCheckedAt: { type: string, format: date-time }
+        nextCheckAt: { type: string, format: date-time }
+        attempt: { type: integer, minimum: 0, description: 'Failed attempts at the current document; 0 after a delivery.' }
+        forced: { type: boolean, description: 'A push-now is waiting.' }
+        lastError: { type: string, description: "The last failed attempt's reason." }
+    IssuedPushSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          pattern: '^aps_[A-Za-z0-9_-]{43}$'
+          description: 'Sign-checking secret for the receiver: v1 = HMAC-SHA256(secret, "<t>.<body>"). Shown in this answer only.'
     ReceiptKind:
       type: string
       enum: [pull, push]

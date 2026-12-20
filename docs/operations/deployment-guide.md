@@ -361,6 +361,9 @@ In this order, in Studio's **Admin** panel unless noted:
    To rotate: issue a second secret, replace the Secret, restart Integration, then revoke the old one
    (`POST /api/v1/users/<id>/client-secrets/<secretId>/revoke`). A service principal holds at most
    two live secrets.
+   **Push delivery**: a feed with a push URL POSTs its document when it changes, signed with the secret
+   `POST /api/v1/feeds/out/<id>/push/secret` shows once; give it to the partner, and allow their host
+   in `feeds.egressAllowlist` or nothing leaves.
 7. **Retention** of the audit log, per channel.
 
 Now prove it. This runs one real file from upload to a validated schedule. It leaves a test asset and

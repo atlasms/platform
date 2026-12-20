@@ -6,6 +6,19 @@
 // predicate the context cannot answer must refuse, not widen the grant.
 
 import {
+  destinationOf,
+  documentHash,
+  newPushSecret,
+  pushView,
+  PUSH_CHECK_MS,
+  PUSH_LEASE_MS,
+  PUSH_MAX_ATTEMPTS,
+  retryDelayMs,
+  signPush,
+  type PushState,
+  type PushStateView,
+} from './push.ts';
+import {
   AssetSourceError,
   CUSTOM_ASSETS_MAX,
   renderCustom,
@@ -41,6 +54,7 @@ import {
   allowlistOf,
   FetchFailure,
   guardedFetch,
+  guardedPost,
   type EgressOptions,
   type Fetched,
 } from './egress.ts';
@@ -135,6 +149,11 @@ interface Served {
   contentType: string;
   cacheControl: string;
   body: string;
+  /**
+   * The body without what changes on every build (a custom document's `generatedAt`): what a push
+   * compares to decide whether the document CHANGED (§13.18). Absent: the body is already stable.
+   */
+  stableBody?: string;
   /** The broadcast days read, for a feed that reads days. */
   from?: string;
   to?: string;
@@ -522,7 +541,7 @@ export class IntegrationService {
   /** Built asset documents, per feed and version, for CUSTOM_CACHE_MS (§13.17). */
   private readonly customCache = new Map<
     string,
-    { at: number; contentType: string; body: string }
+    { at: number; contentType: string; body: string; stableBody: string }
   >();
 
   /**
@@ -541,18 +560,21 @@ export class IntegrationService {
     if (custom.source.type === 'schedule') {
       const { from, to } = pullRange(range, now);
       const programmes = await this.programmes(feed.channelId, from, to);
-      const out = renderCustom(
-        { slug: feed.slug, custom },
-        scheduleRecords(programmes),
-        now.toISOString(),
-      );
-      return { ...out, cacheControl, from, to };
+      const records = scheduleRecords(programmes);
+      const out = renderCustom({ slug: feed.slug, custom }, records, now.toISOString());
+      const stableBody = renderCustom({ slug: feed.slug, custom }, records, '').body;
+      return { ...out, stableBody, cacheControl, from, to };
     }
 
     const key = `${feed.id}@${feed.version}`;
     const held = this.customCache.get(key);
     if (held && now.getTime() - held.at < CUSTOM_CACHE_MS) {
-      return { contentType: held.contentType, body: held.body, cacheControl };
+      return {
+        contentType: held.contentType,
+        body: held.body,
+        stableBody: held.stableBody,
+        cacheControl,
+      };
     }
     if (!this.assetSource) {
       throw new Conflict(
@@ -575,12 +597,285 @@ export class IntegrationService {
       );
     }
     const out = renderCustom({ slug: feed.slug, custom }, assets, now.toISOString());
-    this.customCache.set(key, { at: now.getTime(), ...out });
+    const stableBody = renderCustom({ slug: feed.slug, custom }, assets, '').body;
+    this.customCache.set(key, { at: now.getTime(), ...out, stableBody });
     // Bounded: one entry per feed version, and old versions are dropped as they are replaced.
     for (const k of this.customCache.keys()) {
       if (k.startsWith(`${feed.id}@`) && k !== key) this.customCache.delete(k);
     }
-    return { ...out, cacheControl };
+    return { ...out, stableBody, cacheControl };
+  }
+
+  // --- push delivery (EP-37.6; §13.18) ----------------------------------------------------------------
+
+  /** A feed's push state — never its secret (`feed:read`). */
+  async getPushState(caller: ServiceCaller, feedId: string): Promise<PushStateView> {
+    this.authorize(caller, 'feed:read');
+    const feed = await this.feedOut(caller, feedId);
+    return pushView(feedId, feed.push?.url, await this.store.pushState(feedId));
+  }
+
+  /**
+   * Issue the feed's push signing secret: in THIS answer only, kept because it signs (a hash cannot),
+   * replacing the last at once. Audited without the secret (`feed:admin`).
+   */
+  async issuePushSecret(caller: ServiceCaller, feedId: string): Promise<{ secret: string }> {
+    this.authorize(caller, 'feed:admin');
+    const feed = await this.feedOut(caller, feedId);
+    const secret = newPushSecret();
+    const before = await this.store.pushState(feedId);
+    const after: PushState = {
+      ...(before ?? {
+        feedId,
+        channelId: feed.channelId,
+        nextCheckAt: this.now().toISOString(),
+        attempt: 0,
+        forced: false,
+        revision: 0,
+      }),
+      secret,
+      revision: (before?.revision ?? 0) + 1,
+    };
+    await this.store.transaction(async (tx) => {
+      const written = await tx.putPushState(after, before?.revision);
+      if (!written) throw new Conflict(`feed ${feedId}'s push changed meanwhile — try again`);
+      await tx.enqueue(
+        this.pushAudit(caller, feed, after.revision, 'feed-push.secret-issued', {
+          secret: { after: '[issued]' },
+        }),
+      );
+    });
+    return { secret };
+  }
+
+  /**
+   * Push at the next tick, even if the document has not changed (`feed:admin`, audited). The feed
+   * needs a push URL and a secret first: 409 otherwise.
+   */
+  async requestPush(caller: ServiceCaller, feedId: string): Promise<PushStateView> {
+    this.authorize(caller, 'feed:admin');
+    const feed = await this.feedOut(caller, feedId);
+    if (feed.push === undefined) throw new Conflict(`feed ${feedId} has no push url`);
+    const before = await this.store.pushState(feedId);
+    if (before?.secret === undefined) {
+      throw new Conflict(`feed ${feedId} has no push secret: issue one first`);
+    }
+    const after: PushState = {
+      ...before,
+      forced: true,
+      nextCheckAt: this.now().toISOString(),
+      revision: before.revision + 1,
+    };
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putPushState(after, before.revision))) {
+        throw new Conflict(`feed ${feedId}'s push changed meanwhile — try again`);
+      }
+      await tx.enqueue(
+        this.pushAudit(caller, feed, after.revision, 'feed-push.requested', {
+          forced: { before: before.forced, after: true },
+        }),
+      );
+    });
+    return pushView(feedId, feed.push.url, after);
+  }
+
+  /**
+   * One tick of push delivery (§13.18), on every replica: each due push is CLAIMED (compare-and-set
+   * with a lease), its document built as a pull would answer it, compared with the last delivered,
+   * and POSTed only when it changed (or a push-now asked). Answers how many were sent.
+   */
+  async pushDue(limit = 20): Promise<number> {
+    const now = this.now();
+    let sent = 0;
+    for (const due of await this.store.duePushes(now.toISOString(), limit)) {
+      const claimed: PushState = {
+        ...due,
+        leaseUntil: new Date(now.getTime() + PUSH_LEASE_MS).toISOString(),
+        revision: due.revision + 1,
+      };
+      if (!(await this.store.transaction((tx) => tx.putPushState(claimed, due.revision)))) continue;
+      if (await this.pushOne(claimed)) sent++;
+    }
+    return sent;
+  }
+
+  /** One claimed push. True when a document was delivered. */
+  private async pushOne(claimed: PushState): Promise<boolean> {
+    const now = this.now();
+    const iso = now.toISOString();
+    const release = (patch: Partial<PushState>): Promise<boolean> => {
+      const { leaseUntil: _held, ...rest } = claimed;
+      const next: PushState = {
+        ...rest,
+        lastCheckedAt: iso,
+        nextCheckAt: new Date(now.getTime() + PUSH_CHECK_MS).toISOString(),
+        ...patch,
+        revision: claimed.revision + 1,
+      };
+      return this.store.transaction((tx) => tx.putPushState(next, claimed.revision));
+    };
+
+    const feed = await this.store.outboundFeed(claimed.feedId);
+    if (!feed || !feed.enabled || feed.push === undefined || claimed.secret === undefined) {
+      await release(
+        feed?.push !== undefined && claimed.secret === undefined
+          ? { lastError: 'no push secret has been issued' }
+          : {},
+      );
+      return false;
+    }
+    const url = feed.push.url;
+    const secret = claimed.secret;
+
+    let served: Served | undefined;
+    let failure: { status: number; detail: string } | undefined;
+    try {
+      served = await this.serve(feed, {});
+    } catch (err) {
+      failure = { status: 0, detail: `the document could not be built: ${(err as Error).message}` };
+    }
+    const hash = served ? documentHash(served.stableBody ?? served.body) : undefined;
+    if (served && !claimed.forced && (hash === claimed.lastHash || hash === claimed.failedHash)) {
+      await release({});
+      return false;
+    }
+
+    const receiptId = ulid();
+    if (served) {
+      try {
+        const posted = await guardedPost(
+          url,
+          {
+            body: served.body,
+            headers: {
+              'content-type': served.contentType,
+              'x-atlas-feed': feed.slug,
+              'x-atlas-delivery': receiptId,
+              'x-atlas-signature': signPush(secret, served.body, now),
+            },
+          },
+          { ...this.egress, allowlist: await this.allowlist() },
+        );
+        if (posted.status < 200 || posted.status >= 300) {
+          failure = {
+            status: posted.status,
+            detail: `the receiver answered HTTP ${posted.status}${posted.excerpt ? `: ${posted.excerpt}` : ''}`,
+          };
+        }
+      } catch (err) {
+        failure = { status: 0, detail: (err as Error).message };
+      }
+    }
+
+    const kind = feed.kind === 'custom' ? 'feed' : 'epg';
+    const subjectRef = { entityType: 'feed', entityId: feed.id };
+    const destination = destinationOf(url);
+    const correlationId = ulid();
+    const { leaseUntil: _held, ...rest } = claimed;
+
+    if (!failure && served) {
+      const next: PushState = {
+        ...rest,
+        lastHash: hash!,
+        lastPushedAt: iso,
+        lastCheckedAt: iso,
+        nextCheckAt: new Date(now.getTime() + PUSH_CHECK_MS).toISOString(),
+        attempt: 0,
+        forced: false,
+        revision: claimed.revision + 1,
+      };
+      delete next.lastError;
+      delete next.failedHash;
+      await this.store.transaction(async (tx) => {
+        await tx.insertReceipt({
+          id: receiptId,
+          feedId: feed.id,
+          channelId: feed.channelId,
+          kind: 'push',
+          at: iso,
+          status: 200,
+          bytes: Buffer.byteLength(served.body, 'utf8'),
+          correlationId,
+        });
+        await tx.putPushState(next, claimed.revision);
+        await tx.enqueue(
+          this.serviceEvent(feed.channelId, correlationId, 'publish.completed', {
+            connectorId: feed.id,
+            kind,
+            subjectRef,
+            destination,
+            receipt: receiptId,
+            publishedAt: iso,
+          } satisfies EventPayloads['publish.completed']),
+        );
+      });
+      return true;
+    }
+
+    // A failed attempt: retried 1, 2, 4, 8 minutes on; the fifth gives up on THIS document.
+    const attempt = claimed.attempt + 1;
+    const final = attempt >= PUSH_MAX_ATTEMPTS;
+    const fail = failure!;
+    const next: PushState = {
+      ...rest,
+      lastCheckedAt: iso,
+      attempt: final ? 0 : attempt,
+      forced: false,
+      lastError: fail.detail,
+      nextCheckAt: new Date(
+        now.getTime() + (final ? PUSH_CHECK_MS : retryDelayMs(attempt)),
+      ).toISOString(),
+      ...(final && hash !== undefined ? { failedHash: hash } : {}),
+      revision: claimed.revision + 1,
+    };
+    await this.store.transaction(async (tx) => {
+      await tx.insertReceipt({
+        id: receiptId,
+        feedId: feed.id,
+        channelId: feed.channelId,
+        kind: 'push',
+        at: iso,
+        status: fail.status,
+        detail: fail.detail,
+        correlationId,
+      });
+      await tx.putPushState(next, claimed.revision);
+      if (final) {
+        await tx.enqueue(
+          this.serviceEvent(feed.channelId, correlationId, 'publish.failed', {
+            connectorId: feed.id,
+            kind,
+            subjectRef,
+            destination,
+            error: {
+              code: 'PUSH_FAILED',
+              message: `${PUSH_MAX_ATTEMPTS} attempts failed; the last: ${fail.detail}`,
+              retryable: false,
+            },
+            at: iso,
+          } satisfies EventPayloads['publish.failed']),
+        );
+      }
+    });
+    return false;
+  }
+
+  /** The audit record of a push secret or a push-now: entity `feed-push`, by the push revision. */
+  private pushAudit(
+    caller: ServiceCaller,
+    feed: OutboundFeed,
+    revision: number,
+    action: string,
+    change: Record<string, { before?: unknown; after?: unknown }>,
+  ): OutboxRecord {
+    return this.event(caller, feed.channelId, 'audit.recorded', {
+      entityType: 'feed-push',
+      entityId: feed.id,
+      revision,
+      action,
+      origin: { service: 'integration' },
+      delta: change,
+    } satisfies EventPayloads['audit.recorded']);
   }
 
   /** The ONE builder's programmes for a channel's broadcast days `[from, to]` (§13.10). */
@@ -1282,6 +1577,7 @@ function outboundRecord(
     ...(input.launcher !== undefined
       ? { launcher: { apps: input.launcher.apps.map((a) => ({ ...a })) } }
       : {}),
+    ...(input.push !== undefined ? { push: { url: input.push.url } } : {}),
     ...(input.custom !== undefined
       ? {
           custom: {

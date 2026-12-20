@@ -36,6 +36,17 @@ export {
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export {
+  destinationOf,
+  documentHash,
+  parsePush,
+  PUSH_CHECK_MS,
+  PUSH_MAX_ATTEMPTS,
+  retryDelayMs,
+  signPush,
+  type PushState,
+  type PushStateView,
+} from './push.ts';
+export {
   ASSET_FIELDS,
   AssetSourceError,
   CUSTOM_ASSETS_MAX,
@@ -76,6 +87,7 @@ export {
   allowlistOf,
   FetchFailure,
   guardedFetch,
+  guardedPost,
   hostAllowed,
   isForbiddenAddress,
   MAX_REDIRECTS,

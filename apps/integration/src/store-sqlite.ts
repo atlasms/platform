@@ -18,6 +18,7 @@ import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
+import type { PushState } from './push.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -143,6 +144,20 @@ export const sqliteMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS outbound_receipts_feed_idx ON outbound_receipts (feed_id, at, id);
          CREATE INDEX IF NOT EXISTS outbound_receipts_at_idx ON outbound_receipts (at);`,
+  },
+  {
+    // EP-37.6: a feed's push state — its signing secret, what it last delivered, when it is next
+    // checked and who holds it (a lease), compare-and-set on `revision` (integration-feeds §13.18).
+    id: 'integration_outbound_push',
+    up: `CREATE TABLE IF NOT EXISTS outbound_push (
+           feed_id       TEXT PRIMARY KEY,
+           channel_id    TEXT NOT NULL,
+           next_check_at TEXT NOT NULL,
+           lease_until   TEXT,
+           revision      INTEGER NOT NULL,
+           data          TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_push_due_idx ON outbound_push (next_check_at);`,
   },
 ];
 
@@ -322,6 +337,31 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id);
     },
+    async putPushState(state, ifRevision) {
+      const params = [
+        state.channelId,
+        state.nextCheckAt,
+        state.leaseUntil ?? null,
+        state.revision,
+        JSON.stringify(state),
+        state.feedId,
+      ];
+      const result =
+        ifRevision !== undefined
+          ? db
+              .prepare(
+                `UPDATE outbound_push SET channel_id = ?, next_check_at = ?, lease_until = ?, revision = ?, data = ?
+                 WHERE feed_id = ? AND revision = ?`,
+              )
+              .run(...params, ifRevision)
+          : db
+              .prepare(
+                `INSERT INTO outbound_push (channel_id, next_check_at, lease_until, revision, data, feed_id)
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (feed_id) DO NOTHING`,
+              )
+              .run(...params);
+      return Number(result.changes) === 1;
+    },
     async pruneReceipts(before) {
       return Number(db.prepare('DELETE FROM outbound_receipts WHERE at < ?').run(before).changes);
     },
@@ -375,6 +415,21 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         )
         .all(feedId) as { data: string }[];
       return rows.map(toKey);
+    },
+    async pushState(feedId) {
+      const row = db.prepare('SELECT data FROM outbound_push WHERE feed_id = ?').get(feedId) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as PushState) : undefined;
+    },
+    async duePushes(now, limit) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM outbound_push
+            WHERE next_check_at <= ? AND (lease_until IS NULL OR lease_until < ?)
+            ORDER BY next_check_at, feed_id LIMIT ?`,
+        )
+        .all(now, now, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as PushState);
     },
     async receipts(feedId, query) {
       const where = ['feed_id = ?'];
