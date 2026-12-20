@@ -224,7 +224,22 @@ export class FeedsPanel implements OnInit {
     if (!name || !slug || this.busy()) return;
     this.busy.set(true);
     this.createOutError.set(null);
-    this.outApi.create({ name, slug, kind: this.outKind, enabled: true }).subscribe({
+    // A custom feed's definition is required (EP-37.5): it starts as the schedule's titles, which the
+    // tab then edits — any other starting point would need a category picked here.
+    const starter =
+      this.outKind === 'custom'
+        ? {
+            custom: {
+              source: { type: 'schedule' as const },
+              format: 'json' as const,
+              fields: [
+                { from: 'start', as: 'start' },
+                { from: 'title', as: 'title' },
+              ],
+            },
+          }
+        : {};
+    this.outApi.create({ name, slug, kind: this.outKind, enabled: true, ...starter }).subscribe({
       next: (feed) => {
         this.outName = '';
         this.outSlug = '';
