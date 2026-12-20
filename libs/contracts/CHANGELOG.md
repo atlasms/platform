@@ -21,6 +21,12 @@ release is a statement of what changed, not a deploy step.
 
 ## [Unreleased]
 
+### Added
+
+- **`PublishKind` gains `feed`** (EP-37.6; integration-feeds §13.18): `publish.completed` and
+  `publish.failed` for an outbound feed's PUSH of a custom document. An EPG feed's push is `epg`, as
+  before. Additive: a consumer that switches on the kind sees one value more.
+
 ### Changed
 
 - **The workflow palette names each command's input fields, and schema refusals are worded for a
