@@ -353,6 +353,18 @@ export async function buildIntegrationApp(
     ),
   );
 
+  // EP-37.6 (§13.18): push delivery — the state, a push-now, and the signing secret (shown once).
+  app.get<{ Params: P }>('/api/v1/feeds/out/:id/push', (req, reply) =>
+    handle(req, reply, 200, (caller) => service.getPushState(caller, req.params.id)),
+  );
+  app.post<{ Params: P }>('/api/v1/feeds/out/:id/push', (req, reply) =>
+    handle(req, reply, 202, (caller) => service.requestPush(caller, req.params.id)),
+  );
+  app.post<{ Params: P }>('/api/v1/feeds/out/:id/push/secret', (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return handle(req, reply, 201, (caller) => service.issuePushSecret(caller, req.params.id));
+  });
+
   // EP-37.7 (§13.15): the feed's delivery receipts — `feed:admin`, as its keys are.
   app.get<{
     Params: P;

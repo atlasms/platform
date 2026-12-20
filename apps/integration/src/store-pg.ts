@@ -16,6 +16,7 @@ import type { EpgCategory, EpgSchedule } from './epg.ts';
 import type { InboundFeed } from './feed.ts';
 import type { FeedKey, OutboundFeed } from './outbound.ts';
 import type { DeliveryReceipt } from './receipt.ts';
+import type { PushState } from './push.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -144,6 +145,20 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS outbound_receipts_feed_idx
            ON outbound_receipts (feed_id, at COLLATE "C", id COLLATE "C");
          CREATE INDEX IF NOT EXISTS outbound_receipts_at_idx ON outbound_receipts (at COLLATE "C");`,
+  },
+  {
+    // EP-37.6: a feed's push state — its signing secret, what it last delivered, when it is next
+    // checked and who holds it (a lease), compare-and-set on `revision` (integration-feeds §13.18).
+    id: 'integration_outbound_push',
+    up: `CREATE TABLE IF NOT EXISTS outbound_push (
+           feed_id       text PRIMARY KEY,
+           channel_id    text NOT NULL,
+           next_check_at text NOT NULL,
+           lease_until   text,
+           revision      integer NOT NULL,
+           data          jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS outbound_push_due_idx ON outbound_push (next_check_at COLLATE "C");`,
   },
 ];
 
@@ -328,6 +343,29 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
               [r.channelId, r.feedId, r.kind, r.keyId ?? null, r.at, JSON.stringify(r), r.id],
             );
           },
+          async putPushState(state, ifRevision) {
+            const params = [
+              state.channelId,
+              state.nextCheckAt,
+              state.leaseUntil ?? null,
+              state.revision,
+              JSON.stringify(state),
+              state.feedId,
+            ];
+            const result =
+              ifRevision !== undefined
+                ? await client.query(
+                    `UPDATE outbound_push SET channel_id = $1, next_check_at = $2, lease_until = $3, revision = $4, data = $5
+                     WHERE feed_id = $6 AND revision = $7`,
+                    [...params, ifRevision],
+                  )
+                : await client.query(
+                    `INSERT INTO outbound_push (channel_id, next_check_at, lease_until, revision, data, feed_id)
+                     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (feed_id) DO NOTHING`,
+                    params,
+                  );
+            return result.rowCount === 1;
+          },
           async pruneReceipts(before) {
             const result = await client.query(
               'DELETE FROM outbound_receipts WHERE at COLLATE "C" < $1',
@@ -385,6 +423,22 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
         `SELECT data FROM outbound_feed_keys WHERE feed_id = $1
           ORDER BY created_at COLLATE "C" DESC, id COLLATE "C" DESC`,
         [feedId],
+      );
+      return rows.map((r) => r.data);
+    },
+    async pushState(feedId) {
+      const { rows } = await pool.query<{ data: PushState }>(
+        'SELECT data FROM outbound_push WHERE feed_id = $1',
+        [feedId],
+      );
+      return rows[0]?.data;
+    },
+    async duePushes(now, limit) {
+      const { rows } = await pool.query<{ data: PushState }>(
+        `SELECT data FROM outbound_push
+          WHERE next_check_at COLLATE "C" <= $1 AND (lease_until IS NULL OR lease_until COLLATE "C" < $1)
+          ORDER BY next_check_at COLLATE "C", feed_id COLLATE "C" LIMIT $2`,
+        [now, limit],
       );
       return rows.map((r) => r.data);
     },

@@ -136,8 +136,8 @@ export const AiTaskValues = [
 ] as const;
 export type AiTask = (typeof AiTaskValues)[number];
 
-/** An outbound publishing connector; each is its own integration. */
-export const PublishKindValues = ['epg', 'hbbtv', 'social', 'web'] as const;
+/** An outbound publishing connector; each is its own integration. `feed` is an outbound feed's push (EP-37.6) of a custom document; an EPG feed's push is `epg`. */
+export const PublishKindValues = ['epg', 'hbbtv', 'social', 'web', 'feed'] as const;
 export type PublishKind = (typeof PublishKindValues)[number];
 
 // --- one payload per events/<type>.payload.schema.json ---

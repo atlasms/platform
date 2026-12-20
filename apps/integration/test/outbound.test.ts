@@ -194,11 +194,11 @@ test('the parser: every problem at once, by path; unknown fields refused', () =>
         slug: 'Bad Slug',
         kind: 'rss',
         enabled: 'yes',
-        push: { url: 'https://x' },
+        webhook: { url: 'https://x' },
       }),
     (err: Error & { details?: { problems: string[] } }) => {
       assert.deepEqual(err.details?.problems, [
-        'push: is not a field of an outbound feed',
+        'webhook: is not a field of an outbound feed',
         'name: must not be blank',
         'slug: is required — 3 to 64 lower-case letters, digits and inner hyphens (the feed’s name in /pub/{slug})',
         'kind: must be one of custom, epg-xmltv, epg-tv-anytime, hbbtv-launcher',

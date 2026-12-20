@@ -715,6 +715,50 @@ administrator gave it — `asset:read` with `states: ["approved"]` — and Integ
 - **A built asset document is cached per feed and version for 60 s** — the time a partner's copy may be kept anyway — so
   however often partners poll, MAM sees at most one read of a feed a minute per replica.
 
+### 13.18 As built — EP-37.6, push delivery
+
+An outbound feed may also **push** its document to a partner's webhook. Decided with the product
+owner 2026-12-20: a feed pushes **when its document changes**. Integration rebuilds it on a timer and
+delivers it only when it differs from the last one delivered, and an administrator can push at once.
+
+- **The definition** is the feed's `push: { url }`: `https`, no credentials in it, at most 2048
+  characters. XMLTV, TV-Anytime and custom feeds may push; a launcher may not (a launcher app polls,
+  and its now/next changes at every junction). The URL's host must be on the deployment's egress
+  allowlist **when a push is made** (§13.3's list and guard, unchanged: resolved once, pinned,
+  never a private address, no redirect followed for a POST). Saving a URL the list does not allow is
+  not refused: the push records why it could not be made, and an operator may allow the host later.
+- **The signing secret** is the feed's: `POST /feeds/out/{id}/push/secret` (`feed:admin`,
+  `no-store`) answers `aps_` and 32 random bytes in base64url, **once**. Integration keeps it,
+  because it signs with it: unlike a key (§13.8), a hash cannot sign. It is stored only in the push
+  row, never in an answer after that one, never in an audit delta or a log. Issuing again replaces
+  it at once: the partner is given the new one first. Until a feed has a secret it pushes nothing.
+- **What is sent:** `POST <url>` with the document as a pull would answer it (an EPG today and six
+  days on), its content type, and three headers:
+  `x-atlas-feed: <slug>`, `x-atlas-delivery: <receipt id>` and
+  `x-atlas-signature: t=<unix seconds>,v1=<hex>`, where `v1` is
+  `HMAC-SHA256(secret, "<t>.<body>")`. A receiver recomputes it over the exact bytes and refuses a
+  `t` more than five minutes from its own clock.
+- **When:** every replica looks for due feeds on its schedule tick. A feed is checked every
+  **5 minutes**, claimed under a lease so one replica pushes it. Its document is built and compared,
+  by SHA-256, with the last one delivered. For a custom feed `generatedAt` is left out of the
+  comparison, so a document that differs only in when it was made is not a change. Unchanged: nothing is sent.
+- **Retries:** a push that fails (no answer, a non-2xx answer, the guard's refusal, no secret) is
+  retried after 1, 2, 4 and 8 minutes. After the **fifth** failed attempt at one document,
+  `publish.failed` is announced, and that document is not tried again: the next change, or a
+  push-now, tries afresh. A delivery is `publish.completed`. Both events go through the outbox with
+  the push state that records them, `kind` `epg` for an EPG feed and `feed` for a custom one, and
+  `destination` the URL without its query, since a webhook's query often carries a token.
+- **Every attempt is a receipt** (§13.15) of kind `push`: the receiver's status (0 when it answered
+  nothing), the bytes sent, and the reason when it failed.
+- **Push now:** `POST /feeds/out/{id}/push` (`feed:admin`) is a **202**: the feed is checked on the
+  next tick, and its document is sent even if it has not changed. It is audited (entity
+  `feed-push`).
+- **The state:** `GET /feeds/out/{id}/push` (`feed:read`) answers the URL, whether a secret exists,
+  when the feed was last delivered and checked, the attempt count, when it is next checked, and the
+  last failure's reason. The secret itself is never in it.
+- A disabled feed pushes nothing. Removing `push` from a feed stops it; its state is kept for the
+  receipts that name it.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

@@ -129,8 +129,8 @@
       "description": "An enrichment task; each is its own model pipeline in the AI service."
     },
     "PublishKind": {
-      "enum": ["epg", "hbbtv", "social", "web"],
-      "description": "An outbound publishing connector; each is its own integration."
+      "enum": ["epg", "hbbtv", "social", "web", "feed"],
+      "description": "An outbound publishing connector; each is its own integration. `feed` is an outbound feed's push (EP-37.6) of a custom document; an EPG feed's push is `epg`."
     }
   }
 }

@@ -150,6 +150,8 @@ export interface OutboundFeedInput {
   enabled: boolean;
   /** EP-37.11: an hbbtv-launcher feed's red-button apps (only that kind has one; decided 2026-12-10). */
   launcher?: { apps: { name: string; url: string; categoryId?: string }[] };
+  /** EP-37.6: where the feed's document is POSTed when it changes - XMLTV, TV-Anytime and custom feeds only. The host must be on the egress allowlist when a push is made (integration-feeds.md §13.18). */
+  push?: { url: string };
   /** EP-37.5 part 2: a custom feed's definition - required for that kind and refused on any other (integration-feeds.md §13.17). */
   custom?: {
     source: { type: 'assets' | 'schedule'; categoryId?: string };
@@ -179,6 +181,29 @@ export interface LauncherDocument {
   next: { title: string; subTitle?: string; start: string; end: string; live?: boolean } | null;
   /** The feed's red-button apps offered now - an app with a category only while that subtree is on air. */
   apps: { name: string; url: string }[];
+}
+
+export interface PushState {
+  feedId: Ulid;
+  /** The feed's push.url now; absent when it has none. */
+  url?: string;
+  /** Nothing is pushed until a secret is issued. */
+  hasSecret: boolean;
+  /** The last delivery. */
+  lastPushedAt?: string;
+  lastCheckedAt?: string;
+  nextCheckAt?: string;
+  /** Failed attempts at the current document; 0 after a delivery. */
+  attempt: number;
+  /** A push-now is waiting. */
+  forced?: boolean;
+  /** The last failed attempt's reason. */
+  lastError?: string;
+}
+
+export interface IssuedPushSecret {
+  /** Sign-checking secret for the receiver: v1 = HMAC-SHA256(secret, "<t>.<body>"). Shown in this answer only. */
+  secret: string;
 }
 
 /** pull - a partner fetched /pub/{slug} with one of the feed's keys; push - the feed POSTed to its webhook (EP-37.6). */

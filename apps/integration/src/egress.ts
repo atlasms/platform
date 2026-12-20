@@ -197,6 +197,33 @@ interface Vetted {
   address: ResolvedAddress;
 }
 
+/** What a webhook answered to a push (EP-37.6). */
+export interface Posted {
+  status: number;
+  /** The first bytes of the answer, for a failure's reason. */
+  excerpt: string;
+}
+
+/**
+ * POST a feed's document to its push URL through the SAME guard as a fetch (§13.3): the allowlist,
+ * every resolved address checked, the connection pinned to the one checked. A redirect is NOT
+ * followed — a webhook that moved says so with a 3xx, which is a failed push, not a reason to send a
+ * partner's document somewhere nobody named. Throws `FetchFailure` when no answer came; any answer,
+ * 2xx or not, is returned for the caller to judge.
+ */
+export async function guardedPost(
+  url: string,
+  request: { body: string; headers: Record<string, string> },
+  options: EgressOptions,
+): Promise<Posted> {
+  const resolve = options.resolve ?? defaultResolve;
+  const forbidden = options.forbidden ?? isForbiddenAddress;
+  const target = await vet(url, options.allowlist, resolve, forbidden);
+  const response = await send(target, options, { method: 'POST', ...request });
+  const answer = await read(response, 4096).catch(() => Buffer.alloc(0));
+  return { status: response.statusCode ?? 0, excerpt: answer.toString('utf8').slice(0, 200) };
+}
+
 /** Steps 1–3 for one hop: the URL, the allowlist, and every address the host resolves to. */
 async function vet(
   raw: string,
@@ -248,7 +275,11 @@ async function vet(
 }
 
 /** Step 4: the request, connected to the address that was checked. */
-function send(target: Vetted, options: EgressOptions): Promise<IncomingMessage> {
+function send(
+  target: Vetted,
+  options: EgressOptions,
+  post?: { method: 'POST'; body: string; headers: Record<string, string> },
+): Promise<IncomingMessage> {
   const pinned: LookupFunction = (_host, opts, callback) => {
     const { address, family } = target.address;
     // Node asks for every address when it races families (autoSelectFamily): answer with the one.
@@ -263,12 +294,18 @@ function send(target: Vetted, options: EgressOptions): Promise<IncomingMessage> 
     const req = request(
       target.url,
       {
-        method: 'GET',
+        method: post?.method ?? 'GET',
         lookup: pinned,
-        headers: {
-          accept: 'application/json, application/xml, text/xml, */*;q=0.5',
-          'user-agent': 'Atlas-Integration/1 (feed fetcher)',
-        },
+        headers: post
+          ? {
+              ...post.headers,
+              'content-length': String(Buffer.byteLength(post.body, 'utf8')),
+              'user-agent': 'Atlas-Integration/1 (feed push)',
+            }
+          : {
+              accept: 'application/json, application/xml, text/xml, */*;q=0.5',
+              'user-agent': 'Atlas-Integration/1 (feed fetcher)',
+            },
         timeout: options.timeoutMs ?? FETCH_TIMEOUT_MS,
       },
       resolve,
@@ -285,7 +322,7 @@ function send(target: Vetted, options: EgressOptions): Promise<IncomingMessage> 
           : new FetchFailure(`the request failed: ${err.message}`, true),
       );
     });
-    req.end();
+    req.end(post?.body);
   });
 }
 
