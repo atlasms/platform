@@ -103,6 +103,17 @@ test('a custom asset feed publishes an approved asset, read from MAM as svc-inte
   });
   kubectl('rollout', 'restart', 'deployment/integration');
   kubectl('rollout', 'status', 'deployment/integration', '--timeout=180s');
+  // Ready is not yet reachable: kube-proxy and the gateway's pool move to the new pods a moment
+  // later, and until then a request may land on a pod that is going away (a 502 from the gateway).
+  // Wait for Integration to answer through the gateway before asking anything of it.
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    const probe = await call('/api/v1/feeds/out', { headers });
+    if (probe.status === 200) break;
+    if (Date.now() > deadline)
+      assert.fail(`integration did not answer after its restart: ${probe.status} ${probe.text}`);
+    await new Promise((r) => setTimeout(r, 2_000));
+  }
 
   // 3. A custom feed of that category, a key, and a partner's pull through the gateway.
   const slug = `e2e-custom-${run}`;
@@ -133,8 +144,8 @@ test('a custom asset feed publishes an approved asset, read from MAM as svc-inte
   });
   assert.equal(key.status, 201, key.text);
 
-  // A replica that has not yet seen the new pod's Service endpoint answers once more from the old
-  // one; a few tries absorb that, and the answer that counts is the one that came back 200.
+  // Both replicas restarted; a pull may still reach one that has not yet read the new Secret's
+  // values for a moment. A few tries absorb that; the answer that counts is the one that came back.
   let pulled;
   for (let attempt = 0; attempt < 10; attempt++) {
     pulled = await call(`/pub/${slug}`, {
