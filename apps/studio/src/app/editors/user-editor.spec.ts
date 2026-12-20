@@ -4,10 +4,12 @@
 
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Assignment,
   AssignmentInput,
+  ClientSecret,
+  IssuedClientSecret,
   Role,
   UpdateUser,
   User,
@@ -70,6 +72,24 @@ class FakeUsers {
     this.revokes.push({ id, assignmentId, result });
     return result;
   }
+  readonly secretLists: Subject<ClientSecret[]>[] = [];
+  readonly issues: { label?: string; result: Subject<IssuedClientSecret> }[] = [];
+  readonly secretRevokes: { secretId: string; result: Subject<ClientSecret> }[] = [];
+  clientSecrets() {
+    const s = new Subject<ClientSecret[]>();
+    this.secretLists.push(s);
+    return s;
+  }
+  issueClientSecret(_id: string, label?: string) {
+    const result = new Subject<IssuedClientSecret>();
+    this.issues.push({ ...(label !== undefined ? { label } : {}), result });
+    return result;
+  }
+  revokeClientSecret(_id: string, secretId: string) {
+    const result = new Subject<ClientSecret>();
+    this.secretRevokes.push({ secretId, result });
+    return result;
+  }
 }
 
 interface Internal {
@@ -93,7 +113,7 @@ interface Internal {
   revoke(a: Assignment): void;
 }
 
-function setup(sessionUserId = 'u-admin') {
+function setup(sessionUserId = 'u-admin', loaded: User = user()) {
   localStorage.clear();
   const fake = new FakeUsers();
   TestBed.configureTestingModule({
@@ -119,7 +139,7 @@ function setup(sessionUserId = 'u-admin') {
   fixture.componentRef.setInput('userId', UID);
   fixture.componentRef.setInput('tabId', `user:${UID}`);
   fixture.detectChanges();
-  fake.gets[0]?.next(user());
+  fake.gets[0]?.next(loaded);
   fake.assignmentLists[0]?.next([
     { id: 'a-role', userId: UID, roleId: 'editor' },
     {
@@ -148,6 +168,66 @@ function setup(sessionUserId = 'u-admin') {
 
 describe('UserEditor', () => {
   beforeEach(() => TestBed.resetTestingModule());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a service principal: no password, its client secrets — one shown once, two live at most, revoked after a confirm', () => {
+    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
+    const t = setup('u-admin', user({ username: 'svc-integration', kind: 'service' }));
+    const secret = (over: Partial<ClientSecret> = {}): ClientSecret => ({
+      id: '01H00000000000000000000SC1',
+      userId: UID,
+      prefix: 'AAAAAAAA',
+      createdBy: 'u-admin',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      ...over,
+    });
+    t.fake.secretLists[0]!.next([secret()]);
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('input[name="password"]')).toBeNull();
+    expect(t.root.textContent).toContain('admin.service.noPassword');
+    const section = () => t.root.querySelector('[data-part="client-secrets"]')!;
+    expect(section().textContent).toContain('asc_AAAAAAAA…');
+
+    const issue = [...section().querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'admin.service.issue',
+    )!;
+    issue.click();
+    t.fake.issues[0]!.result.next({
+      secret: secret({ id: '01H00000000000000000000SC2', prefix: 'BBBBBBBB' }),
+      clientSecret: `asc_${'B'.repeat(43)}`,
+    });
+    t.fixture.detectChanges();
+    expect(section().querySelector('.secret')?.textContent).toContain(`asc_${'B'.repeat(43)}`);
+    expect(section().querySelector('.secret')?.textContent).toContain(UID);
+    expect(issue.disabled).toBe(true);
+    expect(section().textContent).toContain('admin.service.cap');
+
+    [...section().querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'admin.revoke')!
+      .click();
+    expect(t.fake.secretRevokes).toHaveLength(1);
+  });
+
+  it('a person has no client secrets section, and asks IAM for none', () => {
+    const t = setup();
+    expect(t.fake.secretLists).toHaveLength(0);
+    expect(t.root.querySelector('[data-part="client-secrets"]')).toBeNull();
+    expect(t.root.querySelector('input[name="password"]')).not.toBeNull();
+  });
+
+  it('a rule may be narrowed to lifecycle states — what a service principal reading approved media holds', () => {
+    const t = setup();
+    t.component.permissions = 'asset:read';
+    (t.component as unknown as { toggleState(s: string, on: boolean): void }).toggleState(
+      'approved',
+      true,
+    );
+    t.component.grantRule();
+    expect(t.fake.grants[0]!.input.rule?.scope).toEqual({
+      channelIds: ['ch12'],
+      states: ['approved'],
+    });
+  });
 
   it('shows the user, the grants by name, and only the roles not yet held as grantable', () => {
     const t = setup();
