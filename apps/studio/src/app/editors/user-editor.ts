@@ -261,6 +261,39 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
     }
   `,
   styleUrl: './admin-editor.scss',
+  styles: `
+    fieldset.states {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-2);
+      margin: 0;
+      padding: 0;
+      border: none;
+      font-size: 0.75rem;
+      color: var(--color-fg-muted);
+    }
+    fieldset.states legend {
+      padding: 0;
+      margin-block-end: 2px;
+    }
+    fieldset.states label.check {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      gap: 4px;
+    }
+    .secret {
+      border: 1px solid var(--color-border);
+      padding: var(--space-2);
+      margin-block-end: var(--space-2);
+    }
+    .secret .value {
+      display: block;
+      word-break: break-all;
+      margin-block: var(--space-1);
+    }
+  `,
 })
 export class UserEditor implements OnInit {
   readonly userId = input.required<string>();

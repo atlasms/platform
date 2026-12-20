@@ -853,6 +853,15 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
       gap: var(--space-1);
       align-items: center;
     }
+    /* A select is as wide as its longest option; the site picker's (a name and a key) pushed its
+       column wider than the grid's until it was held to the column (found in a browser). */
+    .fields label {
+      min-inline-size: 0;
+    }
+    .fields select {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
     .path {
       font-size: 0.75rem;
       color: var(--color-fg-muted);
