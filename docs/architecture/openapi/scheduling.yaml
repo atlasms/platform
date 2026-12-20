@@ -367,6 +367,9 @@ components:
         description: { type: string, description: Control-room notes. }
         repeat: { type: boolean, description: A rebroadcast of a past item. }
         featured: { type: boolean, description: Marked important for the control room. }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.10: this airing''s web title - before the category''s web profile and the asset''s own title.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.10: this airing''s web summary.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.10: this airing''s web description.' }
     ScheduleItemInput:
       type: object
       description: An item as the editor sends it. `id` optional (kept if given, minted if not); `end` never — it is computed.
@@ -391,6 +394,9 @@ components:
         description: { type: string, default: '' }
         repeat: { type: boolean, default: false }
         featured: { type: boolean, default: false }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.10: this airing''s web title - before the category''s web profile and the asset''s own title.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.10: this airing''s web summary.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.10: this airing''s web description.' }
     ScheduleItemPatch:
       type: object
       description: Any subset of the writable fields.
@@ -413,6 +419,9 @@ components:
         description: { type: string }
         repeat: { type: boolean }
         featured: { type: boolean }
+        webTitle: { type: string, minLength: 1, maxLength: 200, description: 'EP-37.10: this airing''s web title - before the category''s web profile and the asset''s own title.' }
+        webSummary: { type: string, minLength: 1, maxLength: 500, description: 'EP-37.10: this airing''s web summary.' }
+        webDescription: { type: string, minLength: 1, maxLength: 5000, description: 'EP-37.10: this airing''s web description.' }
     ScheduleWithItems:
       allOf:
         - $ref: '#/components/schemas/Schedule'

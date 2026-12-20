@@ -23,6 +23,11 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **The web connector's data** (EP-37.10 part 1; integration-feeds §13.19): `taxonomy.updated`
+  carries `web`, the web publishing profile fields a category sets (EP-37.3's ten and `webTarget`);
+  `schedule.updated`'s programmes carry an airing's `webTitle`, `webSummary` and `webDescription`;
+  `common` gains the Tier-0 `$defs` `WebState` and `SendTrigger`. All optional, all additive.
+
 - **`PublishKind` gains `feed`** (EP-37.6; integration-feeds §13.18): `publish.completed` and
   `publish.failed` for an outbound feed's PUSH of a custom document. An EPG feed's push is `epg`, as
   before. Additive: a consumer that switches on the kind sees one value more.

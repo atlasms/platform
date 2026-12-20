@@ -39,6 +39,9 @@ export interface EpgSchedule {
 /** The EPG fields a category sets itself (MAM's EP-37.2 policies). */
 export type EpgFields = NonNullable<EventPayloads['taxonomy.updated']['epg']>;
 
+/** The web profile fields a category sets itself (MAM's EP-37.3 policies and webTarget; EP-37.10). */
+export type WebFields = NonNullable<EventPayloads['taxonomy.updated']['web']>;
+
 /** One category as Integration holds it. */
 export interface EpgCategory {
   channelId: string;
@@ -49,6 +52,8 @@ export interface EpgCategory {
   /** EP-37.8 part 2: the category's label — the programme's title where no `epgTitle` is set. */
   label?: string;
   epg: EpgFields;
+  /** EP-37.10: the web profile fields it sets. Absent on a category held from before EP-37.10. */
+  web?: WebFields;
 }
 
 export type EpgOutcome = 'applied' | 'stale' | 'duplicate' | 'ignored';
@@ -132,6 +137,8 @@ async function applyCategory(
       ...((p.label ?? mine?.label) !== undefined ? { label: (p.label ?? mine?.label)! } : {}),
       // An event from before EP-37.8 carries no `epg`: keep what is held rather than erase it.
       epg: p.epg ?? mine?.epg ?? {},
+      // Likewise `web` (EP-37.10): an older producer's event keeps what is held.
+      ...((p.web ?? mine?.web) !== undefined ? { web: (p.web ?? mine?.web)! } : {}),
     });
     if (p.action === 'moved' && mine && mine.path !== p.path) {
       for (const h of held) {
@@ -164,6 +171,23 @@ export function resolveEpg(categories: readonly EpgCategory[], path: string): Ep
     }
   }
   return out;
+}
+
+/**
+ * The web profile a category PATH resolves to (EP-37.10; integration-feeds §13.19): each field from
+ * the nearest category on the path that sets it — the way MAM resolves it (data-model §2.4).
+ */
+export function resolveWeb(categories: readonly EpgCategory[], path: string): WebFields {
+  const chain = categories
+    .filter((c) => path.startsWith(c.path))
+    .sort((a, b) => b.path.length - a.path.length);
+  const out: Record<string, unknown> = {};
+  for (const c of chain) {
+    for (const [field, value] of Object.entries(c.web ?? {})) {
+      if (out[field] === undefined && value !== undefined) out[field] = value;
+    }
+  }
+  return out as WebFields;
 }
 
 export interface EpgConsumerOptions {

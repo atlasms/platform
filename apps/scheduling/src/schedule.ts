@@ -60,7 +60,22 @@ export interface ScheduleItem {
   description: string;
   repeat: boolean;
   featured: boolean;
+  /**
+   * EP-37.10 (decided 2026-12-20): THIS airing's web metadata — before its category's web profile
+   * and the asset's own title. On the item, not the asset: one item may air under different titles
+   * in different schedules. Trimmed, never empty.
+   */
+  webTitle?: string;
+  webSummary?: string;
+  webDescription?: string;
 }
+
+/** The web overrides and their longest value (EP-37.10), as the category profile bounds them. */
+export const WEB_OVERRIDES = [
+  ['webTitle', 200],
+  ['webSummary', 500],
+  ['webDescription', 5000],
+] as const;
 
 /** An item as the editor sends it: `id` optional, `end` never. */
 export type ScheduleItemInput = Omit<ScheduleItem, 'id' | 'scheduleId' | 'end'> & { id?: string };
@@ -196,6 +211,15 @@ export function parseItemInput(body: unknown, where = ''): ScheduleItemInput {
   const categoryId = optionalString(body, 'categoryId', where);
   const categoryTitle = optionalString(body, 'categoryTitle', where);
   const description = optionalString(body, 'description', where) ?? '';
+  const web: Partial<Record<(typeof WEB_OVERRIDES)[number][0], string>> = {};
+  for (const [field, max] of WEB_OVERRIDES) {
+    const v = optionalString(body, field, where)?.trim();
+    if (v === undefined) continue;
+    if (v === '' || v.length > max) {
+      throw new ValidationError(`${where}${field} must be 1–${max} characters`);
+    }
+    web[field] = v;
+  }
 
   return {
     ...(id !== undefined ? { id } : {}),
@@ -216,6 +240,7 @@ export function parseItemInput(body: unknown, where = ''): ScheduleItemInput {
     description,
     repeat: optionalBoolean(body, 'repeat', where) ?? false,
     featured: optionalBoolean(body, 'featured', where) ?? false,
+    ...web,
   };
 }
 

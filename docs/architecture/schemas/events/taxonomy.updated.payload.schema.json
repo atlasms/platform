@@ -25,6 +25,24 @@
         "epgTitle": { "type": "string" },
         "epgDescription": { "type": "string" }
       }
+    },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "EP-37.10: for a category, the web publishing profile fields it SETS itself (MAM's EP-37.3 policies and webTarget) — absent ones it inherits, which a consumer resolves nearest-wins over the paths it holds. On every category change; empty when the node sets none.",
+      "properties": {
+        "webState": { "$ref": "../common.schema.json#/$defs/WebState" },
+        "sendTrigger": { "$ref": "../common.schema.json#/$defs/SendTrigger" },
+        "webTarget": { "type": "string", "description": "The key of the site in Integration's web-target registry." },
+        "webKeepDuration": { "type": "string", "description": "ISO-8601 duration." },
+        "publishStart": { "type": "string", "format": "date-time" },
+        "publishEnd": { "type": "string", "format": "date-time" },
+        "webCategory": { "type": "string" },
+        "webTitle": { "type": "string" },
+        "webSummary": { "type": "string" },
+        "webDescription": { "type": "string" },
+        "featured": { "type": "boolean" }
+      }
     }
   }
 }

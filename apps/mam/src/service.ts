@@ -2493,6 +2493,20 @@ export class MamService {
         epgTitle: category.epgTitle,
         epgDescription: category.epgDescription,
       }),
+      // EP-37.10: the web profile fields this node SETS — the web connector resolves the rest.
+      web: defined({
+        webState: category.webState,
+        sendTrigger: category.sendTrigger,
+        webTarget: category.webTarget,
+        webKeepDuration: category.webKeepDuration,
+        publishStart: category.publishStart,
+        publishEnd: category.publishEnd,
+        webCategory: category.webCategory,
+        webTitle: category.webTitle,
+        webSummary: category.webSummary,
+        webDescription: category.webDescription,
+        featured: category.featured,
+      }),
     } satisfies EventPayloads['taxonomy.updated']);
   }
 

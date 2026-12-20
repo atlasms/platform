@@ -968,5 +968,8 @@ export function programmesOf(
       ...(i.categoryId !== undefined ? { categoryId: i.categoryId } : {}),
       ...(i.episode !== undefined ? { episode: i.episode } : {}),
       ...(i.featured ? { featured: true } : {}),
+      ...(i.webTitle !== undefined ? { webTitle: i.webTitle } : {}),
+      ...(i.webSummary !== undefined ? { webSummary: i.webSummary } : {}),
+      ...(i.webDescription !== undefined ? { webDescription: i.webDescription } : {}),
     }));
 }

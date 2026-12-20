@@ -43,7 +43,10 @@
           "mediaTitle": { "type": "string", "description": "The airing's own title — the EPG's sub-title under its category's EPG title." },
           "categoryId": { "type": "string", "description": "The category whose EPG fields (MAM, FR-INT-6) title the programme." },
           "episode": { "type": "integer", "minimum": 0 },
-          "featured": { "type": "boolean", "description": "true when the item is featured; absent otherwise." }
+          "featured": { "type": "boolean", "description": "true when the item is featured; absent otherwise." },
+          "webTitle": { "type": "string", "description": "EP-37.10: this airing's web title — before the category's profile and the asset's own title." },
+          "webSummary": { "type": "string", "description": "EP-37.10: this airing's web summary." },
+          "webDescription": { "type": "string", "description": "EP-37.10: this airing's web description." }
         }
       }
     }

@@ -47,7 +47,7 @@ playout/CG hardware — a "channel-in-the-box" is **out of scope**
 | Entity | Key fields | Store |
 |--------|-----------|-------|
 | **Schedule** | id, channelId, broadcastDate, timezone, state (draft/validated/sending/sent/failed) | Relational |
-| **ScheduleItem** | id, scheduleId, **parentItemId?** (live sub-schedule), seq, **start**, duration, **fixed**, itemType (media/live/title/filler/…), assetId?/renditionKind, **mediaIn/mediaOut?**, **mediaTitle?/categoryId/categoryTitle?** (overridable), episode?, description (control-room notes), **repeat**, **featured**, secondaryEvents (logo/audio) | Relational |
+| **ScheduleItem** | id, scheduleId, **parentItemId?** (live sub-schedule), seq, **start**, duration, **fixed**, itemType (media/live/title/filler/…), assetId?/renditionKind, **mediaIn/mediaOut?**, **mediaTitle?/categoryId/categoryTitle?** (overridable), episode?, description (control-room notes), **repeat**, **featured**, **webTitle?/webSummary?/webDescription?** (this airing's web overrides, EP-37.10), secondaryEvents (logo/audio) | Relational |
 | **RightsWindow** | id, assetId/category, validFrom, validTo, territory | Relational |
 | **ExportProfile** | id, channelId, format (mcrlist/…), destination, pathRewriteRule | Relational |
 | **ExportRecord** | id, scheduleId, format, destination, state, hsmExportJobId | Relational |

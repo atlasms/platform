@@ -130,6 +130,29 @@ test('every write is a revision: the row, taxonomy.updated and an audit delta, e
     .payload as unknown as EventPayloads['taxonomy.updated'];
   assert.ok(validatePayload('taxonomy.updated', withEpg).valid);
   assert.deepEqual(withEpg.epg, { showInEpg: false, epgTitle: 'Football tonight' });
+  assert.deepEqual(withEpg.web, {}, 'EP-37.10: empty when the node sets no web field');
+
+  // EP-37.10: the web profile fields the node SETS ride it too, the site key among them.
+  const afterEpg = await h.service.category(h.caller(), football.id);
+  await h.service.updateCategory(h.caller(), football.id, afterEpg.version, {
+    sendTrigger: 'on-approval',
+    webTarget: 'main-site',
+    webTitle: ' Football ',
+  });
+  const withWeb = (await h.drain()).filter((e) => e.type === 'taxonomy.updated').at(-1)!
+    .payload as unknown as EventPayloads['taxonomy.updated'];
+  assert.ok(validatePayload('taxonomy.updated', withWeb).valid);
+  assert.deepEqual(withWeb.web, {
+    sendTrigger: 'on-approval',
+    webTarget: 'main-site',
+    webTitle: 'Football',
+  });
+  const latest = await h.service.category(h.caller(), football.id);
+  await assert.rejects(
+    () =>
+      h.service.updateCategory(h.caller(), football.id, latest.version, { webTarget: 'Main Site' }),
+    /webTarget must be a site key/,
+  );
 });
 
 test('the key and the parent cannot change by PATCH; a stale version is a conflict', async () => {

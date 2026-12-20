@@ -128,6 +128,8 @@
       "enum": ["faces", "objects", "shots", "scenes", "stt", "language-id", "keywords", "summary"],
       "description": "An enrichment task; each is its own model pipeline in the AI service."
     },
+    "WebState": {"enum": ["published", "unpublished"], "description": "A category web profile's default web state (EP-37.3): whether media here are sent to the site at all."},
+    "SendTrigger": {"enum": ["on-approval", "on-broadcast", "manual"], "description": "When a category's media are sent to the site (EP-37.3/37.10): on approval, at an airing's scheduled start once its schedule is sent to air, or by hand."},
     "PublishKind": {
       "enum": ["epg", "hbbtv", "social", "web", "feed"],
       "description": "An outbound publishing connector; each is its own integration. `feed` is an outbound feed's push (EP-37.6) of a custom document; an EPG feed's push is `epg`."
