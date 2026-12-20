@@ -1593,7 +1593,34 @@
     "push": {
       "title": "Push",
       "url": "Partner’s address (optional)",
-      "urlWhy": "When the feed’s document changes, it is sent here, signed. Its host must be on the deployment’s allowlist."
+      "urlWhy": "When the feed’s document changes, it is sent here, signed. Its host must be on the deployment’s allowlist.",
+      "state": "Push delivery",
+      "secretOnce": "Give this signing secret to the partner now. It is shown only once.",
+      "secret": "Signing secret",
+      "hasSecret": "Issued",
+      "noSecret": "None — nothing is pushed until one is issued",
+      "lastPushed": "Last delivered",
+      "nextCheck": "Next check",
+      "lastError": "Last failure",
+      "rotate": "Replace the secret",
+      "issue": "Issue a signing secret",
+      "now": "Push now",
+      "queued": "Push queued",
+      "rotateConfirm": "Replace the signing secret? The partner must switch to the new one at once."
+    },
+    "deliveries": {
+      "title": "Deliveries",
+      "all": "Pulls and pushes",
+      "pull": "Pull",
+      "push": "Push",
+      "none": "Nothing delivered yet.",
+      "at": "When",
+      "kind": "How",
+      "who": "Key",
+      "status": "Answer",
+      "size": "Bytes",
+      "noAnswer": "No answer",
+      "more": "Show older"
     }
   }
 }

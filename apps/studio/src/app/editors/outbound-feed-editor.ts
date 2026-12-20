@@ -9,9 +9,11 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type {
+  DeliveryReceipt,
   FeedKey,
   OutboundFeed,
   OutboundFeedInput,
+  PushState,
 } from '../core/generated/integration.types.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import type { Category } from '../core/generated/mam.types.ts';
@@ -518,6 +520,122 @@ export function openOutboundFeed(
             </table>
           }
         </section>
+
+        @if (feed()!.push && feed()!.kind !== 'hbbtv-launcher') {
+          <section class="pushing" data-part="push-state">
+            <h3>{{ locale.t('outbound.push.state') }}</h3>
+            <p class="muted">
+              <code dir="ltr">{{ feed()!.push!.url }}</code>
+            </p>
+            @if (pushSecret(); as s) {
+              <div class="secret" role="alert">
+                <p>
+                  <strong>{{ locale.t('outbound.push.secretOnce') }}</strong>
+                </p>
+                <code dir="ltr" class="value">{{ s }}</code>
+                <div class="row">
+                  <button type="button" (click)="copy(s)">{{ locale.t('outbound.copy') }}</button>
+                  <button type="button" class="link" (click)="pushSecret.set(null)">
+                    {{ locale.t('outbound.stored') }}
+                  </button>
+                </div>
+              </div>
+            }
+            @if (push(); as ps) {
+              <dl class="facts">
+                <dt>{{ locale.t('outbound.push.secret') }}</dt>
+                <dd>
+                  {{
+                    ps.hasSecret
+                      ? locale.t('outbound.push.hasSecret')
+                      : locale.t('outbound.push.noSecret')
+                  }}
+                </dd>
+                <dt>{{ locale.t('outbound.push.lastPushed') }}</dt>
+                <dd>{{ ps.lastPushedAt ? when(ps.lastPushedAt) : '—' }}</dd>
+                <dt>{{ locale.t('outbound.push.nextCheck') }}</dt>
+                <dd>{{ ps.nextCheckAt ? when(ps.nextCheckAt) : '—' }}</dd>
+                @if (ps.lastError) {
+                  <dt>{{ locale.t('outbound.push.lastError') }}</dt>
+                  <dd class="error">{{ ps.lastError }} ({{ ps.attempt }})</dd>
+                }
+              </dl>
+              <div class="row">
+                <button type="button" [disabled]="busy()" (click)="issuePushSecret(ps.hasSecret)">
+                  {{
+                    ps.hasSecret
+                      ? locale.t('outbound.push.rotate')
+                      : locale.t('outbound.push.issue')
+                  }}
+                </button>
+                <button
+                  type="button"
+                  [disabled]="busy() || !ps.hasSecret || ps.forced"
+                  (click)="pushNow()"
+                >
+                  {{ ps.forced ? locale.t('outbound.push.queued') : locale.t('outbound.push.now') }}
+                </button>
+              </div>
+            }
+          </section>
+        }
+
+        <section class="deliveries" data-part="deliveries">
+          <h3>{{ locale.t('outbound.deliveries.title') }}</h3>
+          <div class="row">
+            <select
+              name="receiptKind"
+              [ngModel]="receiptKind()"
+              (ngModelChange)="filterReceipts($event)"
+            >
+              <option value="">{{ locale.t('outbound.deliveries.all') }}</option>
+              <option value="pull">{{ locale.t('outbound.deliveries.pull') }}</option>
+              <option value="push">{{ locale.t('outbound.deliveries.push') }}</option>
+            </select>
+          </div>
+          @if (receipts().length === 0) {
+            <p class="muted">{{ locale.t('outbound.deliveries.none') }}</p>
+          } @else {
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ locale.t('outbound.deliveries.at') }}</th>
+                  <th>{{ locale.t('outbound.deliveries.kind') }}</th>
+                  <th>{{ locale.t('outbound.deliveries.who') }}</th>
+                  <th>{{ locale.t('outbound.deliveries.status') }}</th>
+                  <th>{{ locale.t('outbound.deliveries.size') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of receipts(); track r.id) {
+                  <tr [class.failed]="r.status === 0 || r.status >= 400">
+                    <td>{{ when(r.at) }}</td>
+                    <td>{{ locale.t('outbound.deliveries.' + r.kind) }}</td>
+                    <td dir="ltr">
+                      @if (r.keyId) {
+                        <code>afk_{{ keyPrefix(r.keyId) }}…</code>
+                      } @else {
+                        —
+                      }
+                    </td>
+                    <td>
+                      {{ r.status === 0 ? locale.t('outbound.deliveries.noAnswer') : r.status }}
+                      @if (r.detail) {
+                        <small class="muted"> · {{ r.detail }}</small>
+                      }
+                    </td>
+                    <td>{{ r.bytes !== undefined ? r.bytes : '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (receiptsNext()) {
+              <button type="button" class="link" (click)="moreReceipts()">
+                {{ locale.t('outbound.deliveries.more') }}
+              </button>
+            }
+          }
+        </section>
       }
     }
   `,
@@ -591,6 +709,25 @@ export function openOutboundFeed(
     tr.revoked td {
       color: var(--color-fg-muted);
     }
+    .pushing,
+    .deliveries {
+      margin-block-start: var(--space-4);
+    }
+    .facts {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 2px var(--space-2);
+      font-size: 0.8125rem;
+    }
+    .facts dt {
+      color: var(--color-fg-muted);
+    }
+    .facts dd {
+      margin: 0;
+    }
+    tr.failed td {
+      color: var(--color-danger);
+    }
   `,
 })
 export class OutboundFeedEditor implements OnInit {
@@ -607,6 +744,13 @@ export class OutboundFeedEditor implements OnInit {
   protected readonly feed = signal<OutboundFeed | null>(null);
   private readonly draft = signal<OutboundDraft | null>(null);
   protected readonly keys = signal<FeedKey[]>([]);
+  /** EP-37.6: the push state, and the signing secret just issued — held until dismissed, never stored. */
+  protected readonly push = signal<PushState | null>(null);
+  protected readonly pushSecret = signal<string | null>(null);
+  /** EP-37.7: the receipts shown, the kind filtered by, and the next page's cursor. */
+  protected readonly receipts = signal<DeliveryReceipt[]>([]);
+  protected readonly receiptKind = signal<'' | 'pull' | 'push'>('');
+  protected readonly receiptsNext = signal<string | undefined>(undefined);
   /** The channel's categories — what a custom source and a launcher app are scoped to. */
   protected readonly categories = signal<Category[]>([]);
   /** The secret of the key just issued — held only until dismissed; never stored. */
@@ -644,7 +788,11 @@ export class OutboundFeedEditor implements OnInit {
     this.api.get(this.feedId()).subscribe({
       next: (f) => {
         this.adopt(f);
-        if (!this.readOnly()) this.loadKeys();
+        if (!this.readOnly()) {
+          this.loadKeys();
+          this.loadReceipts();
+          if (f.push && f.kind !== 'hbbtv-launcher') this.loadPush();
+        }
         if (f.kind === 'custom' || f.kind === 'hbbtv-launcher') this.loadCategories();
       },
       error: () => this.loadError.set(this.locale.t('admin.loadError')),
@@ -721,6 +869,31 @@ export class OutboundFeedEditor implements OnInit {
     this.editors.setDirty(this.tabId(), this.dirty());
   }
 
+  private loadReceipts(cursor?: string): void {
+    const kind = this.receiptKind();
+    this.api
+      .receipts(this.feedId(), {
+        ...(kind !== '' ? { kind } : {}),
+        ...(cursor !== undefined ? { cursor } : {}),
+      })
+      .subscribe({
+        next: (page) => {
+          this.receipts.update((rs) =>
+            cursor === undefined ? page.items : [...rs, ...page.items],
+          );
+          this.receiptsNext.set(page.next);
+        },
+        error: () => this.error.set(this.locale.t('admin.loadError')),
+      });
+  }
+
+  private loadPush(): void {
+    this.api.pushState(this.feedId()).subscribe({
+      next: (state) => this.push.set(state),
+      error: () => this.error.set(this.locale.t('admin.loadError')),
+    });
+  }
+
   private loadCategories(): void {
     if (this.categories().length > 0) return;
     this.categoriesApi.list().subscribe({
@@ -778,6 +951,52 @@ export class OutboundFeedEditor implements OnInit {
       },
       error: (err: { status?: number; error?: { message?: string } }) => this.fail(err),
     });
+  }
+
+  protected issuePushSecret(rotating: boolean): void {
+    const f = this.feed();
+    if (!f || this.busy() || this.readOnly()) return;
+    if (rotating && !globalThis.confirm?.(this.locale.t('outbound.push.rotateConfirm'))) return;
+    this.begin();
+    this.api.issuePushSecret(f.id).subscribe({
+      next: ({ secret }) => {
+        this.busy.set(false);
+        this.copied.set(false);
+        this.pushSecret.set(secret);
+        this.loadPush();
+      },
+      error: (err: { status?: number; error?: { message?: string } }) => this.fail(err),
+    });
+  }
+
+  protected pushNow(): void {
+    const f = this.feed();
+    if (!f || this.busy() || this.readOnly()) return;
+    this.begin();
+    this.api.pushNow(f.id).subscribe({
+      next: (state) => {
+        this.busy.set(false);
+        this.push.set(state);
+      },
+      error: (err: { status?: number; error?: { message?: string } }) => this.fail(err),
+    });
+  }
+
+  protected filterReceipts(kind: '' | 'pull' | 'push'): void {
+    this.receiptKind.set(kind);
+    this.receipts.set([]);
+    this.receiptsNext.set(undefined);
+    this.loadReceipts();
+  }
+
+  protected moreReceipts(): void {
+    const cursor = this.receiptsNext();
+    if (cursor !== undefined) this.loadReceipts(cursor);
+  }
+
+  /** A receipt names a key by id; people tell keys apart by their prefix. */
+  protected keyPrefix(keyId: string): string {
+    return this.keys().find((k) => k.id === keyId)?.prefix ?? '????????';
   }
 
   protected copy(secret: string): void {

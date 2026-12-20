@@ -6,10 +6,13 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  DeliveryReceipt,
   FeedKey,
   IssuedFeedKey,
   OutboundFeed,
   OutboundFeedInput,
+  PushState,
+  ReceiptPage,
 } from '../core/generated/integration.types.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import type { Category } from '../core/generated/mam.types.ts';
@@ -54,6 +57,33 @@ class FakeOutbound {
     [];
   readonly issues: { label?: string; result: Subject<IssuedFeedKey> }[] = [];
   readonly revokes: { keyId: string; result: Subject<FeedKey> }[] = [];
+  readonly receiptQueries: {
+    query: { kind?: string; cursor?: string };
+    result: Subject<ReceiptPage>;
+  }[] = [];
+  readonly pushStates: Subject<PushState>[] = [];
+  readonly pushNows: Subject<PushState>[] = [];
+  readonly pushSecrets: Subject<{ secret: string }>[] = [];
+  receipts(_id: string, query: { kind?: string; cursor?: string } = {}) {
+    const result = new Subject<ReceiptPage>();
+    this.receiptQueries.push({ query, result });
+    return result;
+  }
+  pushState() {
+    const s = new Subject<PushState>();
+    this.pushStates.push(s);
+    return s;
+  }
+  pushNow() {
+    const s = new Subject<PushState>();
+    this.pushNows.push(s);
+    return s;
+  }
+  issuePushSecret() {
+    const s = new Subject<{ secret: string }>();
+    this.pushSecrets.push(s);
+    return s;
+  }
   get() {
     const s = new Subject<OutboundFeed>();
     this.gets.push(s);
@@ -316,12 +346,84 @@ describe('the outbound feed editor', () => {
     expect(epg.el.querySelector('[data-part="push"] input[name="pushUrl"]')).not.toBeNull();
   });
 
+  it('deliveries: newest first with the key that pulled, a failure marked, filtered by kind, older pages appended', () => {
+    const { api, el, render } = mount();
+    api.gets[0]!.next(feed());
+    api.keyLists[0]!.next([key()]);
+    const receipt = (over: Partial<DeliveryReceipt>): DeliveryReceipt => ({
+      id: '01REC000000000000000000000',
+      feedId: ID,
+      channelId: 'ch12',
+      kind: 'pull',
+      at: '2026-12-20T10:00:00.000Z',
+      status: 200,
+      ...over,
+    });
+    api.receiptQueries[0]!.result.next({
+      items: [
+        receipt({ keyId: key().id, bytes: 1234 }),
+        receipt({ id: '01REC000000000000000000001', kind: 'push', status: 0, detail: 'refused' }),
+      ],
+      next: 'cursor-1',
+    });
+    render();
+    const rows = el.querySelectorAll('[data-part="deliveries"] tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain('afk_SSSSSSSS…');
+    expect(rows[0]!.textContent).toContain('1234');
+    expect(rows[1]!.classList.contains('failed')).toBe(true);
+    expect(rows[1]!.textContent).toContain('outbound.deliveries.noAnswer');
+
+    button(el, 'outbound.deliveries.more').click();
+    expect(api.receiptQueries[1]!.query).toEqual({ cursor: 'cursor-1' });
+    api.receiptQueries[1]!.result.next({ items: [receipt({ id: '01REC000000000000000000002' })] });
+    render();
+    expect(el.querySelectorAll('[data-part="deliveries"] tbody tr')).toHaveLength(3);
+    expect(button(el, 'outbound.deliveries.more')).toBeUndefined();
+  });
+
+  it('push: the state shown, a secret shown once, push now only once a secret exists', () => {
+    const { api, el, render } = mount();
+    api.gets[0]!.next(feed({ push: { url: 'https://partner.example/hook' } }));
+    api.keyLists[0]!.next([]);
+    api.receiptQueries[0]!.result.next({ items: [] });
+    api.pushStates[0]!.next({ feedId: ID, hasSecret: false, attempt: 0 });
+    render();
+    const section = () => el.querySelector('[data-part="push-state"]')!;
+    expect(section().textContent).toContain('outbound.push.noSecret');
+    expect(button(el, 'outbound.push.now').disabled).toBe(true);
+
+    button(el, 'outbound.push.issue').click();
+    api.pushSecrets[0]!.next({ secret: `aps_${'P'.repeat(43)}` });
+    api.pushStates[1]!.next({ feedId: ID, hasSecret: true, attempt: 0 });
+    render();
+    expect(section().querySelector('.secret')?.textContent).toContain(`aps_${'P'.repeat(43)}`);
+    expect(button(el, 'outbound.push.now').disabled).toBe(false);
+
+    button(el, 'outbound.push.now').click();
+    expect(api.pushNows).toHaveLength(1);
+    api.pushNows[0]!.next({ feedId: ID, hasSecret: true, attempt: 0, forced: true });
+    render();
+    expect(button(el, 'outbound.push.queued').disabled).toBe(true);
+  });
+
+  it('a feed without a push address shows no push panel', () => {
+    const { api, el, render } = mount();
+    api.gets[0]!.next(feed());
+    api.keyLists[0]!.next([]);
+    render();
+    expect(api.pushStates).toHaveLength(0);
+    expect(el.querySelector('[data-part="push-state"]')).toBeNull();
+  });
+
   it('a reader sees the definition read-only and no keys at all', () => {
     const { api, el, render } = mount(['feed:read']);
     api.gets[0]!.next(feed());
     render();
     expect(api.keyLists).toHaveLength(0);
+    expect(api.receiptQueries).toHaveLength(0);
     expect(el.querySelector('.keys')).toBeNull();
+    expect(el.querySelector('[data-part="deliveries"]')).toBeNull();
     expect(el.querySelector('fieldset')?.disabled).toBe(true);
   });
 });
