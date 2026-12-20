@@ -343,6 +343,28 @@ describe('ScheduleEditor', () => {
     expect(t.fake.gets).toHaveLength(2);
   });
 
+  it('an airing’s web override is set on its row, emptied to clear, and saved with the reel', () => {
+    const t = loaded(setup());
+    (t.component as unknown as { setWeb(k: string, f: string, v: string): void }).setWeb(
+      'a',
+      'webTitle',
+      '  Tonight: the final  ',
+    );
+    expect(t.component.dirty()).toBe(true);
+    t.component.save();
+    const sent = t.fake.saves[0]?.items as ScheduleItemInput[];
+    expect(sent[0]?.webTitle).toBe('Tonight: the final');
+
+    (t.component as unknown as { setWeb(k: string, f: string, v: string): void }).setWeb(
+      'a',
+      'webTitle',
+      ' ',
+    );
+    t.fake.saves[0]?.result.error(new Error('kept for the next save'));
+    t.component.save();
+    expect((t.fake.saves.at(-1)?.items as ScheduleItemInput[])[0]).not.toHaveProperty('webTitle');
+  });
+
   it('a failed save keeps the edits and the dirty marker', () => {
     const t = loaded(setup());
     t.component.removeRow('b');

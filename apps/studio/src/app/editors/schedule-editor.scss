@@ -252,3 +252,26 @@ tr.flagged td.title .flag[data-severity='warning'] {
   margin: var(--space-1) 0;
   font-size: 0.85em;
 }
+
+// EP-37.10: an airing's web overrides, folded under its title.
+details.web {
+  margin-block-start: 2px;
+  font-size: 0.75rem;
+}
+details.web summary {
+  cursor: pointer;
+  color: var(--color-fg-muted);
+}
+details.web summary.set {
+  color: var(--color-accent);
+}
+details.web label,
+details.web .read {
+  display: grid;
+  gap: 2px;
+  margin-block: var(--space-1);
+}
+details.web input,
+details.web textarea {
+  inline-size: 100%;
+}

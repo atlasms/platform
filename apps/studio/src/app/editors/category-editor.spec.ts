@@ -116,3 +116,19 @@ describe('the category editor’s PATCH (EP-28.2)', () => {
     expect(patchOf(before, draftOf(before))).toEqual({});
   });
 });
+
+describe('the category editor’s web site (EP-37.10)', () => {
+  it('names a site by its key, and emptying it inherits again', () => {
+    const before = category();
+    const d = draftOf(before);
+    expect(d.web.webTarget).toBe('');
+    d.web.webTarget = 'main-site';
+    expect(patchOf(before, d)).toEqual({ webTarget: 'main-site' });
+
+    const set = category({ webTarget: 'main-site' });
+    const cleared = draftOf(set);
+    expect(cleared.web.webTarget).toBe('main-site');
+    cleared.web.webTarget = '';
+    expect(patchOf(set, cleared)).toEqual({ inherit: ['webTarget'] });
+  });
+});

@@ -38,7 +38,9 @@ import {
   span,
   toInputs,
   topLevel,
+  WEB_OVERRIDES,
   type ReelRow,
+  type WebOverride,
 } from './reel.model.ts';
 
 /**
@@ -225,6 +227,43 @@ const EMPTY_FORM: NewItemForm = {
               <td>{{ locale.t(typeLabel(row.itemType)) }}</td>
               <td class="title">
                 {{ row.mediaTitle || row.description || row.mediaId || '—' }}
+                @if (row.itemType === 'media' || row.itemType === 'live') {
+                  <details class="web" [attr.data-row]="row.key">
+                    <summary [class.set]="hasWeb(row)">
+                      {{ locale.t('scheduleEditor.web') }}
+                    </summary>
+                    <p class="muted">{{ locale.t('scheduleEditor.webWhy') }}</p>
+                    @for (field of webFields; track field) {
+                      @if (mayEdit() && field === 'webDescription') {
+                        <label>
+                          <span>{{ locale.t('scheduleEditor.' + field) }}</span>
+                          <textarea
+                            rows="2"
+                            maxlength="5000"
+                            [attr.data-field]="field"
+                            [value]="row[field] ?? ''"
+                            (change)="setWeb(row.key, field, $any($event.target).value)"
+                          ></textarea>
+                        </label>
+                      } @else if (mayEdit()) {
+                        <label>
+                          <span>{{ locale.t('scheduleEditor.' + field) }}</span>
+                          <input
+                            [attr.maxlength]="field === 'webTitle' ? 200 : 500"
+                            [attr.data-field]="field"
+                            [value]="row[field] ?? ''"
+                            (change)="setWeb(row.key, field, $any($event.target).value)"
+                          />
+                        </label>
+                      } @else {
+                        <div class="read">
+                          <span class="muted">{{ locale.t('scheduleEditor.' + field) }}</span>
+                          <span>{{ row[field] ?? '—' }}</span>
+                        </div>
+                      }
+                    }
+                  </details>
+                }
                 @if (isOverlap(row.key)) {
                   <span class="flag">{{ locale.t('scheduleEditor.overlap') }}</span>
                 }
@@ -499,6 +538,7 @@ export class ScheduleEditor implements OnInit {
   protected readonly saveError = signal<string | null>(null);
   protected readonly saved = signal(false);
   protected readonly form = signal<NewItemForm>(EMPTY_FORM);
+  protected readonly webFields = WEB_OVERRIDES;
   protected readonly formError = signal<string | null>(null);
   protected readonly validating = signal(false);
   protected readonly copyForm = signal<CopyForm>({
@@ -629,6 +669,26 @@ export class ScheduleEditor implements OnInit {
     if (!Number.isFinite(durationSec) || durationSec <= 0) return;
     this.rows.set(patch(this.rows(), key, { durationSec }));
     this.setDirty(true);
+  }
+
+  /** EP-37.10: an airing's web override — trimmed; emptied, it is not this item's any more. */
+  protected setWeb(key: string, field: WebOverride, value: string): void {
+    const v = value.trim();
+    const row = this.rows().find((r) => r.key === key);
+    if (!row || (row[field] ?? '') === v) return;
+    const next = this.rows().map((r) => {
+      if (r.key !== key) return r;
+      const copy = { ...r } as Record<string, unknown>;
+      if (v === '') delete copy[field];
+      else copy[field] = v;
+      return copy as unknown as ReelRow;
+    });
+    this.rows.set(next);
+    this.setDirty(true);
+  }
+
+  protected hasWeb(row: ReelRow): boolean {
+    return WEB_OVERRIDES.some((f) => row[f] !== undefined);
   }
 
   protected toggleFixed(key: string, fixed: boolean): void {

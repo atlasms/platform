@@ -366,7 +366,12 @@
       "done": "{copied} مورد به {date} رونوشت شد؛ {removed} جایگزین شد.",
       "conflict": "روز مقصد هنگام رونوشت تغییر کرد. دوباره تلاش کنید.",
       "error": "رونوشت رشته ممکن نشد."
-    }
+    },
+    "web": "وب",
+    "webWhy": "فرادادهٔ وب همین پخش — بر نمایهٔ دسته مقدم است. خالی از دسته استفاده می‌کند.",
+    "webTitle": "عنوان وب",
+    "webSummary": "خلاصهٔ وب",
+    "webDescription": "توضیح وب"
   },
   "schedulePanel": {
     "broadcastDay": "روز پخش",
@@ -778,7 +783,8 @@
     "webDescription": "توضیح وب",
     "featured": "ویژه",
     "instantHint": "یک لحظه با منطقه‌ی زمانی، مثلاً 2027-01-01T00:00:00Z",
-    "keepDurationHint": "یک مدت ISO-8601، مثلاً P30D"
+    "keepDurationHint": "یک مدت ISO-8601، مثلاً P30D",
+    "webTarget": "وب‌سایت"
   },
   "vocab": {
     "vocabulary": "واژگان",
