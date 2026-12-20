@@ -13,6 +13,8 @@ import type {
   OutboundFeed,
   OutboundFeedInput,
 } from '../core/generated/integration.types.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
@@ -26,29 +28,135 @@ export const OUTBOUND_KINDS: readonly OutboundKind[] = [
   'custom',
 ];
 
+/** What a custom feed may publish, by source (integration-feeds §13.17) — Integration refuses the rest. */
+export const ASSET_FIELDS = [
+  'id',
+  'title',
+  'description',
+  'mediaType',
+  'durationSec',
+  'categoryId',
+  'genre',
+  'productionDate',
+  'episodeNo',
+  'recommendedBroadcastStart',
+  'recommendedBroadcastEnd',
+  'expiresAt',
+  'createdAt',
+  'updatedAt',
+] as const;
+export const SCHEDULE_FIELDS = [
+  'itemId',
+  'start',
+  'end',
+  'title',
+  'subTitle',
+  'description',
+  'episode',
+  'live',
+  'categoryId',
+] as const;
+
+export interface AppRow {
+  name: string;
+  url: string;
+  /** '' — offered whatever is on air. */
+  categoryId: string;
+}
+
+export interface CustomDraft {
+  source: 'assets' | 'schedule';
+  /** The category whose subtree an assets source publishes. */
+  categoryId: string;
+  format: 'json' | 'xml';
+  fields: Array<{ from: string; as: string }>;
+}
+
 /** The editable half of an outbound feed. The slug is not here: it is fixed at creation. */
 export interface OutboundDraft {
   name: string;
   description: string;
   kind: OutboundKind;
   enabled: boolean;
+  /** EP-37.11: an hbbtv-launcher feed's red-button apps. */
+  apps: AppRow[];
+  /** EP-37.5: a custom feed's definition. */
+  custom: CustomDraft;
+  /** EP-37.6: where the document is POSTed when it changes; '' — no push. */
+  pushUrl: string;
 }
+
+export const emptyCustom = (): CustomDraft => ({
+  source: 'assets',
+  categoryId: '',
+  format: 'json',
+  fields: [{ from: 'title', as: 'title' }],
+});
 
 export const draftOf = (f: OutboundFeed): OutboundDraft => ({
   name: f.name,
   description: f.description ?? '',
   kind: f.kind,
   enabled: f.enabled,
+  apps: (f.launcher?.apps ?? []).map((a) => ({
+    name: a.name,
+    url: a.url,
+    categoryId: a.categoryId ?? '',
+  })),
+  custom: f.custom
+    ? {
+        source: f.custom.source.type,
+        categoryId: f.custom.source.categoryId ?? '',
+        format: f.custom.format,
+        fields: f.custom.fields.map((x) => ({ from: x.from, as: x.as })),
+      }
+    : emptyCustom(),
+  pushUrl: f.push?.url ?? '',
 });
 
-/** What Integration is sent — whole, the slug as it is. */
-export const inputOf = (f: OutboundFeed, d: OutboundDraft): OutboundFeedInput => ({
-  name: d.name.trim(),
-  ...(d.description.trim() !== '' ? { description: d.description } : {}),
-  slug: f.slug,
-  kind: d.kind,
-  enabled: d.enabled,
-});
+/**
+ * What Integration is sent — WHOLE, the slug as it is. Each kind's own part rides only with that
+ * kind (Integration refuses a launcher's apps on any other, and requires a custom feed's definition),
+ * and a field left blank is dropped. Before EP-37.5's editor, this sent the five common fields only,
+ * and every save erased a launcher's apps.
+ */
+export const inputOf = (f: OutboundFeed, d: OutboundDraft): OutboundFeedInput => {
+  const apps = d.apps
+    .map((a) => ({ name: a.name.trim(), url: a.url.trim(), categoryId: a.categoryId }))
+    .filter((a) => a.name !== '' || a.url !== '')
+    .map((a) => ({
+      name: a.name,
+      url: a.url,
+      ...(a.categoryId !== '' ? { categoryId: a.categoryId } : {}),
+    }));
+  const fields = d.custom.fields
+    .map((x) => ({ from: x.from, as: x.as.trim() }))
+    .filter((x) => x.from !== '' && x.as !== '');
+  const pushUrl = d.pushUrl.trim();
+  return {
+    name: d.name.trim(),
+    ...(d.description.trim() !== '' ? { description: d.description } : {}),
+    slug: f.slug,
+    kind: d.kind,
+    enabled: d.enabled,
+    ...(d.kind === 'hbbtv-launcher' && (apps.length > 0 || f.launcher !== undefined)
+      ? { launcher: { apps } }
+      : {}),
+    ...(d.kind === 'custom'
+      ? {
+          custom: {
+            source:
+              d.custom.source === 'assets'
+                ? { type: 'assets' as const, categoryId: d.custom.categoryId }
+                : { type: 'schedule' as const },
+            format: d.custom.format,
+            fields,
+          },
+        }
+      : {}),
+    ...(d.kind !== 'hbbtv-launcher' && pushUrl !== '' ? { push: { url: pushUrl } } : {}),
+  };
+};
 
 /** Open an outbound feed as an editor tab. */
 export function openOutboundFeed(
@@ -135,6 +243,187 @@ export function openOutboundFeed(
               <span>{{ locale.t('outbound.enabled') }}</span>
             </label>
           </div>
+
+          @if (d().kind === 'custom') {
+            <section class="part" data-part="custom">
+              <h3>{{ locale.t('outbound.custom.title') }}</h3>
+              <div class="fields">
+                <label>
+                  <span>{{ locale.t('outbound.custom.source') }}</span>
+                  <select
+                    name="customSource"
+                    [ngModel]="d().custom.source"
+                    (ngModelChange)="setCustom('source', $event)"
+                  >
+                    <option value="assets">{{ locale.t('outbound.custom.sourceAssets') }}</option>
+                    <option value="schedule">
+                      {{ locale.t('outbound.custom.sourceSchedule') }}
+                    </option>
+                  </select>
+                </label>
+                @if (d().custom.source === 'assets') {
+                  <label>
+                    <span>{{ locale.t('outbound.custom.category') }}</span>
+                    <select
+                      name="customCategory"
+                      [ngModel]="d().custom.categoryId"
+                      (ngModelChange)="setCustom('categoryId', $event)"
+                    >
+                      <option value="">{{ locale.t('outbound.custom.pickCategory') }}</option>
+                      @for (c of categories(); track c.id) {
+                        <option [value]="c.id">{{ c.path }}</option>
+                      }
+                    </select>
+                  </label>
+                }
+                <label>
+                  <span>{{ locale.t('outbound.custom.format') }}</span>
+                  <select
+                    name="customFormat"
+                    [ngModel]="d().custom.format"
+                    (ngModelChange)="setCustom('format', $event)"
+                  >
+                    <option value="json">JSON</option>
+                    <option value="xml">XML</option>
+                  </select>
+                </label>
+              </div>
+              <p class="muted">{{ locale.t('outbound.custom.fieldsWhy') }}</p>
+              <table class="rows">
+                <thead>
+                  <tr>
+                    <th>{{ locale.t('outbound.custom.from') }}</th>
+                    <th>{{ locale.t('outbound.custom.as') }}</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of d().custom.fields; track $index; let i = $index) {
+                    <tr>
+                      <td>
+                        <select
+                          [name]="'from-' + i"
+                          [ngModel]="f.from"
+                          (ngModelChange)="setField(i, 'from', $event)"
+                        >
+                          @for (x of sourceFields(); track x) {
+                            <option [value]="x">{{ x }}</option>
+                          }
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          [name]="'as-' + i"
+                          dir="ltr"
+                          maxlength="64"
+                          [ngModel]="f.as"
+                          (ngModelChange)="setField(i, 'as', $event)"
+                        />
+                      </td>
+                      <td>
+                        <button type="button" class="link" (click)="removeField(i)">
+                          {{ locale.t('outbound.remove') }}
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              <button
+                type="button"
+                class="link"
+                [disabled]="d().custom.fields.length >= 30"
+                (click)="addField()"
+              >
+                {{ locale.t('outbound.custom.addField') }}
+              </button>
+            </section>
+          }
+
+          @if (d().kind === 'hbbtv-launcher') {
+            <section class="part" data-part="launcher">
+              <h3>{{ locale.t('outbound.apps.title') }}</h3>
+              <p class="muted">{{ locale.t('outbound.apps.why') }}</p>
+              @if (d().apps.length > 0) {
+                <table class="rows">
+                  <thead>
+                    <tr>
+                      <th>{{ locale.t('outbound.apps.name') }}</th>
+                      <th>{{ locale.t('outbound.apps.url') }}</th>
+                      <th>{{ locale.t('outbound.apps.category') }}</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (a of d().apps; track $index; let i = $index) {
+                      <tr>
+                        <td>
+                          <input
+                            [name]="'app-name-' + i"
+                            maxlength="120"
+                            [ngModel]="a.name"
+                            (ngModelChange)="setApp(i, 'name', $event)"
+                          />
+                        </td>
+                        <td>
+                          <input
+                            [name]="'app-url-' + i"
+                            dir="ltr"
+                            type="url"
+                            maxlength="2048"
+                            [ngModel]="a.url"
+                            (ngModelChange)="setApp(i, 'url', $event)"
+                          />
+                        </td>
+                        <td>
+                          <select
+                            [name]="'app-category-' + i"
+                            [ngModel]="a.categoryId"
+                            (ngModelChange)="setApp(i, 'categoryId', $event)"
+                          >
+                            <option value="">{{ locale.t('outbound.apps.always') }}</option>
+                            @for (c of categories(); track c.id) {
+                              <option [value]="c.id">{{ c.path }}</option>
+                            }
+                          </select>
+                        </td>
+                        <td>
+                          <button type="button" class="link" (click)="removeApp(i)">
+                            {{ locale.t('outbound.remove') }}
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+              <button
+                type="button"
+                class="link"
+                [disabled]="d().apps.length >= 20"
+                (click)="addApp()"
+              >
+                {{ locale.t('outbound.apps.add') }}
+              </button>
+            </section>
+          } @else {
+            <section class="part" data-part="push">
+              <h3>{{ locale.t('outbound.push.title') }}</h3>
+              <label class="wide">
+                <span>{{ locale.t('outbound.push.url') }}</span>
+                <input
+                  name="pushUrl"
+                  dir="ltr"
+                  type="url"
+                  maxlength="2048"
+                  placeholder="https://"
+                  [ngModel]="d().pushUrl"
+                  (ngModelChange)="set('pushUrl', $event)"
+                />
+                <small class="muted">{{ locale.t('outbound.push.urlWhy') }}</small>
+              </label>
+            </section>
+          }
           @if (!readOnly()) {
             <div class="row actions">
               <button type="submit" [disabled]="busy() || !dirty()">
@@ -261,6 +550,24 @@ export function openOutboundFeed(
     .keys {
       margin-block-start: var(--space-4);
     }
+    .part {
+      margin-block: var(--space-3);
+    }
+    .part h3 {
+      margin-block: 0 var(--space-1);
+      font-size: 0.875rem;
+    }
+    .part label.wide {
+      display: grid;
+      gap: 2px;
+      font-size: 0.75rem;
+      color: var(--color-fg-muted);
+      max-inline-size: 40rem;
+    }
+    table.rows td input,
+    table.rows td select {
+      inline-size: 100%;
+    }
     .secret {
       border: 1px solid var(--color-border);
       padding: var(--space-2);
@@ -291,6 +598,7 @@ export class OutboundFeedEditor implements OnInit {
   readonly tabId = input.required<string>();
 
   private readonly api = inject(OutboundFeedsService);
+  private readonly categoriesApi = inject(CategoriesService);
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
@@ -299,6 +607,8 @@ export class OutboundFeedEditor implements OnInit {
   protected readonly feed = signal<OutboundFeed | null>(null);
   private readonly draft = signal<OutboundDraft | null>(null);
   protected readonly keys = signal<FeedKey[]>([]);
+  /** The channel's categories — what a custom source and a launcher app are scoped to. */
+  protected readonly categories = signal<Category[]>([]);
   /** The secret of the key just issued — held only until dismissed; never stored. */
   protected readonly secret = signal<string | null>(null);
   protected readonly copied = signal(false);
@@ -316,6 +626,9 @@ export class OutboundFeedEditor implements OnInit {
     const d = this.draft();
     return !!f && !!d && JSON.stringify(inputOf(f, d)) !== JSON.stringify(inputOf(f, draftOf(f)));
   });
+  protected readonly sourceFields = computed<readonly string[]>(() =>
+    this.d().custom.source === 'schedule' ? SCHEDULE_FIELDS : ASSET_FIELDS,
+  );
   protected readonly liveKeys = computed(() => this.keys().filter((k) => !k.revokedAt).length);
   protected readonly pullUrl = computed(
     () => `${globalThis.location?.origin ?? ''}/pub/${this.feed()?.slug ?? ''}`,
@@ -332,6 +645,7 @@ export class OutboundFeedEditor implements OnInit {
       next: (f) => {
         this.adopt(f);
         if (!this.readOnly()) this.loadKeys();
+        if (f.kind === 'custom' || f.kind === 'hbbtv-launcher') this.loadCategories();
       },
       error: () => this.loadError.set(this.locale.t('admin.loadError')),
     });
@@ -339,7 +653,81 @@ export class OutboundFeedEditor implements OnInit {
 
   protected set<K extends keyof OutboundDraft>(key: K, value: OutboundDraft[K]): void {
     this.draft.update((d) => (d ? { ...d, [key]: value } : d));
+    if (key === 'kind' && (value === 'custom' || value === 'hbbtv-launcher')) this.loadCategories();
     this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  protected setCustom<K extends keyof CustomDraft>(key: K, value: CustomDraft[K]): void {
+    this.draft.update((d) => {
+      if (!d) return d;
+      const custom = { ...d.custom, [key]: value };
+      // A source's field list is its own: fields the new source cannot publish are dropped.
+      if (key === 'source') {
+        const allowed: readonly string[] = value === 'schedule' ? SCHEDULE_FIELDS : ASSET_FIELDS;
+        custom.fields = custom.fields.filter((x) => allowed.includes(x.from));
+      }
+      return { ...d, custom };
+    });
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  protected setField(i: number, key: 'from' | 'as', value: string): void {
+    this.editRows('custom', i, key, value);
+  }
+
+  protected addField(): void {
+    const first = this.sourceFields()[0] ?? 'title';
+    this.draft.update((d) =>
+      d
+        ? { ...d, custom: { ...d.custom, fields: [...d.custom.fields, { from: first, as: '' }] } }
+        : d,
+    );
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  protected removeField(i: number): void {
+    this.draft.update((d) =>
+      d ? { ...d, custom: { ...d.custom, fields: d.custom.fields.filter((_, j) => j !== i) } } : d,
+    );
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  protected setApp(i: number, key: keyof AppRow, value: string): void {
+    this.editRows('apps', i, key, value);
+  }
+
+  protected addApp(): void {
+    this.draft.update((d) =>
+      d ? { ...d, apps: [...d.apps, { name: '', url: '', categoryId: '' }] } : d,
+    );
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  protected removeApp(i: number): void {
+    this.draft.update((d) => (d ? { ...d, apps: d.apps.filter((_, j) => j !== i) } : d));
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  /** One cell of a row list: an app's, or a custom field's. */
+  private editRows(list: 'apps' | 'custom', i: number, key: string, value: string): void {
+    this.draft.update((d) => {
+      if (!d) return d;
+      if (list === 'apps') {
+        return { ...d, apps: d.apps.map((a, j) => (j === i ? { ...a, [key]: value } : a)) };
+      }
+      const fields = d.custom.fields.map((x, j) => (j === i ? { ...x, [key]: value } : x));
+      return { ...d, custom: { ...d.custom, fields } };
+    });
+    this.editors.setDirty(this.tabId(), this.dirty());
+  }
+
+  private loadCategories(): void {
+    if (this.categories().length > 0) return;
+    this.categoriesApi.list().subscribe({
+      next: (cs) => this.categories.set(cs),
+      // Pickers fall back to empty; Integration still checks what is saved.
+      error: () => this.categories.set([]),
+    });
   }
 
   protected revert(): void {

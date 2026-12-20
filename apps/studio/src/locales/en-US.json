@@ -1566,6 +1566,34 @@
       "epg-tv-anytime": "EPG (TV-Anytime)",
       "hbbtv-launcher": "HbbTV launcher",
       "custom": "Custom"
+    },
+    "remove": "Remove",
+    "custom": {
+      "title": "What it publishes",
+      "source": "Source",
+      "sourceAssets": "Approved media of a category",
+      "sourceSchedule": "This channel’s schedule",
+      "category": "Category (and everything below it)",
+      "pickCategory": "Choose a category",
+      "format": "Format",
+      "fieldsWhy": "Pick each field the partner gets and the name it is published under. A field with no value on an item is left out of that item.",
+      "from": "Field",
+      "as": "Published as",
+      "addField": "Add a field"
+    },
+    "apps": {
+      "title": "Red-button apps",
+      "why": "Offered by the launcher. An app tied to a category is offered only while a programme in that category is on air.",
+      "name": "Name",
+      "url": "Address (https)",
+      "category": "Offered",
+      "always": "Always",
+      "add": "Add an app"
+    },
+    "push": {
+      "title": "Push",
+      "url": "Partner’s address (optional)",
+      "urlWhy": "When the feed’s document changes, it is sent here, signed. Its host must be on the deployment’s allowlist."
     }
   }
 }
