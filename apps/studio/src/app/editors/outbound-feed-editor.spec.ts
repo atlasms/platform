@@ -11,10 +11,13 @@ import type {
   OutboundFeed,
   OutboundFeedInput,
 } from '../core/generated/integration.types.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import type { Category } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { of } from 'rxjs';
 import { OutboundFeedEditor, draftOf, inputOf } from './outbound-feed-editor.ts';
 
 const ID = '01OUT000000000000000000000';
@@ -83,6 +86,7 @@ function mount(permissions: string[] = ['feed:admin']) {
     providers: [
       EditorStore,
       { provide: OutboundFeedsService, useValue: new FakeOutbound() },
+      { provide: CategoriesService, useValue: { list: () => of(CATEGORIES) } },
       { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
@@ -105,6 +109,10 @@ function mount(permissions: string[] = ['feed:admin']) {
   return { api, fixture, el, render };
 }
 
+const CATEGORIES = [
+  { id: 'news', channelId: 'ch12', key: 'news', path: '/news/', depth: 0, labels: { en: 'News' } },
+] as unknown as Category[];
+
 const button = (el: HTMLElement, text: string) =>
   [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 
@@ -121,6 +129,57 @@ describe('the outbound feed model', () => {
       enabled: true,
     });
     expect(inputOf(f, { ...draftOf(f), description: '  ' })).not.toHaveProperty('description');
+  });
+
+  it('a launcher feed keeps its apps through a save — the five common fields alone erased them', () => {
+    const f = feed({
+      kind: 'hbbtv-launcher',
+      launcher: {
+        apps: [
+          { name: 'Weather', url: 'https://apps.example/weather' },
+          { name: 'News', url: 'https://apps.example/news', categoryId: 'news' },
+        ],
+      },
+    });
+    expect(inputOf(f, draftOf(f)).launcher).toEqual(f.launcher);
+    // A blank row is dropped; the launcher never carries a push.
+    const d = { ...draftOf(f), pushUrl: 'https://p.example/hook' };
+    d.apps = [...d.apps, { name: ' ', url: '', categoryId: '' }];
+    expect(inputOf(f, d).launcher?.apps).toHaveLength(2);
+    expect(inputOf(f, d)).not.toHaveProperty('push');
+  });
+
+  it('a custom feed sends its definition, and only a custom feed does', () => {
+    const custom = {
+      source: { type: 'assets' as const, categoryId: 'news' },
+      format: 'xml' as const,
+      fields: [
+        { from: 'title', as: 'headline' },
+        { from: 'createdAt', as: 'published' },
+      ],
+    };
+    const f = feed({ kind: 'custom', custom });
+    expect(inputOf(f, draftOf(f)).custom).toEqual(custom);
+    const schedule = {
+      ...draftOf(f),
+      custom: { ...draftOf(f).custom, source: 'schedule' as const },
+    };
+    expect(inputOf(f, schedule).custom?.source).toEqual({ type: 'schedule' });
+    // A field with no published name is not sent.
+    const half = {
+      ...draftOf(f),
+      custom: { ...draftOf(f).custom, fields: [{ from: 'id', as: '  ' }] },
+    };
+    expect(inputOf(f, half).custom?.fields).toEqual([]);
+    expect(inputOf(feed(), { ...draftOf(feed()), custom: draftOf(f).custom })).not.toHaveProperty(
+      'custom',
+    );
+  });
+
+  it('a push URL is sent when set, and dropped when cleared', () => {
+    const f = feed({ push: { url: 'https://partner.example/hook' } });
+    expect(inputOf(f, draftOf(f)).push).toEqual({ url: 'https://partner.example/hook' });
+    expect(inputOf(f, { ...draftOf(f), pushUrl: ' ' })).not.toHaveProperty('push');
   });
 });
 
@@ -195,6 +254,66 @@ describe('the outbound feed editor', () => {
         },
       }),
     ]);
+  });
+
+  it('a custom feed shows its definition: the category picker, fields by source, a field added and saved', async () => {
+    const custom = {
+      source: { type: 'assets' as const, categoryId: 'news' },
+      format: 'json' as const,
+      fields: [{ from: 'title', as: 'headline' }],
+    };
+    const { api, el, render, fixture } = mount();
+    api.gets[0]!.next(feed({ kind: 'custom', custom }));
+    api.keyLists[0]!.next([]);
+    render();
+    await fixture.whenStable();
+    render();
+    const section = el.querySelector('[data-part="custom"]')!;
+    expect(section).not.toBeNull();
+    expect(section.querySelector('select[name="customCategory"]')?.textContent).toContain('/news/');
+    expect(el.querySelector('[data-part="launcher"]')).toBeNull();
+
+    button(el, 'outbound.custom.addField').click();
+    render();
+    await fixture.whenStable();
+    const row = el.querySelectorAll('[data-part="custom"] tbody tr')[1]!;
+    const as = row.querySelector<HTMLInputElement>('input')!;
+    as.value = 'ref';
+    as.dispatchEvent(new Event('input'));
+    const from = row.querySelector<HTMLSelectElement>('select')!;
+    from.value = 'id';
+    from.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    render();
+    button(el, 'admin.save').click();
+    expect(api.replaces[0]?.body.custom).toEqual({
+      ...custom,
+      fields: [
+        { from: 'title', as: 'headline' },
+        { from: 'id', as: 'ref' },
+      ],
+    });
+  });
+
+  it('a launcher feed shows its apps and no push; another kind shows the push address', () => {
+    const launcher = mount();
+    launcher.api.gets[0]!.next(
+      feed({
+        kind: 'hbbtv-launcher',
+        launcher: { apps: [{ name: 'Weather', url: 'https://a.example' }] },
+      }),
+    );
+    launcher.api.keyLists[0]!.next([]);
+    launcher.render();
+    expect(launcher.el.querySelector('[data-part="launcher"]')).not.toBeNull();
+    expect(launcher.el.querySelector('[data-part="push"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const epg = mount();
+    epg.api.gets[0]!.next(feed());
+    epg.api.keyLists[0]!.next([]);
+    epg.render();
+    expect(epg.el.querySelector('[data-part="push"] input[name="pushUrl"]')).not.toBeNull();
   });
 
   it('a reader sees the definition read-only and no keys at all', () => {
