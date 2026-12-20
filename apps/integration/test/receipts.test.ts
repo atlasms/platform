@@ -143,14 +143,15 @@ test('a HEAD is recorded as one, with no bytes: nothing was sent', async () => {
 test('a refusal BEHIND the key is a receipt with its reason; one the key did not open is not', async () => {
   const h = await harness();
   const epg = await h.define('partner-epg');
-  const custom = await h.define('partner-custom', 'custom');
+  // A TV-Anytime feed before the deployment names its authority: refused, behind the key (§13.16).
+  const tva = await h.define('partner-tva', 'epg-tv-anytime');
 
   assert.equal((await h.pull('partner-epg', epg.secret, '?from=tomorrow')).statusCode, 422);
-  assert.equal((await h.pull('partner-custom', custom.secret)).statusCode, 404);
+  assert.equal((await h.pull('partner-tva', tva.secret)).statusCode, 409);
   // Not opened: no key, a wrong one, another feed's, an unknown slug.
   assert.equal((await h.pull('partner-epg')).statusCode, 401);
   assert.equal((await h.pull('partner-epg', epg.secret + 'x')).statusCode, 401);
-  assert.equal((await h.pull('partner-epg', custom.secret)).statusCode, 401);
+  assert.equal((await h.pull('partner-epg', tva.secret)).statusCode, 401);
   assert.equal((await h.pull('no-such-feed', epg.secret)).statusCode, 401);
 
   const onEpg = (await h.receipts(epg.feed.id)).json<ReceiptPage>().items;
@@ -159,10 +160,10 @@ test('a refusal BEHIND the key is a receipt with its reason; one the key did not
   assert.match(onEpg[0]?.detail ?? '', /from must be a date/);
   assert.equal(onEpg[0]?.bytes, undefined);
 
-  const onCustom = (await h.receipts(custom.feed.id)).json<ReceiptPage>().items;
-  assert.equal(onCustom.length, 1);
-  assert.equal(onCustom[0]?.status, 404);
-  assert.match(onCustom[0]?.detail ?? '', /not served yet/);
+  const onTva = (await h.receipts(tva.feed.id)).json<ReceiptPage>().items;
+  assert.equal(onTva.length, 1);
+  assert.equal(onTva[0]?.status, 409);
+  assert.match(onTva[0]?.detail ?? '', /feeds\.tvaAuthority/);
 });
 
 test('a document is not served when its receipt cannot be written', async () => {

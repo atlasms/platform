@@ -340,6 +340,27 @@ In this order, in Studio's **Admin** panel unless noted:
    `feeds.receiptRetention` (default `P90D`) is how long the record of each partner pull is kept.
    `feeds.tvaAuthority` is the broadcaster's domain that TV-Anytime programme ids are minted under:
    set it once, before a partner first pulls a TV-Anytime feed (until then such a feed answers 409).
+   **Custom feeds of approved assets** read MAM as Integration's own service principal
+   ([ADR-0013](../adr/0013-service-principals.md)); without it they answer 409 and everything else
+   works. To give a channel those feeds, as an administrator:
+
+   ```sh
+   # The principal: a service user, named svc-…, with no password.
+   POST /api/v1/users  {"username":"svc-integration","kind":"service","channelId":"ch1"}
+   # Its grant: approved assets only, in each channel that publishes custom feeds.
+   POST /api/v1/users/<id>/assignments
+     {"rule":{"id":"custom-feeds","permissions":["asset:read"],
+              "scope":{"channelIds":["ch1"],"states":["approved"]}}}
+   # Its secret, shown ONCE: put it straight into the Secret.
+   POST /api/v1/users/<id>/client-secrets  {"label":"integration"}
+   kubectl -n atlas create secret generic integration-client-secret \
+     --from-literal=clientId=<id> --from-literal=clientSecret=<asc_…>
+   kubectl -n atlas rollout restart deployment/integration
+   ```
+
+   To rotate: issue a second secret, replace the Secret, restart Integration, then revoke the old one
+   (`POST /api/v1/users/<id>/client-secrets/<secretId>/revoke`). A service principal holds at most
+   two live secrets.
 7. **Retention** of the audit log, per channel.
 
 Now prove it. This runs one real file from upload to a validated schedule. It leaves a test asset and

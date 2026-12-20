@@ -298,6 +298,13 @@ export interface ListPage {
 interface AssetScope {
   categoryPath?: string;
   ownerId?: string;
+  /**
+   * The asset's lifecycle state, for a grant narrowed by `states` (authorization-model §5). Before
+   * ADR-0013 nothing here carried it, so such a grant — strict mode, a predicate with no value —
+   * matched no asset at all; the first one written (svc-integration's `states: ["approved"]`) found
+   * it on the cluster.
+   */
+  state?: string;
 }
 
 /**
@@ -822,7 +829,10 @@ export class MamService {
       this.authorizeGroups(
         caller,
         'asset:write',
-        { categoryPath: target.path, ...defined({ ownerId: existing.createdBy }) },
+        {
+          categoryPath: target.path,
+          ...defined({ ownerId: existing.createdBy, state: existing.state }),
+        },
         groupsForCoreFields(['categoryId']),
       );
     }
@@ -4067,6 +4077,7 @@ export class MamService {
       ...defined({
         categoryPath: asset.categoryId === undefined ? undefined : paths.get(asset.categoryId),
         ownerId: asset.createdBy,
+        state: asset.state,
       }),
     }).allowed;
   }
@@ -4084,6 +4095,7 @@ export class MamService {
       ...defined({
         categoryPath: asset.categoryId === undefined ? undefined : paths.get(asset.categoryId),
         ownerId: asset.createdBy,
+        state: asset.state,
       }),
     };
   }
@@ -4161,7 +4173,12 @@ export class MamService {
   ): void {
     const decision = canEnforce(caller.policy, permission, {
       channelId: caller.channelId,
-      ...defined({ categoryPath: scope?.categoryPath, ownerId: scope?.ownerId, fieldGroup }),
+      ...defined({
+        categoryPath: scope?.categoryPath,
+        ownerId: scope?.ownerId,
+        state: scope?.state,
+        fieldGroup,
+      }),
     });
     if (!decision.allowed) throw new Forbidden(decision.reason ?? `missing ${permission}`);
   }

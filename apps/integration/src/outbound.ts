@@ -15,6 +15,7 @@
 //   cut off between the two. A revoked key is kept, never deleted — the audit and the receipts
 //   (EP-37.7) name it.
 
+import { parseCustom, type CustomFeed } from './custom.ts';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ValidationError } from '@atlas/service-kit';
 import { DESCRIPTION_MAX, NAME_MAX, sourceUrlProblem } from './feed.ts';
@@ -35,6 +36,8 @@ export interface OutboundFeedInput {
   enabled: boolean;
   /** EP-37.11: an `hbbtv-launcher` feed's red-button apps (decided 2026-12-10). */
   launcher?: { apps: LauncherApp[] };
+  /** EP-37.5 part 2: a `custom` feed's source, format and fields (§13.17) — and only its. */
+  custom?: CustomFeed;
 }
 
 /** One red-button app a launcher offers — always, or while its category's programmes air. */
@@ -67,7 +70,15 @@ export const LABEL_MAX = 120;
  */
 export const MAX_LIVE_KEYS = 5;
 
-const INPUT_KEYS = new Set(['name', 'description', 'slug', 'kind', 'enabled', 'launcher']);
+const INPUT_KEYS = new Set([
+  'name',
+  'description',
+  'slug',
+  'kind',
+  'enabled',
+  'launcher',
+  'custom',
+]);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -110,6 +121,14 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
   const launcher =
     body['launcher'] === undefined ? undefined : parseLauncher(body['launcher'], kind, problems);
 
+  let custom: CustomFeed | undefined;
+  if (body['custom'] !== undefined) {
+    if (kind !== 'custom') problems.push('custom: only a custom feed has one');
+    else custom = parseCustom(body['custom'], problems);
+  } else if (kind === 'custom') {
+    problems.push('custom: is required for a custom feed — { source, format, fields }');
+  }
+
   if (problems.length > 0) throw new ValidationError(problems.join('; '), { problems });
   return {
     name: name!,
@@ -118,6 +137,7 @@ export function parseOutboundFeedInput(body: unknown): OutboundFeedInput {
     kind: kind as OutboundKind,
     enabled: body['enabled'] as boolean,
     ...(launcher !== undefined ? { launcher } : {}),
+    ...(custom !== undefined ? { custom } : {}),
   };
 }
 
