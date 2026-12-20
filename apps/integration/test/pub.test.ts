@@ -152,10 +152,9 @@ test('every way the key does not open the feed is the same 401, with a Bearer ch
   void key;
 });
 
-test('a kind not served yet is a 404 behind the key; a range that cannot be read is a 422', async () => {
+test('a range that cannot be read is a 422 behind the key', async () => {
+  // Every kind is served now (§13.16, §13.17); what each refuses is in its own tests.
   const h = await harness();
-  const custom = await h.define('custom-feed', 'custom');
-  assert.equal((await h.pull('custom-feed', custom.secret)).statusCode, 404);
   const { secret } = await h.define('partner-epg', 'epg-xmltv');
   for (const q of [
     '?from=tomorrow',

@@ -250,7 +250,7 @@ paths:
     get:
       operationId: pullFeed
       tags: [feeds-out]
-      summary: "Pull an outbound feed with its key — XMLTV, TV-Anytime or the HbbTV launcher; custom shapes are 404 until built"
+      summary: "Pull an outbound feed with its key — XMLTV, TV-Anytime, the HbbTV launcher or a custom shape"
       description: >-
         Every way the key does not open the feed — no key, a wrong or revoked one, another feed's,
         an unknown slug, a disabled feed — is the SAME 401 with `WWW-Authenticate: Bearer`, so a
@@ -260,8 +260,11 @@ paths:
         TV-Anytime (application/xml) over the same range, and is a 409 until the deployment's
         feeds.tvaAuthority is set (EP-37.9). An `hbbtv-launcher` feed answers the launcher's JSON:
         now, next and the red-button apps at the moment of the pull; it takes no range;
-        `Cache-Control: private, max-age=15` (EP-37.11). Every pull the key opened is a delivery
-        receipt (EP-37.7), integration-feeds.md §13.16.
+        `Cache-Control: private, max-age=15` (EP-37.11). A `custom` feed answers its picked fields
+        as JSON or XML (EP-37.5): from the schedule, or approved assets read from MAM as
+        Integration's service principal - a 409 when that is not configured, a 503 when IAM or MAM
+        fails. Every pull the key opened is a delivery receipt (EP-37.7), integration-feeds.md
+        §13.16-13.17.
       security: [{ feedKey: [] }]
       parameters:
         - { name: slug, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$' } }
@@ -501,8 +504,8 @@ components:
       additionalProperties: false
       description: >-
         An outbound feed as an administrator writes it (EP-37.4). What it serves arrives with the
-        stories that build each kind — a custom shape (37.5), push delivery (37.6) — additively; a
-        field the service does not know is a 422.
+        stories that build each kind — a launcher's apps (37.11), a custom definition (37.5), push
+        delivery (37.6) — additively; a field the service does not know is a 422.
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
         description: { type: string, maxLength: 2000 }
@@ -534,6 +537,38 @@ components:
                   name: { type: string, minLength: 1, maxLength: 120 }
                   url: { type: string, format: uri, maxLength: 2048, description: 'https only, no credentials — every feed:read holder reads the definition.' }
                   categoryId: { type: string, description: "Offered only while a programme in this category's subtree is on air." }
+        custom:
+          type: object
+          required: [source, format, fields]
+          additionalProperties: false
+          description: "EP-37.5 part 2: a custom feed's definition - required for that kind and refused on any other (integration-feeds.md §13.17)."
+          properties:
+            source:
+              type: object
+              required: [type]
+              additionalProperties: false
+              properties:
+                type: { type: string, enum: [assets, schedule], description: 'assets - the APPROVED assets of a category subtree, read from MAM when pulled, newest first, at most 500; schedule - the channel programmes over broadcast days [from, to].' }
+                categoryId: { type: string, minLength: 1, maxLength: 128, description: 'Required for an assets source - the category whose subtree is published. Refused on a schedule source.' }
+            format: { type: string, enum: [json, xml] }
+            fields:
+              type: array
+              minItems: 1
+              maxItems: 30
+              items:
+                type: object
+                required: [from, as]
+                additionalProperties: false
+                properties:
+                  from:
+                    type: string
+                    description: >-
+                      A field of the source. assets - id, title, description, mediaType,
+                      durationSec, categoryId, genre, productionDate, episodeNo,
+                      recommendedBroadcastStart, recommendedBroadcastEnd, expiresAt, createdAt,
+                      updatedAt. schedule - itemId, start, end, title, subTitle, description,
+                      episode, live, categoryId.
+                  as: { type: string, pattern: '^[A-Za-z_][A-Za-z0-9_-]{0,63}$', description: 'The name it is published under - each once.' }
     OutboundFeedReplace:
       allOf:
         - $ref: '#/components/schemas/OutboundFeedInput'

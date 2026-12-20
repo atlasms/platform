@@ -59,6 +59,24 @@ spec:
             # character. Pasted in here, a `/` or `@` broke the URL and every service with it (#712).
             - name: ATLAS_PG_URL
               value: postgres://postgres:5432/atlas
+            # EP-37.5 part 2 / ADR-0013: Integration as the service principal svc-integration, for
+            # custom feeds of approved assets. OPTIONAL: without the Secret those feeds answer 409
+            # and everything else works. Create the principal and its secret in IAM, then the Secret
+            # (deployment-guide §9, step 6).
+            - name: ATLAS_INTEGRATION_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: integration-client-secret
+                  key: clientId
+                  optional: true
+            - name: ATLAS_INTEGRATION_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: integration-client-secret
+                  key: clientSecret
+                  optional: true
+            - name: ATLAS_GATEWAY_ORIGIN
+              value: http://api-gateway:8080
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

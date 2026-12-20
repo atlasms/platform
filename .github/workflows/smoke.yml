@@ -112,7 +112,7 @@ jobs:
       # would only move the race, since `npm run smoke` after `npm run k8s:up` has the same one.
       - name: Wait for the services
         run: |
-          for d in iam mam websocket api-gateway logging scheduling rim mts hsm bms notifications; do
+          for d in iam mam websocket api-gateway logging scheduling rim mts hsm bms notifications integration; do
             kubectl -n atlas rollout status "deployment/$d" --timeout=180s
           done
           # RIM's recorder workers (EP-39): a StatefulSet, two pods, each with its own volume.
@@ -132,6 +132,12 @@ jobs:
       # EP-30.2 — channel isolation, end to end: a RIVAL in ch99 holding the dev account's whole grant
       # in its own channel reaches for everything the dev account makes in ch12 — every service's
       # reads, writes, lists, cross-references, the socket and the audit log — and finds nothing.
+      # EP-37.5 part 2 + ADR-0013 — a custom asset feed end to end: a service principal made in IAM,
+      # its secret in the Secret Integration mounts, Integration reading MAM as it through the
+      # gateway, a partner's pull at /pub. After the journey: it publishes the asset that approved.
+      - name: Custom feed
+        run: npm run custom-feed
+
       - name: Channel isolation
         run: npm run isolation
 
@@ -168,7 +174,7 @@ jobs:
           echo "::group::events"
           kubectl -n atlas get events --sort-by=.lastTimestamp | tail -50 || true
           echo "::endgroup::"
-          for d in iam mam websocket api-gateway logging scheduling rim mts hsm bms notifications; do
+          for d in iam mam websocket api-gateway logging scheduling rim mts hsm bms notifications integration; do
             echo "::group::logs $d"
             kubectl -n atlas logs "deployment/$d" --tail=100 --all-containers || true
             echo "::endgroup::"

@@ -434,7 +434,9 @@ so nothing is pushed until an operator allows a host; pull feeds need no egress 
 - **A partner presents its key in the `Authorization: Bearer` header only.** There is no `?key=`
   query parameter, so a key never lands in a URL, a proxy log, history or a referrer.
 - **A `custom` feed publishes approved ASSETS** (a category subtree) **or a channel's SCHEDULE
-  items**, chosen by its source.
+  items**, chosen by its source. Decided 2026-12-19: the assets are read from MAM when the partner
+  pulls, as Integration's service principal (ADR-0013), and the shape is fields picked and renamed
+  (§13.17).
 
 ### 13.8 As built — EP-37.4, the outbound feed registry and its keys
 
@@ -539,8 +541,8 @@ only and is rate limited per address. In Integration:
   `[from, to]` of the feed's channel: by default today (UTC) and six days on, at most 14 days, and an
   unreadable or backward range is a 422. The channel's `display-name` is its id until channels have
   names Integration can hold. The answer is `Cache-Control: private, max-age=60`: a partner's copy,
-  never a shared cache's. TV-Anytime and the HbbTV launcher are served too (§13.16). Custom shapes
-  answer 404 behind the key until they are built (37.5 part 2).
+  never a shared cache's. TV-Anytime and the HbbTV launcher are served too (§13.16), and custom
+  feeds (§13.17).
 - Every pull the key opened is recorded as a delivery receipt (37.7, §13.15).
 
 ### 13.12 As built — EP-37.9 (part 1), the TV-Anytime serializer
@@ -660,6 +662,58 @@ The pull endpoint (§13.11) now serves the two other built kinds, with the same 
 
 A TV-Anytime document is still not checked against the ETSI schema (§13.12); that waits for the first
 partner's ingest.
+
+### 13.17 As built — EP-37.5 (part 2), custom feeds
+
+A `custom` outbound feed publishes what the administrator picks, in the shape they name, at
+`/pub/{slug}` like every kind: the same key, the same single 401, a receipt for every pull the key
+opened (§13.15). Decided with the product owner 2026-12-19: the source is read **from MAM when the
+partner pulls** (not from a copy Integration keeps), and the shape is **fields picked and renamed**
+(not a template with transforms).
+
+**The definition** is the feed's `custom: { source, format, fields }`. Only a `custom` feed has one,
+and a `custom` feed must:
+
+- `source` is `{ type: 'assets', categoryId }` — the APPROVED assets of that category and every
+  category below it, newest first — or `{ type: 'schedule' }` — the channel's programmes over
+  broadcast days `[from, to]`, ranged as the EPG is (§13.11).
+- `format` is `json` or `xml`.
+- `fields` is 1–30 `{ from, as }`: `from` names a field from the source's fixed list, and `as` is
+  the name it is published under — a letter or underscore, then letters, digits, `_` or `-`, at
+  most 64, and each `as` once. A field with no value on an item is left out of that item, never
+  written empty.
+
+| source | fields `from` may name |
+| --- | --- |
+| `assets` | `id`, `title`, `description`, `mediaType`, `durationSec`, `categoryId`, `genre`, `productionDate`, `episodeNo`, `recommendedBroadcastStart`, `recommendedBroadcastEnd`, `expiresAt`, `createdAt`, `updatedAt` |
+| `schedule` | `itemId`, `start`, `end`, `title`, `subTitle`, `description`, `episode`, `live`, `categoryId` |
+
+The asset list is MAM's public record less everything that says who did what inside the facility
+(`createdBy`, `approvedBy`, provenance, derived values) or how MAM keeps it (`version`, `state`,
+`replacesId`). A media URL is not a field: ADR-0012's URLs live for minutes, and getting a file to a
+partner is the web connector's (37.10).
+
+**The document.** JSON is `{ "feed": slug, "generatedAt", "items": [ { <as>: value, … } ] }`,
+`application/json; charset=utf-8`. XML is `<feed slug="…" generatedAt="…"><item><as>value</as>…
+</item></feed>`, `application/xml; charset=utf-8`, every value escaped and characters XML 1.0 cannot
+carry dropped. Both `Cache-Control: private, max-age=60`.
+
+**Reading MAM** (ADR-0013). Integration is the service principal `svc-integration`, configured by
+`ATLAS_INTEGRATION_CLIENT_ID` and `ATLAS_INTEGRATION_CLIENT_SECRET` (Secret
+`integration-client-secret`, keys `clientId` and `clientSecret`, optional). It asks IAM for a token
+in the FEED's channel at `POST /auth/token`, reuses it until 30 s before it expires, and calls
+`GET /api/v1/assets?categoryId=…&subtree=true&order=desc&limit=200` through the gateway
+(`ATLAS_GATEWAY_ORIGIN`, default `http://api-gateway:8080`), with `state=approved`, up to five pages: a feed publishes at
+most the **500** newest. MAM decides what the principal sees, asset by asset, under the grant an
+administrator gave it — `asset:read` with `states: ["approved"]` — and Integration keeps only
+`approved` assets besides, so a broader grant still publishes nothing unapproved.
+
+- **Not configured** (no client id or secret): an asset feed is a **409** saying so — a receipt like
+  any refusal behind the key. A schedule feed needs nothing from MAM and is served regardless.
+- **MAM or IAM refuses or fails** (a token 401, a page 4xx or 5xx, a timeout of 10 s): a **503**, with
+  the reason in the receipt and the log. The partner tries again; nothing is cached from a failure.
+- **A built asset document is cached per feed and version for 60 s** — the time a partner's copy may be kept anyway — so
+  however often partners poll, MAM sees at most one read of a feed a minute per replica.
 
 ## 14. Open questions / future
 

@@ -23,6 +23,7 @@ import {
 import {
   buildIntegrationApp,
   IntegrationService,
+  mamAssetSource,
   pgIntegrationStore,
   pgMigrations,
   startDeliveryConsumer,
@@ -52,6 +53,16 @@ const config = loadConfig({
   // still propagates, so a site without a collector pays only the cost of an id.
   otlpEndpoint: { env: 'ATLAS_OTLP_ENDPOINT', type: 'string', default: '' },
   traceSampleRatio: { env: 'ATLAS_TRACE_SAMPLE_RATIO', type: 'number', default: 1 },
+  // EP-37.5 part 2 / ADR-0013: Integration as the service principal svc-integration, for custom
+  // asset feeds. Both from the optional `integration-client-secret` Secret; either empty, asset
+  // feeds answer 409 (not configured) and everything else works.
+  clientId: { env: 'ATLAS_INTEGRATION_CLIENT_ID', type: 'string', default: '' },
+  clientSecret: { env: 'ATLAS_INTEGRATION_CLIENT_SECRET', type: 'string', default: '' },
+  gatewayOrigin: {
+    env: 'ATLAS_GATEWAY_ORIGIN',
+    type: 'string',
+    default: 'http://api-gateway:8080',
+  },
 });
 
 const log = createLogger('integration');
@@ -125,6 +136,11 @@ const runsFinished = metrics.counter({
 const store = pgIntegrationStore(pool);
 const service = new IntegrationService({
   store,
+  assets: mamAssetSource({
+    ...(config.clientId !== '' ? { clientId: config.clientId } : {}),
+    ...(config.clientSecret !== '' ? { clientSecret: config.clientSecret } : {}),
+    gatewayOrigin: config.gatewayOrigin,
+  }),
   onRunFinished: (run) => {
     runsFinished.inc({ trigger: run.trigger, outcome: run.state });
     const fields = {

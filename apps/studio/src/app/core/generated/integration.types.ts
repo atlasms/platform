@@ -138,7 +138,7 @@ export type InboundFeed = InboundFeedInput & {
   updatedAt: string;
 };
 
-/** An outbound feed as an administrator writes it (EP-37.4). What it serves arrives with the stories that build each kind — a custom shape (37.5), push delivery (37.6) — additively; a field the service does not know is a 422. */
+/** An outbound feed as an administrator writes it (EP-37.4). What it serves arrives with the stories that build each kind — a launcher's apps (37.11), a custom definition (37.5), push delivery (37.6) — additively; a field the service does not know is a 422. */
 export interface OutboundFeedInput {
   name: string;
   description?: string;
@@ -150,6 +150,12 @@ export interface OutboundFeedInput {
   enabled: boolean;
   /** EP-37.11: an hbbtv-launcher feed's red-button apps (only that kind has one; decided 2026-12-10). */
   launcher?: { apps: { name: string; url: string; categoryId?: string }[] };
+  /** EP-37.5 part 2: a custom feed's definition - required for that kind and refused on any other (integration-feeds.md §13.17). */
+  custom?: {
+    source: { type: 'assets' | 'schedule'; categoryId?: string };
+    format: 'json' | 'xml';
+    fields: { from: string; as: string }[];
+  };
 }
 
 export type OutboundFeedReplace = OutboundFeedInput & { version: number };

@@ -36,6 +36,20 @@ export {
 } from './mapping.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export {
+  ASSET_FIELDS,
+  AssetSourceError,
+  CUSTOM_ASSETS_MAX,
+  CUSTOM_FIELDS_MAX,
+  mamAssetSource,
+  parseCustom,
+  renderCustom,
+  SCHEDULE_FIELDS,
+  type AssetSource,
+  type CustomFeed,
+  type CustomSource,
+  type MamAssetSourceOptions,
+} from './custom.ts';
+export {
   decodeReceiptCursor,
   encodeReceiptCursor,
   RECEIPT_KINDS,

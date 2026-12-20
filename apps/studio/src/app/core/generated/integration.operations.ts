@@ -59,7 +59,7 @@ export const IntegrationFeedsOperations = {
   },
   /** A feed's delivery log, newest first (feed:read) */
   getFeedDeliveries: { method: 'GET', path: '/api/v1/feeds/{id}/deliveries', params: ['id'] },
-  /** Pull an outbound feed with its key — XMLTV, TV-Anytime or the HbbTV launcher; custom shapes are 404 until built */
+  /** Pull an outbound feed with its key — XMLTV, TV-Anytime, the HbbTV launcher or a custom shape */
   pullFeed: { method: 'GET', path: '/pub/{slug}', params: ['slug'] },
   /** List connectors (EPG/HbbTV/social/web) (feed:read) */
   listConnectors: { method: 'GET', path: '/api/v1/connectors', params: [] },

@@ -6,6 +6,14 @@
 // predicate the context cannot answer must refuse, not widen the grant.
 
 import {
+  AssetSourceError,
+  CUSTOM_ASSETS_MAX,
+  renderCustom,
+  scheduleRecords,
+  type AssetSource,
+  type CustomFeed,
+} from './custom.ts';
+import {
   buildEnvelope,
   delta,
   envelopeShapeErrors,
@@ -25,6 +33,7 @@ import {
   Forbidden,
   NotFound,
   Unauthorized,
+  Unavailable,
   ValidationError,
 } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
@@ -102,6 +111,11 @@ export interface IntegrationServiceOptions {
   egress?: Omit<EgressOptions, 'allowlist'>;
   /** A run's outcome, for the log and the metrics (main.ts). */
   onRunFinished?: (run: FeedRun) => void;
+  /**
+   * Where an asset feed's assets come from (§13.17): MAM, read as Integration's service principal
+   * (ADR-0013). Absent: every asset feed is a 409, not configured. A schedule feed needs none.
+   */
+  assets?: AssetSource;
 }
 
 /** A page of a feed's delivery log (EP-32.6). */
@@ -113,13 +127,17 @@ export interface DeliveryPage {
   next?: string;
 }
 
+/** How long a built asset document is reused (§13.17): a partner's copy may be kept that long anyway. */
+export const CUSTOM_CACHE_MS = 60_000;
+
 /** What a pull serves: the body and how it may be cached, and the broadcast days it read. */
 interface Served {
   contentType: string;
   cacheControl: string;
   body: string;
-  from: string;
-  to: string;
+  /** The broadcast days read, for a feed that reads days. */
+  from?: string;
+  to?: string;
 }
 
 /** What recording one of MAM's answers did — `skipped`: not an item a feed announced. */
@@ -155,6 +173,7 @@ export type FeedPermission = 'feed:read' | 'feed:run' | 'feed:admin';
 export class IntegrationService {
   private readonly store: IntegrationStore;
   private readonly now: () => Date;
+  private readonly assetSource: AssetSource | undefined;
   private readonly traceHeaders: () => Record<string, string> | undefined;
   private readonly egress: Omit<EgressOptions, 'allowlist'>;
   private readonly onRunFinished: (run: FeedRun) => void;
@@ -165,6 +184,7 @@ export class IntegrationService {
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
     this.egress = options.egress ?? {};
     this.onRunFinished = options.onRunFinished ?? (() => undefined);
+    this.assetSource = options.assets;
   }
 
   // --- inbound feeds -----------------------------------------------------------------------------
@@ -434,8 +454,8 @@ export class IntegrationService {
     // make "every pull is a receipt" false the first time the database refused the write.
     await receipt({
       status: 200,
-      from: served.from,
-      to: served.to,
+      ...(served.from !== undefined ? { from: served.from } : {}),
+      ...(served.to !== undefined ? { to: served.to } : {}),
       ...(request.method === 'HEAD' ? {} : { bytes: Buffer.byteLength(served.body, 'utf8') }),
     });
     return {
@@ -446,8 +466,8 @@ export class IntegrationService {
   }
 
   /**
-   * What a feed's kind serves (§13.11, §13.16): XMLTV and TV-Anytime over broadcast days, the
-   * launcher at this moment. A custom feed answers 404 until it is built (37.5 part 2).
+   * What a feed's kind serves (§13.11, §13.16, §13.17): XMLTV and TV-Anytime over broadcast days,
+   * the launcher at this moment, a custom feed's picked fields from MAM or the schedule.
    */
   private async serve(feed: OutboundFeed, range: { from?: string; to?: string }): Promise<Served> {
     const now = this.now();
@@ -494,7 +514,73 @@ export class IntegrationService {
         to,
       };
     }
+    if (feed.kind === 'custom' && feed.custom !== undefined)
+      return this.serveCustom(feed, feed.custom, range);
     throw new NotFound(`feed ${feed.slug} serves ${feed.kind}, which is not served yet`);
+  }
+
+  /** Built asset documents, per feed and version, for CUSTOM_CACHE_MS (§13.17). */
+  private readonly customCache = new Map<
+    string,
+    { at: number; contentType: string; body: string }
+  >();
+
+  /**
+   * A custom feed (§13.17). A schedule source is built from the programmes Integration holds. An
+   * asset source is read from MAM as the service principal — a 409 when that is not configured, a
+   * 503 when IAM or MAM refuses or fails — and the built document is kept for a minute, so however
+   * often partners poll, MAM sees one read of a feed a minute per replica.
+   */
+  private async serveCustom(
+    feed: OutboundFeed,
+    custom: CustomFeed,
+    range: { from?: string; to?: string },
+  ): Promise<Served> {
+    const now = this.now();
+    const cacheControl = 'private, max-age=60';
+    if (custom.source.type === 'schedule') {
+      const { from, to } = pullRange(range, now);
+      const programmes = await this.programmes(feed.channelId, from, to);
+      const out = renderCustom(
+        { slug: feed.slug, custom },
+        scheduleRecords(programmes),
+        now.toISOString(),
+      );
+      return { ...out, cacheControl, from, to };
+    }
+
+    const key = `${feed.id}@${feed.version}`;
+    const held = this.customCache.get(key);
+    if (held && now.getTime() - held.at < CUSTOM_CACHE_MS) {
+      return { contentType: held.contentType, body: held.body, cacheControl };
+    }
+    if (!this.assetSource) {
+      throw new Conflict(
+        'asset feeds need Integration’s service principal (ADR-0013), which this deployment has not configured',
+      );
+    }
+    let assets: Array<Record<string, unknown>>;
+    try {
+      assets = await this.assetSource.approvedAssets(
+        feed.channelId,
+        custom.source.categoryId,
+        CUSTOM_ASSETS_MAX,
+      );
+    } catch (err) {
+      if (err instanceof AssetSourceError && err.reason === 'unconfigured') {
+        throw new Conflict(err.message);
+      }
+      throw new Unavailable(
+        `the feed's assets could not be read from MAM: ${(err as Error).message}`,
+      );
+    }
+    const out = renderCustom({ slug: feed.slug, custom }, assets, now.toISOString());
+    this.customCache.set(key, { at: now.getTime(), ...out });
+    // Bounded: one entry per feed version, and old versions are dropped as they are replaced.
+    for (const k of this.customCache.keys()) {
+      if (k.startsWith(`${feed.id}@`) && k !== key) this.customCache.delete(k);
+    }
+    return { ...out, cacheControl };
   }
 
   /** The ONE builder's programmes for a channel's broadcast days `[from, to]` (§13.10). */
@@ -1195,6 +1281,15 @@ function outboundRecord(
     enabled: input.enabled,
     ...(input.launcher !== undefined
       ? { launcher: { apps: input.launcher.apps.map((a) => ({ ...a })) } }
+      : {}),
+    ...(input.custom !== undefined
+      ? {
+          custom: {
+            source: { ...input.custom.source },
+            format: input.custom.format,
+            fields: input.custom.fields.map((f) => ({ ...f })),
+          },
+        }
       : {}),
     version: meta.version,
     createdBy: meta.createdBy,
