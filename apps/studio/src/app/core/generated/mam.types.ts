@@ -325,6 +325,8 @@ export interface Category {
   publishEnd?: string;
   /** EP-37.3: the site's own category for media here. Inherited when absent. */
   webCategory?: string;
+  /** EP-37.10: the key of the site (Integration's web-target registry) media here publish to. Inherited when absent. */
+  webTarget?: string;
   /** EP-37.3: web-facing title default. Inherited when absent. */
   webTitle?: string;
   /** EP-37.3: web-facing summary default. Inherited when absent. */
@@ -375,6 +377,8 @@ export interface CreateCategoryInput {
   publishEnd?: string;
   /** EP-37.3: the site's own category for media here. Inherited when absent. */
   webCategory?: string;
+  /** EP-37.10: the key of the site (Integration's web-target registry) media here publish to. Inherited when absent. */
+  webTarget?: string;
   /** EP-37.3: web-facing title default. Inherited when absent. */
   webTitle?: string;
   /** EP-37.3: web-facing summary default. Inherited when absent. */
@@ -419,6 +423,8 @@ export interface UpdateCategoryInput {
   publishEnd?: string;
   /** EP-37.3: the site's own category for media here. Inherited when absent. */
   webCategory?: string;
+  /** EP-37.10: the key of the site (Integration's web-target registry) media here publish to. Inherited when absent. */
+  webTarget?: string;
   /** EP-37.3: web-facing title default. Inherited when absent. */
   webTitle?: string;
   /** EP-37.3: web-facing summary default. Inherited when absent. */
@@ -450,6 +456,7 @@ export interface UpdateCategoryInput {
     | 'publishStart'
     | 'publishEnd'
     | 'webCategory'
+    | 'webTarget'
     | 'webTitle'
     | 'webSummary'
     | 'webDescription'
@@ -523,6 +530,7 @@ export interface Inheritance {
     publishStart?: InheritedString;
     publishEnd?: InheritedString;
     webCategory?: InheritedString;
+    webTarget?: InheritedString;
     webTitle?: InheritedString;
     webSummary?: InheritedString;
     webDescription?: InheritedString;

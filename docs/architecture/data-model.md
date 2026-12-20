@@ -302,7 +302,8 @@ trigger fires and reported back via delivery receipts (Integration/Feeds).
 
 **As built (EP-37.3):** the profile is ten category **policies** (§2.7) on the category itself, not
 a side table: `webState`, `sendTrigger`, `webKeepDuration`, `publishStart`, `publishEnd`,
-`webCategory`, `webTitle`, `webSummary`, `webDescription`, `featured`. Each is resolved on its own,
+`webCategory`, `webTitle`, `webSummary`, `webDescription`, `featured` — and, since EP-37.10,
+`webTarget`, the key of the site in Integration's registry the category publishes to. Each is resolved on its own,
 nearest-wins down the chain, so a season may change only its trigger and keep the programme's
 window. `GET /categories/{id}/inherited` and `GET /assets/{id}/inherited` report the resolved
 profile with each field's origin, and `inherit` resets a field. `featured: false` is a value.
@@ -312,8 +313,9 @@ trimmed. A node that sets both ends must close its window after it opens, which 
 node as it will be after an update, so moving one end past the other is refused too. Ends set at
 different levels are not judged against each other: the connector (EP-37.10) reads the resolved
 pair, and an empty window publishes nothing. Studio edits the profile in the category editor's
-*Web publishing* section. An asset's own overrides of the web metadata come with the connector,
-which is the first reader.
+*Web publishing* section. Overrides of the web metadata belong to the SCHEDULE ITEM, not the asset
+(decided 2026-12-20: one item may air under different titles in different schedules) — Scheduling's
+`webTitle`/`webSummary`/`webDescription` (integration-feeds §13.19).
 
 ### 2.5 Cross-domain wiring
 

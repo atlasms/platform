@@ -759,6 +759,50 @@ delivers it only when it differs from the last one delivered, and an administrat
 - A disabled feed pushes nothing. Removing `push` from a feed stops it; its state is kept for the
   receipts that name it.
 
+### 13.19 Decided — EP-37.10, the web publish connector (2026-12-20)
+
+A category's web profile (data-model §2.4, EP-37.3) drives a signed JSON POST of each asset's **web
+record** to a website, and its withdrawal when its window or keep-duration ends. Decided with the
+product owner 2026-12-20:
+
+- **Sites are a registry**, `/web-targets`, per channel: `{ key, name, url, enabled }` plus a signing
+  secret per site, shown once and kept (§13.18's rules). A category's profile names its site by
+  `webTarget` (the site's `key`) — an eleventh profile policy in MAM, inherited nearest-wins like the
+  other ten. Sites are not fixed per channel because a channel may publish to more than one.
+- **"On broadcast" is the item's scheduled start**: when a schedule has been sent to air
+  (`schedule.sent-to-air`), each of its items whose category publishes `on-broadcast` is published at
+  its scheduled start. Nothing reports what actually aired (as-run is post-v1.0, scheduling.md §14), so
+  a late or dropped item still publishes on time — recorded as such.
+- **The record carries metadata, not media**: the asset's id, web title, summary and description, web
+  category, `featured`, its duration and episode, and the window. No file URL is minted: getting media
+  to a site is a separate decision (ADR-0012's URLs live minutes).
+- **Overrides belong to the schedule item, not the asset**: an item may air under different titles in
+  different schedules, so `webTitle`, `webSummary` and `webDescription` are optional fields of a
+  SCHEDULE ITEM (Scheduling), carried by `schedule.updated`. An on-broadcast publication takes the
+  item's override first, then the category's profile, then the asset's own title and description. An
+  on-approval or manual publication has no item, so it takes the profile, then the asset.
+
+**What it is built from.** Integration resolves a category's profile from the web fields
+`taxonomy.updated` carries (`web`, as `epg` is carried, §13.9), and reads the asset from MAM as its
+service principal (ADR-0013, §13.17) — the grant `asset:read` with `states: ["approved"]` is exactly
+what a publication needs.
+
+**Built in three parts:** (1) the data — MAM's `webTarget`, `taxonomy.updated`'s `web`, Scheduling's
+item overrides and `schedule.updated` carrying them, Integration holding both; (2) the site registry
+and its secrets; (3) the connector — triggers, the window, delivery, withdrawal, receipts and
+`publish.completed`/`failed` of kind `web`.
+
+**Part 1, as built (the data):**
+
+- MAM's profile has `webTarget`: the key of the site in Integration's registry (3–64 lower-case letters,
+  digits and inner hyphens), inherited nearest-wins. It is not checked against the registry: that is
+  another service's, and the connector refuses an unknown key with a reason (part 3).
+- `taxonomy.updated` carries `web`, the profile fields a category SETS itself, on every category
+  change, as it carries `epg`. Integration holds them beside the EPG fields and resolves them
+  nearest-wins over the paths it holds (`resolveWeb`). An event from before part 1 keeps what is held.
+- A schedule item has optional `webTitle` (1–200), `webSummary` (1–500) and `webDescription`
+  (1–5000), trimmed, and `schedule.updated`'s programmes carry them.
+
 ## 14. Open questions / future
 
 - A connector SDK/marketplace so third parties add their own (Post-v1.0).

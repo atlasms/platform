@@ -91,6 +91,12 @@ export interface ScheduleItem {
   repeat: boolean;
   /** Marked important for the control room. */
   featured: boolean;
+  /** EP-37.10: this airing's web title - before the category's web profile and the asset's own title. */
+  webTitle?: string;
+  /** EP-37.10: this airing's web summary. */
+  webSummary?: string;
+  /** EP-37.10: this airing's web description. */
+  webDescription?: string;
 }
 
 /** An item as the editor sends it. `id` optional (kept if given, minted if not); `end` never — it is computed. */
@@ -113,6 +119,12 @@ export interface ScheduleItemInput {
   description?: string;
   repeat?: boolean;
   featured?: boolean;
+  /** EP-37.10: this airing's web title - before the category's web profile and the asset's own title. */
+  webTitle?: string;
+  /** EP-37.10: this airing's web summary. */
+  webSummary?: string;
+  /** EP-37.10: this airing's web description. */
+  webDescription?: string;
 }
 
 /** Any subset of the writable fields. */
@@ -134,6 +146,12 @@ export interface ScheduleItemPatch {
   description?: string;
   repeat?: boolean;
   featured?: boolean;
+  /** EP-37.10: this airing's web title - before the category's web profile and the asset's own title. */
+  webTitle?: string;
+  /** EP-37.10: this airing's web summary. */
+  webSummary?: string;
+  /** EP-37.10: this airing's web description. */
+  webDescription?: string;
 }
 
 export type ScheduleWithItems = Schedule & { items: ScheduleItem[] };

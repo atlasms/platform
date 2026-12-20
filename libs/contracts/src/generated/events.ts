@@ -136,6 +136,14 @@ export const AiTaskValues = [
 ] as const;
 export type AiTask = (typeof AiTaskValues)[number];
 
+/** A category web profile's default web state (EP-37.3): whether media here are sent to the site at all. */
+export const WebStateValues = ['published', 'unpublished'] as const;
+export type WebState = (typeof WebStateValues)[number];
+
+/** When a category's media are sent to the site (EP-37.3/37.10): on approval, at an airing's scheduled start once its schedule is sent to air, or by hand. */
+export const SendTriggerValues = ['on-approval', 'on-broadcast', 'manual'] as const;
+export type SendTrigger = (typeof SendTriggerValues)[number];
+
 /** An outbound publishing connector; each is its own integration. `feed` is an outbound feed's push (EP-37.6) of a custom document; an EPG feed's push is `epg`. */
 export const PublishKindValues = ['epg', 'hbbtv', 'social', 'web', 'feed'] as const;
 export type PublishKind = (typeof PublishKindValues)[number];
@@ -691,6 +699,9 @@ export interface ScheduleUpdatedPayload {
     categoryId?: string;
     episode?: number;
     featured?: boolean;
+    webTitle?: string;
+    webSummary?: string;
+    webDescription?: string;
   }[];
 }
 
@@ -786,6 +797,20 @@ export interface TaxonomyUpdatedPayload {
   version?: number;
   /** EP-37.8: for a category, the EPG fields it SETS itself (MAM's EP-37.2 policies) — absent ones it inherits, which a consumer resolves nearest-wins over the paths it holds. On every category change; empty when the node sets none. */
   epg?: { showInEpg?: boolean; epgTitle?: string; epgDescription?: string };
+  /** EP-37.10: for a category, the web publishing profile fields it SETS itself (MAM's EP-37.3 policies and webTarget) — absent ones it inherits, which a consumer resolves nearest-wins over the paths it holds. On every category change; empty when the node sets none. */
+  web?: {
+    webState?: WebState;
+    sendTrigger?: SendTrigger;
+    webTarget?: string;
+    webKeepDuration?: string;
+    publishStart?: string;
+    publishEnd?: string;
+    webCategory?: string;
+    webTitle?: string;
+    webSummary?: string;
+    webDescription?: string;
+    featured?: boolean;
+  };
 }
 
 /** Emitted by MTS when all renditions for a job are produced and checksummed. Consumed by MAM and HSM. */

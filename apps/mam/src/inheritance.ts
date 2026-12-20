@@ -77,6 +77,8 @@ export const POLICY_FIELDS = [
   'publishStart',
   'publishEnd',
   'webCategory',
+  // EP-37.10: the site (Integration's web-target registry, by key) media here publish to.
+  'webTarget',
   'webTitle',
   'webSummary',
   'webDescription',
@@ -108,6 +110,8 @@ export interface CategoryPolicies {
   publishEnd?: string;
   /** EP-37.3: the site's own category for media here (the site's key, not ours). */
   webCategory?: string;
+  /** EP-37.10: the key of the site in Integration's web-target registry media here publish to. */
+  webTarget?: string;
   /** EP-37.3: web-facing metadata — defaults the asset's own title and description stand behind. */
   webTitle?: string;
   webSummary?: string;
@@ -115,6 +119,9 @@ export interface CategoryPolicies {
   /** EP-37.3: the site features media here. */
   featured?: boolean;
 }
+
+/** A site's key in Integration's web-target registry (EP-37.10) — the same shape as a feed's slug. */
+export const WEB_TARGET_KEY = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
 
 export const WEB_STATES = ['published', 'unpublished'] as const;
 export type WebState = (typeof WEB_STATES)[number];
@@ -410,6 +417,12 @@ export function policyProblems(values: Record<string, unknown>): string[] {
     if (v !== undefined && !(allowed as readonly unknown[]).includes(v)) {
       problems.push(`${field} must be one of ${allowed.join(', ')}`);
     }
+  }
+  const target = values['webTarget'];
+  if (target !== undefined && (typeof target !== 'string' || !WEB_TARGET_KEY.test(target.trim()))) {
+    problems.push(
+      'webTarget must be a site key: 3–64 lower-case letters, digits and inner hyphens',
+    );
   }
   const webKeep = values['webKeepDuration'];
   if (

@@ -18,6 +18,7 @@ import {
   sqliteScheduleStore,
   startApprovalConsumer,
   type AvailabilitySource,
+  parseItemInput,
 } from '../src/index.ts';
 
 const CH = 'ch12';
@@ -592,4 +593,31 @@ test('rights windows over the wire: the rights group to write, the version to ch
   assert.equal(gone.statusCode, 204);
   const list = await app.inject({ method: 'GET', url: '/api/v1/rights-windows', headers: caller });
   assert.deepEqual(list.json(), []);
+});
+
+test('EP-37.10: an item’s web overrides are trimmed, never empty, and bounded like the profile', () => {
+  const base = {
+    seq: 1,
+    start: '2026-09-13T18:00:00.000Z',
+    durationSec: 60,
+    itemType: 'media',
+    mediaId: '01J00000000000000000000MED',
+  };
+  const item = parseItemInput({ ...base, webTitle: '  The final  ', webSummary: 'Cup.' });
+  assert.deepEqual(
+    [item.webTitle, item.webSummary, item.webDescription],
+    ['The final', 'Cup.', undefined],
+  );
+  for (const [field, value] of [
+    ['webTitle', '   '],
+    ['webTitle', 'x'.repeat(201)],
+    ['webSummary', 'x'.repeat(501)],
+    ['webDescription', 'x'.repeat(5001)],
+  ] as const) {
+    assert.throws(
+      () => parseItemInput({ ...base, [field]: value }),
+      new RegExp(`${field} must be 1`),
+    );
+  }
+  assert.throws(() => parseItemInput({ ...base, webTitle: 3 }), /webTitle must be a string/);
 });

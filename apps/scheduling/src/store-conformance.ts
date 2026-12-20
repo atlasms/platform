@@ -456,6 +456,38 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
     });
   });
 
+  test(`[${name}] EP-37.10: an item's web overrides are kept on the item and ride its programme`, async () => {
+    await withFixture(async ({ service, drain }) => {
+      const s = await service.create(caller(), { broadcastDate: '2026-09-13', timezone: 'UTC' });
+      await service.replaceItems(caller(), s.id, [
+        media(1, 0, 30, {
+          mediaTitle: 'Episode 5',
+          webTitle: 'Tonight: the final',
+          webSummary: 'Who takes the cup.',
+          webDescription: 'Live from the stadium.',
+        }),
+      ]);
+      const [item] = await service.items(caller(), s.id);
+      assert.deepEqual(
+        [item?.webTitle, item?.webSummary, item?.webDescription],
+        ['Tonight: the final', 'Who takes the cup.', 'Live from the stadium.'],
+        'kept on the item as written',
+      );
+      const updated = (await drain())
+        .filter((e) => e.type === 'schedule.updated')
+        .map((e) => e.payload as unknown as EventPayloads['schedule.updated'])
+        .at(-1);
+      assert.deepEqual(
+        [
+          updated?.items?.[0]?.webTitle,
+          updated?.items?.[0]?.webSummary,
+          updated?.items?.[0]?.webDescription,
+        ],
+        ['Tonight: the final', 'Who takes the cup.', 'Live from the stadium.'],
+      );
+    });
+  });
+
   test(`[${name}] ATOMICITY: a refused reel leaves the previous reel, the header and the outbox untouched`, async () => {
     await withFixture(async ({ service, drain }) => {
       const s = await service.create(caller(), { broadcastDate: '2026-09-12', timezone: 'UTC' });
