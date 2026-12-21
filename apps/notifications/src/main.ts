@@ -1,8 +1,8 @@
 // The Notifications service's container entrypoint.
 //
-// Run with plain `node`, no bundler and no tsx: Node 24 strips types natively, so the image ships
-// the same source the tests run against — which is why nothing in this service's import graph may
-// use syntax that EMITS (a constructor parameter property, an enum): AGENTS.md §6, and eslint.
+// A NestJS service (ADR-0014): the image runs this file compiled by SWC (`dist/main.js`, source
+// maps on), while the workspace libraries it imports load as source under Node's strip-only
+// TypeScript — so a library may not use syntax that emits, but this service's own code may.
 //
 // This file is the only one that reads the environment or touches real infrastructure. Everything
 // it wires is injected into `buildNotificationsApp`, so the tests never see any of it.

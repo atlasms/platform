@@ -153,6 +153,11 @@ messages/notifications.
   2026-10-12 (EP-25.7): a private message names its `recipientUserId` and reaches only that user's
   connections ([websocket §5](websocket.md#5-messaging)).
 
+**As built (ADR-0014):** NestJS on the Fastify adapter (#736). `NotificationsApi` resolves the
+caller and answers 503 for a part the deployment did not wire; `TasksController`,
+`MessagesController` and `NotificationsController` serve the stub's 14 operations, and a test holds
+the served `/docs` to [`notifications.yaml`](../openapi/notifications.yaml).
+
 ## 13a. As built — EP-25.1, the scaffold and the lifted slice
 
 `apps/notifications`, generated (`nx g service notifications --db --broker`), then given the
