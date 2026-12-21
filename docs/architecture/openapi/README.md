@@ -51,10 +51,8 @@
 
 - Lint: `redocly lint iam.yaml` or `spectral lint *.yaml`.
 - Preview: `redocly preview-docs mam.yaml`, or paste into editor.swagger.io.
-- Generate: `openapi-generator-cli generate -i mam.yaml -g typescript-axios` (client), for a
-  consumer outside the repo. Inside it, `npm run api:types` generates Studio's types and
-  `npm run api:check` holds them to the stubs; the services are Fastify, with no generated server
-  stubs ([Node/TypeScript stack](../services/README.md#conventions)).
+- Generate: `openapi-generator-cli generate -i mam.yaml -g typescript-axios` (client) or
+  `-g typescript-nestjs` (server stubs), matching the [Node/TypeScript stack](../services/README.md#conventions).
 
 ---
 _Back to [Service Specifications](../services/) · [documentation index](../../README.md)._
