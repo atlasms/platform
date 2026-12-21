@@ -264,7 +264,10 @@ the code owns the FFmpeg runner and a **parameter grammar**; an administrator ow
 
 Details and reasons: [`apps/mts/README.md`](../../../apps/mts/README.md).
 
-- **Fastify, from `nx g service`, not NestJS** — the same shape as every other Atlas service.
+- **NestJS on the Fastify adapter (ADR-0014, #736)**, inside `@atlas/service-nest`'s shell: `MtsApi`
+  resolves the caller, and `ScalingController`, `JobsController` and `ProfilesController` serve the
+  stub's operations (`/workers` is not built yet), held to [`mts.yaml`](../openapi/mts.yaml) by a test.
+  It was generated as bare Fastify by `nx g service` and ported.
 - **The queue is a table.** `transcode.job.create` becomes a `queued` row (with its seen-mark and
   audit, one transaction) and is acked at once; workers lease rows by compare-and-set. A job that
   lived only as an unacked message could not be read by `GET /jobs/{id}`, counted or resumed, and
