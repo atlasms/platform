@@ -260,7 +260,8 @@ jobs:
         if: github.event_name == 'push'
         run: npx nx run-many -t lint typecheck test build
 
-      # EP-04.9. The generator's own tests run above against a virtual tree; this is the other
+      # EP-04.9 (a NestJS service since ADR-0014: built by SWC, and its COMPILED entrypoint is what
+      # the image runs, so that is what `node --check` reads). The generator's own tests run above against a virtual tree; this is the other
       # half: run it for REAL, then hold what it wrote to the same lint, strict typecheck and tests
       # every service is held to. A scaffold that only passes the generator's tests is a template,
       # not a service — and the template is the thing most likely to rot, because nothing else
@@ -269,8 +270,8 @@ jobs:
       - name: Generated service passes the bar
         run: |
           npx nx g @atlas/generators:service scaffold-ci --db --broker --description "CI proof."
-          npx nx run-many -t lint typecheck test -p @atlas/scaffold-ci
-          node --check apps/scaffold-ci/src/main.ts
+          npx nx run-many -t lint typecheck test build -p @atlas/scaffold-ci
+          node --check apps/scaffold-ci/dist/main.js
 
   # Conventional commits (EP-01.6). Deliberately NOT in the required-checks list: a
   # non-conforming subject is a real problem but not a broken build, and blocking a merge on

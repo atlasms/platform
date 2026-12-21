@@ -10,7 +10,7 @@ import { createTreeWithEmptyWorkspace } from '@nx/devkit/testing';
 import type { Tree } from '@nx/devkit';
 import { serviceGenerator } from '../src/service/generator.ts';
 
-/** The three files the generator edits, in the shape the repo has them. */
+/** The four files the generator edits, in the shape the repo has them. */
 function seeded(): Tree {
   const tree = createTreeWithEmptyWorkspace();
   tree.write(
@@ -50,6 +50,19 @@ function seeded(): Tree {
       '',
     ].join('\n'),
   );
+  tree.write(
+    'eslint.config.mjs',
+    [
+      '/** The services ported to NestJS (ADR-0014, #736). */',
+      'const NEST_SERVICES = [',
+      "  'logging',",
+      "  'mam',",
+      '];',
+      '',
+      'export default [];',
+      '',
+    ].join('\n'),
+  );
   return tree;
 }
 
@@ -86,7 +99,9 @@ test('scaffolds the service and wires it into the build, the images and the clus
     '@atlas/service-kit',
     '@atlas/data-pg',
     '@atlas/messaging-nats',
-    'fastify',
+    '@atlas/service-nest',
+    '@nestjs/common',
+    '@nestjs/swagger',
   ]) {
     assert.ok(
       pkg.dependencies[dep],
@@ -97,8 +112,18 @@ test('scaffolds the service and wires it into the build, the images and the clus
   // The names, cased three ways.
   const app = read(tree, 'apps/audit-log/src/app.ts');
   assert.match(app, /export async function buildAuditLogApp\(/);
-  assert.match(app, /goldenSignals\(metrics, 'audit-log'\)/);
-  assert.match(app, /'\/api\/v1\/audit-log\/whoami'/);
+  // A NestJS module on the shared shell (ADR-0014): the shell carries the signals, by this name.
+  assert.match(app, /export class AuditLogModule/);
+  assert.match(app, /AUDIT_LOG_OPTIONS = Symbol/);
+  assert.match(
+    app,
+    /createServiceApp\(AuditLogModule\.forRoot\(options\), \{\s+service: 'audit-log'/,
+  );
+  assert.match(app, /@Controller\('api\/v1\/audit-log'\)/);
+
+  // It is a Nest service to eslint too: on the list, once, with the others kept.
+  const eslint = read(tree, 'eslint.config.mjs');
+  assert.match(eslint, /const NEST_SERVICES = \['logging', 'mam', 'audit-log'\];/);
 
   // The flags reach main.ts.
   const main = read(tree, 'apps/audit-log/src/main.ts');

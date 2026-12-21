@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isUlid, ulid } from '@atlas/contracts';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
-import { build<%= className %>App, INTERNAL_HEADERS } from '../src/index.ts';
+import { Controller, Get, Module } from '@nestjs/common';
+import { createServiceApp } from '@atlas/service-nest';
+import { build<%= className %>App, INTERNAL_HEADERS, <%= className %>Module } from '../src/index.ts';
 
 async function harness(health = new HealthRegistry()) {
   const logs: AccessRecord[] = [];
@@ -20,7 +22,7 @@ async function harness(health = new HealthRegistry()) {
 
 test('an EMPTY body with a JSON content type is not an error', async () => {
   // Fastify's default parser refuses it, which turned every body-less request a client sent with
-  // `content-type: application/json` into a 500. The scaffold's parser treats it as no body.
+  // `content-type: application/json` into a 500. The shell's lenient parser treats it as no body.
   const { app } = await harness();
   const res = await app.inject({
     method: 'GET',
@@ -100,10 +102,24 @@ test('the caller is whoever the gateway says, and nothing else', async () => {
   await app.close();
 });
 
-test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
+// A Nest application takes no routes once built, so the failing route is a controller of its own,
+// in a module that wraps the service's: the same shell, the same filter, one extra route.
+@Controller('boom')
+class BoomController {
+  @Get()
+  boom(): never {
     throw new Error('the database said something unrepeatable');
+  }
+}
+
+@Module({ imports: [<%= className %>Module.forRoot({})], controllers: [BoomController] })
+class WithBoom {}
+
+test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
+  const errors: { correlationId: string; url: string }[] = [];
+  const app = await createServiceApp(WithBoom, {
+    service: '<%= name %>',
+    onError: (_err, ctx) => errors.push(ctx),
   });
   const res = await app.inject({ method: 'GET', url: '/boom' });
   assert.equal(res.statusCode, 500);

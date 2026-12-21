@@ -14,8 +14,10 @@
 // ImagePullBackOff and every unit test was green. Each of those edits is one line, in a file the
 // author of a new service has no reason to open.
 //
-// Strip-only TypeScript, like everything else here: Nx loads this under Node 24's native type
-// stripping, so no build step, no tsx, and no syntax that emits (the eslint rule applies).
+// What it generates is a NestJS service (ADR-0014): a module on `@atlas/service-nest`'s shell,
+// compiled by SWC for its image, its tests run through @swc-node/register. The generator ITSELF is
+// strip-only TypeScript, like every tool here: Nx loads it under Node 24's native type stripping,
+// so no build step, no tsx, and no syntax that emits (the eslint rule applies).
 
 import {
   formatFiles,
@@ -135,6 +137,20 @@ export async function serviceGenerator(tree: Tree, options: ServiceGeneratorSche
       `  - name: atlas/${name}\n    newTag: dev`,
     ),
   );
+
+  // eslint: a Nest service's own code is compiled, so parameter properties are allowed there and
+  // consistent-type-imports must know about decorator metadata (ADR-0014). The list is explicit so
+  // that a service still on strip-only TypeScript never gets the looser rule by accident.
+  const eslint = 'eslint.config.mjs';
+  const config = tree.read(eslint, 'utf8');
+  const list = config?.match(/const NEST_SERVICES = \[([^\]]*)\];/);
+  if (!config || !list)
+    throw new Error(`${eslint} has no NEST_SERVICES list to register the service in`);
+  const known = [...(list[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  if (!known.includes(name)) {
+    const next = [...known, name].map((s) => `'${s}'`).join(', ');
+    tree.write(eslint, config.replace(list[0], `const NEST_SERVICES = [${next}];`));
+  }
 
   await formatFiles(tree);
 }
