@@ -8,6 +8,7 @@ import { buildEnvelope, isUlid, subjectFor, ulid } from '@atlas/contracts';
 import { InMemoryBroker } from '@atlas/messaging';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
 import { HealthRegistry, verifyInternal, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildSchedulingApp,
   fakeAvailability,
@@ -98,11 +99,11 @@ test('/metrics is scrapeable and carries the golden signals for this service', a
 });
 
 test('a 5xx is the RFC 9457 problem document, logged where it is raised, opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
+  const { app, errors, service, caller } = await harness();
+  service.list = async () => {
     throw new Error('the database said something unrepeatable');
-  });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
+  };
+  const res = await app.inject({ method: 'GET', url: '/api/v1/schedules', headers: caller });
   assert.equal(res.statusCode, 500);
   assert.match(res.headers['content-type'] as string, /^application\/problem\+json/);
   const p = res.json<{ code: string; message: string; correlationId: string; type: string }>();
@@ -620,4 +621,13 @@ test('EP-37.10: an item’s web overrides are trimmed, never empty, and bounded 
     );
   }
   assert.throws(() => parseItemInput({ ...base, webTitle: 3 }), /webTitle must be a string/);
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app } = await harness();
+  const stub = new URL('../../../docs/architecture/openapi/scheduling.yaml', import.meta.url);
+  assert.deepEqual(await contractDrift(app, stub), []);
+  await app.close();
 });
