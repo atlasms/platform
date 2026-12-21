@@ -1,33 +1,48 @@
-// The Notifications service's HTTP surface.
+// The Notifications service's HTTP surface: a NestJS module on the shared shell (ADR-0014).
 //
-// `buildNotificationsApp` builds the Fastify app with everything injected — no globals, no
+// `buildNotificationsApp` builds the application with everything injected — no globals, no
 // environment — so a test constructs one in memory and drives it with `app.inject()`. `main.ts` is
 // the only place that reads config and talks to real infrastructure.
 //
-// What is here is the shape every Atlas service shares (generated from it, and kept to it by the
-// same tests). What a service DOES goes in `service.ts` and its routes below the marker.
+// What every service shares (correlation, tracing, golden signals, access log, the problem
+// document, the probes, the served OpenAPI document) is `@atlas/service-nest`'s shell. What this
+// service does is in `service.ts`, `task-actions.ts`, `messages.ts`, `pipeline.ts` and
+// `preferences.ts`; `NotificationsApi` below resolves the caller and hands each request to them.
+//
+// Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/notifications.yaml
+// is written BEFORE or WITH a route, and each handler's `operationId` is the stub's; the test
+// `the served document is held to the stub` fails when they part.
 
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { isUlid, ulid } from '@atlas/contracts';
 import {
-  accessRecord,
-  goldenSignals,
-  isTraceable,
-  HealthRegistry,
-  MetricRegistry,
-  runWithContext,
-  shouldLogAccess,
-  PROBLEM_CONTENT_TYPE,
-  toProblem,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Injectable,
+  Module,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  type DynamicModule,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { isUlid } from '@atlas/contracts';
+import type { EffectivePolicy } from '@atlas/policy';
+import {
   Unauthorized,
   Unavailable,
   ValidationError,
   type AccessLogPolicy,
   type AccessRecord,
-  type Span,
+  type HealthRegistry,
+  type MetricRegistry,
   type Tracer,
 } from '@atlas/service-kit';
-import type { EffectivePolicy } from '@atlas/policy';
+import { CallerOf, Correlation, createServiceApp, type Caller } from '@atlas/service-nest';
 import { parseNewMessage, type Messages } from './messages.ts';
 import type { NotificationPipeline } from './pipeline.ts';
 import type { PreferencesService } from './preferences.ts';
@@ -38,6 +53,10 @@ import {
   type NewTask,
   type TaskActions,
 } from './task-actions.ts';
+
+// The caller, as the gateway established them: the shell's, re-exported because tests and the
+// service's public surface have always reached them from here.
+export { callerOf, INTERNAL_HEADERS, type Caller } from '@atlas/service-nest';
 
 export interface NotificationsAppOptions {
   /** Liveness and readiness. `main.ts` registers the real dependency checks. */
@@ -67,326 +86,272 @@ export interface NotificationsAppOptions {
   ) => Promise<EffectivePolicy | undefined> | EffectivePolicy | undefined;
 }
 
-/** Header names the gateway establishes and this service trusts. It never sees a token. */
-export const INTERNAL_HEADERS = {
-  user: 'x-atlas-user',
-  channel: 'x-atlas-channel',
-  scopes: 'x-atlas-scopes',
-  permVersion: 'x-atlas-perm-version',
-  correlation: 'x-correlation-id',
-} as const;
+/** The options `main.ts` (or a test) wires, as one provider. */
+export const NOTIFICATIONS_OPTIONS = Symbol('NotificationsAppOptions');
+
+type Query = Record<string, string | undefined>;
+
+/** A body that must be an object when there is one. No body is `{}`. */
+const objectBody = (body: unknown): Record<string, unknown> => {
+  if (body === undefined) return {};
+  if (typeof body !== 'object' || body === null || Array.isArray(body))
+    throw new ValidationError('body must be an object');
+  return body as Record<string, unknown>;
+};
 
 /**
- * The caller, as the gateway established them.
+ * The parts of the service a request needs, each answering 503 when the deployment did not wire it.
  *
- * Both headers are required and neither is defaulted: every row and every message on this
- * platform is channel-scoped (AGENTS.md §5.3), so a request without a channel cannot be served.
- * The gateway strips these from client requests and sets them from verified claims — a request
- * that reaches this service without them did not come through the gateway, and is refused.
+ * The gateway authenticated; this service authorizes, with the caller's compiled policy. "We could
+ * not determine your permissions" never degrades into "you have none, carry on".
  */
-export interface Caller {
-  userId: string;
-  channelId: string;
+@Injectable()
+export class NotificationsApi {
+  constructor(@Inject(NOTIFICATIONS_OPTIONS) private readonly options: NotificationsAppOptions) {}
+
+  async acting(caller: Caller, correlationId: string): Promise<ActingCaller> {
+    if (!this.options.policyFor) throw new Unavailable('authorization is not configured');
+    const policy = await this.options.policyFor(caller.userId);
+    if (!policy) throw new Unauthorized('no policy for subject');
+    return { ...caller, policy, correlationId };
+  }
+  get tasks(): TaskActions {
+    if (!this.options.tasks) throw new Unavailable('tasks are not configured');
+    return this.options.tasks;
+  }
+  get messages(): Messages {
+    if (!this.options.messages) throw new Unavailable('messages are not configured');
+    return this.options.messages;
+  }
+  get pipeline(): NotificationPipeline {
+    if (!this.options.pipeline) throw new Unavailable('notification types are not configured');
+    return this.options.pipeline;
+  }
+  get preferences(): PreferencesService {
+    if (!this.options.preferences) throw new Unavailable('preferences are not configured');
+    return this.options.preferences;
+  }
+  get inbox(): NotificationsService {
+    if (!this.options.service) throw new Unavailable('the inbox store is not configured');
+    return this.options.service;
+  }
 }
 
-export function callerOf(headers: Record<string, string | string[] | undefined>): Caller {
-  const userId = headers[INTERNAL_HEADERS.user];
-  const channelId = headers[INTERNAL_HEADERS.channel];
-  if (typeof userId !== 'string' || typeof channelId !== 'string') {
-    throw new Unauthorized(
-      'no authenticated caller — requests reach this service through the gateway',
+// --- tasks (EP-25.2) ------------------------------------------------------------------------------
+
+@ApiTags('tasks')
+@Controller('api/v1/tasks')
+export class TasksController {
+  constructor(private readonly api: NotificationsApi) {}
+
+  @Post()
+  @ApiOperation({ operationId: 'createTask', summary: 'Create a task' })
+  async create(@CallerOf() caller: Caller, @Correlation() id: string, @Body() body: unknown) {
+    const acting = await this.api.acting(caller, id);
+    const input = parseNewTask(objectBody(body));
+    return await this.api.tasks.create(acting, input);
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getTask', summary: 'One task' })
+  async get(@CallerOf() caller: Caller, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.tasks.get(await this.api.acting(caller, cid), id);
+  }
+
+  @Post(':id/claim')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'claimTask', summary: 'Claim a task' })
+  async claim(@CallerOf() caller: Caller, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.tasks.claim(await this.api.acting(caller, cid), id);
+  }
+
+  @Post(':id/forward')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'forwardTask', summary: 'Forward a task to another assignee' })
+  async forward(
+    @CallerOf() caller: Caller,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const acting = await this.api.acting(caller, cid);
+    return await this.api.tasks.forward(acting, id, parseAssignee(objectBody(body)));
+  }
+
+  @Post(':id/complete')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'completeTask', summary: 'Complete a task, with an outcome' })
+  async complete(
+    @CallerOf() caller: Caller,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const acting = await this.api.acting(caller, cid);
+    const outcome = objectBody(body)['outcome'];
+    if (outcome !== undefined && (typeof outcome !== 'string' || outcome.length > 100))
+      throw new ValidationError('outcome must be a string of at most 100 characters');
+    return await this.api.tasks.complete(acting, id, outcome);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'cancelTask', summary: 'Cancel a task' })
+  async cancel(@CallerOf() caller: Caller, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.tasks.cancel(await this.api.acting(caller, cid), id);
+  }
+}
+
+// --- messages (EP-25.4) ------------------------------------------------------------------------
+
+@ApiTags('messages')
+@Controller('api/v1/messages')
+export class MessagesController {
+  constructor(private readonly api: NotificationsApi) {}
+
+  @Post()
+  @ApiOperation({ operationId: 'sendMessage', summary: 'Send a message' })
+  async send(@CallerOf() caller: Caller, @Correlation() cid: string, @Body() body: unknown) {
+    const acting = await this.api.acting(caller, cid);
+    return await this.api.messages.send(acting, parseNewMessage(objectBody(body)));
+  }
+
+  /** The caller's own messages — there is no parameter that names a user. */
+  @Get()
+  @ApiOperation({ operationId: 'listMessages', summary: "The caller's messages" })
+  async list(@CallerOf() caller: Caller, @Query() query: Query) {
+    const after = query['after'];
+    if (after !== undefined && !isUlid(after))
+      throw new ValidationError('after must be a message id');
+    const limit = query['limit'];
+    if (limit !== undefined && !/^\d+$/.test(limit))
+      throw new ValidationError('limit must be a positive integer');
+    return await this.api.messages.list(caller, {
+      ...(after !== undefined ? { after } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
+  }
+}
+
+// --- notification types (EP-25.5) and a notification's read state -----------------------------
+
+@ApiTags('notifications')
+@Controller('api/v1')
+export class NotificationsController {
+  constructor(private readonly api: NotificationsApi) {}
+
+  /** Every authenticated caller reads the channel's types — what their preferences are about. */
+  @Get('notification-types')
+  @ApiOperation({
+    operationId: 'listNotificationTypes',
+    summary: "The channel's notification types",
+  })
+  async types(@CallerOf() caller: Caller) {
+    return { items: await this.api.pipeline.types(caller.channelId) };
+  }
+
+  @Put('notification-types/:key')
+  @ApiOperation({ operationId: 'putNotificationType', summary: 'Override a notification type' })
+  async putType(
+    @CallerOf() caller: Caller,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Query,
+    @Body() body: unknown,
+  ) {
+    const version = query['version'];
+    if (version === undefined || !/^\d+$/.test(version))
+      throw new ValidationError('version (the override you read, 0 for the first) is required');
+    return await this.api.pipeline.putType(
+      await this.api.acting(caller, cid),
+      key,
+      Number(version),
+      objectBody(body),
     );
   }
-  return { userId, channelId };
+
+  @Patch('notifications/:id')
+  @HttpCode(204)
+  @ApiOperation({
+    operationId: 'updateNotification',
+    summary: 'Mark a notification read or unread',
+  })
+  async markRead(@CallerOf() caller: Caller, @Param('id') id: string, @Body() body: unknown) {
+    const inbox = this.api.inbox;
+    const read = objectBody(body)['read'];
+    if (typeof read !== 'boolean') throw new ValidationError('read must be true or false');
+    await inbox.markRead(caller, id, read);
+  }
+
+  // --- preferences (EP-25.6): the caller's own, no parameter names a user -------------------------
+
+  @Get('preferences')
+  @ApiOperation({ operationId: 'getPreferences', summary: "The caller's preferences" })
+  async preferences(@CallerOf() caller: Caller) {
+    return await this.api.preferences.get(caller);
+  }
+
+  @Put('preferences')
+  @ApiOperation({ operationId: 'putPreferences', summary: "Replace the caller's preferences" })
+  async putPreferences(
+    @CallerOf() caller: Caller,
+    @Correlation() correlationId: string,
+    @Query() query: Query,
+    @Body() body: unknown,
+  ) {
+    const version = query['version'];
+    if (version === undefined || !/^\d+$/.test(version))
+      throw new ValidationError('version (the preferences you read, 0 for the first) is required');
+    return await this.api.preferences.put(
+      { ...caller, correlationId },
+      Number(version),
+      objectBody(body),
+    );
+  }
+
+  /**
+   * The caller's own inbox (notifications.yaml getInbox): any authenticated caller, never anyone
+   * else's — there is no parameter that names a user.
+   */
+  @Get('inbox')
+  @ApiOperation({ operationId: 'getInbox', summary: "The caller's inbox" })
+  async inbox(@CallerOf() caller: Caller, @Query() query: Query) {
+    const inbox = this.api.inbox;
+    const overdue = query['overdue'];
+    if (overdue !== undefined && overdue !== 'true' && overdue !== 'false')
+      throw new ValidationError('overdue must be true or false');
+    return await inbox.inbox(caller, { overdue: overdue === 'true' });
+  }
+}
+
+@Module({})
+export class NotificationsModule {
+  static forRoot(options: NotificationsAppOptions): DynamicModule {
+    return {
+      module: NotificationsModule,
+      controllers: [TasksController, MessagesController, NotificationsController],
+      providers: [{ provide: NOTIFICATIONS_OPTIONS, useValue: options }, NotificationsApi],
+    };
+  }
 }
 
 export async function buildNotificationsApp(
   options: NotificationsAppOptions = {},
-): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
-  const health = options.health ?? new HealthRegistry();
-  const metrics = options.metrics ?? new MetricRegistry();
-  const signals = goldenSignals(metrics, 'notifications');
-
-  // An EMPTY body with a JSON content type is `undefined`, not an error. Fastify's default parser
-  // refuses it (FST_ERR_CTP_EMPTY_JSON_BODY), which turned every `DELETE` and every body-less
-  // `POST /…/approve` sent with `content-type: application/json` into a 500 — a client that sets
-  // the header by default (most do) hit it on the first action with no body. The gateway strips an
-  // empty body before proxying, which is why this only shows up on a direct call — and in tests.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
-    if (body === '' || body === undefined) return done(null, undefined);
-    try {
-      done(null, JSON.parse(body as string));
-    } catch (err) {
-      done(err as Error, undefined);
-    }
+): Promise<NestFastifyApplication> {
+  return createServiceApp(NotificationsModule.forRoot(options), {
+    service: 'notifications',
+    // An EMPTY body with a JSON content type is no body, not an error. Fastify's default parser
+    // refuses it (FST_ERR_CTP_EMPTY_JSON_BODY), which turned every body-less `POST /…/claim` sent
+    // with `content-type: application/json` into a failure — a client that sets the header by
+    // default (most do) hit it on the first action with no body.
+    lenientJson: true,
+    ...(options.health ? { health: options.health } : {}),
+    ...(options.metrics ? { metrics: options.metrics } : {}),
+    ...(options.tracer ? { tracer: options.tracer } : {}),
+    ...(options.onAccessLog ? { onAccessLog: options.onAccessLog } : {}),
+    ...(options.accessLogPolicy ? { accessLogPolicy: options.accessLogPolicy } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
   });
-
-  // --- correlation + tracing: issue or adopt, for every request including failures ---------------
-  app.addHook('onRequest', (req, _reply, done) => {
-    // A ULID, adopted only when the caller sent a well-formed one. Behind the gateway that caller
-    // is the gateway, which already applied this rule (#306); applying it again here costs nothing
-    // and means a direct call cannot put an arbitrary string into every log line of the request.
-    const incoming = req.headers[INTERNAL_HEADERS.correlation];
-    req.correlationId = typeof incoming === 'string' && isUlid(incoming) ? incoming : ulid();
-    req.startedAt = Date.now();
-    req.inFlight = true;
-    signals.enter();
-    // Everything downstream runs inside the context, so a log line from any handler carries the
-    // same id without being passed one — the service-kit logger reads it.
-    runWithContext({ correlationId: req.correlationId }, () => {
-      const route = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-      // Probes and the scraper are not traced — see UNTRACED_ROUTES. Checked before the tracer so
-      // an untraced request costs nothing at all, not even an id.
-      if (!options.tracer || !isTraceable(route)) return done();
-      // The span name is the route TEMPLATE, never the raw path: `GET /x/01H2XK…` would be one
-      // distinct operation per id in every trace UI — the cardinality trap, wearing a different hat.
-      options.tracer.server(
-        `${req.method} ${route}`,
-        req.headers,
-        {
-          // Behind the gateway: continue the trace the gateway started rather than opening a new one.
-          adoptRemote: true,
-          attributes: { 'http.request.method': req.method, 'http.route': route },
-        },
-        (span) => {
-          req.span = span;
-          done();
-        },
-      );
-    });
-  });
-
-  // Saturation is decremented from BOTH exits: a client that closes the connection mid-request
-  // fires onRequestAbort and NOT onResponse, so counting only responses makes the gauge climb
-  // forever. The flag keeps the pair idempotent.
-  const leave = (req: { inFlight?: boolean }): void => {
-    if (req.inFlight !== true) return;
-    req.inFlight = false;
-    signals.exit();
-  };
-  app.addHook('onRequestAbort', (req, done) => {
-    leave(req);
-    done();
-  });
-
-  app.addHook('onResponse', (req, reply, done) => {
-    leave(req);
-    if (req.span) {
-      req.span.setAttribute('http.response.status_code', reply.statusCode);
-      // 5xx only: a 403 or a 404 is the system working as designed.
-      if (reply.statusCode >= 500) req.span.setError(`HTTP ${reply.statusCode}`);
-      req.span.end();
-    }
-    const template = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-    signals.observe({
-      method: req.method,
-      route: template,
-      status: reply.statusCode,
-      duration: (Date.now() - req.startedAt) / 1000,
-    });
-
-    // The access record (#245). Probes and the scraper are excluded for the same reason they are
-    // not traced; and the POLICY decides what is worth a line — every non-2xx, every slow request,
-    // and a sample of the rest, default 0, because the golden signals already describe a fast 200.
-    if (options.onAccessLog && isTraceable(template)) {
-      const latencyMs = Date.now() - req.startedAt;
-      if (shouldLogAccess({ status: reply.statusCode, latencyMs }, options.accessLogPolicy)) {
-        const userId = req.headers[INTERNAL_HEADERS.user];
-        options.onAccessLog(
-          accessRecord({
-            requestId: req.correlationId,
-            method: req.method,
-            // The TEMPLATE, never req.url — a ULID in a log field is the Loki version of the
-            // cardinality trap, and it makes "how slow is GET /x/:id" unanswerable.
-            route: template,
-            status: reply.statusCode,
-            latencyMs,
-            ...(typeof userId === 'string' ? { userId } : {}),
-            ...(req.span ? { traceId: req.span.traceId } : {}),
-          }),
-        );
-      }
-    }
-    done();
-  });
-
-  // --- errors: one document, and every 5xx logged where it is raised ------------------------------
-  app.setErrorHandler((err: unknown, req, reply) => {
-    // The platform's problem document — `{ code, status, message, correlationId }` — mapped by the
-    // one function every service uses (@atlas/service-kit errors.ts).
-    const problem = toProblem(err, req.correlationId);
-    // 5xx only. A 404 or a 409 is the service saying no correctly; logging those at error level
-    // trains everyone to ignore the error log. A 500 is deliberately opaque to the caller, which
-    // makes it invisible to the operator too unless the service says so itself, here.
-    if (problem.status >= 500) {
-      options.onError?.(err, { correlationId: req.correlationId, url: req.url });
-    }
-    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-  });
-
-  // --- probes and the scraper -----------------------------------------------------------------------
-  app.get('/metrics', async (_req, reply) =>
-    reply.header('content-type', metrics.contentType).send(metrics.expose()),
-  );
-  // Liveness: is the process wedged. No dependencies, or a dependency outage becomes a restart loop.
-  app.get('/healthz', async () => health.liveness());
-  // Readiness: should traffic come here. This one DOES ask the dependencies.
-  app.get('/readyz', async (_req, reply) => {
-    const report = await health.readiness();
-    return reply.code(report.status === 'ready' ? 200 : 503).send(report);
-  });
-
-  // --- routes ------------------------------------------------------------------------------------------
-  //
-  // Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/notifications.yaml
-  // is written BEFORE or WITH the route, and `npm run api:types` projects it for Studio. Every
-  // handler `return await`s its work inside the try (a returned promise settles after the catch is
-  // out of scope, so its rejection would escape the problem document — AGENTS.md §6).
-
-  // --- tasks (EP-25.2) ------------------------------------------------------------------------------
-  //
-  // The gateway authenticated; this service authorizes, with the caller's compiled policy. "We
-  // could not determine your permissions" never degrades into "you have none, carry on".
-
-  const acting = async (req: FastifyRequest): Promise<ActingCaller> => {
-    const caller = callerOf(req.headers);
-    if (!options.policyFor) throw new Unavailable('authorization is not configured');
-    const policy = await options.policyFor(caller.userId);
-    if (!policy) throw new Unauthorized('no policy for subject');
-    return { ...caller, policy, correlationId: req.correlationId };
-  };
-  const tasks = (): TaskActions => {
-    if (!options.tasks) throw new Unavailable('tasks are not configured');
-    return options.tasks;
-  };
-  const objectBody = (req: FastifyRequest): Record<string, unknown> => {
-    if (req.body === undefined) return {};
-    if (typeof req.body !== 'object' || req.body === null || Array.isArray(req.body))
-      throw new ValidationError('body must be an object');
-    return req.body as Record<string, unknown>;
-  };
-  type Id = { Params: { id: string } };
-
-  app.post('/api/v1/tasks', async (req, reply) => {
-    const caller = await acting(req);
-    const body = objectBody(req);
-    const input = parseNewTask(body);
-    return reply.code(201).send(await tasks().create(caller, input));
-  });
-  app.get<Id>('/api/v1/tasks/:id', async (req) => {
-    return await tasks().get(await acting(req), req.params.id);
-  });
-  app.post<Id>('/api/v1/tasks/:id/claim', async (req) => {
-    return await tasks().claim(await acting(req), req.params.id);
-  });
-  app.post<Id>('/api/v1/tasks/:id/forward', async (req) => {
-    const caller = await acting(req);
-    return await tasks().forward(caller, req.params.id, parseAssignee(objectBody(req)));
-  });
-  app.post<Id>('/api/v1/tasks/:id/complete', async (req) => {
-    const caller = await acting(req);
-    const outcome = objectBody(req)['outcome'];
-    if (outcome !== undefined && (typeof outcome !== 'string' || outcome.length > 100))
-      throw new ValidationError('outcome must be a string of at most 100 characters');
-    return await tasks().complete(caller, req.params.id, outcome);
-  });
-  app.post<Id>('/api/v1/tasks/:id/cancel', async (req) => {
-    return await tasks().cancel(await acting(req), req.params.id);
-  });
-
-  // --- messages (EP-25.4) ------------------------------------------------------------------------
-  const messages = (): Messages => {
-    if (!options.messages) throw new Unavailable('messages are not configured');
-    return options.messages;
-  };
-  app.post('/api/v1/messages', async (req, reply) => {
-    const caller = await acting(req);
-    return reply.code(201).send(await messages().send(caller, parseNewMessage(objectBody(req))));
-  });
-  // The caller's own messages — there is no parameter that names a user.
-  app.get<{ Querystring: Record<string, string | undefined> }>('/api/v1/messages', async (req) => {
-    const caller = callerOf(req.headers);
-    const after = req.query['after'];
-    if (after !== undefined && !isUlid(after))
-      throw new ValidationError('after must be a message id');
-    const limit = req.query['limit'];
-    if (limit !== undefined && !/^\d+$/.test(limit))
-      throw new ValidationError('limit must be a positive integer');
-    return await messages().list(caller, {
-      ...(after !== undefined ? { after } : {}),
-      ...(limit !== undefined ? { limit: Number(limit) } : {}),
-    });
-  });
-
-  // --- notification types (EP-25.5) and a notification's read state -----------------------------
-  const pipeline = (): NotificationPipeline => {
-    if (!options.pipeline) throw new Unavailable('notification types are not configured');
-    return options.pipeline;
-  };
-  // Every authenticated caller reads the channel's types — what their preferences are about.
-  app.get('/api/v1/notification-types', async (req) => {
-    return { items: await pipeline().types(callerOf(req.headers).channelId) };
-  });
-  app.put<{ Params: { key: string }; Querystring: Record<string, string | undefined> }>(
-    '/api/v1/notification-types/:key',
-    async (req) => {
-      const version = req.query['version'];
-      if (version === undefined || !/^\d+$/.test(version))
-        throw new ValidationError('version (the override you read, 0 for the first) is required');
-      return await pipeline().putType(
-        await acting(req),
-        req.params.key,
-        Number(version),
-        objectBody(req),
-      );
-    },
-  );
-  app.patch<Id>('/api/v1/notifications/:id', async (req, reply) => {
-    const caller = callerOf(req.headers);
-    if (!options.service) throw new Unavailable('the inbox store is not configured');
-    const read = objectBody(req)['read'];
-    if (typeof read !== 'boolean') throw new ValidationError('read must be true or false');
-    await options.service.markRead(caller, req.params.id, read);
-    return reply.code(204).send();
-  });
-
-  // --- preferences (EP-25.6): the caller's own, no parameter names a user ---------------------------
-  const preferences = (): PreferencesService => {
-    if (!options.preferences) throw new Unavailable('preferences are not configured');
-    return options.preferences;
-  };
-  app.get('/api/v1/preferences', async (req) => {
-    return await preferences().get(callerOf(req.headers));
-  });
-  app.put<{ Querystring: Record<string, string | undefined> }>(
-    '/api/v1/preferences',
-    async (req) => {
-      const version = req.query['version'];
-      if (version === undefined || !/^\d+$/.test(version))
-        throw new ValidationError(
-          'version (the preferences you read, 0 for the first) is required',
-        );
-      return await preferences().put(
-        { ...callerOf(req.headers), correlationId: req.correlationId },
-        Number(version),
-        objectBody(req),
-      );
-    },
-  );
-
-  // The caller's own inbox (notifications.yaml getInbox): any authenticated caller, never anyone
-  // else's — there is no parameter that names a user.
-  app.get('/api/v1/inbox', async (req) => {
-    const caller = callerOf(req.headers);
-    if (!options.service) throw new Unavailable('the inbox store is not configured');
-    const overdue = (req.query as Record<string, string | undefined>)['overdue'];
-    if (overdue !== undefined && overdue !== 'true' && overdue !== 'false')
-      throw new ValidationError('overdue must be true or false');
-    return await options.service.inbox(caller, { overdue: overdue === 'true' });
-  });
-
-  return app;
 }
 
 const TASK_KINDS = new Set(['approve', 'edit', 'review', 'generic']);
@@ -426,13 +391,4 @@ function parseNewTask(body: Record<string, unknown>): NewTask {
     ...(dueAt !== undefined ? { dueAt: new Date(dueAt as string).toISOString() } : {}),
     ...(title !== undefined ? { title: title as string } : {}),
   };
-}
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    correlationId: string;
-    startedAt: number;
-    inFlight?: boolean;
-    span?: Span;
-  }
 }

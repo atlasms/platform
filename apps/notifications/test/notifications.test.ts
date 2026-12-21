@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isUlid, ulid } from '@atlas/contracts';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildNotificationsApp,
   INTERNAL_HEADERS,
@@ -15,13 +16,14 @@ import {
 async function harness(health = new HealthRegistry()) {
   const logs: AccessRecord[] = [];
   const errors: { correlationId: string; url: string }[] = [];
+  const service = new NotificationsService({ store: sqliteInboxStore() });
   const app = await buildNotificationsApp({
     health,
-    service: new NotificationsService({ store: sqliteInboxStore() }),
+    service,
     onAccessLog: (r) => logs.push(r),
     onError: (_err, ctx) => errors.push(ctx),
   });
-  return { app, logs, errors };
+  return { app, logs, errors, service };
 }
 
 test('an EMPTY body with a JSON content type is not an error', async () => {
@@ -113,11 +115,15 @@ test('the caller is whoever the gateway says, and nothing else', async () => {
 });
 
 test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
+  const { app, errors, service } = await harness();
+  service.inbox = async () => {
     throw new Error('the database said something unrepeatable');
+  };
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/inbox',
+    headers: { [INTERNAL_HEADERS.user]: 'user-1', [INTERNAL_HEADERS.channel]: 'ch12' },
   });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
   assert.equal(res.statusCode, 500);
   // RFC 9457 (EP-04.6): the problem media type, the RFC members, and the platform keys kept.
   assert.match(res.headers['content-type'] as string, /^application\/problem\+json/);
@@ -136,5 +142,14 @@ test('a 5xx is logged where it is raised, with the correlation id, and stays opa
   assert.equal(problem.detail, problem.message);
   assert.equal(errors.length, 1, 'but the operator does');
   assert.equal(errors[0]?.correlationId, problem.correlationId);
+  await app.close();
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app } = await harness();
+  const stub = new URL('../../../docs/architecture/openapi/notifications.yaml', import.meta.url);
+  assert.deepEqual(await contractDrift(app, stub), []);
   await app.close();
 });
