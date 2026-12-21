@@ -162,6 +162,30 @@ paths:
       responses:
         '201': { description: 'The new version, as it now stands', content: { application/json: { schema: { $ref: '#/components/schemas/Asset' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
+  # The two transitions before review (mam.md §3): served since EP-17.1 and missing from this stub
+  # until ADR-0014's served-document check found them. Normally MTS's completion drives them; an
+  # operator or a tool may too.
+  /assets/{id}/process:
+    post:
+      operationId: startAssetProcessing
+      tags: [assets]
+      summary: Start processing - created to processing; emits no event (scope asset:write)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      responses:
+        '200': { description: The asset now processing, content: { application/json: { schema: { $ref: '#/components/schemas/Asset' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /assets/{id}/ready:
+    post:
+      operationId: markAssetReady
+      tags: [assets]
+      summary: Mark ready - processing to ready; needs renditions and the mandatory metadata (scope asset:write)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      responses:
+        '200': { description: The asset now ready (asset.ready emitted), content: { application/json: { schema: { $ref: '#/components/schemas/Asset' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /assets/{id}/approve:
     post:
       operationId: approveAsset

@@ -1,7 +1,8 @@
 // MAM's container entrypoint.
 //
-// Run with plain `node`, no bundler and no tsx: Node 24 strips types natively, so the image ships
-// the same source the tests run against.
+// A NestJS service (ADR-0014): the image runs this file compiled by SWC (`dist/main.js`, source
+// maps on), while the workspace libraries it imports load as source under Node's strip-only
+// TypeScript — so a library may not use syntax that emits, but this service's own code may.
 
 import { migrate, openPool } from '@atlas/data-pg';
 import { OutboxRelay } from '@atlas/messaging';
@@ -168,7 +169,7 @@ const health = new HealthRegistry()
     { critical: true },
   );
 
-const app = buildMamApp({
+const app = await buildMamApp({
   service,
   policyFor: (userId) => policies.policyFor(userId),
   readKeys: internalKeys(config.readKeys),

@@ -208,7 +208,7 @@ test('limit is honoured and capped', async () => {
 test('over HTTP: the listing is an object with a cursor, not a bare array', async () => {
   const store = seededStore();
   const service = new MamService({ store });
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service,
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: FULL }),
   });
@@ -311,7 +311,7 @@ test('counts: over HTTP the static segment is not read as an asset id', async ()
   // refactor moved these onto different prefixes.
   const { store, service } = harness();
   void store;
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service,
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: FULL }),
   });

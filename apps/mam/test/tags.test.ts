@@ -303,7 +303,7 @@ test('an invalid tag is a 422 and NOTHING is written', async () => {
 test('over HTTP: PUT replaces, GET reads back, and a missing array is refused', async () => {
   const store = sqliteAssetStore();
   const service = new MamService({ store });
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service,
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: EDITOR }),
   });
@@ -354,7 +354,7 @@ test('over HTTP: PUT replaces, GET reads back, and a missing array is refused', 
 });
 
 test('over HTTP: tags need the gateway’s identity headers like everything else', async () => {
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service: new MamService({ store: sqliteAssetStore() }),
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: EDITOR }),
   });

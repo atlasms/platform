@@ -269,7 +269,7 @@ test('reindex only touches the caller’s channel', async () => {
 
 test('over HTTP: GET /search, with q required and limit validated', async () => {
   const service = new MamService({ store: seededStore() });
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service,
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: EDITOR }),
   });
@@ -303,7 +303,7 @@ test('over HTTP: GET /search, with q required and limit validated', async () => 
 });
 
 test('over HTTP: search needs the gateway’s identity headers', async () => {
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service: new MamService({ store: seededStore() }),
     policyFor: () => compile({ subjectId: 'user-1', permVersion: 1, rules: EDITOR }),
   });
