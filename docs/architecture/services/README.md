@@ -79,8 +79,8 @@ Each spec's synchronous API and events have executable stubs alongside these doc
 
 ## Conventions
 
-- **Stack.** Node.js (LTS) + TypeScript; NestJS for domain/control-plane services, Fastify
-  for thin high-throughput edges ([A2](../../README.md#assumptions-register),
+- **Stack.** Node.js (LTS) + TypeScript; **Fastify for every service, as built** (the first
+  sketch said NestJS for domain/control-plane services, and the older sections below still do) ([A2](../../README.md#assumptions-register),
   [Catalog §Recommended implementation stack](../03-service-catalog.md#recommended-implementation-stack)).
 - **API paths** are illustrative and versioned under `/api/v1`; the gateway strips the prefix.
 - **Event names** follow `<domain>.<entity>.<action>` and travel in the shared
