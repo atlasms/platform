@@ -13,18 +13,22 @@ npx nx test @atlas/scheduling                          # 6 tests, in memory, bef
 
 ```
 apps/<name>/
-  src/app.ts        build<Name>App(): correlation, tracing, golden signals, access log, the problem
-                    document from every error, /healthz /readyz /metrics, one example route
+  src/app.ts        a NestJS module (ADR-0014): <Name>Api (the logic), <Name>Controller (one example
+                    route, whoami), <Name>Module.forRoot(options), and build<Name>App() on
+                    @atlas/service-nest's shell — correlation, tracing, golden signals, access log,
+                    the problem document from every error, /healthz /readyz /metrics, /docs
   src/main.ts       config, logger, tracer, health (IAM critical), listen, drain on SIGTERM
                     --db      pool; migrations that WAIT for Postgres within a 120 s budget; readiness
                     --broker  NatsBroker that retries rather than crash-loops; with --db, the outbox relay
-  src/index.ts, test/<name>.test.ts, README.md, package.json, tsconfig.json
+  src/index.ts, test/<name>.test.ts, README.md, package.json (build with SWC, tests through
+  @swc-node/register), tsconfig.json (decorators and their metadata)
 infra/k8s/base/<name>.yaml                       Deployment + Service, non-root, read-only fs, probes
 ```
 
-And four one-line edits in files a new service's author has no reason to open:
+And five one-line edits in files a new service's author has no reason to open:
 `k8s:build` and `k8s:load` in `package.json`, the manifest in `infra/k8s/base/kustomization.yaml`,
-the image tag in `infra/k8s/overlays/dev/kustomization.yaml`. Then run `npm run helm:build`: the
+the image tag in `infra/k8s/overlays/dev/kustomization.yaml`, and the service in eslint's
+`NEST_SERVICES` (a compiled service's own code may use Nest's parameter properties). Then run `npm run helm:build`: the
 Helm chart is generated from `infra/k8s/base` (ADR-0006), and `npm run k8s:check` fails until the
 new manifest is in it. **That list is why this exists.** #296
 shipped a manifest for a service whose image `k8s:build` never built; `npm run k8s:up` deployed an
@@ -32,7 +36,9 @@ shipped a manifest for a service whose image `k8s:build` never built; `npm run k
 
 ## Why the template looks the way it does
 
-It is **derived, not designed** — what `iam`, `mam`, `websocket` and `api-gateway` agree on, after
+Since ADR-0014 it is the shape of the ported NestJS services: a provider for the logic, controllers
+for the routes, a module with `forRoot(options)`, and the shared shell. Before that, it was
+**derived, not designed** — what `iam`, `mam`, `websocket` and `api-gateway` agree on, after
 #313 brought the fourth into line with the other three. Deriving it is what found that drift: one
 service sent a private `{ error }` shape, minted a non-ULID correlation id and adopted any value a
 client sent. A fifth service written by hand copies whichever of the four it is nearest to.
@@ -43,10 +49,9 @@ The six tests that come with the scaffold are the definition of "compliant". The
 
 - `tools/generators/test/` runs the generator against a virtual tree: files, wiring, refusals.
 - CI's **Generated service passes the bar** step runs it for real on every PR, then holds the
-  output to lint, strict typecheck, its own tests, and `node --check` on `main.ts` (the container
-  runs `node src/main.ts` with no transform — a constructor parameter property anywhere in the
-  import graph would fail there and nowhere else). A template nothing imports is the file most
-  likely to rot; this is what stops it.
+  output to lint, strict typecheck, its own tests, the SWC build, and `node --check` on the
+  compiled `dist/main.js`, which is what the image runs (ADR-0014). A template nothing imports is
+  the file most likely to rot; this is what stops it.
 
 ## After generating
 
@@ -71,7 +76,8 @@ deployment/<name>` after a rebuild — `IfNotPresent` keeps the old pod otherwis
 
 ## Implementation notes
 
-Strip-only TypeScript loaded by Nx under Node 24's native type stripping: no build step, no `tsx`,
-and the same eslint rule against emitting syntax as every service. Templates are EJS
+The generator itself is strip-only TypeScript loaded by Nx under Node 24's native type stripping:
+no build step, no `tsx`, and the eslint rule against emitting syntax. What it GENERATES is a NestJS
+service (ADR-0014), compiled for its image. The template follows the ported services, Logging first. Templates are EJS
 (`<%= name %>`, `<% if (db) { %>`), suffixed `__tmpl__` so nothing lints or type-checks them as
 source — they are checked by generating from them. `@nx/devkit` is pinned to the workspace's Nx.
