@@ -44,7 +44,7 @@ async function harness() {
     });
   });
   const admin = new IamAdmin({ service, store });
-  const app = buildIamApp({ service, keyRing, admin });
+  const app = await buildIamApp({ service, keyRing, admin });
   const outbox = new SqliteOutboxStore(store.db);
   const as = (user: User) => ({
     'x-atlas-user': user.id,

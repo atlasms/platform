@@ -13,8 +13,15 @@
 // writes; the running IAM's relay publishes them. Exit status 0 on success, 1 with a reason on any
 // refusal.
 
+// Run as SOURCE, under Node's strip-only TypeScript, as the command above says. Since ADR-0014 IAM's
+// controllers (app.ts) carry decorators, which strip-only refuses, so this script imports the four
+// modules it needs directly and never `./index.ts`, which re-exports app.ts. Its test spawns plain
+// `node` on this file, so a decorator (or a parameter property) entering this import graph fails CI.
 import { openPool } from '@atlas/data-pg';
-import { IamAdmin, IamService, KeyRing, pgIamStore } from './index.ts';
+import { IamAdmin } from './admin.ts';
+import { IamService } from './service.ts';
+import { pgIamStore } from './store-pg.ts';
+import { KeyRing } from './tokens.ts';
 
 // An operator reads this command's output; a library's deprecation notice there is noise.
 process.noDeprecation = true;

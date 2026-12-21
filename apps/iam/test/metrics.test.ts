@@ -20,7 +20,7 @@ async function iam(over: { now?: () => number; refreshTokenTtlMs?: number } = {}
   await service.store.transaction((tx) =>
     tx.putAssignment({ id: 'a-editor', userId: user.id, roleId: 'editor' }),
   );
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
   return { keyRing, service, user, app };
 }
 
@@ -256,9 +256,9 @@ test('logout counts the sessions it actually ended, and is idempotent', async ()
   const a = await service.login('jo', PASSWORD);
   const b = await service.login('jo', PASSWORD);
 
-  service.logout(a.refreshToken);
-  service.logout(a.refreshToken); // idempotent: nothing left to revoke
-  service.logout(b.refreshToken, { allSessions: true });
+  await service.logout(a.refreshToken);
+  await service.logout(a.refreshToken); // idempotent: nothing left to revoke
+  await service.logout(b.refreshToken, { allSessions: true });
 
   const body = await scrape(app);
   assert.equal(sample(body, 'atlas_iam_sessions_revoked_total', { reason: 'logout' }), 2);
@@ -268,7 +268,7 @@ test('policy compilation is timed', async () => {
   // iam.md §12 calls this "permission-resolution latency". It runs on every token issue as well as
   // on the endpoint, so the route histogram does not cover it.
   const { service, user, app } = await iam();
-  service.effectivePolicy(user.id);
+  await service.effectivePolicy(user.id);
 
   const body = await scrape(app);
   assert.ok(
@@ -367,7 +367,7 @@ test('a failed request is logged with the route TEMPLATE, not the raw path', asy
   const records: Record<string, unknown>[] = [];
   const keyRing = await KeyRing.create('k1');
   const service = new IamService({ keyRing });
-  const app = buildIamApp({
+  const app = await buildIamApp({
     service,
     keyRing,
     onAccessLog: (r) => records.push(r as unknown as Record<string, unknown>),
@@ -393,7 +393,7 @@ test('a fast success is NOT logged, and probes never are', async () => {
   const records: unknown[] = [];
   const keyRing = await KeyRing.create('k1');
   const service = new IamService({ keyRing });
-  const app = buildIamApp({ service, keyRing, onAccessLog: (r) => records.push(r) });
+  const app = await buildIamApp({ service, keyRing, onAccessLog: (r) => records.push(r) });
 
   await app.inject({ method: 'GET', url: '/.well-known/jwks.json' });
   for (const url of ['/healthz', '/readyz', '/metrics']) {
@@ -407,7 +407,7 @@ test('sampling can be turned up when an investigation needs the happy path', asy
   const records: unknown[] = [];
   const keyRing = await KeyRing.create('k1');
   const service = new IamService({ keyRing });
-  const app = buildIamApp({
+  const app = await buildIamApp({
     service,
     keyRing,
     accessLogPolicy: { sampleRatio: 1 },

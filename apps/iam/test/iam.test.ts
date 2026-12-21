@@ -261,7 +261,7 @@ test('every login attempt is recorded with ip and outcome', async () => {
 // --- HTTP surface ---------------------------------------------------------
 test('the HTTP surface: login, refresh, jwks, effective-permissions', async () => {
   const { service, keyRing, user } = await iam();
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
 
   const login = await app.inject({
     method: 'POST',
@@ -295,7 +295,7 @@ test('the HTTP surface: login, refresh, jwks, effective-permissions', async () =
 
 test('HTTP: bad credentials are 401, and logout is always 204', async () => {
   const { service, keyRing } = await iam();
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
 
   const bad = await app.inject({
     method: 'POST',
@@ -319,7 +319,7 @@ test('HTTP: bad credentials are 401, and logout is always 204', async () => {
 
 test('effective-permissions requires an established subject', async () => {
   const { service, keyRing } = await iam();
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
   const res = await app.inject({ method: 'GET', url: '/api/v1/users/me/effective-permissions' });
   assert.equal(res.statusCode, 401);
 });

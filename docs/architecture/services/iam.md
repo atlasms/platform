@@ -176,7 +176,12 @@ key rotation schedule; lockout/backoff thresholds; whether explicit-deny
   cache, Prisma/`pg` for the relational store.
 - Publish JWKS with cache headers; keep two active keys during rotation.
 - No CPU-bound work → no native escape hatch.
-- **As built (EP-10.4):** Fastify, not NestJS, like every service here; `jose` and argon2id as
+- **As built (ADR-0014, #736):** NestJS on the Fastify adapter, inside `@atlas/service-nest`'s
+  shell: the auth, internal, users, groups, roles and studio-settings controllers serve the stub's
+  37 operations, held to [`iam.yaml`](../openapi/iam.yaml) by a test; the signed principals read is
+  `ReadKeyGuard`. Since the port IAM adopts an inbound correlation id only when it is a ULID, as every
+  other service has since #306 (behind the gateway it always is).
+- **As built (EP-10.4):** Fastify (until ADR-0014); `jose` and argon2id as
   planned; **Postgres behind an `IamStore` port** with a `node:sqlite` double and one conformance
   suite ([`apps/iam`](../../../apps/iam/)). No Redis: the compiled policy is cached by its
   consumers against `permVersion`, and the token family lives in Postgres with a unique index on

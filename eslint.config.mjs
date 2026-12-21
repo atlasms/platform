@@ -12,6 +12,7 @@ const NEST_SERVICES = [
   'rim',
   'bms',
   'integration',
+  'iam',
 ];
 
 export default tseslint.config(

@@ -130,6 +130,15 @@ test('refused without a usable username, channel or password, or before the role
 const PG_URL = process.env['ATLAS_PG_URL'];
 const SCRIPT = fileURLToPath(new URL('../src/bootstrap-admin.ts', import.meta.url));
 
+// The operator runs it as SOURCE, with plain `node` (no build, no loader): IAM's controllers carry
+// decorators since ADR-0014, which strip-only TypeScript refuses, so they must stay out of this
+// script's import graph. No database needed to prove it loads: with no arguments it prints usage.
+test('bootstrap-admin.ts loads under plain node (strip-only), so the documented command works', () => {
+  const run = spawnSync(process.execPath, ['--no-warnings', SCRIPT], { encoding: 'utf8' });
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /usage: bootstrap-admin\.ts/);
+});
+
 test(
   'bootstrap-admin.ts: reads the password from stdin, creates once, then refuses',
   { skip: PG_URL ? false : 'set ATLAS_PG_URL to run' },

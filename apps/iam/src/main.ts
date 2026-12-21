@@ -1,7 +1,8 @@
 // IAM's container entrypoint (EP-01.4).
 //
-// Run with plain `node`, no bundler and no tsx: Node 24 strips types natively, so the image ships
-// the same source the tests run against. One fewer build artefact to keep honest.
+// A NestJS service (ADR-0014): the image runs this file compiled by SWC (`dist/main.js`, source
+// maps on), while the workspace libraries it imports load as source under Node's strip-only
+// TypeScript — so a library may not use syntax that emits, but this service's own code may.
 
 import { migrate, openPool, PgOutboxStore } from '@atlas/data-pg';
 import { OutboxRelay } from '@atlas/messaging';
@@ -273,7 +274,7 @@ const admin = new IamAdmin({ service, store: service.store, traceHeaders });
 // EP-30.5: the `studio` settings area — the channel's brand, the person's theme.
 const studioSettings = new StudioSettings({ service, store: service.store, traceHeaders });
 
-const app = buildIamApp({
+const app = await buildIamApp({
   service,
   admin,
   studioSettings,
