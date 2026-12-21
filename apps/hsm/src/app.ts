@@ -1,16 +1,63 @@
-// The Hsm service's HTTP surface.
+// The HSM service's HTTP surface: a NestJS module on the shared shell (ADR-0014).
 //
-// `buildHsmApp` builds the Fastify app with everything injected — no globals, no
-// environment — so a test constructs one in memory and drives it with `app.inject()`. `main.ts` is
-// the only place that reads config and talks to real infrastructure.
+// `buildHsmApp` builds the application with everything injected — no globals, no environment — so
+// a test constructs one in memory and drives it with `app.inject()`. `main.ts` is the only place
+// that reads config and talks to real infrastructure.
 //
-// What is here is the shape every Atlas service shares (generated from it, and kept to it by the
-// same tests). What a service DOES goes in `service.ts` and its routes below the marker.
+// ⚠️ Correctness-critical (AGENTS.md §5.7): HSM's file operations need two reviewers and pairing.
+// This module is TRANSPORT: every decision is the service's (service.ts), and each route below
+// keeps the order of its checks, its statuses and its headers as they were on bare Fastify. The
+// streamed placement, the signed media reads and the content read write their replies by hand
+// (`@Res()`), exactly as before; the shell's one filter writes every refusal.
+//
+// Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/hsm.yaml is
+// written BEFORE or WITH a route, and each handler's `operationId` is the stub's; the test `the
+// served document is held to the stub` fails when they part.
 
 import { Readable } from 'node:stream';
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { isUlid, ulid } from '@atlas/contracts';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Injectable,
+  Module,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+  type DynamicModule,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { isUlid } from '@atlas/contracts';
 import type { EffectivePolicy } from '@atlas/policy';
+import {
+  Forbidden,
+  INTERNAL_SIGNATURE_HEADER,
+  MetricRegistry,
+  NotFound,
+  preflightInternal,
+  PROBLEM_CONTENT_TYPE,
+  toProblem,
+  Unauthorized,
+  ValidationError,
+  verifyInternal,
+  verifyInternalDigest,
+  verifyMediaUrl,
+  type AccessLogPolicy,
+  type AccessRecord,
+  type Counter,
+  type HealthRegistry,
+  type Tracer,
+} from '@atlas/service-kit';
+import { callerOf, Correlation, createServiceApp } from '@atlas/service-nest';
 import {
   CHANNEL,
   FILE_KINDS,
@@ -24,30 +71,10 @@ import { loggablePath, parseRange, SANDBOX_CSP } from './media.ts';
 import { operationView, OPERATION_KINDS, type OperationKind } from './operation.ts';
 import type { Caller as ServiceCaller, HsmService } from './service.ts';
 import { parseTargetInput } from './targets.ts';
-import {
-  Forbidden,
-  INTERNAL_SIGNATURE_HEADER,
-  NotFound,
-  verifyMediaUrl,
-  preflightInternal,
-  ValidationError,
-  verifyInternal,
-  verifyInternalDigest,
-  accessRecord,
-  goldenSignals,
-  isTraceable,
-  HealthRegistry,
-  MetricRegistry,
-  runWithContext,
-  shouldLogAccess,
-  PROBLEM_CONTENT_TYPE,
-  toProblem,
-  Unauthorized,
-  type AccessLogPolicy,
-  type AccessRecord,
-  type Span,
-  type Tracer,
-} from '@atlas/service-kit';
+
+// The caller, as the gateway established them: the shell's, re-exported because tests and the
+// service's public surface have always reached them from here.
+export { callerOf, INTERNAL_HEADERS, type Caller } from '@atlas/service-nest';
 
 export interface HsmAppOptions {
   service: HsmService;
@@ -86,380 +113,415 @@ export interface HsmAppOptions {
   onError?: (err: unknown, context: { correlationId: string; url: string }) => void;
 }
 
-/** Header names the gateway establishes and this service trusts. It never sees a token. */
-export const INTERNAL_HEADERS = {
-  user: 'x-atlas-user',
-  channel: 'x-atlas-channel',
-  scopes: 'x-atlas-scopes',
-  permVersion: 'x-atlas-perm-version',
-  correlation: 'x-correlation-id',
-} as const;
+type Resolved = HsmAppOptions & { metrics: MetricRegistry };
 
-/**
- * The caller, as the gateway established them.
- *
- * Both headers are required and neither is defaulted: every row and every message on this
- * platform is channel-scoped (AGENTS.md §5.3), so a request without a channel cannot be served.
- * The gateway strips these from client requests and sets them from verified claims — a request
- * that reaches this service without them did not come through the gateway, and is refused.
- */
-export interface Caller {
-  userId: string;
-  channelId: string;
-}
+export const HSM_OPTIONS = Symbol('HsmAppOptions');
 
-export function callerOf(headers: Record<string, string | string[] | undefined>): Caller {
-  const userId = headers[INTERNAL_HEADERS.user];
-  const channelId = headers[INTERNAL_HEADERS.channel];
-  if (typeof userId !== 'string' || typeof channelId !== 'string') {
-    throw new Unauthorized(
-      'no authenticated caller — requests reach this service through the gateway',
+type HeaderMap = Record<string, string | string[] | undefined>;
+type Q = Record<string, string | undefined>;
+
+const versionOf = (q: Q): number => {
+  const v = Number(q['version']);
+  if (!Number.isInteger(v) || v < 1) {
+    throw new ValidationError(
+      'version is required — the version you read, for the compare-and-set',
     );
   }
-  return { userId, channelId };
-}
+  return v;
+};
 
-export async function buildHsmApp(options: HsmAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
-  const health = options.health ?? new HealthRegistry();
-  const metrics = options.metrics ?? new MetricRegistry();
-  const signals = goldenSignals(metrics, 'hsm');
+const settingVersion = (q: Q): number | undefined => {
+  const v = q['version'];
+  if (v === undefined) return undefined;
+  if (!/^[1-9]\d*$/.test(v)) throw new ValidationError('version must be a positive integer');
+  return Number(v);
+};
 
-  // An EMPTY body with a JSON content type is `undefined`, not an error. Fastify's default parser
-  // refuses it (FST_ERR_CTP_EMPTY_JSON_BODY), which turned every `DELETE` and every body-less
-  // `POST /…/approve` sent with `content-type: application/json` into a 500 — a client that sets
-  // the header by default (most do) hit it on the first action with no body. The gateway strips an
-  // empty body before proxying, which is why this only shows up on a direct call — and in tests.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
-    // The bytes as sent: an internal request's signature covers them, not the parsed object.
-    (req as FastifyRequest & { rawBody?: string }).rawBody = body as string;
-    if (body === '' || body === undefined) return done(null, undefined);
-    try {
-      done(null, JSON.parse(body as string));
-    } catch (err) {
-      done(err as Error, undefined);
-    }
-  });
+const signatureOf = (req: FastifyRequest): string | undefined => {
+  const h = req.headers[INTERNAL_SIGNATURE_HEADER];
+  return typeof h === 'string' ? h : undefined;
+};
 
-  // A file's bytes (ADR-0009 §3): handed to the route AS THE STREAM, never read into memory — a
-  // master is gigabytes. No body limit applies to a parser that does not read.
-  app.addContentTypeParser('application/octet-stream', (_req, payload, done) =>
-    done(null, payload),
-  );
+/** The service, its keys and its counters: one instance, which every controller reads. */
+@Injectable()
+export class HsmApi {
+  readonly service: HsmService;
+  readonly options: Resolved;
+  readonly internalKeys: readonly string[];
+  /** The internal keys and the READ keys: the read-only routes accept either. */
+  readonly availabilityKeys: readonly string[];
+  readonly mediaKeys: readonly string[];
+  readonly refused: Counter;
+  readonly placements: Counter;
+  readonly placedBytes: Counter;
+  readonly mediaRefused: Counter;
+  readonly mediaBytes: Counter;
 
-  // --- correlation + tracing: issue or adopt, for every request including failures ---------------
-  app.addHook('onRequest', (req, _reply, done) => {
-    // A ULID, adopted only when the caller sent a well-formed one. Behind the gateway that caller
-    // is the gateway, which already applied this rule (#306); applying it again here costs nothing
-    // and means a direct call cannot put an arbitrary string into every log line of the request.
-    const incoming = req.headers[INTERNAL_HEADERS.correlation];
-    req.correlationId = typeof incoming === 'string' && isUlid(incoming) ? incoming : ulid();
-    req.startedAt = Date.now();
-    req.inFlight = true;
-    signals.enter();
-    // Everything downstream runs inside the context, so a log line from any handler carries the
-    // same id without being passed one — the service-kit logger reads it.
-    runWithContext({ correlationId: req.correlationId }, () => {
-      const route = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-      // Probes and the scraper are not traced — see UNTRACED_ROUTES. Checked before the tracer so
-      // an untraced request costs nothing at all, not even an id.
-      if (!options.tracer || !isTraceable(route)) return done();
-      // The span name is the route TEMPLATE, never the raw path: `GET /x/01H2XK…` would be one
-      // distinct operation per id in every trace UI — the cardinality trap, wearing a different hat.
-      options.tracer.server(
-        `${req.method} ${route}`,
-        req.headers,
-        {
-          // Behind the gateway: continue the trace the gateway started rather than opening a new one.
-          adoptRemote: true,
-          attributes: { 'http.request.method': req.method, 'http.route': route },
-        },
-        (span) => {
-          req.span = span;
-          done();
-        },
-      );
+  constructor(@Inject(HSM_OPTIONS) options: Resolved) {
+    this.service = options.service;
+    this.options = options;
+    this.internalKeys = options.internalKeys ?? [];
+    this.availabilityKeys = [...this.internalKeys, ...(options.readKeys ?? [])];
+    this.mediaKeys = options.mediaKeys ?? [];
+    const { metrics } = options;
+    this.refused = metrics.counter({
+      name: 'atlas_hsm_internal_refused_total',
+      help: 'Internal (signed) requests refused — a misconfigured producer, or someone probing.',
     });
-  });
-
-  // Saturation is decremented from BOTH exits: a client that closes the connection mid-request
-  // fires onRequestAbort and NOT onResponse, so counting only responses makes the gauge climb
-  // forever. The flag keeps the pair idempotent.
-  const leave = (req: { inFlight?: boolean }): void => {
-    if (req.inFlight !== true) return;
-    req.inFlight = false;
-    signals.exit();
-  };
-  app.addHook('onRequestAbort', (req, done) => {
-    leave(req);
-    done();
-  });
-
-  app.addHook('onResponse', (req, reply, done) => {
-    leave(req);
-    if (req.span) {
-      req.span.setAttribute('http.response.status_code', reply.statusCode);
-      // 5xx only: a 403 or a 404 is the system working as designed.
-      if (reply.statusCode >= 500) req.span.setError(`HTTP ${reply.statusCode}`);
-      req.span.end();
-    }
-    const template = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-    signals.observe({
-      method: req.method,
-      route: template,
-      status: reply.statusCode,
-      duration: (Date.now() - req.startedAt) / 1000,
+    this.placements = metrics.counter({
+      name: 'atlas_hsm_placements_total',
+      help: 'Files placed by producers, by outcome (created, replaced, unchanged).',
+      labelNames: ['outcome'],
     });
+    this.placedBytes = metrics.counter({
+      name: 'atlas_hsm_placed_bytes_total',
+      help: 'Bytes written to storage by placements.',
+    });
+    this.mediaRefused = metrics.counter({
+      name: 'atlas_hsm_media_refused_total',
+      help: 'Media URL requests refused — expired, tampered, or signed with no current key.',
+    });
+    this.mediaBytes = metrics.counter({
+      name: 'atlas_hsm_media_bytes_total',
+      help: 'Bytes served to browsers through signed media URLs (ADR-0012).',
+    });
+  }
 
-    // The access record (#245). Probes and the scraper are excluded for the same reason they are
-    // not traced; and the POLICY decides what is worth a line — every non-2xx, every slow request,
-    // and a sample of the rest, default 0, because the golden signals already describe a fast 200.
-    if (options.onAccessLog && isTraceable(template)) {
-      const latencyMs = Date.now() - req.startedAt;
-      if (shouldLogAccess({ status: reply.statusCode, latencyMs }, options.accessLogPolicy)) {
-        const userId = req.headers[INTERNAL_HEADERS.user];
-        options.onAccessLog(
-          accessRecord({
-            requestId: req.correlationId,
-            method: req.method,
-            // The TEMPLATE, never req.url — a ULID in a log field is the Loki version of the
-            // cardinality trap, and it makes "how slow is GET /x/:id" unanswerable.
-            route: template,
-            status: reply.statusCode,
-            latencyMs,
-            ...(typeof userId === 'string' ? { userId } : {}),
-            ...(req.span ? { traceId: req.span.traceId } : {}),
-          }),
-        );
-      }
-    }
-    done();
-  });
+  now(): Date {
+    return this.options.now?.() ?? new Date();
+  }
 
-  // --- errors: one document, and every 5xx logged where it is raised ------------------------------
-  app.setErrorHandler((err: unknown, req, reply) => {
-    // The platform's problem document — `{ code, status, message, correlationId }` — mapped by the
-    // one function every service uses (@atlas/service-kit errors.ts).
-    const problem = toProblem(err, req.correlationId);
-    // 5xx only. A 404 or a 409 is the service saying no correctly; logging those at error level
-    // trains everyone to ignore the error log. A 500 is deliberately opaque to the caller, which
-    // makes it invisible to the operator too unless the service says so itself, here.
-    if (problem.status >= 500) {
-      options.onError?.(err, { correlationId: req.correlationId, url: loggablePath(req.url) });
-    }
-    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-  });
-
-  // --- probes and the scraper -----------------------------------------------------------------------
-  app.get('/metrics', async (_req, reply) =>
-    reply.header('content-type', metrics.contentType).send(metrics.expose()),
-  );
-  // Liveness: is the process wedged. No dependencies, or a dependency outage becomes a restart loop.
-  app.get('/healthz', async () => health.liveness());
-  // Readiness: should traffic come here. This one DOES ask the dependencies.
-  app.get('/readyz', async (_req, reply) => {
-    const report = await health.readiness();
-    return reply.code(report.status === 'ready' ? 200 : 503).send(report);
-  });
-
-  // --- routes ------------------------------------------------------------------------------------------
-  //
-  // Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/hsm.yaml
-  // is written BEFORE or WITH the route, and `npm run api:types` projects it for Studio. Every
-  // handler `return await`s its work inside the try (a returned promise settles after the catch is
-  // out of scope, so its rejection would escape the problem document — AGENTS.md §6).
-
-  // --- HSM ---------------------------------------------------------------------------------------------
-
-  const { service } = options;
-  const now = (): Date => options.now?.() ?? new Date();
-  const internalKeys = options.internalKeys ?? [];
-  const availabilityKeys = [...internalKeys, ...(options.readKeys ?? [])];
-  const refused = metrics.counter({
-    name: 'atlas_hsm_internal_refused_total',
-    help: 'Internal (signed) requests refused — a misconfigured producer, or someone probing.',
-  });
-  const placements = metrics.counter({
-    name: 'atlas_hsm_placements_total',
-    help: 'Files placed by producers, by outcome (created, replaced, unchanged).',
-    labelNames: ['outcome'],
-  });
-  const placedBytes = metrics.counter({
-    name: 'atlas_hsm_placed_bytes_total',
-    help: 'Bytes written to storage by placements.',
-  });
-
-  const problem = (req: FastifyRequest, reply: FastifyReply, err: unknown): FastifyReply => {
-    const doc = toProblem(err, req.correlationId);
-    if (doc.status >= 500)
-      options.onError?.(err, { correlationId: req.correlationId, url: loggablePath(req.url) });
-    return reply.code(doc.status).type(PROBLEM_CONTENT_TYPE).send(doc);
-  };
-  const mediaKeys = options.mediaKeys ?? [];
-  const mediaRefused = metrics.counter({
-    name: 'atlas_hsm_media_refused_total',
-    help: 'Media URL requests refused — expired, tampered, or signed with no current key.',
-  });
-  const mediaBytes = metrics.counter({
-    name: 'atlas_hsm_media_bytes_total',
-    help: 'Bytes served to browsers through signed media URLs (ADR-0012).',
-  });
-  const refuse = (req: FastifyRequest, reason: string): never => {
-    refused.inc();
-    options.onInternalRefused?.(reason, { correlationId: req.correlationId, url: req.url });
-    throw new Unauthorized('not an internal request');
-  };
-  const header = (req: FastifyRequest): string | undefined => {
-    const h = req.headers[INTERNAL_SIGNATURE_HEADER];
-    return typeof h === 'string' ? h : undefined;
-  };
-
-  const withCaller = async (req: FastifyRequest): Promise<ServiceCaller> => {
-    const caller = callerOf(req.headers);
-    const policy = await options.policyFor(caller.userId);
+  async caller(headers: HeaderMap, correlationId: string): Promise<ServiceCaller> {
+    const caller = callerOf(headers);
+    const policy = await this.options.policyFor(caller.userId);
     // "We could not determine your permissions" must never degrade into "you have none, carry on".
     if (!policy) throw new Unauthorized('no policy for subject');
-    return { ...caller, policy, correlationId: req.correlationId };
-  };
-  const handle = async (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    status: number,
-    fn: (caller: ServiceCaller) => Promise<unknown>,
-  ): Promise<unknown> => {
-    try {
-      const result = await fn(await withCaller(req));
-      return reply.code(status).send(result);
-    } catch (err) {
-      return problem(req, reply, err);
-    }
-  };
+    return { ...caller, policy, correlationId };
+  }
+
+  /** A refused internal request: counted, its reason logged, and one bare 401 to the caller. */
+  refuse(req: FastifyRequest, reason: string): never {
+    this.refused.inc();
+    this.options.onInternalRefused?.(reason, { correlationId: req.correlationId, url: req.url });
+    throw new Unauthorized('not an internal request');
+  }
+
   /** A signed request with a small body (JSON or none): verified over the bytes as sent. */
-  const handleInternal = async (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    status: number,
-    fn: () => Promise<unknown>,
-    keys: readonly string[] = internalKeys,
-  ): Promise<unknown> => {
-    try {
-      const raw = (req as FastifyRequest & { rawBody?: string }).rawBody ?? '';
-      const verdict = verifyInternal(
-        keys,
-        { method: req.method, path: req.url, body: raw },
-        header(req),
-        now(),
-      );
-      if (!verdict.ok) refuse(req, verdict.reason);
-      return reply.code(status).send(await fn());
-    } catch (err) {
-      return problem(req, reply, err);
-    }
-  };
+  verifySmall(req: FastifyRequest, keys: readonly string[] = this.internalKeys): void {
+    const verdict = verifyInternal(
+      keys,
+      { method: req.method, path: req.url, body: req.rawBody ?? '' },
+      signatureOf(req),
+      this.now(),
+    );
+    if (!verdict.ok) this.refuse(req, verdict.reason);
+  }
+}
 
-  type Q = Record<string, string | undefined>;
-  const versionOf = (q: Q): number => {
-    const v = Number(q['version']);
-    if (!Number.isInteger(v) || v < 1) {
-      throw new ValidationError(
-        'version is required — the version you read, for the compare-and-set',
-      );
-    }
-    return v;
-  };
+// --- through the gateway: location, operations, storage targets, settings ------------------------
 
-  // Location (EP-14.6): where an asset's files are, through the gateway. The gateway sends
-  // `/api/v1/assets/{id}/location` here and the rest of `/api/v1/assets` to MAM (a suffix route).
-  app.get<{ Params: { id: string } }>('/api/v1/assets/:id/location', (req, reply) =>
-    handle(req, reply, 200, async (caller) =>
-      (await service.location(caller, req.params.id)).map(({ file, replicas }) =>
-        fileView(file, replicas),
-      ),
-    ),
-  );
+@ApiTags('hsm')
+@Controller('api/v1')
+export class HsmController {
+  constructor(private readonly api: HsmApi) {}
 
-  app.get<{ Params: { id: string } }>('/api/v1/operations/:id', (req, reply) =>
-    handle(req, reply, 200, async (caller) =>
-      operationView(await service.operationFor(caller, req.params.id)),
-    ),
-  );
+  /**
+   * Location (EP-14.6): where an asset's files are, through the gateway. The gateway sends
+   * `/api/v1/assets/{id}/location` here and the rest of `/api/v1/assets` to MAM (a suffix route).
+   */
+  @Get('assets/:id/location')
+  @ApiOperation({ operationId: 'getAssetLocation', summary: "Where an asset's files are" })
+  async location(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    const caller = await this.api.caller(h, cid);
+    return (await this.api.service.location(caller, id)).map(({ file, replicas }) =>
+      fileView(file, replicas),
+    );
+  }
+
+  @Get('operations/:id')
+  @ApiOperation({ operationId: 'getOperation', summary: 'One file operation' })
+  async operation(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    const caller = await this.api.caller(h, cid);
+    return operationView(await this.api.service.operationFor(caller, id));
+  }
 
   // Storage targets (EP-14.2): storage:admin; `?scope=platform` for a platform-wide one.
-  app.get('/api/v1/storage-targets', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.targets(caller)),
-  );
-  app.post<{ Querystring: Q }>('/api/v1/storage-targets', (req, reply) =>
-    handle(req, reply, 201, (caller) =>
-      service.createTarget(
-        caller,
-        parseTargetInput(req.body, options.fsBase),
-        req.query['scope'] === 'platform',
-      ),
-    ),
-  );
-  app.get<{ Params: { id: string } }>('/api/v1/storage-targets/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.target(caller, req.params.id)),
-  );
-  app.put<{ Params: { id: string }; Querystring: Q }>('/api/v1/storage-targets/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) =>
-      service.updateTarget(
-        caller,
-        req.params.id,
-        versionOf(req.query),
-        parseTargetInput(req.body, options.fsBase),
-      ),
-    ),
-  );
 
-  // --- internal: producers and services (ADR-0009). Never routed by the gateway. -----------------
+  @Get('storage-targets')
+  @ApiOperation({ operationId: 'listStorageTargets', summary: 'Storage targets' })
+  async targets(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.targets(await this.api.caller(h, cid));
+  }
+
+  @Post('storage-targets')
+  @ApiOperation({ operationId: 'createStorageTarget', summary: 'Register a storage target' })
+  async createTarget(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.createTarget(
+      caller,
+      parseTargetInput(body, this.api.options.fsBase),
+      query['scope'] === 'platform',
+    );
+  }
+
+  @Get('storage-targets/:id')
+  @ApiOperation({ operationId: 'getStorageTarget', summary: 'One storage target' })
+  async target(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.target(await this.api.caller(h, cid), id);
+  }
+
+  @Put('storage-targets/:id')
+  @ApiOperation({ operationId: 'updateStorageTarget', summary: 'Replace a storage target' })
+  async updateTarget(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.updateTarget(
+      caller,
+      id,
+      versionOf(query),
+      parseTargetInput(body, this.api.options.fsBase),
+    );
+  }
+
+  // HSM's settings (EP-33.2's machinery): `export.destinations` (EP-31.10) is the first.
+
+  @Get('settings/hsm')
+  @ApiOperation({ operationId: 'getHsmSettings', summary: "HSM's settings" })
+  async settings(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.settingsView(await this.api.caller(h, cid));
+  }
+
+  @Put('settings/hsm/:key')
+  @ApiOperation({ operationId: 'putHsmSetting', summary: 'Set a setting at a level' })
+  async putSetting(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new ValidationError('the body is { level, scopeId?, value }');
+    }
+    return await this.api.service.putSetting(
+      caller,
+      key,
+      body as Record<string, unknown>,
+      settingVersion(query),
+    );
+  }
+
+  @Delete('settings/hsm/:key')
+  @ApiOperation({ operationId: 'resetHsmSetting', summary: 'Reset a setting at a level' })
+  async resetSetting(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const level = query['level'];
+    if (level === undefined) throw new ValidationError('level is required');
+    return await this.api.service.resetSetting(caller, key, level, settingVersion(query));
+  }
+
+  /** Who the gateway says is calling: the scaffold's identity probe, outside the contract. */
+  @Get('hsm/whoami')
+  whoami(@Headers() h: HeaderMap) {
+    return { service: 'hsm', ...callerOf(h) };
+  }
+}
+
+// --- internal: producers and services (ADR-0009). Never routed by the gateway. -----------------
+
+@ApiTags('internal')
+@Controller('internal/v1')
+export class InternalController {
+  constructor(private readonly api: HsmApi) {}
 
   /**
    * A producer's file, streamed. The signature's shape, key and time are checked BEFORE the body is
    * read; its MAC is checked AFTER, against the digest HSM computed of the bytes it wrote — so the
    * checksum in the ledger is HSM's own AND the producer's. The channel, the variant and the
    * provenance come from the query string, which the signature covers; headers are not signed.
+   * The body is the request's STREAM (the octet-stream parser reads nothing). 201 for a new file,
+   * 200 for a replaced or unchanged one, so the reply is written by hand.
    */
-  app.put<{ Params: { assetId: string; kind: string }; Querystring: Q }>(
-    '/internal/v1/assets/:assetId/files/:kind',
-    async (req, reply) => {
-      const arrived = now();
-      const signature = header(req);
-      try {
-        const pre = preflightInternal(internalKeys, signature, arrived);
-        if (!pre.ok) refuse(req, pre.reason);
-        if (!(req.body instanceof Readable)) {
-          throw new ValidationError('a file is sent as application/octet-stream');
-        }
-        const input = parsePlacement(req.params.assetId, req.params.kind, req.query);
-        const { file, outcome } = await service.place(
-          input,
-          req.body,
-          (sha256) => {
-            const verdict = verifyInternalDigest(
-              internalKeys,
-              { method: req.method, path: req.url, bodySha256: sha256 },
-              signature,
-              arrived,
-            );
-            if (!verdict.ok) {
-              refused.inc();
-              options.onInternalRefused?.(verdict.reason, {
-                correlationId: req.correlationId,
-                url: req.url,
-              });
-            }
-            return verdict.ok;
-          },
-          req.correlationId,
+  @Put('assets/:assetId/files/:kind')
+  @ApiOperation({ operationId: 'placeFile', summary: "A producer's file, streamed and signed" })
+  async place(
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+    @Param('assetId') assetId: string,
+    @Param('kind') kind: string,
+    @Query() query: Q,
+  ) {
+    const arrived = this.api.now();
+    const signature = signatureOf(req);
+    const { internalKeys } = this.api;
+    const pre = preflightInternal(internalKeys, signature, arrived);
+    if (!pre.ok) this.api.refuse(req, pre.reason);
+    if (!(req.body instanceof Readable)) {
+      throw new ValidationError('a file is sent as application/octet-stream');
+    }
+    const input = parsePlacement(assetId, kind, query);
+    const { file, outcome } = await this.api.service.place(
+      input,
+      req.body,
+      (sha256) => {
+        const verdict = verifyInternalDigest(
+          internalKeys,
+          { method: req.method, path: req.url, bodySha256: sha256 },
+          signature,
+          arrived,
         );
-        placements.inc({ outcome });
-        if (outcome !== 'unchanged') placedBytes.inc({}, file.sizeBytes);
-        return reply.code(outcome === 'created' ? 201 : 200).send(fileView(file));
-      } catch (err) {
-        return problem(req, reply, err);
-      }
-    },
-  );
+        if (!verdict.ok) {
+          this.api.refused.inc();
+          this.api.options.onInternalRefused?.(verdict.reason, {
+            correlationId: req.correlationId,
+            url: req.url,
+          });
+        }
+        return verdict.ok;
+      },
+      req.correlationId,
+    );
+    this.api.placements.inc({ outcome });
+    if (outcome !== 'unchanged') this.api.placedBytes.inc({}, file.sizeBytes);
+    return reply.code(outcome === 'created' ? 201 : 200).send(fileView(file));
+  }
+
+  /** A live file's bytes, for a producer reading an input (MTS). The digest rides in a header. */
+  @Get('assets/:assetId/files/:kind/content')
+  @ApiOperation({ operationId: 'readFileContent', summary: "A live file's bytes, for a producer" })
+  async content(
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+    @Param('assetId') assetId: string,
+    @Param('kind') kind: string,
+    @Query() query: Q,
+  ) {
+    const verdict = verifyInternal(
+      this.api.internalKeys,
+      { method: req.method, path: req.url, body: '' },
+      signatureOf(req),
+      this.api.now(),
+    );
+    if (!verdict.ok) this.api.refuse(req, verdict.reason);
+    // The requesting job's channel rides in the query, so the signature (over the whole path)
+    // covers it; HSM serves bytes only to the channel that owns the file (#577).
+    const channelId = query['channelId'];
+    if (channelId === undefined || !CHANNEL.test(channelId)) {
+      throw new ValidationError('channelId is required: letters, digits, _ and -');
+    }
+    const { file, stream } = await this.api.service.content(
+      channelId,
+      assetId,
+      kind as FileKind,
+      query['variant'],
+    );
+    return reply
+      .code(200)
+      .type('application/octet-stream')
+      .header('content-length', String(file.sizeBytes))
+      .header('x-atlas-sha256', file.checksum.value)
+      .header('x-atlas-file-id', file.id)
+      .send(stream);
+  }
+
+  /**
+   * Which renditions are where (EP-31): for each (asset, kind, variant) asked, the live file's
+   * channel, tier and status, or that there is none. Read-only, so a READ key is enough. The answer
+   * carries the file's channel and the caller compares it with its own resource's — authority from
+   * the resource, never from a channel in the request (ADR-0008).
+   */
+  @Post('availability')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'fileAvailability', summary: 'Which renditions are where' })
+  async availability(@Req() req: FastifyRequest, @Body() body: unknown) {
+    this.api.verifySmall(req, this.api.availabilityKeys);
+    return { files: await this.api.service.availability(parseAvailability(body)) };
+  }
+
+  /**
+   * The control-room export destinations (EP-31.10): each name and the channels that may use it,
+   * for Scheduling to check a profile against. Never the root — where HSM writes stays here. A
+   * READ key is enough. The caller holds a profile's channel to the answer (authority from the
+   * resource), so nothing here is filtered by a channel in the request.
+   */
+  @Get('export-destinations')
+  @ApiOperation({ operationId: 'exportDestinations', summary: 'The export destinations' })
+  async exportDestinations(@Req() req: FastifyRequest) {
+    this.api.verifySmall(req, this.api.availabilityKeys);
+    return { destinations: destinationViews(await this.api.service.exportDestinations()) };
+  }
+
+  /** Copy, move or delete (EP-14.3), queued; the caller's `id` makes a retry the same request. */
+  @Post('files/operations')
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'requestFileOperation', summary: 'Queue a copy, move or delete' })
+  async requestOperation(@Req() req: FastifyRequest, @Body() raw: unknown) {
+    this.api.verifySmall(req);
+    const body = raw as Record<string, unknown> | undefined;
+    if (typeof body !== 'object' || body === null)
+      throw new ValidationError('body must be an object');
+    const kind = body['kind'];
+    if (typeof kind !== 'string' || !(OPERATION_KINDS as readonly string[]).includes(kind)) {
+      throw new ValidationError('kind must be copy, move or delete');
+    }
+    const fileId = body['fileId'];
+    if (typeof fileId !== 'string' || !isUlid(fileId))
+      throw new ValidationError('fileId must be a ULID');
+    const id = body['id'];
+    if (id !== undefined && (typeof id !== 'string' || !isUlid(id))) {
+      throw new ValidationError('id must be a ULID');
+    }
+    const requestedBy = body['requestedBy'];
+    const to = body['toTargetId'];
+    return operationView(
+      await this.api.service.requestOperation(
+        {
+          kind: kind as OperationKind,
+          fileId,
+          ...(typeof id === 'string' ? { id } : {}),
+          ...(typeof to === 'string' ? { toTargetId: to } : {}),
+        },
+        typeof requestedBy === 'string' ? requestedBy.slice(0, 64) : 'service',
+        req.correlationId,
+      ),
+    );
+  }
+
+  @Get('operations/:id')
+  @ApiOperation({
+    operationId: 'getOperationInternal',
+    summary: 'One file operation, for a producer',
+  })
+  async operation(@Req() req: FastifyRequest, @Param('id') id: string) {
+    this.api.verifySmall(req);
+    const op = await this.api.service.operation(id).catch(() => undefined);
+    if (!op) throw new NotFound(`operation ${id}`);
+    return operationView(op);
+  }
+}
+
+// --- the browser's read (ADR-0012) ----------------------------------------------------------------
+
+@ApiTags('media')
+@Controller('media/v1')
+export class MediaController {
+  constructor(private readonly api: HsmApi) {}
 
   /**
    * A file's bytes for a BROWSER, through a signed media URL (ADR-0012). No bearer and no gateway
@@ -470,242 +532,115 @@ export async function buildHsmApp(options: HsmAppOptions): Promise<FastifyInstan
    *
    * Served with `Accept-Ranges: bytes` — one range is a 206, anything else the whole file, past the
    * end a 416 — and headers that keep a URL on the platform's origin from ever being a page:
-   * `nosniff`, a sandboxing CSP, `inline`. The query (the signature) never reaches a log.
+   * `nosniff`, a sandboxing CSP, `inline`. The query (the signature) never reaches a log. Fastify
+   * answers HEAD from this GET route; the headers are the same and the body is not sent.
    */
-  app.get<{ Params: { assetId: string; kind: string }; Querystring: Record<string, string> }>(
-    '/media/v1/:assetId/:kind',
-    async (req, reply) => {
-      try {
-        const verdict = verifyMediaUrl(
-          mediaKeys,
-          { assetId: req.params.assetId, kind: req.params.kind, query: req.query },
-          now(),
+  @Get(':assetId/:kind')
+  @ApiOperation({ operationId: 'readMedia', summary: "A file's bytes, through a signed media URL" })
+  async read(
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+    @Param('assetId') assetId: string,
+    @Param('kind') kind: string,
+    @Query() query: Record<string, string>,
+  ) {
+    const verdict = verifyMediaUrl(this.api.mediaKeys, { assetId, kind, query }, this.api.now());
+    if (!verdict.ok) {
+      this.api.mediaRefused.inc();
+      this.api.options.onMediaRefused?.(verdict.reason, {
+        correlationId: req.correlationId,
+        path: loggablePath(req.url),
+      });
+      throw new Forbidden('this media URL is not valid');
+    }
+    const { grant } = verdict;
+    if (!(FILE_KINDS as readonly string[]).includes(grant.kind)) {
+      throw new NotFound(`no ${grant.kind} file for asset ${grant.assetId}`);
+    }
+    const { file, open } = await this.api.service.mediaFile(
+      grant.channelId,
+      grant.assetId,
+      grant.kind as FileKind,
+      grant.variant,
+    );
+    const etag = `"${file.checksum.value}"`;
+    const left = Math.max(0, grant.exp - Math.floor(this.api.now().getTime() / 1000));
+    void reply
+      .header('accept-ranges', 'bytes')
+      .header('content-type', grant.contentType)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', SANDBOX_CSP)
+      .header('content-disposition', 'inline')
+      .header('cache-control', `private, max-age=${left}`)
+      .header('etag', etag);
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    // `If-Range` naming another version of the file: the client's cached part is stale, so it
+    // gets the whole of this one rather than a slice that would not join what it holds.
+    const ifRange = req.headers['if-range'];
+    const asked = ifRange === undefined || ifRange === etag ? req.headers.range : undefined;
+    const answer = parseRange(asked, file.sizeBytes);
+    if (answer.kind === 'unsatisfiable') {
+      return reply
+        .code(416)
+        .header('content-range', `bytes */${file.sizeBytes}`)
+        .type(PROBLEM_CONTENT_TYPE)
+        .send(
+          toProblem(
+            new ValidationError(`the range lies outside the file's ${file.sizeBytes} bytes`),
+            req.correlationId,
+          ),
         );
-        if (!verdict.ok) {
-          mediaRefused.inc();
-          options.onMediaRefused?.(verdict.reason, {
-            correlationId: req.correlationId,
-            path: loggablePath(req.url),
-          });
-          throw new Forbidden('this media URL is not valid');
-        }
-        const { grant } = verdict;
-        if (!(FILE_KINDS as readonly string[]).includes(grant.kind)) {
-          throw new NotFound(`no ${grant.kind} file for asset ${grant.assetId}`);
-        }
-        const { file, open } = await service.mediaFile(
-          grant.channelId,
-          grant.assetId,
-          grant.kind as FileKind,
-          grant.variant,
-        );
-        const etag = `"${file.checksum.value}"`;
-        const left = Math.max(0, grant.exp - Math.floor(now().getTime() / 1000));
-        void reply
-          .header('accept-ranges', 'bytes')
-          .header('content-type', grant.contentType)
-          .header('x-content-type-options', 'nosniff')
-          .header('content-security-policy', SANDBOX_CSP)
-          .header('content-disposition', 'inline')
-          .header('cache-control', `private, max-age=${left}`)
-          .header('etag', etag);
-        if (req.headers['if-none-match'] === etag) return reply.code(304).send();
-        // `If-Range` naming another version of the file: the client's cached part is stale, so it
-        // gets the whole of this one rather than a slice that would not join what it holds.
-        const ifRange = req.headers['if-range'];
-        const asked = ifRange === undefined || ifRange === etag ? req.headers.range : undefined;
-        const answer = parseRange(asked, file.sizeBytes);
-        if (answer.kind === 'unsatisfiable') {
-          return reply
-            .code(416)
-            .header('content-range', `bytes */${file.sizeBytes}`)
-            .type(PROBLEM_CONTENT_TYPE)
-            .send(
-              toProblem(
-                new ValidationError(`the range lies outside the file's ${file.sizeBytes} bytes`),
-                req.correlationId,
-              ),
-            );
-        }
-        if (answer.kind === 'partial') {
-          const { start, end } = answer.range;
-          mediaBytes.inc({}, end - start + 1);
-          return reply
-            .code(206)
-            .header('content-range', `bytes ${start}-${end}/${file.sizeBytes}`)
-            .header('content-length', String(end - start + 1))
-            .send(req.method === 'HEAD' ? undefined : await open(answer.range));
-        }
-        mediaBytes.inc({}, file.sizeBytes);
-        return reply
-          .code(200)
-          .header('content-length', String(file.sizeBytes))
-          .send(req.method === 'HEAD' ? undefined : await open());
-      } catch (err) {
-        return problem(req, reply, err);
-      }
-    },
-  );
-
-  /** A live file's bytes, for a producer reading an input (MTS). The digest rides in a header. */
-  app.get<{ Params: { assetId: string; kind: string }; Querystring: Q }>(
-    '/internal/v1/assets/:assetId/files/:kind/content',
-    async (req, reply) => {
-      try {
-        const verdict = verifyInternal(
-          internalKeys,
-          { method: req.method, path: req.url, body: '' },
-          header(req),
-          now(),
-        );
-        if (!verdict.ok) refuse(req, verdict.reason);
-        // The requesting job's channel rides in the query, so the signature (over the whole path)
-        // covers it; HSM serves bytes only to the channel that owns the file (#577).
-        const channelId = req.query['channelId'];
-        if (channelId === undefined || !CHANNEL.test(channelId)) {
-          throw new ValidationError('channelId is required: letters, digits, _ and -');
-        }
-        const { file, stream } = await service.content(
-          channelId,
-          req.params.assetId,
-          req.params.kind as FileKind,
-          req.query['variant'],
-        );
-        return reply
-          .code(200)
-          .type('application/octet-stream')
-          .header('content-length', String(file.sizeBytes))
-          .header('x-atlas-sha256', file.checksum.value)
-          .header('x-atlas-file-id', file.id)
-          .send(stream);
-      } catch (err) {
-        return problem(req, reply, err);
-      }
-    },
-  );
-
-  /**
-   * Which renditions are where (EP-31): for each (asset, kind, variant) asked, the live file's
-   * channel, tier and status, or that there is none. Read-only, so a READ key is enough. The answer
-   * carries the file's channel and the caller compares it with its own resource's — authority from
-   * the resource, never from a channel in the request (ADR-0008).
-   */
-  app.post('/internal/v1/availability', (req, reply) =>
-    handleInternal(
-      req,
-      reply,
-      200,
-      async () => ({ files: await service.availability(parseAvailability(req.body)) }),
-      availabilityKeys,
-    ),
-  );
-
-  /**
-   * The control-room export destinations (EP-31.10): each name and the channels that may use it,
-   * for Scheduling to check a profile against. Never the root — where HSM writes stays here. A
-   * READ key is enough. The caller holds a profile's channel to the answer (authority from the
-   * resource), so nothing here is filtered by a channel in the request.
-   */
-  app.get('/internal/v1/export-destinations', (req, reply) =>
-    handleInternal(
-      req,
-      reply,
-      200,
-      async () => ({ destinations: destinationViews(await service.exportDestinations()) }),
-      availabilityKeys,
-    ),
-  );
-
-  // HSM's settings (EP-33.2's machinery): `export.destinations` (EP-31.10) is the first.
-  const settingVersion = (q: Q): number | undefined => {
-    const v = q['version'];
-    if (v === undefined) return undefined;
-    if (!/^[1-9]\d*$/.test(v)) throw new ValidationError('version must be a positive integer');
-    return Number(v);
-  };
-  app.get('/api/v1/settings/hsm', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.settingsView(caller)),
-  );
-  app.put<{ Params: { key: string }; Querystring: Q }>('/api/v1/settings/hsm/:key', (req, reply) =>
-    handle(req, reply, 200, (caller) => {
-      const body = req.body;
-      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-        throw new ValidationError('the body is { level, scopeId?, value }');
-      }
-      return service.putSetting(
-        caller,
-        req.params.key,
-        body as Record<string, unknown>,
-        settingVersion(req.query),
-      );
-    }),
-  );
-  app.delete<{ Params: { key: string }; Querystring: Q }>(
-    '/api/v1/settings/hsm/:key',
-    (req, reply) =>
-      handle(req, reply, 200, (caller) => {
-        const level = req.query['level'];
-        if (level === undefined) throw new ValidationError('level is required');
-        return service.resetSetting(caller, req.params.key, level, settingVersion(req.query));
-      }),
-  );
-
-  /** Copy, move or delete (EP-14.3), queued; the caller's `id` makes a retry the same request. */
-  app.post('/internal/v1/files/operations', (req, reply) =>
-    handleInternal(req, reply, 202, async () => {
-      const body = req.body as Record<string, unknown> | undefined;
-      if (typeof body !== 'object' || body === null)
-        throw new ValidationError('body must be an object');
-      const kind = body['kind'];
-      if (typeof kind !== 'string' || !(OPERATION_KINDS as readonly string[]).includes(kind)) {
-        throw new ValidationError('kind must be copy, move or delete');
-      }
-      const fileId = body['fileId'];
-      if (typeof fileId !== 'string' || !isUlid(fileId))
-        throw new ValidationError('fileId must be a ULID');
-      const id = body['id'];
-      if (id !== undefined && (typeof id !== 'string' || !isUlid(id))) {
-        throw new ValidationError('id must be a ULID');
-      }
-      const requestedBy = body['requestedBy'];
-      const to = body['toTargetId'];
-      return operationView(
-        await service.requestOperation(
-          {
-            kind: kind as OperationKind,
-            fileId,
-            ...(typeof id === 'string' ? { id } : {}),
-            ...(typeof to === 'string' ? { toTargetId: to } : {}),
-          },
-          typeof requestedBy === 'string' ? requestedBy.slice(0, 64) : 'service',
-          req.correlationId,
-        ),
-      );
-    }),
-  );
-
-  app.get<{ Params: { id: string } }>('/internal/v1/operations/:id', (req, reply) =>
-    handleInternal(req, reply, 200, async () => {
-      const op = await service.operation(req.params.id).catch(() => undefined);
-      if (!op) throw new NotFound(`operation ${req.params.id}`);
-      return operationView(op);
-    }),
-  );
-
-  /** Who the gateway says is calling. The first thing a real route does. */
-  app.get('/api/v1/hsm/whoami', async (req) => {
-    const caller = callerOf(req.headers);
-    return { service: 'hsm', ...caller };
-  });
-
-  return app;
+    }
+    if (answer.kind === 'partial') {
+      const { start, end } = answer.range;
+      this.api.mediaBytes.inc({}, end - start + 1);
+      return reply
+        .code(206)
+        .header('content-range', `bytes ${start}-${end}/${file.sizeBytes}`)
+        .header('content-length', String(end - start + 1))
+        .send(req.method === 'HEAD' ? undefined : await open(answer.range));
+    }
+    this.api.mediaBytes.inc({}, file.sizeBytes);
+    return reply
+      .code(200)
+      .header('content-length', String(file.sizeBytes))
+      .send(req.method === 'HEAD' ? undefined : await open());
+  }
 }
 
-declare module 'fastify' {
-  interface FastifyRequest {
-    correlationId: string;
-    startedAt: number;
-    inFlight?: boolean;
-    span?: Span;
+@Module({})
+export class HsmModule {
+  static forRoot(options: Resolved): DynamicModule {
+    return {
+      module: HsmModule,
+      controllers: [HsmController, InternalController, MediaController],
+      providers: [{ provide: HSM_OPTIONS, useValue: options }, HsmApi],
+    };
   }
+}
+
+export async function buildHsmApp(options: HsmAppOptions): Promise<NestFastifyApplication> {
+  // ONE registry for the shell's signals and this service's own counters, so /metrics has both.
+  const metrics = options.metrics ?? new MetricRegistry();
+  return createServiceApp(HsmModule.forRoot({ ...options, metrics }), {
+    service: 'hsm',
+    // An EMPTY body with a JSON content type is no body (undefined), as it always was here; the
+    // bytes as sent stay on req.rawBody, which an internal request's signature covers.
+    lenientJson: true,
+    emptyJsonBody: 'none',
+    metrics,
+    // A file's bytes (ADR-0009 §3): handed to the route AS THE STREAM, never read into memory — a
+    // master is gigabytes. No body limit applies to a parser that does not read.
+    configure: (fastify) =>
+      fastify.addContentTypeParser('application/octet-stream', (_req, payload, done) =>
+        done(null, payload),
+      ),
+    // A media URL's query is its signature: a 5xx report carries the path, never the query.
+    loggableUrl: loggablePath,
+    ...(options.health ? { health: options.health } : {}),
+    ...(options.tracer ? { tracer: options.tracer } : {}),
+    ...(options.onAccessLog ? { onAccessLog: options.onAccessLog } : {}),
+    ...(options.accessLogPolicy ? { accessLogPolicy: options.accessLogPolicy } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
+  });
 }

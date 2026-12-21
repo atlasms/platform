@@ -74,6 +74,11 @@ export interface ServiceShellOptions {
    * oversized part is "a part is at most N bytes", not Fastify's generic 413 text.
    */
   mapError?: (err: unknown) => unknown;
+  /**
+   * What of a request's URL a 5xx report may carry. The default is all of it; HSM's media URLs
+   * carry their signature in the query, which must never reach a log (`loggablePath`).
+   */
+  loggableUrl?: (url: string) => string;
   /** For what the shell does not cover: another content-type parser, a hook. Runs before init. */
   configure?: (fastify: FastifyInstance) => void;
   /** The served OpenAPI document's version. The contract is the stub; this is its projection. */
@@ -130,10 +135,12 @@ export function problemOfError(err: unknown, correlationId: string): Problem {
 class ProblemFilter implements ExceptionFilter {
   private readonly onError: ServiceShellOptions['onError'];
   private readonly mapError: (err: unknown) => unknown;
+  private readonly loggableUrl: (url: string) => string;
 
   constructor(options: ServiceShellOptions) {
     this.onError = options.onError;
     this.mapError = options.mapError ?? ((err) => err);
+    this.loggableUrl = options.loggableUrl ?? ((url) => url);
   }
 
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -147,7 +154,11 @@ class ProblemFilter implements ExceptionFilter {
     // trains everyone to ignore the error log. A 500 is deliberately opaque to the caller, which
     // makes it invisible to the operator too unless the service says so itself, here.
     if (problem.status >= 500) {
-      this.onError?.(exception, { correlationId, method: req.method, url: req.url });
+      this.onError?.(exception, {
+        correlationId,
+        method: req.method,
+        url: this.loggableUrl(req.url),
+      });
     }
     void reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
   }

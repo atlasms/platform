@@ -14,6 +14,7 @@ const NEST_SERVICES = [
   'integration',
   'iam',
   'mam',
+  'hsm',
 ];
 
 export default tseslint.config(
