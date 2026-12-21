@@ -566,7 +566,7 @@ invalid.
 first partner integration. It is served as the `epg-tv-anytime` kind, with the authority as a
 deployment setting (§13.16).
 
-### 13.13 As built — EP-37.12 (part 1), Studio: outbound feed authoring
+### 13.13 As built — EP-37.12, Studio: outbound feed authoring
 
 The Feeds panel lists the channel's OUTBOUND feeds beside the inbound ones (`feed:read`). A new one
 (`feed:admin`; name, slug, kind) is created ENABLED, since it opens to no one until a key exists, and
@@ -581,7 +581,16 @@ opens as its own tab. The tab shows:
   `afk_<prefix>…`. Revoking asks first, and the revoked key stays listed. At five live keys, issuing
   is held back until one is revoked (Integration's cap).
 
-The deliveries view waits on receipts (37.7). Strings are in en-US, ar-AE and fa-IR.
+Strings are in en-US, ar-AE and fa-IR.
+
+**Part 2 (#729, #730), after 37.5–37.7.** The tab edits the WHOLE definition, so a save no longer
+drops what it did not show (before it, saving a launcher feed erased its apps): a launcher feed's
+red-button apps; a custom feed's source, category subtree, format and fields picked and renamed
+(§13.17), a new custom feed starting from the schedule as JSON with start and title; and the push
+address for XMLTV, TV-Anytime and custom feeds. Each part is sent only for its kind. With a push
+address saved, a push panel shows whether a secret exists, the last push, the next check and the last error with its attempt, issues the signing
+secret ONCE as the keys do, and offers *Push now*. The deliveries table lists the feed's receipts,
+pull and push, newest first, a page at a time over the cursor (§13.15). EP-37.12 is complete.
 
 ### 13.14 As built — EP-37.11 (part 1), the HbbTV launcher feed
 
