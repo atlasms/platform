@@ -69,6 +69,11 @@ export interface ServiceShellOptions {
    * a body parser that expects an object words its refusal differently for the two.
    */
   emptyJsonBody?: 'object' | 'none';
+  /**
+   * Translate an error before it is mapped, for a framework error the service words itself: RIM's
+   * oversized part is "a part is at most N bytes", not Fastify's generic 413 text.
+   */
+  mapError?: (err: unknown) => unknown;
   /** For what the shell does not cover: another content-type parser, a hook. Runs before init. */
   configure?: (fastify: FastifyInstance) => void;
   /** The served OpenAPI document's version. The contract is the stub; this is its projection. */
@@ -124,9 +129,11 @@ export function problemOfError(err: unknown, correlationId: string): Problem {
  */
 class ProblemFilter implements ExceptionFilter {
   private readonly onError: ServiceShellOptions['onError'];
+  private readonly mapError: (err: unknown) => unknown;
 
-  constructor(onError: ServiceShellOptions['onError']) {
-    this.onError = onError;
+  constructor(options: ServiceShellOptions) {
+    this.onError = options.onError;
+    this.mapError = options.mapError ?? ((err) => err);
   }
 
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -135,7 +142,7 @@ class ProblemFilter implements ExceptionFilter {
     const reply = http.getResponse<FastifyReply>();
     // A request that failed before the onRequest hook (rare: a malformed URL) has no id yet.
     const correlationId = req.correlationId ?? ulid();
-    const problem = problemOfError(exception, correlationId);
+    const problem = problemOfError(this.mapError(exception), correlationId);
     // 5xx only. A 404 or a 409 is the service saying no correctly; logging those at error level
     // trains everyone to ignore the error log. A 500 is deliberately opaque to the caller, which
     // makes it invisible to the operator too unless the service says so itself, here.
@@ -280,7 +287,7 @@ export async function createServiceApp(
   });
 
   // --- errors: one document, and every 5xx logged where it is raised ------------------------------
-  app.useGlobalFilters(new ProblemFilter(options.onError));
+  app.useGlobalFilters(new ProblemFilter(options));
 
   // --- probes and the scraper -----------------------------------------------------------------------
   fastify.get('/metrics', async (_req, reply) =>

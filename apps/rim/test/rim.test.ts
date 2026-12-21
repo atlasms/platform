@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { isUlid, ulid } from '@atlas/contracts';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildRimApp,
   fakeProbe,
@@ -161,11 +162,11 @@ test('an unauthenticated call is the RFC 9457 problem document, and is access-lo
 });
 
 test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors, close } = await harness();
-  app.get('/boom', async () => {
+  const { app, errors, close, service, caller } = await harness();
+  service.watchers = async () => {
     throw new Error('the disk said something unrepeatable');
-  });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
+  };
+  const res = await app.inject({ method: 'GET', url: '/api/v1/watchers', headers: caller });
   assert.equal(res.statusCode, 500);
   const problem = res.json<{ code: string; message: string; correlationId: string }>();
   assert.equal(problem.code, 'INTERNAL');
@@ -657,4 +658,18 @@ test("SECURITY: ingest:read for the queue, ingest:approve for the review, ingest
     await app.close();
   }
   await admin.close();
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app, close } = await harness();
+  const stub = new URL('../../../docs/architecture/openapi/rim.yaml', import.meta.url);
+  assert.deepEqual(await contractDrift(app, stub), []);
+  const internal = await app.inject({ method: 'GET', url: '/docs-json' });
+  assert.ok(
+    !Object.keys(internal.json<{ paths: object }>().paths).some((p) => p.startsWith('/internal')),
+    'the signed hand-off routes are not in the public document',
+  );
+  await close();
 });

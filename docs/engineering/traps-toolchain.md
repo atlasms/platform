@@ -57,6 +57,10 @@ The libraries and the two edges (the gateway, the WebSocket service) run as sour
 
 A NestJS service's own `src/` is compiled by SWC ([ADR-0014](../adr/0014-nestjs-services.md)), so a parameter property, Nest's injection idiom, is allowed there: eslint lists the ported services in `NEST_SERVICES`. The libraries it imports are still loaded as source, which is why `@atlas/service-nest` calls Nest's APIs as functions and declares no decorator.
 
+## Anything that starts a NestJS service's file runs its `dist/`
+
+The image runs `dist/main.js` for a Nest service, but a manifest can start another of its files: RIM's recorder worker is RIM's image with `args: [node, …/recorder-main…]`. Pointed at the source, it imports the service's index and with it the decorated controllers, and Node's strip-only TypeScript refuses them at startup. A second entrypoint runs `apps/<svc>/dist/<file>.js`, with `--enable-source-maps`, like the first. RIM's `rim-recorder.yaml` is the precedent.
+
 ## A NestJS service's tests run through SWC, never `tsx`
 
 `tsx` is esbuild, and esbuild does not emit decorator metadata. Nest then cannot resolve a dependency injected by type, and fails with `Nest can't resolve dependencies of X (?)`. A Nest service's `test` script is `node --import @swc-node/register/esm-register --test …`, which reads the tsconfig's `experimentalDecorators` and `emitDecoratorMetadata`.
