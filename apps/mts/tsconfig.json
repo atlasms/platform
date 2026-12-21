@@ -4,7 +4,10 @@
     // No `rootDir`: the base config sets noEmit, so rootDir constrains nothing — but it DOES
     // reject cross-package imports, because @atlas/* path aliases resolve to source files in a
     // sibling package. In a no-build-step monorepo that is a false error.
-    "types": ["node"]
+    "types": ["node"],
+    // A NestJS service (ADR-0014): see apps/logging/tsconfig.json.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }
