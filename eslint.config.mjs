@@ -4,7 +4,15 @@ import angular from 'angular-eslint';
 import tseslint from 'typescript-eslint';
 
 /** The services ported to NestJS (ADR-0014, #736). */
-const NEST_SERVICES = ['logging', 'notifications', 'mts', 'scheduling', 'rim', 'bms'];
+const NEST_SERVICES = [
+  'logging',
+  'notifications',
+  'mts',
+  'scheduling',
+  'rim',
+  'bms',
+  'integration',
+];
 
 export default tseslint.config(
   {
