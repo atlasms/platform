@@ -42,7 +42,7 @@ async function iam(lockout: Partial<LockoutPolicy> = FAST) {
       service.store.transaction(async (tx) =>
         tx.putUser({ ...(await service.store.user(user.id))!, state }),
       ),
-    app: buildIamApp({ service, keyRing }),
+    app: await buildIamApp({ service, keyRing }),
     advance: (ms: number) => {
       clock += ms;
     },

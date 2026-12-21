@@ -6,6 +6,10 @@ the events a grant produces (EP-10.6). Design: [iam.md](../../docs/architecture/
 authorization: [authorization-model.md](../../docs/architecture/authorization-model.md) ·
 contract: [`iam.yaml`](../../docs/architecture/openapi/iam.yaml).
 
+Since ADR-0014 a **NestJS** module on [`@atlas/service-nest`](../../libs/service-nest/README.md):
+`buildIamApp` is async and returns an initialised Nest application, `npm run build` compiles
+`src/` with SWC for the image, and the tests run through `@swc-node/register`.
+
 ## The store is a port, with two adapters and one suite
 
 `IamStore` — `sqliteIamStore` for tests and the walking skeleton, `pgIamStore` in production —

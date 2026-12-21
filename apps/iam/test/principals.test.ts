@@ -27,7 +27,7 @@ async function harness() {
     channelId: 'ch12',
   });
   const refused: string[] = [];
-  const app = buildIamApp({
+  const app = await buildIamApp({
     service,
     keyRing,
     readKeys: [READ_KEY],
@@ -101,7 +101,10 @@ test('signed with the READ key or not at all: unsigned, wrongly signed and uncon
 
   // An IAM with no read keys configured answers nobody.
   const keyRing = await KeyRing.create('k2');
-  const closed = buildIamApp({ service: new IamService({ keyRing, store: h.store }), keyRing });
+  const closed = await buildIamApp({
+    service: new IamService({ keyRing, store: h.store }),
+    keyRing,
+  });
   const res = await closed.inject({
     method: 'GET',
     url: path,

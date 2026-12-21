@@ -159,7 +159,7 @@ test('a session with no channel cannot write a channel value', async () => {
 
 test('over HTTP: /api/v1/settings/studio — 200 to read, 403 and 422 as problems', async () => {
   const { service, keyRing, plain, admin } = await iam();
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
   const as = (userId: string) => ({ 'x-atlas-user': userId, 'x-atlas-channel': 'ch12' });
   try {
     const read = await app.inject({

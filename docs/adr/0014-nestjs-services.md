@@ -67,7 +67,9 @@ docs and the decisions made before implementation stand**, and the services move
    documents, metrics and events as they are, and must pass that service's tests and the Smoke
    workflow on the cluster. One deliberate exception: a request no route answers, a malformed body
    or a body over the limit now gets the platform's problem document rather than Fastify's own
-   error body, because every error goes through the one filter.
+   error body, because every error goes through the one filter. A second: IAM, which adopted any
+   non-empty `x-correlation-id`, now adopts only a ULID, the rule every other service has applied
+   since #306. Behind the gateway the id always is one.
 7. **Order:** Logging first, which carries the shell and this ADR, then Notifications, MTS,
    Scheduling, RIM, BMS, Integration, IAM and MAM. **HSM** is correctness-critical (AGENTS.md §5.7):
    its PR is opened for two reviewers and pairing, not merged by an agent. `nx g service` then

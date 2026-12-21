@@ -124,7 +124,7 @@ test('SECURITY: an unscoped role never follows its holder into another channel',
 
 test('over HTTP: POST /auth/channel — 200 with the pair, 403 and 401 as problems', async () => {
   const { service, keyRing } = await iam();
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
   try {
     const login = await app.inject({
       method: 'POST',

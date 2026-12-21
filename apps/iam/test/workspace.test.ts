@@ -26,7 +26,7 @@ async function iam() {
     password: 'pw-pw-pw-pw',
     channelId: 'ch12',
   });
-  const app = buildIamApp({ service, keyRing });
+  const app = await buildIamApp({ service, keyRing });
   const as = (userId: string, channelId = 'ch12') => ({
     'x-atlas-user': userId,
     'x-atlas-channel': channelId,
