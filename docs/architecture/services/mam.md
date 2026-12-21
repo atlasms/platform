@@ -229,6 +229,13 @@ index/analyzer config (multilingual, RTL).
   (index), `ioredis` (cache). Outbox table + relay to the broker. Strict TS DTOs shared with
   Studio for the extensible-schema forms.
 - Index projections are versioned and rebuildable; keep an offline reindex path.
+- **As built (ADR-0014, #736):** NestJS on the Fastify adapter, inside `@atlas/service-nest`'s
+  shell: nine controllers (assets, edit projects, categories, people, vocabularies, search, reference
+  data, settings, the signed ingest-category read) serve the stub's operations, held to
+  [`mam.yaml`](../openapi/mam.yaml) by a test. That check found two transitions served since EP-17.1
+  and missing from the stub, `POST /assets/{id}/process` and `/ready`; the stub now has them. The
+  reference snapshot's ETag/304 is written by hand (`@Res()`). Since the port MAM adopts an inbound
+  correlation id only when it is a ULID, the rule decided in #306.
 - **As built (EP-17.8):** the `FileRef` of §3 is a table MAM writes only from `file.placed` and
   `transcode.completed` — its first broker consumer, one unit of work per message with the
   seen-mark, the rows, the `hasRenditions` bump and the audit records in one transaction. HSM

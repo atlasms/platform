@@ -258,7 +258,7 @@ test('search reads its hits through the cache', async () => {
 test('HTTP: `Cache-Control: no-cache` reads through, and says so in the outcome', async () => {
   const { store, service, caller, create, outcomes } = harness();
   const asset = await create();
-  const app = buildMamApp({ service, policyFor: () => caller().policy });
+  const app = await buildMamApp({ service, policyFor: () => caller().policy });
   const headers = (extra: Record<string, string> = {}) => ({
     'x-atlas-user': 'user-1',
     'x-atlas-channel': CHANNEL,

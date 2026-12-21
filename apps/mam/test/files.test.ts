@@ -415,7 +415,7 @@ test('GET /assets/{id}/files: asset:read on the files group; another channel’s
       }),
     ],
   ]);
-  const app = buildMamApp({ service, policyFor: (id) => policies.get(id) });
+  const app = await buildMamApp({ service, policyFor: (id) => policies.get(id) });
   const headers = (user: string, channel = CHANNEL) => ({
     'x-atlas-user': user,
     'x-atlas-channel': channel,

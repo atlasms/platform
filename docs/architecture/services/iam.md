@@ -179,8 +179,8 @@ key rotation schedule; lockout/backoff thresholds; whether explicit-deny
 - **As built (ADR-0014, #736):** NestJS on the Fastify adapter, inside `@atlas/service-nest`'s
   shell: the auth, internal, users, groups, roles and studio-settings controllers serve the stub's
   37 operations, held to [`iam.yaml`](../openapi/iam.yaml) by a test; the signed principals read is
-  `ReadKeyGuard`. Since the port IAM adopts an inbound correlation id only when it is a ULID, as every
-  other service has since #306 (behind the gateway it always is).
+  `ReadKeyGuard`. Since the port IAM adopts an inbound correlation id only when it is a ULID, the rule
+  decided in #306 (behind the gateway it always is).
 - **As built (EP-10.4):** Fastify (until ADR-0014); `jose` and argon2id as
   planned; **Postgres behind an `IamStore` port** with a `node:sqlite` double and one conformance
   suite ([`apps/iam`](../../../apps/iam/)). No Redis: the compiled policy is cached by its

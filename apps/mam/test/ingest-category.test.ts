@@ -51,7 +51,7 @@ async function harness() {
     sportsDesk: policyOf('sportsDesk', ['/sport/']),
   };
   const refusals: string[] = [];
-  const app = buildMamApp({
+  const app = await buildMamApp({
     service,
     policyFor: (userId) => policies[userId],
     readKeys: [READ_KEY],

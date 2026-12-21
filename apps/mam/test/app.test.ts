@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, type EffectivePolicy } from '@atlas/policy';
+import { isUlid, ulid } from '@atlas/contracts';
+import { contractDrift } from '@atlas/service-nest/contract';
 import { buildMamApp, MamService } from '../src/index.ts';
 import { seededStore } from './categories.fixture.ts';
 
 const CHANNEL = 'ch12';
 
-function app(permissions = ['asset:read', 'asset:write', 'asset:approve']) {
+async function app(permissions = ['asset:read', 'asset:write', 'asset:approve']) {
   const service = new MamService({ store: seededStore() });
 
   const policies = new Map<string, EffectivePolicy>([
@@ -31,7 +33,7 @@ const identity = {
 };
 
 test('health and metrics need no identity', async () => {
-  const a = app();
+  const a = await app();
   assert.equal((await a.inject({ method: 'GET', url: '/healthz' })).statusCode, 200);
   assert.equal((await a.inject({ method: 'GET', url: '/readyz' })).statusCode, 200);
 
@@ -43,7 +45,7 @@ test('health and metrics need no identity', async () => {
 test('SECURITY: without the gateway’s identity headers, everything is 401', async () => {
   // The service must never invent a default caller — that is how an unauthenticated request ends
   // up executing as somebody.
-  const a = app();
+  const a = await app();
   for (const url of ['/api/v1/assets', '/api/v1/assets/whatever']) {
     const res = await a.inject({ method: 'GET', url });
     assert.equal(res.statusCode, 401, url);
@@ -53,7 +55,7 @@ test('SECURITY: without the gateway’s identity headers, everything is 401', as
 });
 
 test('create → read → patch over HTTP', async () => {
-  const a = app();
+  const a = await app();
 
   const created = await a.inject({
     method: 'POST',
@@ -85,7 +87,7 @@ test('create → read → patch over HTTP', async () => {
 test('SECURITY: a PATCH cannot set state, even though the wire accepts any JSON', async () => {
   // The TypeScript type omits `state`, but a type is erased at runtime. This is the assertion
   // that actually holds the line.
-  const a = app();
+  const a = await app();
   const created = await a.inject({
     method: 'POST',
     url: '/api/v1/assets',
@@ -109,7 +111,7 @@ test('SECURITY: a PATCH cannot set state, even though the wire accepts any JSON'
 });
 
 test('an unknown asset is 404, and a bad transition is 409', async () => {
-  const a = app();
+  const a = await app();
   const missing = await a.inject({
     method: 'GET',
     url: '/api/v1/assets/01H000000000000000000000',
@@ -136,7 +138,7 @@ test('an unknown asset is 404, and a bad transition is 409', async () => {
 });
 
 test('a rejection without a reason is 422', async () => {
-  const a = app();
+  const a = await app();
   const created = await a.inject({
     method: 'POST',
     url: '/api/v1/assets',
@@ -155,20 +157,39 @@ test('a rejection without a reason is 422', async () => {
   assert.match(rejected.json().message, /must state a reason/);
 });
 
-test('every response is traceable', async () => {
-  const a = app();
+test('every response is traceable; the correlation id is adopted only when it is a ULID (#306)', async () => {
+  const a = await app();
+  const mine = ulid();
   const res = await a.inject({
+    method: 'GET',
+    url: '/api/v1/assets/nope',
+    headers: { ...identity, 'x-correlation-id': mine },
+  });
+  assert.equal(res.json().correlationId, mine);
+  // The id is input: a caller cannot put an arbitrary string into every log line and audit record
+  // of the request. Anything but a ULID is replaced with one minted here.
+  const replaced = await a.inject({
     method: 'GET',
     url: '/api/v1/assets/nope',
     headers: { ...identity, 'x-correlation-id': 'trace-me' },
   });
-  assert.equal(res.json().correlationId, 'trace-me');
+  assert.notEqual(replaced.json().correlationId, 'trace-me');
+  assert.ok(isUlid(replaced.json().correlationId));
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const a = await app();
+  const stub = new URL('../../../docs/architecture/openapi/mam.yaml', import.meta.url);
+  assert.deepEqual(await contractDrift(a, stub), []);
+  await a.close();
 });
 
 // --- EP-04.8: GET /reference, and its ETag ----------------------------------
 
 test('GET /reference returns the snapshot with an ETag', async () => {
-  const a = app(['asset:read', 'asset:write', 'taxonomy:read']);
+  const a = await app(['asset:read', 'asset:write', 'taxonomy:read']);
   const res = await a.inject({ method: 'GET', url: '/api/v1/reference', headers: identity });
 
   assert.equal(res.statusCode, 200);
@@ -183,7 +204,7 @@ test('GET /reference returns the snapshot with an ETag', async () => {
 test('DANGER: an unchanged snapshot revalidates to 304, and the 304 keeps the ETag', async () => {
   // A 304 without an ETag tells the client its cached entry has no validator, so the next request
   // is unconditional — the revalidation quietly stops working and every poll ships the snapshot.
-  const a = app(['asset:read', 'asset:write', 'taxonomy:read']);
+  const a = await app(['asset:read', 'asset:write', 'taxonomy:read']);
   const first = await a.inject({ method: 'GET', url: '/api/v1/reference', headers: identity });
   const etag = first.headers['etag'] as string;
 
@@ -199,7 +220,7 @@ test('DANGER: an unchanged snapshot revalidates to 304, and the 304 keeps the ET
 });
 
 test('a changed vocabulary breaks the revalidation, as it must', async () => {
-  const a = app(['asset:read', 'asset:write', 'taxonomy:read']);
+  const a = await app(['asset:read', 'asset:write', 'taxonomy:read']);
   const created = await a.inject({
     method: 'POST',
     url: '/api/v1/assets',
@@ -228,7 +249,7 @@ test('a changed vocabulary breaks the revalidation, as it must', async () => {
 });
 
 test('SECURITY: /reference needs taxonomy:read', async () => {
-  const a = app(['asset:read']);
+  const a = await app(['asset:read']);
   const res = await a.inject({ method: 'GET', url: '/api/v1/reference', headers: identity });
   assert.equal(res.statusCode, 403);
 });

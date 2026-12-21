@@ -23,6 +23,10 @@ export const MamOperations = {
   listAssetVersions: { method: 'GET', path: '/api/v1/assets/{id}/versions', params: ['id'] },
   /** Make another asset this one's next version, cloning its metadata (FR-MAM-6, FR-APP-3) */
   createAssetVersion: { method: 'POST', path: '/api/v1/assets/{id}/versions', params: ['id'] },
+  /** Start processing - created to processing; emits no event (scope asset:write) */
+  startAssetProcessing: { method: 'POST', path: '/api/v1/assets/{id}/process', params: ['id'] },
+  /** Mark ready - processing to ready; needs renditions and the mandatory metadata (scope asset:write) */
+  markAssetReady: { method: 'POST', path: '/api/v1/assets/{id}/ready', params: ['id'] },
   /** Approve an asset for air - manual verdict (scope asset:approve) */
   approveAsset: { method: 'POST', path: '/api/v1/assets/{id}/approve', params: ['id'] },
   /** Reject an asset - manual verdict (scope asset:approve) */

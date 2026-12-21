@@ -4,6 +4,10 @@ The media asset catalogue — the first real domain service. Owns the asset aggr
 and the events every other service reacts to
 ([mam.md](../../docs/architecture/services/mam.md)).
 
+Since ADR-0014 a **NestJS** module on [`@atlas/service-nest`](../../libs/service-nest/README.md):
+`buildMamApp` is async and returns an initialised Nest application, `npm run build` compiles
+`src/` with SWC for the image, and the tests run through `@swc-node/register`.
+
 ## What is built
 
 **EP-17.1** asset core + lifecycle states · **EP-17.2** extensible metadata (AssetExtended +
