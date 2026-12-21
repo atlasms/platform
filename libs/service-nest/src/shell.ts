@@ -63,6 +63,12 @@ export interface ServiceShellOptions {
    * A lifecycle transition with nothing to say is the normal case for most services.
    */
   lenientJson?: boolean;
+  /**
+   * What an empty JSON body is under `lenientJson`: `{}` (the default, MAM's rule) or no body at all
+   * (`undefined`, the rule the generated services had). A port keeps the rule its service had, since
+   * a body parser that expects an object words its refusal differently for the two.
+   */
+  emptyJsonBody?: 'object' | 'none';
   /** For what the shell does not cover: another content-type parser, a hook. Runs before init. */
   configure?: (fastify: FastifyInstance) => void;
   /** The served OpenAPI document's version. The contract is the stub; this is its projection. */
@@ -173,7 +179,7 @@ export async function createServiceApp(
     fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
       req.rawBody = typeof body === 'string' ? body : '';
       const raw = typeof body === 'string' ? body.trim() : '';
-      if (raw === '') return done(null, {});
+      if (raw === '') return done(null, options.emptyJsonBody === 'none' ? undefined : {});
       try {
         done(null, JSON.parse(raw));
       } catch {

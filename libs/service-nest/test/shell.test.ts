@@ -184,3 +184,15 @@ test('the served document is held to the stub', async () => {
   assert.equal(ui.statusCode, 200);
   await app.close();
 });
+
+test('an empty JSON body can be no body at all, the rule the generated services had', async () => {
+  const app = await build({ emptyJsonBody: 'none' });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/things/echo',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json(), {}, 'no `body` key: the body was undefined');
+  await app.close();
+});

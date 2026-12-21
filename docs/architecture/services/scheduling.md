@@ -189,7 +189,10 @@ rule); rights-window sources; validation strictness; which serializer plug-in is
 
 ## 13a. As built (EP-18 v0)
 
-`apps/scheduling` — Fastify, not NestJS, like every other service here. The reel model is
+`apps/scheduling` — built on bare Fastify, and since ADR-0014 (#736) a NestJS module on
+`@atlas/service-nest`: `SchedulingApi` resolves the caller before any body is read, and the
+schedules, rights-windows and export-profiles controllers serve the stub's operations (all but
+`sendToAir`, which is EP-31.7), held to [`scheduling.yaml`](../openapi/scheduling.yaml) by a test. The reel model is
 data-model §3 to the field; the OpenAPI stub's `ScheduleItem` had been a placeholder and is
 rewritten. The write path is thin as §3.4 says: a save with an overlap is stored, and a test says
 so. `PUT /schedules/{id}/items` is the editor's save (the whole reel, as given); items are indexed
