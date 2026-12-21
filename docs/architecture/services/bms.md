@@ -254,6 +254,12 @@ retry/timeout/compensation policies; SLA timers; task-assignment rules.
   broker-backed saga stays a fallback behind `Effects`). Definitions are data (JSON/DSL), interpreted by the engine, so new flows need no
   deploy.
 - Keep step handlers idempotent and side-effect-guarded.
+- **As built (ADR-0014, #736):** the authoring and visibility API is NestJS on the Fastify adapter,
+  inside `@atlas/service-nest`'s shell: `BmsApi` resolves the caller, and `WorkflowsController`
+  and `InstancesController` serve the stub's 20 operations, held to [`bms.yaml`](../openapi/bms.yaml)
+  by a test. The catalog's ETag/304 and the BPMN export write their replies by hand (`@Res()`). The
+  image runs the API compiled (`dist/main.js`); the Temporal workflow bundle (`dist/workflow-bundle.js`)
+  is still built from `src/temporal/workflows.ts` after it, and the runner locates both from `src/`.
 - **Designer canvas (Studio, Angular): [Foblex Flow](https://flow.foblex.com/)** (`@foblex/flow`,
   MIT) — Angular-native, signals-based, built for workflow builders (drag-to-connect, minimap,
   snapping, waypoints). Keep it **thin over our definition schema**; all semantics stay in the

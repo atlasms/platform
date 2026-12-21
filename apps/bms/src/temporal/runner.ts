@@ -26,7 +26,10 @@ export const TASK_QUEUE = 'bms';
 
 /** The bundle `bundle.mjs` writes when the image is built. */
 export const BUNDLE_PATH = fileURLToPath(new URL('../../dist/workflow-bundle.js', import.meta.url));
-const WORKFLOWS_PATH = fileURLToPath(new URL('./workflows.ts', import.meta.url));
+// Anchored on src/, not on this file: since ADR-0014 the image runs this module compiled, from
+// dist/temporal/, and the workflow SOURCE (what a laptop bundles, what the bundle is compared
+// against) is still src/. `../../src/` names the same directory from either place.
+const WORKFLOWS_PATH = fileURLToPath(new URL('../../src/temporal/workflows.ts', import.meta.url));
 
 /** How long a just-registered namespace may take to reach the frontend's cache. */
 const NAMESPACE_SETTLE_MS = 10_000;
@@ -135,7 +138,7 @@ export async function connectTemporal(options: TemporalOptions): Promise<Tempora
 function bundleIsCurrent(): boolean {
   if (!existsSync(BUNDLE_PATH)) return false;
   const built = statSync(BUNDLE_PATH).mtimeMs;
-  const srcDir = fileURLToPath(new URL('../', import.meta.url));
+  const srcDir = fileURLToPath(new URL('../../src/', import.meta.url));
   const newest = (dir: string): number =>
     readdirSync(dir, { withFileTypes: true }).reduce((max, entry) => {
       const path = join(dir, entry.name);
