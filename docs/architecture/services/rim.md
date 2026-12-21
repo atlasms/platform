@@ -183,7 +183,10 @@ durations, and recording schedules; chunk size + resumable-upload TTL; quarantin
 
 ## 13a. As built (EP-15.1)
 
-`apps/rim` — Fastify, not NestJS, like every other service here. The upload is the first arrow of
+`apps/rim` — built on bare Fastify, and since ADR-0014 (#736) a NestJS module on `@atlas/service-nest`:
+one controller per area, the recorder's signed hand-off behind `InternalSignatureGuard` and out of
+the public document, the served `/docs` held to [`rim.yaml`](../openapi/rim.yaml) by a test. The
+recorder worker (`recorder-main.ts`) serves only probes and stays bare Fastify. The upload is the first arrow of
 §6.1 and FR-ING-2, with one decision the stub left open made explicit: **the server sizes the parts.**
 `POST /uploads` answers with `partSizeBytes` (8 MiB, `ATLAS_UPLOAD_PART_BYTES`) and `partCount`;
 every part but the last is exactly that long, and a part of any other length is refused before it

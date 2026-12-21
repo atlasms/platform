@@ -1,41 +1,67 @@
-// The Rim service's HTTP surface.
+// The RIM service's HTTP surface: a NestJS module on the shared shell (ADR-0014).
 //
-// `buildRimApp` builds the Fastify app with everything injected — no globals, no
-// environment — so a test constructs one in memory and drives it with `app.inject()`. `main.ts` is
-// the only place that reads config and talks to real infrastructure.
+// `buildRimApp` builds the application with everything injected — no globals, no environment — so
+// a test constructs one in memory and drives it with `app.inject()`. `main.ts` is the only place
+// that reads config and talks to real infrastructure.
 //
-// What is here is the shape every Atlas service shares (generated from it, and kept to it by the
-// same tests). What a service DOES goes in `service.ts` and its routes below the marker.
+// What every service shares (correlation, tracing, golden signals, access log, the problem
+// document, the probes, the served OpenAPI document) is `@atlas/service-nest`'s shell. What this
+// service does is `RimService` (service.ts); the controllers below parse each request and hand it
+// over. The recorder worker's hand-off routes are signed (ADR-0008), behind `InternalSignatureGuard`
+// and out of the public document.
+//
+// Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/rim.yaml is
+// written BEFORE or WITH a route, and each handler's `operationId` is the stub's; the test
+// `the served document is held to the stub` fails when they part.
 
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { isUlid, ulid } from '@atlas/contracts';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Injectable,
+  Module,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+  type CanActivate,
+  type DynamicModule,
+  type ExecutionContext,
+} from '@nestjs/common';
+import { ApiExcludeController, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyRequest } from 'fastify';
+import { isUlid } from '@atlas/contracts';
 import type { EffectivePolicy } from '@atlas/policy';
 import {
-  accessRecord,
-  goldenSignals,
-  isTraceable,
-  HealthRegistry,
   INTERNAL_SIGNATURE_HEADER,
   MetricRegistry,
-  runWithContext,
-  shouldLogAccess,
   PayloadTooLarge,
-  PROBLEM_CONTENT_TYPE,
-  toProblem,
   Unauthorized,
   ValidationError,
   verifyInternal,
   type AccessLogPolicy,
   type AccessRecord,
-  type Span,
+  type Counter,
+  type HealthRegistry,
   type Tracer,
 } from '@atlas/service-kit';
+import { callerOf, Correlation, createServiceApp } from '@atlas/service-nest';
 import { parseRuleSetInput } from './acceptance.ts';
 import { parseRecorderInput } from './recorder.ts';
 import { parseWatcherInput } from './watcher.ts';
 import type { Caller as ServiceCaller, RimService } from './service.ts';
 import type { JobQuery } from './store.ts';
 import { INGEST_STATES, parseStartUpload, type IngestJob, type IngestState } from './upload.ts';
+
+// The caller, as the gateway established them: the shell's, re-exported because tests and the
+// service's public surface have always reached them from here.
+export { callerOf, INTERNAL_HEADERS, type Caller } from '@atlas/service-nest';
 
 export interface RimAppOptions {
   service: RimService;
@@ -70,488 +96,447 @@ export interface RimAppOptions {
   now?: () => Date;
 }
 
-/** Header names the gateway establishes and this service trusts. It never sees a token. */
-export const INTERNAL_HEADERS = {
-  user: 'x-atlas-user',
-  channel: 'x-atlas-channel',
-  scopes: 'x-atlas-scopes',
-  permVersion: 'x-atlas-perm-version',
-  correlation: 'x-correlation-id',
-} as const;
+type Resolved = RimAppOptions & { metrics: MetricRegistry };
+
+/** The options `main.ts` (or a test) wires, as one provider, with the registry the shell exposes. */
+export const RIM_OPTIONS = Symbol('RimAppOptions');
+
+type HeaderMap = Record<string, string | string[] | undefined>;
+type Q = { limit?: string; cursor?: string; state?: string; order?: string };
 
 /**
- * The caller, as the gateway established them.
- *
- * Both headers are required and neither is defaulted: every row and every message on this
- * platform is channel-scoped (AGENTS.md §5.3), so a request without a channel cannot be served.
- * The gateway strips these from client requests and sets them from verified claims — a request
- * that reaches this service without them did not come through the gateway, and is refused.
+ * The received path is where the bytes sit on this node's disk — HSM's business (EP-14) and an
+ * operator's, not a client's. rim.yaml's IngestJob does not carry it, on any route.
  */
-export interface Caller {
-  userId: string;
-  channelId: string;
-}
+const wire = (job: IngestJob): Omit<IngestJob, 'receivedPath'> => {
+  const { receivedPath: _path, ...rest } = job;
+  void _path;
+  return rest;
+};
 
-export function callerOf(headers: Record<string, string | string[] | undefined>): Caller {
-  const userId = headers[INTERNAL_HEADERS.user];
-  const channelId = headers[INTERNAL_HEADERS.channel];
-  if (typeof userId !== 'string' || typeof channelId !== 'string') {
-    throw new Unauthorized(
-      'no authenticated caller — requests reach this service through the gateway',
-    );
+const partNumber = (raw: string): number => {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1)
+    throw new ValidationError('part number must be a positive integer');
+  return n;
+};
+
+/** Only the octet-stream parser yields a Buffer; anything else was the wrong content type. */
+const partBytes = (body: unknown): Buffer => {
+  if (!Buffer.isBuffer(body))
+    throw new ValidationError('a part is sent as application/octet-stream');
+  return body;
+};
+
+const parseQueue = (q: Q): JobQuery => {
+  const limit = q.limit === undefined ? 50 : Number(q.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new ValidationError('limit must be an integer between 1 and 200');
   }
-  return { userId, channelId };
-}
-
-export async function buildRimApp(options: RimAppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false });
-  const health = options.health ?? new HealthRegistry();
-  const metrics = options.metrics ?? new MetricRegistry();
-  const signals = goldenSignals(metrics, 'rim');
-
-  // An EMPTY body with a JSON content type is `undefined`, not an error. Fastify's default parser
-  // refuses it (FST_ERR_CTP_EMPTY_JSON_BODY), which turned every `DELETE` and every body-less
-  // `POST /…/approve` sent with `content-type: application/json` into a 500 — a client that sets
-  // the header by default (most do) hit it on the first action with no body. The gateway strips an
-  // empty body before proxying, which is why this only shows up on a direct call — and in tests.
-  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
-    // The bytes as sent: an internal request's signature covers them, not the parsed object.
-    (req as FastifyRequest & { rawBody?: string }).rawBody = body as string;
-    if (body === '' || body === undefined) return done(null, undefined);
-    try {
-      done(null, JSON.parse(body as string));
-    } catch (err) {
-      done(err as Error, undefined);
-    }
-  });
-
-  // The raw bytes of a part, as a Buffer. The gateway forwards them verbatim (it parses nothing
-  // and re-serialises nothing — api-gateway app.ts), so what lands here is what the client sent.
-  // Capped at the part size: a larger body is refused by Fastify before it is read.
-  app.addContentTypeParser(
-    'application/octet-stream',
-    { parseAs: 'buffer', bodyLimit: options.partSizeBytes },
-    (_req, body, done) => done(null, body),
-  );
-
-  // --- correlation + tracing: issue or adopt, for every request including failures ---------------
-  app.addHook('onRequest', (req, _reply, done) => {
-    // A ULID, adopted only when the caller sent a well-formed one. Behind the gateway that caller
-    // is the gateway, which already applied this rule (#306); applying it again here costs nothing
-    // and means a direct call cannot put an arbitrary string into every log line of the request.
-    const incoming = req.headers[INTERNAL_HEADERS.correlation];
-    req.correlationId = typeof incoming === 'string' && isUlid(incoming) ? incoming : ulid();
-    req.startedAt = Date.now();
-    req.inFlight = true;
-    signals.enter();
-    // Everything downstream runs inside the context, so a log line from any handler carries the
-    // same id without being passed one — the service-kit logger reads it.
-    runWithContext({ correlationId: req.correlationId }, () => {
-      const route = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-      // Probes and the scraper are not traced — see UNTRACED_ROUTES. Checked before the tracer so
-      // an untraced request costs nothing at all, not even an id.
-      if (!options.tracer || !isTraceable(route)) return done();
-      // The span name is the route TEMPLATE, never the raw path: `GET /x/01H2XK…` would be one
-      // distinct operation per id in every trace UI — the cardinality trap, wearing a different hat.
-      options.tracer.server(
-        `${req.method} ${route}`,
-        req.headers,
-        {
-          // Behind the gateway: continue the trace the gateway started rather than opening a new one.
-          adoptRemote: true,
-          attributes: { 'http.request.method': req.method, 'http.route': route },
-        },
-        (span) => {
-          req.span = span;
-          done();
-        },
-      );
-    });
-  });
-
-  // Saturation is decremented from BOTH exits: a client that closes the connection mid-request
-  // fires onRequestAbort and NOT onResponse, so counting only responses makes the gauge climb
-  // forever. The flag keeps the pair idempotent.
-  const leave = (req: { inFlight?: boolean }): void => {
-    if (req.inFlight !== true) return;
-    req.inFlight = false;
-    signals.exit();
+  if (q.cursor !== undefined && !isUlid(q.cursor))
+    throw new ValidationError('cursor must be a ULID');
+  if (q.state !== undefined && !INGEST_STATES.includes(q.state as IngestState)) {
+    throw new ValidationError(`state must be one of ${INGEST_STATES.join(', ')}`);
+  }
+  if (q.order !== undefined && q.order !== 'asc' && q.order !== 'desc') {
+    throw new ValidationError('order must be asc or desc');
+  }
+  return {
+    limit,
+    order: q.order === 'asc' ? 'asc' : 'desc',
+    ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
+    ...(q.state !== undefined ? { state: q.state as IngestState } : {}),
   };
-  app.addHook('onRequestAbort', (req, done) => {
-    leave(req);
-    done();
-  });
+};
 
-  app.addHook('onResponse', (req, reply, done) => {
-    leave(req);
-    if (req.span) {
-      req.span.setAttribute('http.response.status_code', reply.statusCode);
-      // 5xx only: a 403 or a 404 is the system working as designed.
-      if (reply.statusCode >= 500) req.span.setError(`HTTP ${reply.statusCode}`);
-      req.span.end();
-    }
-    const template = (req as { routeOptions?: { url?: string } }).routeOptions?.url ?? req.url;
-    signals.observe({
-      method: req.method,
-      route: template,
-      status: reply.statusCode,
-      duration: (Date.now() - req.startedAt) / 1000,
+/**
+ * The service, and the caller resolved for it.
+ *
+ * The gateway authenticated; this service authorizes, with the caller's compiled policy and the
+ * resource context. Every public route resolves the caller FIRST, as it always has.
+ */
+@Injectable()
+export class RimApi {
+  readonly service: RimService;
+  readonly options: Resolved;
+  /** Internal (signed) requests refused: counted here, on the one instance, not on the guard. */
+  readonly internalRefused: Counter;
+  private readonly policyFor: RimAppOptions['policyFor'];
+
+  constructor(@Inject(RIM_OPTIONS) options: Resolved) {
+    this.service = options.service;
+    this.options = options;
+    this.policyFor = options.policyFor;
+    this.internalRefused = options.metrics.counter({
+      name: 'atlas_rim_internal_refused_total',
+      help: 'Internal (signed) requests refused — a misconfigured worker, or someone probing.',
     });
+  }
 
-    // The access record (#245). Probes and the scraper are excluded for the same reason they are
-    // not traced; and the POLICY decides what is worth a line — every non-2xx, every slow request,
-    // and a sample of the rest, default 0, because the golden signals already describe a fast 200.
-    if (options.onAccessLog && isTraceable(template)) {
-      const latencyMs = Date.now() - req.startedAt;
-      if (shouldLogAccess({ status: reply.statusCode, latencyMs }, options.accessLogPolicy)) {
-        const userId = req.headers[INTERNAL_HEADERS.user];
-        options.onAccessLog(
-          accessRecord({
-            requestId: req.correlationId,
-            method: req.method,
-            // The TEMPLATE, never req.url — a ULID in a log field is the Loki version of the
-            // cardinality trap, and it makes "how slow is GET /x/:id" unanswerable.
-            route: template,
-            status: reply.statusCode,
-            latencyMs,
-            ...(typeof userId === 'string' ? { userId } : {}),
-            ...(req.span ? { traceId: req.span.traceId } : {}),
-          }),
-        );
-      }
-    }
-    done();
-  });
-
-  // --- errors: one document, and every 5xx logged where it is raised ------------------------------
-  app.setErrorHandler((err: unknown, req, reply) => {
-    // The platform's problem document — `{ code, status, message, correlationId }` — mapped by the
-    // one function every service uses (@atlas/service-kit errors.ts).
-    // Fastify enforces the part cap itself and raises FST_ERR_CTP_BODY_TOO_LARGE; `toProblem` maps
-    // anything outside the taxonomy to INTERNAL/500, which would file a client's oversized part as
-    // a server failure — the gateway learned the same lesson (api-gateway app.ts).
-    const mapped =
-      (err as { code?: string }).code === 'FST_ERR_CTP_BODY_TOO_LARGE'
-        ? new PayloadTooLarge(`a part is at most ${options.partSizeBytes} bytes`)
-        : err;
-    const problem = toProblem(mapped, req.correlationId);
-    // 5xx only. A 404 or a 409 is the service saying no correctly; logging those at error level
-    // trains everyone to ignore the error log. A 500 is deliberately opaque to the caller, which
-    // makes it invisible to the operator too unless the service says so itself, here.
-    if (problem.status >= 500) {
-      options.onError?.(err, { correlationId: req.correlationId, url: req.url });
-    }
-    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-  });
-
-  // --- probes and the scraper -----------------------------------------------------------------------
-  app.get('/metrics', async (_req, reply) =>
-    reply.header('content-type', metrics.contentType).send(metrics.expose()),
-  );
-  // Liveness: is the process wedged. No dependencies, or a dependency outage becomes a restart loop.
-  app.get('/healthz', async () => health.liveness());
-  // Readiness: should traffic come here. This one DOES ask the dependencies.
-  app.get('/readyz', async (_req, reply) => {
-    const report = await health.readiness();
-    return reply.code(report.status === 'ready' ? 200 : 503).send(report);
-  });
-
-  // --- routes ------------------------------------------------------------------------------------------
-  //
-  // Contracts first (AGENTS.md §5.1): the OpenAPI stub in docs/architecture/openapi/rim.yaml
-  // is written BEFORE or WITH the route, and `npm run api:types` projects it for Studio. Every
-  // handler `return await`s its work inside the try (a returned promise settles after the catch is
-  // out of scope, so its rejection would escape the problem document — AGENTS.md §6).
-
-  // --- the upload (EP-15.1) ---------------------------------------------------------------------------
-  //
-  // The gateway authenticated; this service authorizes, with the caller's compiled policy and the
-  // resource context. Every handler `return await`s inside the try: a returned promise settles
-  // after the catch is out of scope, and its rejection would escape the problem document.
-
-  const withCaller = async (req: FastifyRequest): Promise<ServiceCaller> => {
-    const caller = callerOf(req.headers);
-    const policy = await options.policyFor(caller.userId);
+  async caller(headers: HeaderMap, correlationId: string): Promise<ServiceCaller> {
+    const caller = callerOf(headers);
+    const policy = await this.policyFor(caller.userId);
     // "We could not determine your permissions" must never degrade into "you have none, carry on".
     if (!policy) throw new Unauthorized('no policy for subject');
-    return { ...caller, policy, correlationId: req.correlationId };
-  };
-
-  const handle = async (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    status: number,
-    fn: (caller: ServiceCaller) => Promise<unknown>,
-  ): Promise<unknown> => {
-    try {
-      const result = await fn(await withCaller(req));
-      return status === 204 ? reply.code(204).send() : reply.code(status).send(result);
-    } catch (err) {
-      const problem = toProblem(err, req.correlationId);
-      if (problem.status >= 500) {
-        options.onError?.(err, { correlationId: req.correlationId, url: req.url });
-      }
-      return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-    }
-  };
-
-  const { service } = options;
-  type P = { id: string; n: string };
-
-  app.post('/api/v1/uploads', (req, reply) =>
-    handle(req, reply, 201, (caller) => service.start(caller, parseStartUpload(req.body))),
-  );
-
-  app.get<{ Params: P }>('/api/v1/uploads/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.status(caller, req.params.id)),
-  );
-
-  app.delete<{ Params: P }>('/api/v1/uploads/:id', (req, reply) =>
-    handle(req, reply, 204, (caller) => service.abort(caller, req.params.id)),
-  );
-
-  app.put<{ Params: P }>('/api/v1/uploads/:id/parts/:n', (req, reply) =>
-    handle(req, reply, 204, (caller) => {
-      const n = Number(req.params.n);
-      if (!Number.isInteger(n) || n < 1)
-        throw new ValidationError('part number must be a positive integer');
-      // Only the octet-stream parser above yields a Buffer; anything else was the wrong content type.
-      if (!Buffer.isBuffer(req.body)) {
-        throw new ValidationError('a part is sent as application/octet-stream');
-      }
-      return service.putPart(caller, req.params.id, n, req.body);
-    }),
-  );
-
-  // The received path is where the bytes sit on this node's disk — HSM's business (EP-14) and an
-  // operator's, not a client's. rim.yaml's IngestJob does not carry it, on any route.
-  const wire = (job: IngestJob): Omit<IngestJob, 'receivedPath'> => {
-    const { receivedPath: _path, ...rest } = job;
-    void _path;
-    return rest;
-  };
-
-  app.post<{ Params: P }>('/api/v1/uploads/:id/complete', (req, reply) =>
-    handle(req, reply, 202, async (caller) => wire(await service.complete(caller, req.params.id))),
-  );
-
-  // --- the recorder's hand-off (EP-39; ADR-0008) — SIGNED, internal, never routed by the gateway -------
-  //
-  // RIM's recorder worker hands each finished file over through these. They authenticate the
-  // request, not a person: the signature must be one of `internalKeys` over the method, the path
-  // and query, a timestamp within 60 s and the SHA-256 of the body as sent. Authority then comes
-  // from the capture the request names. A refusal is one bare 401 — which check failed is the
-  // log's business (`onInternalRefused`), not a caller's that is not ours.
-
-  const internalKeys = options.internalKeys ?? [];
-  const refused = metrics.counter({
-    name: 'atlas_rim_internal_refused_total',
-    help: 'Internal (signed) requests refused — a misconfigured worker, or someone probing.',
-  });
-  const handleInternal = async (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    status: number,
-    fn: () => Promise<unknown>,
-  ): Promise<unknown> => {
-    try {
-      const raw = Buffer.isBuffer(req.body)
-        ? req.body
-        : ((req as FastifyRequest & { rawBody?: string }).rawBody ?? '');
-      const header = req.headers[INTERNAL_SIGNATURE_HEADER];
-      const verdict = verifyInternal(
-        internalKeys,
-        { method: req.method, path: req.url, body: raw },
-        typeof header === 'string' ? header : undefined,
-        options.now?.() ?? new Date(),
-      );
-      if (!verdict.ok) {
-        refused.inc();
-        options.onInternalRefused?.(verdict.reason, {
-          correlationId: req.correlationId,
-          url: req.url,
-        });
-        throw new Unauthorized('not an internal request');
-      }
-      const result = await fn();
-      return status === 204 ? reply.code(204).send() : reply.code(status).send(result);
-    } catch (err) {
-      const problem = toProblem(err, req.correlationId);
-      if (problem.status >= 500) {
-        options.onError?.(err, { correlationId: req.correlationId, url: req.url });
-      }
-      return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-    }
-  };
-
-  app.post<{ Params: P }>('/internal/v1/captures/:id/upload', (req, reply) =>
-    handleInternal(req, reply, 201, () =>
-      service.startCaptureUpload(req.params.id, parseStartUpload(req.body)),
-    ),
-  );
-
-  app.get<{ Params: P }>('/internal/v1/uploads/:id', (req, reply) =>
-    handleInternal(req, reply, 200, () => service.captureUploadStatus(req.params.id)),
-  );
-
-  app.put<{ Params: P }>('/internal/v1/uploads/:id/parts/:n', (req, reply) =>
-    handleInternal(req, reply, 204, () => {
-      const n = Number(req.params.n);
-      if (!Number.isInteger(n) || n < 1) {
-        throw new ValidationError('part number must be a positive integer');
-      }
-      if (!Buffer.isBuffer(req.body)) {
-        throw new ValidationError('a part is sent as application/octet-stream');
-      }
-      return service.putCapturePart(req.params.id, n, req.body);
-    }),
-  );
-
-  app.post<{ Params: P }>('/internal/v1/uploads/:id/complete', (req, reply) =>
-    handleInternal(req, reply, 202, async () =>
-      wire(await service.completeCaptureUpload(req.params.id)),
-    ),
-  );
-
-  // --- the queue and the review (EP-15.6) -------------------------------------------------------------
-
-  type Q = { limit?: string; cursor?: string; state?: string; order?: string };
-  const parseQueue = (q: Q): JobQuery => {
-    const limit = q.limit === undefined ? 50 : Number(q.limit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw new ValidationError('limit must be an integer between 1 and 200');
-    }
-    if (q.cursor !== undefined && !isUlid(q.cursor))
-      throw new ValidationError('cursor must be a ULID');
-    if (q.state !== undefined && !INGEST_STATES.includes(q.state as IngestState)) {
-      throw new ValidationError(`state must be one of ${INGEST_STATES.join(', ')}`);
-    }
-    if (q.order !== undefined && q.order !== 'asc' && q.order !== 'desc') {
-      throw new ValidationError('order must be asc or desc');
-    }
-    return {
-      limit,
-      order: q.order === 'asc' ? 'asc' : 'desc',
-      ...(q.cursor !== undefined ? { cursor: q.cursor } : {}),
-      ...(q.state !== undefined ? { state: q.state as IngestState } : {}),
-    };
-  };
-
-  app.get<{ Querystring: Q }>('/api/v1/ingest/queue', (req, reply) =>
-    handle(req, reply, 200, async (caller) => {
-      const page = await service.queue(caller, parseQueue(req.query));
-      return { ...page, items: page.items.map(wire) };
-    }),
-  );
-
-  app.get<{ Params: P }>('/api/v1/ingest/:id', (req, reply) =>
-    handle(req, reply, 200, async (caller) => wire(await service.job(caller, req.params.id))),
-  );
-
-  app.post<{ Params: P }>('/api/v1/ingest/:id/accept', (req, reply) =>
-    handle(req, reply, 200, async (caller) => wire(await service.acceptJob(caller, req.params.id))),
-  );
-
-  app.post<{ Params: P }>('/api/v1/ingest/:id/reject', (req, reply) =>
-    handle(req, reply, 200, async (caller) => {
-      const reason = (req.body as { reason?: unknown } | undefined)?.reason;
-      if (typeof reason !== 'string') throw new ValidationError('reason is required');
-      return wire(await service.rejectJob(caller, req.params.id, reason));
-    }),
-  );
-
-  // --- the acceptance rules (EP-15.3) -------------------------------------------------------------------
-
-  app.get('/api/v1/acceptance-rules', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.ruleSets(caller)),
-  );
-
-  app.post('/api/v1/acceptance-rules', (req, reply) =>
-    handle(req, reply, 201, (caller) => service.createRuleSet(caller, parseRuleSetInput(req.body))),
-  );
-
-  app.get<{ Params: P }>('/api/v1/acceptance-rules/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.ruleSet(caller, req.params.id)),
-  );
-
-  app.put<{ Params: P }>('/api/v1/acceptance-rules/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) =>
-      service.replaceRuleSet(caller, req.params.id, parseRuleSetInput(req.body)),
-    ),
-  );
-
-  app.delete<{ Params: P }>('/api/v1/acceptance-rules/:id', (req, reply) =>
-    handle(req, reply, 204, (caller) => service.deleteRuleSet(caller, req.params.id)),
-  );
-
-  // Folder watchers (EP-15.2). No DELETE: jobs name their watcher as source — disable it instead.
-  app.get('/api/v1/watchers', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.watchers(caller)),
-  );
-
-  app.post('/api/v1/watchers', (req, reply) =>
-    handle(req, reply, 201, (caller) => service.createWatcher(caller, parseWatcherInput(req.body))),
-  );
-
-  app.get<{ Params: P }>('/api/v1/watchers/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.watcher(caller, req.params.id)),
-  );
-
-  app.put<{ Params: P }>('/api/v1/watchers/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) =>
-      service.replaceWatcher(caller, req.params.id, parseWatcherInput(req.body)),
-    ),
-  );
-
-  // Recorders (EP-39; ADR-0007). No DELETE: the files a recorder made name it — disable it.
-  app.get('/api/v1/recorders', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.recorders(caller)),
-  );
-
-  app.post('/api/v1/recorders', (req, reply) =>
-    handle(req, reply, 201, (caller) =>
-      service.createRecorder(caller, parseRecorderInput(req.body)),
-    ),
-  );
-
-  // Static before the parameter: `status` is never read as a recorder id.
-  app.get('/api/v1/recorders/status', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.recorderStatus(caller)),
-  );
-
-  app.get<{ Params: P }>('/api/v1/recorders/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) => service.recorder(caller, req.params.id)),
-  );
-
-  app.put<{ Params: P }>('/api/v1/recorders/:id', (req, reply) =>
-    handle(req, reply, 200, (caller) =>
-      service.replaceRecorder(caller, req.params.id, parseRecorderInput(req.body)),
-    ),
-  );
-
-  app.get<{ Params: P; Querystring: { from?: string; limit?: string } }>(
-    '/api/v1/recorders/:id/captures',
-    (req, reply) =>
-      handle(req, reply, 200, (caller) => {
-        const { from, limit } = req.query;
-        if (from !== undefined && Number.isNaN(Date.parse(from))) {
-          throw new ValidationError('from must be a date-time');
-        }
-        return service.recorderCaptures(caller, req.params.id, {
-          ...(from !== undefined ? { from } : {}),
-          ...(limit !== undefined ? { limit: Number(limit) } : {}),
-        });
-      }),
-  );
-
-  return app;
+    return { ...caller, policy, correlationId };
+  }
 }
 
-declare module 'fastify' {
-  interface FastifyRequest {
-    correlationId: string;
-    startedAt: number;
-    inFlight?: boolean;
-    span?: Span;
+/**
+ * The recorder's hand-off (EP-39; ADR-0008) — SIGNED, internal, never routed by the gateway.
+ *
+ * These routes authenticate the request, not a person: the signature must be one of `internalKeys`
+ * over the method, the path and query, a timestamp within 60 s and the SHA-256 of the body as sent.
+ * Authority then comes from the capture the request names. A refusal is one bare 401 — which check
+ * failed is the log's business (`onInternalRefused`), not a caller's that is not ours.
+ */
+// Nest instantiates a guard named in @UseGuards as the controller's own injectable, apart from the
+// module's providers (listing it there as well made two, and registered its counter twice). So the
+// guard holds no state of its own: what it counts and reports is RimApi's, the module's one instance.
+@Injectable()
+export class InternalSignatureGuard implements CanActivate {
+  constructor(private readonly api: RimApi) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const req = context.switchToHttp().getRequest<FastifyRequest>();
+    const raw = Buffer.isBuffer(req.body) ? req.body : (req.rawBody ?? '');
+    const header = req.headers[INTERNAL_SIGNATURE_HEADER];
+    const { internalKeys, onInternalRefused, now } = this.api.options;
+    const verdict = verifyInternal(
+      internalKeys ?? [],
+      { method: req.method, path: req.url, body: raw },
+      typeof header === 'string' ? header : undefined,
+      now?.() ?? new Date(),
+    );
+    if (!verdict.ok) {
+      this.api.internalRefused.inc();
+      onInternalRefused?.(verdict.reason, { correlationId: req.correlationId, url: req.url });
+      throw new Unauthorized('not an internal request');
+    }
+    return true;
   }
+}
+
+// --- the upload (EP-15.1) ---------------------------------------------------------------------------
+
+@ApiTags('uploads')
+@Controller('api/v1/uploads')
+export class UploadsController {
+  constructor(private readonly api: RimApi) {}
+
+  @Post()
+  @ApiOperation({ operationId: 'startUpload', summary: 'Start a chunked upload' })
+  async start(@Headers() h: HeaderMap, @Correlation() cid: string, @Body() body: unknown) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.start(caller, parseStartUpload(body));
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getUpload', summary: "An upload's state" })
+  async status(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.status(await this.api.caller(h, cid), id);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'abortUpload', summary: 'Abort an upload' })
+  async abort(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    await this.api.service.abort(await this.api.caller(h, cid), id);
+  }
+
+  @Put(':id/parts/:n')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'putUploadPart', summary: 'Send one part' })
+  async putPart(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Param('n') n: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    await this.api.service.putPart(caller, id, partNumber(n), partBytes(body));
+  }
+
+  @Post(':id/complete')
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'completeUpload', summary: 'Assemble the parts into an ingest job' })
+  async complete(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return wire(await this.api.service.complete(await this.api.caller(h, cid), id));
+  }
+}
+
+@ApiExcludeController()
+@UseGuards(InternalSignatureGuard)
+@Controller('internal/v1')
+export class InternalController {
+  constructor(private readonly api: RimApi) {}
+
+  @Post('captures/:id/upload')
+  async startCaptureUpload(@Param('id') id: string, @Body() body: unknown) {
+    return await this.api.service.startCaptureUpload(id, parseStartUpload(body));
+  }
+
+  @Get('uploads/:id')
+  async status(@Param('id') id: string) {
+    return await this.api.service.captureUploadStatus(id);
+  }
+
+  @Put('uploads/:id/parts/:n')
+  @HttpCode(204)
+  async putPart(@Param('id') id: string, @Param('n') n: string, @Body() body: unknown) {
+    const part = partNumber(n);
+    await this.api.service.putCapturePart(id, part, partBytes(body));
+  }
+
+  @Post('uploads/:id/complete')
+  @HttpCode(202)
+  async complete(@Param('id') id: string) {
+    return wire(await this.api.service.completeCaptureUpload(id));
+  }
+}
+
+// --- the queue and the review (EP-15.6) -------------------------------------------------------------
+
+@ApiTags('ingest')
+@Controller('api/v1/ingest')
+export class IngestController {
+  constructor(private readonly api: RimApi) {}
+
+  @Get('queue')
+  @ApiOperation({ operationId: 'getIngestQueue', summary: 'The ingest queue' })
+  async queue(@Headers() h: HeaderMap, @Correlation() cid: string, @Query() query: Q) {
+    const caller = await this.api.caller(h, cid);
+    const page = await this.api.service.queue(caller, parseQueue(query));
+    return { ...page, items: page.items.map(wire) };
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getIngestJob', summary: 'One ingest job' })
+  async job(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return wire(await this.api.service.job(await this.api.caller(h, cid), id));
+  }
+
+  @Post(':id/accept')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'acceptIngest', summary: 'Release a held job' })
+  async accept(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return wire(await this.api.service.acceptJob(await this.api.caller(h, cid), id));
+  }
+
+  @Post(':id/reject')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'rejectIngest', summary: 'Reject a held job, with a reason' })
+  async reject(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const reason = (body as { reason?: unknown } | undefined)?.reason;
+    if (typeof reason !== 'string') throw new ValidationError('reason is required');
+    return wire(await this.api.service.rejectJob(caller, id, reason));
+  }
+}
+
+// --- the acceptance rules (EP-15.3) -------------------------------------------------------------------
+
+@ApiTags('acceptance')
+@Controller('api/v1/acceptance-rules')
+export class AcceptanceRulesController {
+  constructor(private readonly api: RimApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listAcceptanceRules', summary: 'Acceptance rule sets' })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.ruleSets(await this.api.caller(h, cid));
+  }
+
+  @Post()
+  @ApiOperation({ operationId: 'createAcceptanceRules', summary: 'Create a rule set' })
+  async create(@Headers() h: HeaderMap, @Correlation() cid: string, @Body() body: unknown) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.createRuleSet(caller, parseRuleSetInput(body));
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getAcceptanceRules', summary: 'One rule set' })
+  async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.ruleSet(await this.api.caller(h, cid), id);
+  }
+
+  @Put(':id')
+  @ApiOperation({ operationId: 'replaceAcceptanceRules', summary: 'Replace a rule set' })
+  async replace(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.replaceRuleSet(caller, id, parseRuleSetInput(body));
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'deleteAcceptanceRules', summary: 'Delete a rule set' })
+  async remove(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    await this.api.service.deleteRuleSet(await this.api.caller(h, cid), id);
+  }
+}
+
+// --- folder watchers (EP-15.2). No DELETE: jobs name their watcher as source — disable it instead ----
+
+@ApiTags('watchers')
+@Controller('api/v1/watchers')
+export class WatchersController {
+  constructor(private readonly api: RimApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listWatchers', summary: 'Folder watchers' })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.watchers(await this.api.caller(h, cid));
+  }
+
+  @Post()
+  @ApiOperation({ operationId: 'createWatcher', summary: 'Create a folder watcher' })
+  async create(@Headers() h: HeaderMap, @Correlation() cid: string, @Body() body: unknown) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.createWatcher(caller, parseWatcherInput(body));
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getWatcher', summary: 'One folder watcher' })
+  async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.watcher(await this.api.caller(h, cid), id);
+  }
+
+  @Put(':id')
+  @ApiOperation({ operationId: 'replaceWatcher', summary: 'Replace a folder watcher' })
+  async replace(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.replaceWatcher(caller, id, parseWatcherInput(body));
+  }
+}
+
+// --- recorders (EP-39; ADR-0007). No DELETE: the files a recorder made name it — disable it -----------
+
+@ApiTags('recorders')
+@Controller('api/v1/recorders')
+export class RecordersController {
+  constructor(private readonly api: RimApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listRecorders', summary: 'Recorders' })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.recorders(await this.api.caller(h, cid));
+  }
+
+  @Post()
+  @ApiOperation({ operationId: 'createRecorder', summary: 'Create a recorder' })
+  async create(@Headers() h: HeaderMap, @Correlation() cid: string, @Body() body: unknown) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.createRecorder(caller, parseRecorderInput(body));
+  }
+
+  /** A static segment: `status` is never read as a recorder id. */
+  @Get('status')
+  @ApiOperation({ operationId: 'listRecorderStatus', summary: "Every recorder's live status" })
+  async status(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.recorderStatus(await this.api.caller(h, cid));
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getRecorder', summary: 'One recorder' })
+  async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.recorder(await this.api.caller(h, cid), id);
+  }
+
+  @Put(':id')
+  @ApiOperation({ operationId: 'replaceRecorder', summary: 'Replace a recorder' })
+  async replace(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.replaceRecorder(caller, id, parseRecorderInput(body));
+  }
+
+  @Get(':id/captures')
+  @ApiOperation({ operationId: 'listRecorderCaptures', summary: "A recorder's captures" })
+  async captures(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Query() query: { from?: string; limit?: string },
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const { from, limit } = query;
+    if (from !== undefined && Number.isNaN(Date.parse(from))) {
+      throw new ValidationError('from must be a date-time');
+    }
+    return await this.api.service.recorderCaptures(caller, id, {
+      ...(from !== undefined ? { from } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
+  }
+}
+
+@Module({})
+export class RimModule {
+  static forRoot(options: Resolved): DynamicModule {
+    return {
+      module: RimModule,
+      controllers: [
+        UploadsController,
+        InternalController,
+        IngestController,
+        AcceptanceRulesController,
+        WatchersController,
+        RecordersController,
+      ],
+      providers: [{ provide: RIM_OPTIONS, useValue: options }, RimApi],
+    };
+  }
+}
+
+export async function buildRimApp(options: RimAppOptions): Promise<NestFastifyApplication> {
+  // ONE registry for the shell's signals and this service's own counters, so /metrics has both.
+  const metrics = options.metrics ?? new MetricRegistry();
+  return createServiceApp(RimModule.forRoot({ ...options, metrics }), {
+    service: 'rim',
+    // An EMPTY body with a JSON content type is no body (undefined), as it always was here; the
+    // bytes as sent stay on req.rawBody, which an internal request's signature covers.
+    lenientJson: true,
+    emptyJsonBody: 'none',
+    metrics,
+    // The raw bytes of a part, as a Buffer. The gateway forwards them verbatim (it parses nothing
+    // and re-serialises nothing — api-gateway app.ts), so what lands here is what the client sent.
+    // Capped at the part size: a larger body is refused by Fastify before it is read.
+    configure: (fastify) =>
+      fastify.addContentTypeParser(
+        'application/octet-stream',
+        { parseAs: 'buffer', bodyLimit: options.partSizeBytes },
+        (_req, body, done) => done(null, body),
+      ),
+    // Fastify enforces the part cap itself and raises FST_ERR_CTP_BODY_TOO_LARGE. Mapped by status
+    // alone it would be a 413 with Fastify's words; it says what the cap is instead.
+    mapError: (err) =>
+      (err as { code?: string } | null)?.code === 'FST_ERR_CTP_BODY_TOO_LARGE'
+        ? new PayloadTooLarge(`a part is at most ${options.partSizeBytes} bytes`)
+        : err,
+    ...(options.health ? { health: options.health } : {}),
+    ...(options.tracer ? { tracer: options.tracer } : {}),
+    ...(options.onAccessLog ? { onAccessLog: options.onAccessLog } : {}),
+    ...(options.accessLogPolicy ? { accessLogPolicy: options.accessLogPolicy } : {}),
+    ...(options.onError ? { onError: options.onError } : {}),
+  });
 }

@@ -207,7 +207,7 @@ test("the worker's client, over real HTTP: every request it signs is one RIM acc
   const h = await harness();
   try {
     await h.app.listen({ port: 0, host: '127.0.0.1' });
-    const address = h.app.server.address();
+    const address = h.app.getHttpServer().address();
     const origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
     const bytes = randomBytes(PART * 2 + 300); // three parts, the last short
     const file = join(tmpdir(), `handoff-${Date.now()}.ts`);

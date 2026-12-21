@@ -48,8 +48,10 @@ spec:
           image: atlas/rim:dev
           imagePullPolicy: IfNotPresent
           # `args`, not `command`: the image's ENTRYPOINT is dumb-init, which forwards SIGTERM — the
-          # drain depends on it. Paths are relative to the image's WORKDIR, /app.
-          args: ["node", "apps/rim/src/recorder-main.ts"]
+          # drain depends on it. Paths are relative to the image's WORKDIR, /app. RIM is a NestJS
+          # service (ADR-0014), so the worker runs its COMPILED entrypoint like RIM's own main.js:
+          # the source imports decorated code, which Node's strip-only TypeScript refuses.
+          args: ["node", "--enable-source-maps", "apps/rim/dist/recorder-main.js"]
           ports:
             - name: http
               containerPort: 3000
