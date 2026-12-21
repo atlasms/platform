@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile } from '@atlas/policy';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildMtsApp,
   fakeTranscoder,
@@ -38,7 +39,7 @@ async function harness(health = new HealthRegistry()) {
     onAccessLog: (r) => logs.push(r),
     onError: (_err, ctx) => errors.push(ctx),
   });
-  return { app, logs, errors };
+  return { app, logs, errors, service };
 }
 
 test('an EMPTY body with a JSON content type is not an error', async () => {
@@ -138,11 +139,11 @@ test('the caller is whoever the gateway says, and nothing else', async () => {
 });
 
 test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
+  const { app, errors, service } = await harness();
+  service.queueDepth = async () => {
     throw new Error('the database said something unrepeatable');
-  });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
+  };
+  const res = await app.inject({ method: 'GET', url: '/scaling/depth' });
   assert.equal(res.statusCode, 500);
   // RFC 9457 (EP-04.6): the problem media type, the RFC members, and the platform keys kept.
   assert.match(res.headers['content-type'] as string, /^application\/problem\+json/);
@@ -161,5 +162,14 @@ test('a 5xx is logged where it is raised, with the correlation id, and stays opa
   assert.equal(problem.detail, problem.message);
   assert.equal(errors.length, 1, 'but the operator does');
   assert.equal(errors[0]?.correlationId, problem.correlationId);
+  await app.close();
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app } = await harness();
+  const stub = new URL('../../../docs/architecture/openapi/mts.yaml', import.meta.url);
+  assert.deepEqual(await contractDrift(app, stub), []);
   await app.close();
 });
