@@ -3,6 +3,9 @@ import js from '@eslint/js';
 import angular from 'angular-eslint';
 import tseslint from 'typescript-eslint';
 
+/** The services ported to NestJS (ADR-0014, #736). */
+const NEST_SERVICES = ['logging'];
+
 export default tseslint.config(
   {
     // reference/ is the frozen, already-validated reference implementation (84 tests).
@@ -34,6 +37,25 @@ export default tseslint.config(
       // in a service's import graph breaks `node src/main.ts` — which is how the containers run,
       // with no transform and no build step (infra/docker/Dockerfile). Assign in the body instead.
       '@typescript-eslint/parameter-properties': ['error', { prefer: 'class-property' }],
+    },
+  },
+  {
+    // The NestJS services (ADR-0014) are COMPILED: SWC for the image, @swc-node/register for the
+    // tests. Strip-only rules do not bind their own code, so a constructor parameter property,
+    // Nest's injection idiom, is allowed here. It stays an error in every library and in the two
+    // edges, which still run as source. The parser options tell consistent-type-imports that a
+    // class named only in a constructor's parameter types is a RUNTIME reference (the decorator
+    // metadata reads it), so it does not ask for `import type`, which would leave the dependency
+    // undefined at startup. Add a service here in the PR that ports it.
+    files: [
+      ...NEST_SERVICES.map((s) => `apps/${s}/{src,test}/**/*.ts`),
+      'libs/service-nest/test/**/*.ts',
+    ],
+    languageOptions: {
+      parserOptions: { emitDecoratorMetadata: true, experimentalDecorators: true },
+    },
+    rules: {
+      '@typescript-eslint/parameter-properties': 'off',
     },
   },
   {
