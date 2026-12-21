@@ -4,7 +4,12 @@
     // No `rootDir`: the base config sets noEmit, so rootDir constrains nothing — but it DOES
     // reject cross-package imports, because @atlas/* path aliases resolve to source files in a
     // sibling package. In a no-build-step monorepo that is a false error.
-    "types": ["node"]
+    "types": ["node"],
+    // A NestJS service (ADR-0014): compiled by SWC for its image and run through
+    // @swc-node/register in its tests, both of which emit the decorator metadata Nest's injector
+    // reads. tsc only checks.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

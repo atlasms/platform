@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { buildEnvelope, isUlid, ulid, type EventPayloads } from '@atlas/contracts';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildLoggingApp,
   INTERNAL_HEADERS,
@@ -109,11 +110,15 @@ test('a correlation id is a ULID, adopted only when the caller sent a well-forme
 });
 
 test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
+  const { app, errors, store, caller } = await harness();
+  store.history = async () => {
     throw new Error('the database said something unrepeatable');
+  };
+  const res = await app.inject({
+    method: 'GET',
+    url: `/api/v1/history/asset/${ulid()}`,
+    headers: caller,
   });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
   assert.equal(res.statusCode, 500);
   const problem = res.json<{ code: string; message: string; correlationId: string }>();
   assert.equal(problem.code, 'INTERNAL');
@@ -755,4 +760,16 @@ test('taskParticipants: everyone the deltas ever named, before and after', () =>
     { delta: { participants: { before: ['a'], after: ['a', 'b'] } } },
   ]);
   assert.deepEqual([...names].sort(), ['a', 'b']);
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app } = await harness();
+  const stub = new URL(
+    '../../../docs/architecture/openapi/logging-analytics.yaml',
+    import.meta.url,
+  );
+  assert.deepEqual(await contractDrift(app, stub), []);
+  await app.close();
 });

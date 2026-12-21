@@ -2,15 +2,17 @@
 #
 #   docker build -f infra/docker/Dockerfile --build-arg SERVICE=iam -t atlas/iam:dev .
 #
-# NO BUILD STEP, deliberately — the same decision the libraries make. Node 24 strips TypeScript
-# types natively, so the image runs exactly the source the tests ran against: no bundling, no
-# transpile output that can drift from the repository, and no sourcemap indirection when reading a
-# production stack trace.
+# The services are TypeScript run by Node 24. Two kinds, one image definition:
 #
-# That only works because the code is STRIP-ONLY compatible — no constructor parameter properties,
-# no enums, no namespaces, since those emit code rather than just erasing types. An eslint rule
-# (`@typescript-eslint/parameter-properties`) keeps it that way; without it a single parameter
-# property anywhere in the import graph breaks every container at startup.
+# - The gateway and the WebSocket service (the edges) and every library have NO BUILD STEP. Node
+#   strips their types natively, so the image runs exactly the source the tests ran against. That
+#   only works because they are STRIP-ONLY compatible: no constructor parameter properties, no
+#   enums, no namespaces, no decorators, since those emit code rather than just erasing types. An
+#   eslint rule (`@typescript-eslint/parameter-properties`) keeps it that way.
+# - The domain services are NestJS (ADR-0014): decorators and their metadata, which strip-only
+#   cannot run. The `build` stage compiles the service's OWN src/ with SWC into dist/ (source maps
+#   kept). The libraries it imports are still loaded as source, as above. A service is a Nest one
+#   when its package.json builds with scripts/build-service.mjs.
 
 ARG SERVICE
 
@@ -45,6 +47,22 @@ RUN rm -rf apps/studio \
  && find libs apps -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} + \
  && find libs apps -maxdepth 1 -type f -delete
 
+# ---- build: a Nest service's own code, compiled (ADR-0014 §4) ---------------
+#
+# With its devDependencies (@swc/core), which the runtime never carries. For the edges this stage
+# compiles nothing and leaves an empty dist/.
+FROM ${BASE_IMAGE} AS build
+ARG SERVICE
+WORKDIR /app
+COPY --from=manifests /app /app
+RUN npm ci --ignore-scripts --workspace=@atlas/${SERVICE} && npm cache clean --force
+COPY .swcrc ./
+COPY scripts/build-service.mjs ./scripts/
+COPY apps/${SERVICE}/src ./apps/${SERVICE}/src
+COPY apps/${SERVICE}/package.json ./apps/${SERVICE}/
+RUN cd apps/${SERVICE} \
+ && if grep -q build-service.mjs package.json; then node ../../scripts/build-service.mjs; else mkdir -p dist; fi
+
 # ---- dependencies + source --------------------------------------------------
 FROM ${BASE_IMAGE} AS deps
 ARG SERVICE
@@ -73,6 +91,9 @@ RUN npm ci --omit=dev --ignore-scripts --workspace=@atlas/${SERVICE} && npm cach
 # example changed; the rule did not. Hoisting is npm's choice and it moves, so copy the whole tree.
 COPY libs ./libs
 COPY apps/${SERVICE} ./apps/${SERVICE}
+# A Nest service's compiled code. Copied over the source tree, so dist/ is the build's and never a
+# stale one from the developer's machine (.dockerignore keeps that out as well).
+COPY --from=build /app/apps/${SERVICE}/dist ./apps/${SERVICE}/dist
 # Schemas are loaded and compiled at runtime by @atlas/contracts: executable input, not docs.
 COPY docs/architecture/schemas ./docs/architecture/schemas
 # The workflow designer's palette (EP-23.1): BMS serves it from docs/architecture/workflows.
@@ -111,6 +132,7 @@ USER node
 ENV SERVICE=${SERVICE}
 EXPOSE 3000 8080
 
-# `sh -c` because SERVICE expands at runtime; dumb-init stays PID 1 either way.
+# `sh -c` because SERVICE expands at runtime; dumb-init stays PID 1 either way. A Nest service runs
+# its compiled main.js, with source maps so a stack trace names the .ts line; an edge runs its source.
 ENTRYPOINT ["dumb-init", "--"]
-CMD ["sh", "-c", "exec node apps/${SERVICE}/src/main.ts"]
+CMD ["sh", "-c", "if [ -f apps/${SERVICE}/dist/main.js ]; then exec node --enable-source-maps apps/${SERVICE}/dist/main.js; else exec node apps/${SERVICE}/src/main.ts; fi"]

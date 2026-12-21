@@ -51,9 +51,27 @@ and re-resolve with `npm install`, then confirm with `npm ci --dry-run` and `npm
 
 `baseUrl` is deprecated in TS 6 and stops working in 7. It only ever anchored `paths`, and `paths` was dead config: these are npm workspaces, so `@atlas/foo` resolves via the `node_modules` symlink and that package`s own `exports`. Do not add either back to "fix" an import — fix the workspace dep instead.
 
-## Never use a constructor parameter property
+## Never use a constructor parameter property — outside a NestJS service's own code
 
-Containers run `node src/main.ts` on Node's **strip-only** TypeScript support, which refuses syntax that _emits_ code — parameter properties, enums, namespaces. One anywhere in a service's import graph breaks **every** container at startup while every test still passes. Enforced by eslint.
+The libraries and the two edges (the gateway, the WebSocket service) run as source on Node's **strip-only** TypeScript support, which refuses syntax that _emits_ code — parameter properties, enums, namespaces, decorators. One anywhere in their import graph breaks **every** container at startup while every test still passes. Enforced by eslint.
+
+A NestJS service's own `src/` is compiled by SWC ([ADR-0014](../adr/0014-nestjs-services.md)), so a parameter property, Nest's injection idiom, is allowed there: eslint lists the ported services in `NEST_SERVICES`. The libraries it imports are still loaded as source, which is why `@atlas/service-nest` calls Nest's APIs as functions and declares no decorator.
+
+## A NestJS service's tests run through SWC, never `tsx`
+
+`tsx` is esbuild, and esbuild does not emit decorator metadata. Nest then cannot resolve a dependency injected by type, and fails with `Nest can't resolve dependencies of X (?)`. A Nest service's `test` script is `node --import @swc-node/register/esm-register --test …`, which reads the tsconfig's `experimentalDecorators` and `emitDecoratorMetadata`.
+
+## A class injected by type is never an `import type`
+
+Decorator metadata names the constructor's parameter types at RUNTIME. `import type { Thing }` (or an inline `type` specifier) erases the import, the metadata says `undefined`, and the service dies at startup while typecheck passes. eslint's `consistent-type-imports` knows this for the files in `NEST_SERVICES` (its parser options set `emitDecoratorMetadata`), so it does not ask for the `type`. An interface, which has no runtime value, is injected with `@Inject(TOKEN)` instead.
+
+## Nest answers a `POST` with 201
+
+Fastify answered 200 unless told otherwise; Nest's default for `@Post()` is **201**. A port keeps every status as it was, so a POST that answered 200 carries `@HttpCode(200)`. The service's tests are what catch it.
+
+## Nest's own failure is silent unless `abortOnError` is off
+
+With `logger: false` (the services log through service-kit) and Nest's default `abortOnError: true`, a provider Nest cannot resolve makes it call `process.exit(1)` and print nothing. The shell sets `abortOnError: false`, so the error is thrown out of `createServiceApp` with its message. Keep it that way.
 
 ## An image installs ONE workspace's dependencies
 

@@ -49,7 +49,10 @@ most sessions never need the full status.
 ⚠️ **The backend is frozen while Studio is built** (the product owner, 2026-12-19): no new services
 and no new backend epics. Studio work starts from [`docs/roadmap/studio-queue.md`](docs/roadmap/studio-queue.md),
 the screens the existing services already serve. A backend change a screen genuinely needs is a
-question for the product owner first.
+question for the product owner first. **One exception (2026-12-21):** the domain services move to
+**NestJS** as the design chose ([ADR-0014](docs/adr/0014-nestjs-services.md), #736), one PR per
+service, with no behaviour change. When code and the design docs disagree, the docs win: fix or
+flag the code, never rewrite the design to describe what got built.
 
 **Start here to understand how it fits together:** [`apps/walking-skeleton`](apps/walking-skeleton/)
 wires the whole spine in one process and proves it end to end — gateway auth → service authorization
@@ -142,7 +145,10 @@ Violating them silently breaks the architecture:
 ## 6. Toolchain — and traps already paid for
 
 **Stack:** Node LTS + TypeScript, **ESM only**, built-in `node:test` runner, `tsx` for execution.
-**Libraries have no build step** — `exports` points straight at `./src/index.ts`.
+**Libraries have no build step** — `exports` points straight at `./src/index.ts`. The domain
+services are **NestJS on the Fastify adapter** ([ADR-0014](docs/adr/0014-nestjs-services.md)),
+inside `@atlas/service-nest`'s shell, compiled by SWC for their images; the gateway and the
+WebSocket service stay bare Fastify.
 
 Every trap below was decided or discovered the hard way. **Do not "modernise" any of them.** These
 are the ones most tasks hit; the full entry for each — and every other trap — is in the topic files
@@ -153,8 +159,11 @@ listed after them.
   consumer-fanout CI silently skips it. `npm run graph:check` enforces it. _(toolchain)_
 - **`ajv` is imported as `ajv/dist/2020.js`**, for values and types alike — a bare `'ajv'` can
   resolve to eslint's ajv 6. _(toolchain)_
-- **No constructor parameter properties, enums or namespaces** — containers run Node's strip-only
-  TypeScript, and one anywhere breaks every container at startup while every test passes. _(toolchain)_
+- **No constructor parameter properties, enums, namespaces or decorators in a library or an
+  edge** — they run on Node's strip-only TypeScript, and one anywhere breaks every container at
+  startup while every test passes. A NestJS service's own code is compiled, so Nest's idioms are
+  fine there; its tests run through `@swc-node/register`, never `tsx` (no decorator metadata), and a
+  class injected by type is never an `import type`. _(toolchain)_
 - **No `baseUrl`/`paths` in any tsconfig; `@types/node` tracks the runtime (Node 24); Nx Cloud
   stays off; `docs/` stays out of prettier.** _(toolchain)_
 - **A schema `enum` is a Tier-0 decision** (`tier0:check`), defined once in `common`; and **quote
