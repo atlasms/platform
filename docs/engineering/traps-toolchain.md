@@ -59,7 +59,7 @@ A NestJS service's own `src/` is compiled by SWC ([ADR-0014](../adr/0014-nestjs-
 
 ## Anything that starts a NestJS service's file runs its `dist/`
 
-The image runs `dist/main.js` for a Nest service, but a manifest can start another of its files: RIM's recorder worker is RIM's image with `args: [node, …/recorder-main…]`. Pointed at the source, it imports the service's index and with it the decorated controllers, and Node's strip-only TypeScript refuses them at startup. A second entrypoint runs `apps/<svc>/dist/<file>.js`, with `--enable-source-maps`, like the first. RIM's `rim-recorder.yaml` is the precedent.
+The image runs `dist/main.js` for a Nest service, but a manifest can start another of its files: RIM's recorder worker is RIM's image with `args: [node, …/recorder-main…]`. Pointed at the source, it imports the service's index and with it the decorated controllers, and Node's strip-only TypeScript refuses them at startup. A second entrypoint runs `apps/<svc>/dist/<file>.js`, with `--enable-source-maps`, like the first; RIM's `rim-recorder.yaml` is the precedent. Or, where operators already type the source path (IAM's `bootstrap-admin.ts`, in the guides, the chart's NOTES and the offline bundle), the script imports the modules it needs directly, never the service's `index.ts`, and a test spawns plain `node` on it so a decorator entering its import graph fails CI.
 
 ## A NestJS service's tests run through SWC, never `tsx`
 
