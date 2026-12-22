@@ -1,7 +1,9 @@
 # ADR-0014 — The domain services run on NestJS (Fastify adapter), compiled with SWC
 
 - **Status:** Accepted (2026-12-21, by the product owner). Implementation tracked in #736, one PR
-  per service.
+  per service: nine of the ten are merged (#737, #738, #740–#746) and `nx g service` generates a
+  Nest service (#748). **HSM (#747) awaits its two reviewers and pairing** (AGENTS.md §5.7); until
+  it merges, HSM is still bare Fastify on `main`.
 - **Restores:** the stack the design chose before implementation:
   [system architecture §9](../architecture/02-system-architecture.md#9-technology-recommendations-non-binding),
   [service catalog §Recommended implementation stack](../architecture/03-service-catalog.md#recommended-implementation-stack),
