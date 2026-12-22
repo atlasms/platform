@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isUlid, ulid } from '@atlas/contracts';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
+import { contractDrift } from '@atlas/service-nest/contract';
 import { buildHsmApp, HsmService, INTERNAL_HEADERS, sqliteHsmStore } from '../src/index.ts';
 
 async function harness(health = new HealthRegistry()) {
@@ -113,11 +114,24 @@ test('the caller is whoever the gateway says, and nothing else', async () => {
 });
 
 test('a 5xx is logged where it is raised, with the correlation id, and stays opaque to the caller', async () => {
-  const { app, errors } = await harness();
-  app.get('/boom', async () => {
-    throw new Error('the database said something unrepeatable');
+  // The policy lookup fails as a store would: an error that is not the platform's, so a 500.
+  const errors: { correlationId: string; url: string }[] = [];
+  const app = await buildHsmApp({
+    service: new HsmService({
+      store: sqliteHsmStore(),
+      drivers: () => Promise.reject(new Error('no storage in the shape tests')),
+    }),
+    policyFor: () => {
+      throw new Error('the database said something unrepeatable');
+    },
+    fsBase: '/storage',
+    onError: (_err, ctx) => errors.push(ctx),
   });
-  const res = await app.inject({ method: 'GET', url: '/boom' });
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/v1/settings/hsm',
+    headers: { 'x-atlas-user': 'user-1', 'x-atlas-channel': 'ch12' },
+  });
   assert.equal(res.statusCode, 500);
   // RFC 9457 (EP-04.6): the problem media type, the RFC members, and the platform keys kept.
   assert.match(res.headers['content-type'] as string, /^application\/problem\+json/);
@@ -136,5 +150,15 @@ test('a 5xx is logged where it is raised, with the correlation id, and stays opa
   assert.equal(problem.detail, problem.message);
   assert.equal(errors.length, 1, 'but the operator does');
   assert.equal(errors[0]?.correlationId, problem.correlationId);
+  await app.close();
+});
+
+// --- the served document (ADR-0014 §5) ---------------------------------------------------------------
+
+test('the served document is held to the stub: every operation served is the contract’s', async () => {
+  const { app } = await harness();
+  const stub = new URL('../../../docs/architecture/openapi/hsm.yaml', import.meta.url);
+  // whoami is the scaffold's identity probe for an operator, not part of the contract.
+  assert.deepEqual(await contractDrift(app, stub, { allow: ['GET /hsm/whoami'] }), []);
   await app.close();
 });

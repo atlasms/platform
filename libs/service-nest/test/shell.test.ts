@@ -196,3 +196,14 @@ test('an empty JSON body can be no body at all, the rule the generated services 
   assert.deepEqual(res.json(), {}, 'no `body` key: the body was undefined');
   await app.close();
 });
+
+test('a 5xx report carries only what loggableUrl lets through of the URL', async () => {
+  const urls: string[] = [];
+  const app = await build({
+    onError: (_err, ctx) => urls.push(ctx.url),
+    loggableUrl: (url) => url.split('?')[0] ?? url,
+  });
+  await app.inject({ method: 'GET', url: '/api/v1/things/broken?sig=secret' });
+  assert.deepEqual(urls, ['/api/v1/things/broken']);
+  await app.close();
+});

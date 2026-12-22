@@ -190,7 +190,11 @@ policy.
 
 ## 13a. As built (EP-14; [ADR-0009](../../adr/0009-hsm-storage-and-placement.md))
 
-`apps/hsm` — Fastify, like every service here, not NestJS. The owner chose **both drivers now**,
+`apps/hsm` — built on bare Fastify, and since ADR-0014 (#736) a NestJS module on `@atlas/service-nest`
+(that PR is for two reviewers and pairing, not an agent's merge: HSM's file operations are
+correctness-critical). The port is transport only: the streamed placement, the content read and the
+signed media read write their replies by hand as before, and a 5xx report still carries
+`loggablePath`, never a media URL's signature. The owner chose **both drivers now**,
 **producers push to HSM**, and **all of EP-14** in one slice; ADR-0009 records those and what
 follows from them. In short:
 
