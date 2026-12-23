@@ -7,6 +7,8 @@ Broker, consumers, transactions, the gateway, authentication and observability. 
 
 JetStream dedupes on `msgID` across the **whole stream**, not per subject. Reuse an id — a counter, a natural key, `'m1'` in a test — and `publish()` resolves successfully while the message is **silently discarded**. Pinned by a test in [`libs/messaging-nats`](../../libs/messaging-nats/).
 
+`@atlas/contracts`' `ulid()` is **monotonic within a process** (#753): ids minted in one millisecond sort in minting order, so an `ORDER BY <time> DESC, id DESC` tie-break means what it says. It was not — the 80 bits after the timestamp were fresh random per id, and MAM's verdict history listed two verdicts of one millisecond in random order. Across processes there is no order inside a millisecond; do not rely on one.
+
 ## A JetStream durable is a shared cursor
 
 Durables are named per **(service, pattern)**. Two instances of one service sharing a durable is right (work splits). Two _different_ services sharing one means each steals half the other's events. Never name a durable after the pattern alone.
