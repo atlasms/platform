@@ -28,6 +28,7 @@ import {
   CategoryPathTaken,
   StaleCategory,
   StaleEditProject,
+  StaleFile,
   StalePerson,
   StaleSchema,
   StaleTerm,
@@ -560,18 +561,37 @@ export function sqliteAssetStore(path = ':memory:'): AssetStore & { db: Db } {
         .get() as { version: number };
       return Number(bumped.version);
     },
-    async putFile(file) {
-      db.prepare(
-        `INSERT INTO asset_files (id, channel_id, asset_id, kind, variant, data) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT (asset_id, kind, variant) DO UPDATE SET id = excluded.id, data = excluded.data`,
-      ).run(
-        file.id,
-        file.channelId,
-        file.assetId,
-        file.kind,
-        file.variant ?? '',
-        JSON.stringify(file),
-      );
+    async putFile(file, ifVersion) {
+      const written =
+        ifVersion === undefined
+          ? db
+              .prepare(
+                `INSERT INTO asset_files (id, channel_id, asset_id, kind, variant, data) VALUES (?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (asset_id, kind, variant) DO NOTHING`,
+              )
+              .run(
+                file.id,
+                file.channelId,
+                file.assetId,
+                file.kind,
+                file.variant ?? '',
+                JSON.stringify(file),
+              )
+          : db
+              .prepare(
+                `UPDATE asset_files SET id = ?, channel_id = ?, data = ?
+                 WHERE asset_id = ? AND kind = ? AND variant = ? AND json_extract(data, '$.version') = ?`,
+              )
+              .run(
+                file.id,
+                file.channelId,
+                JSON.stringify(file),
+                file.assetId,
+                file.kind,
+                file.variant ?? '',
+                ifVersion,
+              );
+      if (Number(written.changes) !== 1) throw new StaleFile(file, ifVersion);
     },
     async putSetting(row, ifVersion) {
       settings.put(db, { ...row, area: 'mam' }, ifVersion);

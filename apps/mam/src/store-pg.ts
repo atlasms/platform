@@ -27,6 +27,7 @@ import {
   CategoryPathTaken,
   StaleCategory,
   StaleEditProject,
+  StaleFile,
   StalePerson,
   StaleSchema,
   StaleTerm,
@@ -820,19 +821,30 @@ export function pgAssetStore(pool: PgPool): AssetStore {
             );
             return Number(rows[0]?.version);
           },
-          async putFile(file) {
-            await client.query(
-              `INSERT INTO asset_files (id, channel_id, asset_id, kind, variant, data) VALUES ($1, $2, $3, $4, $5, $6)
-               ON CONFLICT (asset_id, kind, variant) DO UPDATE SET id = EXCLUDED.id, data = EXCLUDED.data`,
-              [
-                file.id,
-                file.channelId,
-                file.assetId,
-                file.kind,
-                file.variant ?? '',
-                JSON.stringify(file),
-              ],
-            );
+          async putFile(file, ifVersion) {
+            // As `put`: a second writer on the same base blocks on the first's row (or on its
+            // uncommitted key, for an insert), then finds it moved and writes nothing — a StaleFile.
+            const params = [
+              file.id,
+              file.channelId,
+              file.assetId,
+              file.kind,
+              file.variant ?? '',
+              JSON.stringify(file),
+            ];
+            const written =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO asset_files (id, channel_id, asset_id, kind, variant, data) VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (asset_id, kind, variant) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE asset_files SET id = $1, channel_id = $2, data = $6
+                     WHERE asset_id = $3 AND kind = $4 AND variant = $5 AND (data->>'version')::int = $7`,
+                    [...params, ifVersion],
+                  );
+            if (written.rowCount !== 1) throw new StaleFile(file, ifVersion);
           },
           async putSetting(row, ifVersion) {
             await settings.put(client, { ...row, area: 'mam' }, ifVersion);

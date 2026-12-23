@@ -261,6 +261,16 @@ trail had a hole. Now one commits and the other is a `StaleWrite`:
 A transcode that completes for an asset that already HAS renditions writes its file rows, not the
 asset — a revision whose delta is empty records nothing and is one more writer to race.
 
+**The file rows too (#751).** `transcode.completed` (MTS) and `file.placed` (HSM) for one rendition
+arrive on two subscriptions with no order between them, and each mirror builds the row from the one
+it read. The row write was an unconditional upsert, so two handled together both read "no row" and
+the placement's row replaced the transcode's — the container MTS named (`fileType`) lost for good,
+and the file's media URL (ADR-0012) a 409 for ever; smoke found it on `main`. `putFile` is now
+compare-and-set on the file row's `version` like the asset's: a new row only where none exists, a
+replacement only on the version read, otherwise a `StaleFile`, which the mirror throws to the broker
+and the redelivery builds on. `transcode.completed`, `file.placed` and `file.moved` all write this way;
+a render's output files are rows of a new asset, inserted.
+
 ### Categories — the tree (#260)
 
 MAM owns the category tree ([data model §2.6](../data-model.md#26-as-built--the-tree-its-keys-and-its-paths-260-the-first-ep-28-story)):
