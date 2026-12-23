@@ -77,11 +77,11 @@
     "@nx/devkit": {
       "minimatch": "^11.0.10"
     },
-    "@angular/core": "22.3.3",
-    "@angular/common": "22.3.3",
-    "@angular/compiler": "22.3.3",
-    "@angular/forms": "22.3.3",
-    "@angular/platform-browser": "22.3.3",
-    "@angular/router": "22.3.3"
+    "@angular/core": "22.3.4",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4"
   }
 }
