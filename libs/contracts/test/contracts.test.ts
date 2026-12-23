@@ -77,6 +77,21 @@ test('EP-02.5: a Tier-0 enum is exported as a VALUE, and it is the schema, not a
   assert.equal(ok.valid, true, JSON.stringify(ok.errors));
 });
 
+test('ulid is monotonic inside one millisecond: a burst sorts in minting order, and is unique (#753)', () => {
+  // Before #753 the 80 bits after the timestamp were fresh random per id, so ids of one
+  // millisecond sorted at random — MAM's verdict history, tie-broken by id, came back misordered.
+  const at = Date.UTC(2026, 11, 23);
+  const burst = Array.from({ length: 1000 }, () => ulid(at));
+  assert.deepEqual([...burst].sort(), burst, 'minting order is sort order');
+  assert.equal(new Set(burst).size, burst.length);
+  assert.ok(burst.every((id) => isUlid(id) && id.slice(0, 10) === burst[0]!.slice(0, 10)));
+  // A new millisecond sorts after, and draws fresh randomness rather than carrying the count on.
+  const next = ulid(at + 1);
+  assert.ok(next > burst.at(-1)!);
+  // Unrelated times keep their own timestamp: monotonicity never rewrites the time asked for.
+  assert.equal(ulid(at - 5_000).slice(0, 10) < burst[0]!.slice(0, 10), true);
+});
+
 test('ulid generates schema-valid ids', () => {
   for (let i = 0; i < 100; i++) assert.ok(isUlid(ulid()), 'ulid should match the schema pattern');
 });
