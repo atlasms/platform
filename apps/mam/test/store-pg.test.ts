@@ -38,12 +38,9 @@ if (!URL) {
       // A schema per fixture: the suite's cases run concurrently, and sharing one `assets` table
       // would make the tenant-isolation and rollback assertions depend on each other's rows.
       const schema = `mam_spec_${Date.now().toString(36)}_${n++}`;
-      const pool = openPool({ connectionString });
+      const pool = openPool({ connectionString, schema });
+      // `schema` pins search_path on every connection the pool opens (a startup parameter, #755).
       await pool.query(`CREATE SCHEMA ${schema}`);
-      // search_path is per-connection, so pin it for every connection the pool hands out — not
-      // just the one that happened to create the schema.
-      pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-      await pool.query(`SET search_path TO ${schema}`);
 
       await migrate(pool, mamMigrations);
 
@@ -74,10 +71,8 @@ if (!URL) {
   // read as though the guarantee had been checked on both.
   test('CONCURRENCY: two transactions minting the same label agree on one tag', async () => {
     const schema = `mam_race_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString, max: 4 });
+    const pool = openPool({ connectionString, schema, max: 4 });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
     await migrate(pool, mamMigrations);
     const store = pgAssetStore(pool);
 

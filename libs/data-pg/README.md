@@ -72,6 +72,12 @@ service's own schema, and `migrate()` creates it (under the migration lock — t
 `CREATE SCHEMA IF NOT EXISTS` can both pass the check and one then fails on the catalogue's unique
 index). The name is validated as an identifier before it is interpolated.
 
+The path is a **startup parameter** (`options: '-c search_path=<schema>'`), applied by the server
+before the connection is ready (#755). Do not pin it from the pool's `connect` handler: that handler
+cannot await, so the pool hands the connection out with the `SET` still in flight and the caller's
+first query goes beside it — pg 8 warns (`Calling client.query() when the client is already
+executing a query`), and pg 9 refuses. A test pool takes `schema` too; it does not hook `connect`.
+
 Without it every service landed in `public` of the one shared database — which is where they all
 were: `outbox` was ONE table drained by four relays with no claim locking, so a row MAM wrote was
 as likely to be published by IAM, twice, out of its subject's order. The consumers' dedup hid it.

@@ -28,6 +28,15 @@ import {
 
 const URL = process.env['ATLAS_PG_URL'];
 
+// pg's warnings, from the whole file: a deprecation is emitted once per process, so a listener
+// added inside one test would miss what an earlier test triggered. `--no-warnings` silences the
+// print, not the event.
+const pgWarnings: string[] = [];
+process.on('warning', (w) => {
+  if (w.name === 'DeprecationWarning' && /client\.query|pg@/.test(w.message))
+    pgWarnings.push(w.message);
+});
+
 if (!URL) {
   // Convenient locally, REFUSED in CI — see apps/mam/test/store-pg.test.ts for the reasoning. A
   // silent skip in CI is indistinguishable from a passing suite.
@@ -51,12 +60,8 @@ if (!URL) {
       // A schema per test: parallel-safe, and cleanup is one DROP rather than a pile of DELETEs
       // whose order has to respect foreign keys.
       const schema = `spec_${Date.now().toString(36)}_${n++}`;
-      const pool = openPool({ connectionString });
+      const pool = openPool({ connectionString, schema });
       await pool.query(`CREATE SCHEMA ${schema}`);
-      await pool.query(`SET search_path TO ${schema}`);
-      // search_path is per-connection, so pin it for every connection this pool hands out.
-      pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-      await pool.query(`SET search_path TO ${schema}`);
 
       await migrate(pool, [
         outboxMigration,
@@ -105,13 +110,10 @@ if (!URL) {
   seenStoreConformance('PgSeenStore', {
     make: async () => {
       const schema = `seen_${Date.now().toString(36)}_${n++}`;
-      const pool = openPool({ connectionString });
+      const pool = openPool({ connectionString, schema });
       await pool.query(`CREATE SCHEMA ${schema}`);
-      // Queued on each new connection BEFORE the pool hands it out, so every client in the pool
-      // is pinned to this schema — which matters here because the atomicity case deliberately
-      // uses several connections at once.
-      pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-      await pool.query(`SET search_path TO ${schema}`);
+      // `schema` pins EVERY connection the pool opens (a startup parameter, #755) — which matters
+      // here because the atomicity case deliberately uses several connections at once.
       await migrate(pool, [seenMigration]);
 
       return {
@@ -158,6 +160,11 @@ if (!URL) {
         paths.join(', '),
       );
       assert.equal(schemaOf(a), `own_a_${stamp}`);
+      // #755: the path is a startup parameter, so no query is ever in flight when the pool hands a
+      // connection out. It used to be an un-awaited `SET` in the pool's `connect` handler, which
+      // pg 8 warns about ("Calling client.query() when the client is already executing a query")
+      // and pg 9 refuses.
+      assert.deepEqual(pgWarnings, []);
       assert.throws(() => openPool({ connectionString, schema: 'public; DROP SCHEMA x' }));
     } finally {
       await a.query(`DROP SCHEMA IF EXISTS own_a_${stamp} CASCADE`).catch(() => undefined);
@@ -173,10 +180,8 @@ if (!URL) {
     // to settle and is then told, correctly, that the id is taken. The ordering is decided by the
     // database, not by which caller happened to be scheduled first.
     const schema = `lock_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
     await migrate(pool, [seenMigration]);
     const store = new PgSeenStore(pool);
 
@@ -211,10 +216,8 @@ if (!URL) {
     // The crash window closed. A claim that commits on its own connection survives a handler that
     // never finished, and every redelivery is then suppressed for an effect that never happened.
     const schema = `seentx_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
     await migrate(pool, [
       seenMigration,
       { id: 'fixture_domain', up: 'CREATE TABLE assets (id text PRIMARY KEY)' },
@@ -241,10 +244,8 @@ if (!URL) {
 
   test('SEEN: prune drops marks older than the cutoff and keeps the rest', async () => {
     const schema = `prune_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
     await migrate(pool, [seenMigration]);
     const store = new PgSeenStore(pool);
 
@@ -264,10 +265,8 @@ if (!URL) {
 
   test('migrations are idempotent and re-running applies only what is new', async () => {
     const schema = `mig_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
 
     const first = await migrate(pool, [outboxMigration, outboxHeadersMigration]);
     assert.deepEqual(first.applied, ['core_outbox', 'core_outbox_headers']);
@@ -288,10 +287,8 @@ if (!URL) {
 
   test('a failing migration rolls back and does not record itself', async () => {
     const schema = `bad_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
 
     await assert.rejects(
       migrate(pool, [{ id: 'broken', up: 'CREATE TABLE ok (id text); THIS IS NOT SQL' }]),
@@ -312,10 +309,8 @@ if (!URL) {
     // Proves why PgOutboxStore.enqueue demands a client. `add()` uses the pool, so it commits
     // independently — the failure mode this API shape exists to make unrepresentable.
     const schema = `leak_${Date.now().toString(36)}`;
-    const pool = openPool({ connectionString });
+    const pool = openPool({ connectionString, schema });
     await pool.query(`CREATE SCHEMA ${schema}`);
-    pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-    await pool.query(`SET search_path TO ${schema}`);
     await migrate(pool, [
       outboxMigration,
       outboxHeadersMigration,
@@ -348,10 +343,8 @@ if (!URL) {
   settingsConformance('PgSettingsTable', {
     setup: async () => {
       const schema = `settings_${Date.now().toString(36)}_${n++}`;
-      const pool = openPool({ connectionString });
+      const pool = openPool({ connectionString, schema });
       await pool.query(`CREATE SCHEMA ${schema}`);
-      pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-      await pool.query(`SET search_path TO ${schema}`);
       await migrate(pool, [settingsMigration]);
       const table = new PgSettingsTable();
       // Per async context, not one variable: the race case runs two transactions at once.

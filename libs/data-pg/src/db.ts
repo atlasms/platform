@@ -36,21 +36,23 @@ const SCHEMA_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const schemas = new WeakMap<pg.Pool, string>();
 
 export function openPool(options: PgOptions): PgPool {
+  if (options.schema !== undefined && !SCHEMA_NAME.test(options.schema)) {
+    throw new Error(`invalid schema name "${options.schema}": expected ${SCHEMA_NAME}`);
+  }
   const pool = new pg.Pool({
     connectionString: options.connectionString,
     max: options.max ?? 10,
     connectionTimeoutMillis: options.connectionTimeoutMillis ?? 5_000,
+    // search_path is per CONNECTION, so it is pinned on every one the pool opens — as a startup
+    // parameter, which the server applies before the connection is ready (#755). It used to be a
+    // `SET` issued from the pool's `connect` handler, which cannot await: the pool handed the
+    // connection out with the SET still in flight, and the caller's first query went beside it —
+    // relying on pg's queueing of a second query on a busy client, deprecated in pg 8 and removed
+    // in pg 9, where that query would run before its path was set. The name is checked above, so
+    // it is safe to interpolate.
+    ...(options.schema !== undefined ? { options: `-c search_path=${options.schema}` } : {}),
   });
-  if (options.schema !== undefined) {
-    if (!SCHEMA_NAME.test(options.schema)) {
-      throw new Error(`invalid schema name "${options.schema}": expected ${SCHEMA_NAME}`);
-    }
-    schemas.set(pool, options.schema);
-    // search_path is per CONNECTION, so pin it on every one the pool opens — not only the first.
-    // A query issued in the `connect` handler is queued ahead of the checkout's own, so the
-    // caller never sees a connection whose path is not yet set.
-    pool.on('connect', (client) => void client.query(`SET search_path TO "${options.schema}"`));
-  }
+  if (options.schema !== undefined) schemas.set(pool, options.schema);
   return pool;
 }
 
