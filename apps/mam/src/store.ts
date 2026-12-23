@@ -237,6 +237,21 @@ export class StaleWrite extends Conflict {
   }
 }
 
+/**
+ * A file-row write whose base is no longer the stored row (#751): another mirror wrote the same
+ * (asset, kind, variant) first. Thrown to the broker, which redelivers to a read that sees it.
+ */
+export class StaleFile extends Conflict {
+  constructor(file: { assetId: string; kind: string; variant?: string }, ifVersion?: number) {
+    const name = `the ${file.variant ? `${file.kind}/${file.variant}` : file.kind} file of asset ${file.assetId}`;
+    super(
+      ifVersion === undefined
+        ? `${name} already exists`
+        : `${name} changed since version ${ifVersion} was read`,
+    );
+  }
+}
+
 /** A category write whose base is no longer the stored row. */
 export class StaleCategory extends Conflict {
   constructor(id: string, ifVersion: number | undefined) {
@@ -410,8 +425,17 @@ export interface AssetTx {
    * consumed and nothing must be done. The claim commits with the effect or rolls back with it.
    */
   markSeen(messageId: string): Promise<boolean>;
-  /** Write a file row, replacing the one with the same (asset, kind, variant). */
-  putFile(file: FileRef): Promise<void>;
+  /**
+   * Write a file row — COMPARE-AND-SET on its version, as {@link put} is (#751). Without
+   * `ifVersion` the (asset, kind, variant) must have no row yet; with it, the stored row is replaced
+   * only if its version is still `ifVersion`. Anything else is a {@link StaleFile}.
+   *
+   * It used to replace the row unconditionally. `transcode.completed` and `file.placed` for one
+   * rendition arrive on two subscriptions with no order between them; handled together, each read
+   * "no row", and the placement wrote its row over the transcode's — the container MTS named was
+   * lost for good, and the file's media URL a 409 for ever (found by smoke on main).
+   */
+  putFile(file: FileRef, ifVersion?: number): Promise<void>;
   /**
    * Record a verdict (EP-24.4) — in the transaction that moves the asset, so a verdict exists
    * exactly when its transition does. Append-only: the table refuses an update or a delete.

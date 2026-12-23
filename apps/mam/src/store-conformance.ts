@@ -16,6 +16,7 @@ import {
   CategoryPathTaken,
   StaleCategory,
   StaleEditProject,
+  StaleFile,
   StalePerson,
   StaleTerm,
   StaleWrite,
@@ -429,6 +430,49 @@ export function assetStoreConformance(name: string, harness: StoreHarness): void
       const refused = results.find((r) => r.status === 'rejected');
       assert.ok(refused?.status === 'rejected' && refused.reason instanceof StaleWrite);
       assert.equal((await store.get(a.id))?.version, 2);
+    });
+  });
+
+  test(`${name}: RACE — two mirrors write one new file row: exactly one commits, the other is a StaleFile (#751)`, async () => {
+    await withFixture(async ({ store }) => {
+      const a = asset();
+      await store.transaction(async (tx) => tx.put(a));
+      // MTS's transcode.completed and HSM's file.placed for one proxy, each having read "no row".
+      // Before #751 both committed, the placement over the transcode — and its fileType was lost.
+      const row = (over: Record<string, unknown>) => ({
+        id: `F${(seq++).toString().padStart(24, '0')}`,
+        channelId: a.channelId,
+        assetId: a.id,
+        kind: 'proxy' as const,
+        variant: 'edit',
+        storage: { path: '/p', tier: 'online' as const, status: 'available' as const },
+        checksum: { algorithm: 'sha256', value: 'x' },
+        sourceMessageId: `M${(seq++).toString().padStart(24, '0')}`,
+        version: 1,
+        updatedAt: '2026-12-22T00:00:00.000Z',
+        ...over,
+      });
+      const results = await Promise.allSettled(
+        [row({ fileType: 'mp4' }), row({})].map((f) => store.transaction((tx) => tx.putFile(f))),
+      );
+      assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+      const refused = results.find((r) => r.status === 'rejected');
+      assert.ok(refused?.status === 'rejected' && refused.reason instanceof StaleFile);
+      const [stored] = await store.filesOf(a.id);
+      assert.equal(stored?.version, 1);
+      // Two replacements on that one base: again exactly one.
+      const next = await Promise.allSettled(
+        ['/q1', '/q2'].map((path) =>
+          store.transaction((tx) =>
+            tx.putFile(
+              { ...stored!, storage: { ...stored!.storage, path }, version: 2 },
+              stored!.version,
+            ),
+          ),
+        ),
+      );
+      assert.deepEqual(next.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+      assert.equal((await store.filesOf(a.id))[0]?.version, 2);
     });
   });
 
@@ -1321,12 +1365,21 @@ export function assetStoreConformance(name: string, harness: StoreHarness): void
           ['thumbnail', '02'],
         ],
       );
-      // The same (kind, variant) again replaces the row — same identity, new content.
-      await store.transaction(async (tx) =>
-        tx.putFile(
-          file({ version: 2, storage: { path: '/p2', tier: 'near-line', status: 'available' } }),
-        ),
+      // The same (kind, variant) again replaces the row — same identity, new content — on the
+      // version it was read at (#751). A second insert, or a stale base, writes nothing.
+      const moved = file({
+        version: 2,
+        storage: { path: '/p2', tier: 'near-line', status: 'available' },
+      });
+      await assert.rejects(
+        store.transaction((tx) => tx.putFile(moved)),
+        StaleFile,
       );
+      await assert.rejects(
+        store.transaction((tx) => tx.putFile(moved, 7)),
+        StaleFile,
+      );
+      await store.transaction(async (tx) => tx.putFile(moved, 1));
       const proxy = (await store.filesOf(a.id)).find((f) => f.kind === 'proxy');
       assert.equal(proxy?.version, 2);
       assert.equal(proxy?.storage.tier, 'near-line');

@@ -1574,7 +1574,9 @@ export class MamService {
         return;
       }
       if (updated) await tx.put(updated, existing.version);
-      for (const f of files) await tx.putFile(f);
+      // Each row on the version read above (#751): a placement of the same file in between is a
+      // StaleFile, and the redelivery builds on it rather than over it.
+      for (const f of files) await tx.putFile(f, current.get(fileKey(f.kind, f.variant))?.version);
       if (assetEvent) await tx.enqueue(assetEvent);
       if (assetAudit) await tx.enqueue(assetAudit);
       for (const a of fileAudits) await tx.enqueue(a);
@@ -1801,7 +1803,9 @@ export class MamService {
         outcome = 'duplicate';
         return;
       }
-      await tx.putFile(file);
+      // On the version read above (#751): a transcode of the same file in between is a StaleFile,
+      // and the redelivery keeps the type it recorded.
+      await tx.putFile(file, existing?.version);
       await tx.enqueue(audit);
     });
     return outcome;
@@ -1836,7 +1840,7 @@ export class MamService {
         outcome = 'duplicate';
         return;
       }
-      await tx.putFile(file);
+      await tx.putFile(file, existing.version);
       await tx.enqueue(audit);
     });
     return outcome;
