@@ -48,6 +48,15 @@ updates:
       # but no developer could reproduce. The bound moves when @angular/build's peer moves.
       - dependency-name: vitest
         update-types: [version-update:semver-major]
+      # `@fastify/static` is declared by @atlas/service-nest for ONE consumer: @nestjs/swagger, which
+      # loads it to serve /docs on Fastify and declares `peer @fastify/static "^8 || ^9 || ^10"`
+      # (12.1.3, and 12.2.0, the latest when this was written). 11 falls outside that range, so npm
+      # nests 11 under libs/service-nest and leaves swagger nothing to resolve from the root. The Nest
+      # shell then fails to start, with no error in the test output. #760 offered 11 and was red in
+      # CI for exactly that.
+      # The bound moves when @nestjs/swagger's peer moves.
+      - dependency-name: "@fastify/static"
+        update-types: [version-update:semver-major]
       # `@types/node` tracks the RUNTIME, not `latest`. We run Node 24, so the types are pinned ^24;
       # a major bump would type APIs the runtime does not have. This was offered twice (#214, #220)
       # and refused twice — the rule is cheaper than rediscovering the reasoning each month. Move
