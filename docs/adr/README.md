@@ -30,5 +30,5 @@ disagree with data.
 | [0010](0010-bms-durable-runtime.md) | BMS runs workflows on Temporal, self-hosted on the platform's Postgres, behind the `Effects` boundary | Accepted (all four checks passed; BMS on `node:24-slim`) |
 | [0012](0012-signed-media-urls.md) | A browser reads media through a short-lived URL MAM signs and HSM serves with HTTP Range; the gateway's `/media/` route is public and streamed | Accepted (paired review owed: HSM's read path) |
 | [0011](0011-editing-proxy-scrubbing.md) | The editing proxy is short-GOP H.264, scrubbed with `requestVideoFrameCallback` (no WebCodecs in v1) | Accepted (Chrome + Firefox frame-exact via `floor` mapping; GOP 12) |
-| [0014](0014-nestjs-services.md) | The domain services run on NestJS (Fastify adapter) inside one shell, compiled with SWC; the OpenAPI stubs stay the contract | Accepted (9 of 10 services ported; HSM's PR #747 awaits paired review) |
+| [0014](0014-nestjs-services.md) | The domain services run on NestJS (Fastify adapter) inside one shell, compiled with SWC; the OpenAPI stubs stay the contract | Accepted (all ten domain services ported, #736) |
 | [0013](0013-service-principals.md) | A service calls another service's public API as an IAM service principal, with a 5-minute token from a client secret, through the gateway | Accepted (IAM part flagged for review by people) |
