@@ -44,6 +44,14 @@ release is a statement of what changed, not a deploy step.
   non-drop-frame at the nominal rate. The fields existed and were never set; absent when the
   frame rate cannot be read.
 
+### Fixed
+
+- **`ulid()` is monotonic within a process** (#753; traps-services): an id minted in the same
+  millisecond as the last one is the last one's random part plus one, so ids of one millisecond
+  sort in minting order — an `ORDER BY <time>, id` tie-break now means what it says (MAM's verdict
+  history listed two verdicts of one millisecond at random). Ids stay unique and schema-valid;
+  nothing else changes.
+
 ### Breaking
 
 - **A workflow's `scope` has no `usage`** (EP-34.3; bms.md §13k/§13o, decided 2026-12-06): no asset
