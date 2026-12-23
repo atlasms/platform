@@ -31,10 +31,8 @@ if (!URL) {
   scheduleStoreConformance('pgScheduleStore', {
     make: async () => {
       const schema = `sched_${Date.now().toString(36)}_${n++}`;
-      const pool = openPool({ connectionString });
+      const pool = openPool({ connectionString, schema });
       await pool.query(`CREATE SCHEMA ${schema}`);
-      pool.on('connect', (c) => void c.query(`SET search_path TO ${schema}`));
-      await pool.query(`SET search_path TO ${schema}`);
       await migrate(pool, pgMigrations);
       return {
         store: pgScheduleStore(pool),
