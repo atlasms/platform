@@ -80,29 +80,34 @@ const STRIP_SCALE = 0.5;
         <div class="controls">
           <button
             type="button"
-            class="play"
+            class="action play"
             [attr.aria-label]="locale.t(paused() ? 'editPlayer.play' : 'editPlayer.pause')"
             (click)="toggle()"
           >
-            {{ paused() ? '▶' : '❚❚' }}
+            <span
+              class="codicon"
+              [class.codicon-debug-start]="paused()"
+              [class.codicon-debug-pause]="!paused()"
+              aria-hidden="true"
+            ></span>
           </button>
           <button
             type="button"
-            class="prev"
+            class="action prev"
             [attr.aria-label]="locale.t('editPlayer.prevFrame')"
             [disabled]="!fps()"
             (click)="step(-1)"
           >
-            ⏴
+            <span class="codicon codicon-chevron-left" aria-hidden="true"></span>
           </button>
           <button
             type="button"
-            class="next"
+            class="action next"
             [attr.aria-label]="locale.t('editPlayer.nextFrame')"
             [disabled]="!fps()"
             (click)="step(1)"
           >
-            ⏵
+            <span class="codicon codicon-chevron-right" aria-hidden="true"></span>
           </button>
           <span class="readout" aria-live="polite">{{ readout() }}</span>
           @if (!fps()) {
@@ -163,23 +168,23 @@ const STRIP_SCALE = 0.5;
   styles: `
     .player {
       display: grid;
-      gap: var(--space-1);
-      margin-block: var(--space-2);
+      gap: var(--spacing-size40);
+      margin-block: var(--spacing-size80);
     }
     video {
       width: 100%;
       max-height: 45vh;
-      background: #000;
+      background: #000; /* tokens:allow — picture black: a frame's surround, whatever the palette */
     }
     .controls {
       display: flex;
       align-items: center;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       flex-wrap: wrap;
     }
     .readout {
       font-family: ui-monospace, monospace;
-      margin-inline: var(--space-2);
+      margin-inline: var(--spacing-size80);
     }
     .scrub {
       width: 100%;
@@ -198,14 +203,14 @@ const STRIP_SCALE = 0.5;
     }
     .cell[aria-current='true'] {
       opacity: 1;
-      outline: 2px solid var(--color-accent);
+      outline: var(--size-stroke) solid var(--color-focus);
       outline-offset: -2px;
     }
     .muted {
       color: var(--color-fg-muted);
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

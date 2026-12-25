@@ -1,3 +1,6 @@
+/* The editor area, on VS Code's tabs (multieditortabscontrol.css): a 35px strip on the tab
+ * background, the active tab on the editor's own with a 1px indicator along its top edge. */
+
 :host {
   display: block;
   block-size: 100%;
@@ -7,8 +10,8 @@
 .groups {
   display: flex;
   block-size: 100%;
-  gap: 1px;
-  background: var(--color-border); /* the gap becomes the divider */
+  gap: var(--size-stroke);
+  background: var(--color-border-group); /* the gap becomes the divider */
 }
 
 .group {
@@ -19,75 +22,105 @@
   background: var(--color-bg);
 }
 
-/* Which group receives the next "open" is otherwise invisible. */
-.group.focused .tab-bar {
-  border-block-end-color: var(--color-accent);
-}
-
 .tab-bar {
   display: flex;
   align-items: stretch;
-  gap: 1px;
-  min-block-size: 2.25rem;
-  background: var(--color-bg-activity);
-  border-block-end: 2px solid transparent;
+  flex: none;
+  block-size: var(--size-tab-height);
+  background: var(--color-bg-tabs);
+  box-shadow: inset 0 -1px 0 var(--color-border);
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
 
 .tab {
+  position: relative;
   display: flex;
+  flex: none; /* tabs keep their width; the strip scrolls, as VS Code's does */
   align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-3);
-  font-size: 0.8125rem;
+  max-inline-size: 15rem;
+  padding-inline-start: var(--spacing-size100);
+  border-inline-end: var(--size-stroke) solid var(--color-border);
   white-space: nowrap;
+  color: var(--color-fg-tab-inactive);
+  background: var(--color-bg-tabs);
   cursor: pointer;
-  background: var(--color-bg-side);
-  color: var(--color-fg-muted);
-  border: none;
 
-  &:hover {
-    background: var(--color-bg-hover);
+  &:hover:not(.active) {
+    box-shadow: var(--shadow-sm);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-focus);
+    outline: var(--size-stroke) solid var(--color-focus);
     outline-offset: -2px;
   }
 
   &.active {
-    background: var(--color-bg);
-    color: var(--color-fg);
+    color: var(--color-fg-tab-active);
+    background: var(--color-bg-tab-active);
   }
 
-  &.pinned .label {
-    font-style: italic;
+  /* Which group receives the next "open" is otherwise invisible: its active tab's top line is
+   * the indicator; another group's is the border's colour. */
+  &.active::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    block-size: 1px;
+    background: var(--color-border);
+  }
+
+  .icon {
+    margin-inline-end: 6px;
+  }
+
+  .pin {
+    margin-inline-start: var(--spacing-size40);
+    color: var(--color-fg-muted);
   }
 }
 
+.group.focused .tab.active::before {
+  background: var(--color-indicator);
+}
+
 .label {
-  max-inline-size: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* The close action: shown on the active tab and on hover; a dirty tab shows its dot instead until
+ * the pointer reaches it. */
 .close {
-  display: grid;
-  place-items: center;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  padding: 0;
-  font-size: 0.7rem;
-  line-height: 1;
-  color: inherit;
-  background: none;
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
+  position: relative;
+  flex: none;
+  margin-inline: 3px 5px;
+  padding: 2px;
+  opacity: 0;
 
-  &:hover {
-    background: var(--color-bg-hover);
+  .tab.active &,
+  .tab:hover &,
+  .tab:focus-within &,
+  .tab.dirty & {
+    opacity: 1;
+  }
+
+  .dot {
+    position: absolute;
+    inset: 2px;
+    display: none;
+  }
+
+  .tab.dirty:not(:hover) & {
+    .codicon-close {
+      visibility: hidden;
+    }
+
+    .dot {
+      display: inline-block;
+    }
   }
 }
 
@@ -96,20 +129,13 @@
 }
 
 .split {
-  padding-inline: var(--space-2);
-  color: var(--color-fg-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-
-  &:hover {
-    color: var(--color-fg);
-  }
+  align-self: center;
+  margin-inline: var(--spacing-size40);
 }
 
 .editor-body {
   flex: 1 1 auto;
-  padding: var(--space-4);
+  padding: var(--spacing-size160);
   overflow: auto;
 }
 
@@ -124,28 +150,17 @@
   text-align: center;
 }
 
-.muted {
-  color: var(--color-fg-muted);
-  font-size: 0.8125rem;
-}
-
-.error {
-  color: var(--color-danger);
-  font-size: 0.8125rem;
-}
-
 /* CDK drag feedback */
 .cdk-drag-preview {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-3);
-  block-size: 2.25rem;
-  font-size: 0.8125rem;
-  background: var(--color-bg);
-  color: var(--color-fg);
-  border-radius: var(--radius-md);
-  box-shadow: 0 2px 12px rgb(0 0 0 / 30%);
+  gap: var(--spacing-size80);
+  padding-inline: var(--spacing-size120);
+  block-size: var(--size-tab-height);
+  color: var(--color-fg-tab-active);
+  background: var(--color-bg-tab-active);
+  border: var(--size-stroke) solid var(--color-border-widget);
+  box-shadow: var(--shadow-lg);
 }
 
 .cdk-drag-placeholder {

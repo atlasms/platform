@@ -18,7 +18,11 @@ import { SessionStore } from '../core/session.store.ts';
 export const FACET_PREVIEW = 8;
 
 /** The results tab the panel drives — one per workbench, found again rather than opened twice. */
-export const MEDIA_RESULTS_TAB = { type: 'media', resourceId: 'results', icon: '▦' } as const;
+export const MEDIA_RESULTS_TAB = {
+  type: 'media',
+  resourceId: 'results',
+  icon: 'codicon-list-flat',
+} as const;
 
 export interface FacetValue {
   value: string;
@@ -88,7 +92,7 @@ export interface FacetValue {
           }
           <button
             type="submit"
-            class="create-asset"
+            class="primary create-asset"
             [disabled]="creatingBusy() || !newTitle().trim() || !newFileType().trim()"
           >
             {{ locale.t('admin.create') }}
@@ -145,9 +149,10 @@ export interface FacetValue {
             @for (row of rows(); track row.category.id) {
               <li
                 role="treeitem"
+                class="tree-row"
                 [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
                 [attr.aria-selected]="selectedCategory()?.id === row.category.id"
-                [style.padding-inline-start.rem]="row.level * 0.75"
+                [style.--depth]="row.level"
               >
                 @if (row.hasChildren) {
                   <button
@@ -158,7 +163,13 @@ export interface FacetValue {
                     "
                     (click)="toggleNode(row.category.id)"
                   >
-                    {{ row.expanded ? '▾' : '▸' }}
+                    <span
+                      class="codicon"
+                      [class.codicon-chevron-down]="row.expanded"
+                      [class.codicon-chevron-right]="!row.expanded"
+                      [class.flip]="!row.expanded"
+                      aria-hidden="true"
+                    ></span>
                   </button>
                 } @else {
                   <span class="twisty"></span>
@@ -187,7 +198,7 @@ export interface FacetValue {
         <summary>
           <h3>{{ locale.t('search.facet.' + g.facet) }}</h3>
           @if (g.chosen > 0) {
-            <span class="chosen">{{ g.chosen }}</span>
+            <span class="badge chosen">{{ g.chosen }}</span>
           }
         </summary>
         @if (g.values.length === 0) {
@@ -226,89 +237,62 @@ export interface FacetValue {
     :host {
       display: block;
     }
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
     .search input {
       inline-size: 100%;
-      padding: var(--space-1) var(--space-2);
-      margin-block-end: var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      box-sizing: border-box;
-    }
-    .search input:focus-visible {
-      border-color: var(--color-accent);
-      outline: none;
+      margin-block-end: var(--spacing-size80);
     }
     .presets {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
     }
     .preset {
-      padding: 0 var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      font: inherit;
-      font-size: 0.75rem;
-      line-height: 1.6;
-      cursor: pointer;
+      padding: 1px var(--spacing-size60);
+      font-size: var(--font-size-body2);
     }
+    /* A toggle that is on (toggle.css): the input option's colours. */
     .preset.on {
-      color: var(--color-accent);
-      border-color: currentColor;
+      color: var(--color-input-option-fg);
+      background: var(--color-input-option-bg);
+      border-color: var(--color-input-option-border);
     }
     .facet {
-      margin-block-end: var(--space-2);
-      font-size: 0.8125rem;
+      margin-block-end: var(--spacing-size80);
     }
+    /* A section header (paneview.css): 11px bold uppercase. */
     .facet h3 {
       display: inline;
       margin: 0;
-      font-size: 0.6875rem;
-      font-weight: 600;
+      font-size: var(--font-size-body2);
+      font-weight: 700;
+      line-height: var(--size-pane-header);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
     }
     section.facet h3 {
       display: block;
-      margin-block-end: var(--space-1);
-    }
-    .facet summary {
-      cursor: pointer;
-      margin-block-end: var(--space-1);
     }
     .chosen {
-      margin-inline-start: var(--space-1);
-      padding: 0 var(--space-1);
-      font-size: 0.6875rem;
-      color: var(--color-accent);
-      border: 1px solid currentColor;
-      border-radius: 999px;
+      margin-inline-start: auto;
     }
     .values {
       list-style: none;
       margin: 0;
-      padding: 0;
+      padding: 0 0 0 var(--spacing-size200);
     }
     .values label {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size60);
       align-items: center;
-      padding-block: 1px;
+      block-size: var(--size-row);
       cursor: pointer;
+    }
+    .values input[type='checkbox'] {
+      inline-size: 16px;
+      block-size: 16px;
+    }
+    .values input[type='checkbox']:checked::before {
+      font-size: 14px;
     }
     .value {
       flex: 1;
@@ -318,82 +302,87 @@ export interface FacetValue {
     }
     .count {
       margin-inline-start: auto;
-      padding-inline-start: var(--space-1);
-      font-size: 0.6875rem;
+      padding-inline-start: var(--spacing-size40);
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .more {
-      padding: 0;
-      color: var(--color-accent);
-      background: none;
-      border: none;
-      font: inherit;
-      font-size: 0.75rem;
-      cursor: pointer;
+      margin-inline-start: var(--spacing-size200);
+      font-size: var(--font-size-body2);
+    }
+    .tree {
+      margin-inline: calc(-1 * var(--spacing-size120));
     }
     .tree ul {
       list-style: none;
       margin: 0;
       padding: 0;
     }
-    .tree li {
-      display: flex;
-      align-items: center;
+    .tree-row {
+      gap: 0;
+      padding-inline-start: calc(var(--depth, 0) * 8px + var(--spacing-size120));
     }
     .twisty {
-      inline-size: 1.25rem;
+      display: inline-grid;
+      place-items: center;
+      inline-size: 16px;
       flex: none;
+      margin-inline-end: 6px;
       padding: 0;
-      color: var(--color-fg-muted);
+      border: 0;
+      color: inherit;
       background: none;
-      border: none;
-      cursor: pointer;
     }
     .node {
       display: flex;
       flex: 1;
-      overflow: hidden;
-      padding: 0 var(--space-1);
+      gap: var(--spacing-size40);
+      min-inline-size: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      font-size: var(--font-size-body1);
+      line-height: var(--size-row);
       text-align: start;
-      text-overflow: ellipsis;
       white-space: nowrap;
       color: inherit;
       background: none;
-      border: none;
-      border-radius: var(--radius-md);
-      font: inherit;
-      cursor: pointer;
     }
-    .node:hover {
-      background: var(--color-bg-hover);
-    }
-    .node.on {
-      color: var(--color-accent);
-      font-weight: 600;
+    .node:hover:not(:disabled) {
+      background: none;
     }
     .node.all {
       inline-size: 100%;
-      margin-block-end: var(--space-1);
+      block-size: var(--size-row);
+      padding-inline-start: calc(var(--spacing-size120) + 22px);
+    }
+    .node.all:hover {
+      background: var(--color-bg-hover);
+    }
+    .node.all.on {
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
     }
     .muted,
     .error {
       margin: 0;
-      color: var(--color-fg-muted);
-      font-size: 0.75rem;
-    }
-    .error {
-      color: var(--color-danger);
+      font-size: var(--font-size-body2);
     }
     .new-asset {
-      margin-block-end: var(--space-2);
-      font-size: 0.8125rem;
+      margin-block-end: var(--spacing-size80);
     }
     .new-asset form {
       display: grid;
-      gap: var(--space-1);
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) 0 var(--spacing-size80) var(--spacing-size200);
     }
     .new-asset label {
       display: grid;
+      gap: var(--spacing-size40);
+      font-size: var(--font-size-label1);
+    }
+    .create-asset {
+      justify-self: start;
     }
     .visually-hidden {
       position: absolute;
@@ -574,6 +563,11 @@ export class MediaPanel {
   }
 
   private open(asset: Asset): void {
-    this.editors.open({ type: 'asset', resourceId: asset.id, title: asset.title, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: asset.id,
+      title: asset.title,
+      icon: 'codicon-file-media',
+    });
   }
 }

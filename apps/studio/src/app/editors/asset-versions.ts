@@ -103,7 +103,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
             </label>
             <button
               type="button"
-              class="create"
+              class="primary create"
               [disabled]="busy() || chosen() === ''"
               (click)="make()"
             >
@@ -122,12 +122,12 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
     .versions {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
-      padding: var(--space-2) 0;
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) 0;
     }
     h3 {
       margin: 0;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
@@ -137,12 +137,12 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .chain li.current {
       background: var(--color-info-bg);
-      border-radius: var(--radius-md);
-      padding-inline: var(--space-1);
+      border-radius: var(--radius-small);
+      padding-inline: var(--spacing-size40);
     }
     .n {
       display: inline-block;
@@ -151,16 +151,16 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
     }
     .superseded {
       margin: 0;
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-warning);
+      padding: var(--spacing-size40) var(--spacing-size80);
+      color: var(--color-warning-text);
       background: var(--color-warning-bg);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-small);
     }
     .link {
       background: none;
       border: none;
       padding: 0;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
       text-decoration: underline;
       cursor: pointer;
       font: inherit;
@@ -168,7 +168,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
     .make {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: flex-start;
     }
     .muted {
@@ -176,7 +176,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
       margin: 0;
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       margin: 0;
     }
   `,
@@ -246,11 +246,21 @@ export class AssetVersions {
   }
 
   protected open(asset: Asset): void {
-    this.editors.open({ type: 'asset', resourceId: asset.id, title: asset.title, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: asset.id,
+      title: asset.title,
+      icon: 'codicon-file-media',
+    });
   }
 
   protected openId(id: string): void {
     const known = this.chain()?.find((a) => a.id === id);
-    this.editors.open({ type: 'asset', resourceId: id, title: known?.title ?? id, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: id,
+      title: known?.title ?? id,
+      icon: 'codicon-file-media',
+    });
   }
 }

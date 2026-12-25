@@ -1,11 +1,11 @@
-/* Regions only. Everything visual reads design tokens — never a literal colour — so a theme is a
- * token set rather than a restyle (studio-frontend.md §5). The full token system, high-contrast,
- * brand theming and RTL are EP-11.6. */
+/* The workbench frame, on VS Code's geometry (the design kit, studio-frontend §5): a 48px activity
+ * bar, the side bar, the editor area, a 22px status bar. Everything visual reads design tokens —
+ * never a literal colour — so a palette is a token set rather than a restyle. */
 
 .workbench {
   display: grid;
-  grid-template-columns: var(--activity-bar-width) var(--side-bar-width) 4px 1fr;
-  grid-template-rows: 1fr var(--status-bar-height);
+  grid-template-columns: var(--size-activity-bar) var(--side-bar-width) 4px 1fr;
+  grid-template-rows: 1fr var(--size-status-bar);
   grid-template-areas:
     'activity side resizer editor'
     'status status status status';
@@ -14,78 +14,79 @@
   background: var(--color-bg);
 }
 
+/* ------------------------------------------------------------------ activity bar (activityaction.css) */
+
 .activity-bar {
   grid-area: activity;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-  padding-block: var(--space-2);
   background: var(--color-bg-activity);
-  border-inline-end: 1px solid var(--color-border);
+  border-inline-end: var(--size-stroke) solid var(--color-border);
 }
 
 .activity-item {
+  position: relative;
   display: grid;
   place-items: center;
-  inline-size: 2.5rem;
-  block-size: 2.5rem;
-  border-radius: var(--radius-md);
-  font-size: 1.15rem;
-  color: var(--color-fg-muted);
+  inline-size: var(--size-activity-bar);
+  block-size: var(--size-activity-bar);
+  color: var(--color-fg-activity-inactive);
   text-decoration: none;
 
-  &:hover:not(.disabled) {
-    color: var(--color-fg);
-    background: var(--color-bg-hover);
+  .codicon {
+    inline-size: var(--size-activity-icon);
+    block-size: var(--size-activity-icon);
+    font-size: var(--size-activity-icon);
+  }
+
+  &:hover:not(.disabled),
+  &.active {
+    color: var(--color-fg-activity);
+    text-decoration: none;
+  }
+
+  /* The active marker: a 2px line on the bar's INLINE-START edge. A border is logical, so it
+   * flips in RTL by itself — the `box-shadow` inset it replaces needed a `:host-context` rule. */
+  &.active::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-inline-start: 2px solid var(--color-accent);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
+    outline: var(--size-stroke) solid var(--color-focus);
+    outline-offset: -1px;
   }
 
   /* Panels whose services do not exist yet. Shown rather than hidden: absent is a permission
    * statement, and these are not that. */
-  &.active {
-    color: var(--color-fg);
-    /* The marker belongs on the bar's INLINE-START edge, and `box-shadow` has no logical form —
-     * in RTL the activity bar is the rightmost grid track, so an unflipped `inset 2px` draws the
-     * marker down the middle of the workbench instead of against its outer edge.
-     *
-     * `:host-context`, not a plain `[dir='rtl'] &`: emulated encapsulation stamps its content
-     * attribute onto EVERY compound selector, so `[dir='rtl'] .activity-item` compiles to
-     * `[dir='rtl'][_ngcontent-x] …` and can never match `<html dir="rtl">` — the element carrying
-     * `dir` is outside this component and has no such attribute. `:host-context` is the one form
-     * Angular compiles into a real ancestor match. */
-    box-shadow: inset 2px 0 0 var(--color-accent);
-
-    :host-context([dir='rtl']) & {
-      box-shadow: inset -2px 0 0 var(--color-accent);
-    }
-  }
-
   &.disabled {
-    opacity: 0.35;
+    opacity: var(--opacity-disabled);
     cursor: not-allowed;
   }
 }
 
+.activity-bar .empty {
+  display: grid;
+  place-items: center;
+  block-size: var(--size-activity-bar);
+  margin: 0;
+  color: var(--color-fg-activity-inactive);
+}
+
+/* ------------------------------------------------------------------ side bar (paneview.css) */
+
+/* The panels' content sits 12px in; a panel's title and its tree rows reach the edges (they
+ * carry their own indent, as VS Code's do). */
 .side-bar {
   grid-area: side;
-  padding: var(--space-3);
+  min-inline-size: 0;
+  padding: 0 var(--spacing-size120) var(--spacing-size120);
+  color: var(--color-fg);
   background: var(--color-bg-side);
-  border-inline-end: 1px solid var(--color-border);
   overflow: auto;
-
-  h2 {
-    margin: 0 0 var(--space-2);
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--color-fg-muted);
-  }
 }
 
 .editor-area {
@@ -94,110 +95,123 @@
   min-inline-size: 0;
 }
 
+/* The sash (sash.css): the side bar's own edge at rest, the focus colour while dragged or focused. */
 .resizer {
   grid-area: resizer;
   cursor: col-resize;
-  background: var(--color-border);
   touch-action: none;
+  background: var(--color-bg-side);
+  border-inline-end: var(--size-stroke) solid var(--color-border);
+  transition: background 0.1s ease-out 0.3s;
 
   &:hover,
   &:focus-visible {
-    background: var(--color-accent);
+    background: var(--color-focus);
     outline: none;
   }
 }
 
+/* ------------------------------------------------------------------ status bar (statusbarpart.css) */
+
 .status-bar {
   grid-area: status;
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-3);
-  font-size: 0.75rem;
-  color: var(--color-fg-on-accent);
-  background: var(--color-accent);
+  align-items: stretch;
+  min-inline-size: 0;
+  font-size: var(--font-size-label1);
+  line-height: var(--size-status-bar);
+  color: var(--color-fg);
+  background: var(--color-bg-status);
+  border-block-start: var(--size-stroke) solid var(--color-border);
+  overflow: hidden;
 }
 
-// The last error's reference (EP-21.5): read off a screen and typed into a report, so every
-// character must be unambiguous — a monospace face, and the value never truncated.
-.ref {
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  white-space: nowrap;
-}
-
-// The current channel (EP-30.4): a picker on the accent bar, in the bar's own colours.
-.channel {
+.status-item {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--spacing-size40);
+  margin-inline: 3px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: none;
+  white-space: nowrap;
+  text-decoration: none;
 
+  &:first-child {
+    margin-inline: 0;
+    padding: 0 8px;
+  }
+
+  .codicon {
+    font-size: 14px;
+  }
+
+  &:is(button, label):hover {
+    color: var(--color-fg);
+    background: var(--color-bg-status-hover);
+    outline: var(--size-stroke) dashed var(--color-contrast-border-active);
+    outline-offset: -1px;
+    text-decoration: none;
+  }
+
+  &:focus-visible,
+  &:has(select:focus-visible) {
+    outline: var(--size-stroke) solid var(--color-focus);
+    outline-offset: -1px;
+  }
+
+  /* The one item that says where you are (VS Code's remote indicator): the channel. */
+  &.accent {
+    color: var(--color-status-accent-fg);
+    background: var(--color-status-accent-bg);
+  }
+
+  &.accent:hover {
+    color: var(--color-status-accent-fg);
+    background: var(--color-status-accent-bg);
+  }
+
+  &.error {
+    color: var(--color-status-item-fg);
+    background: var(--color-status-error-bg);
+  }
+
+  &.warning {
+    color: var(--color-status-item-fg);
+    background: var(--color-status-warning-bg);
+  }
+
+  /* A picker in the bar reads as the bar's own text: no box, the item's colours. */
   select {
+    padding: 0;
+    border: 0;
     font: inherit;
+    line-height: inherit;
     color: inherit;
     background: transparent;
-    border: 1px solid currentColor;
-    border-radius: var(--radius-md);
+    outline: none;
   }
 
   option {
     color: var(--color-fg);
-    background: var(--color-bg);
+    background: var(--color-bg-dropdown-list);
   }
 }
 
-// Said on the accent bar, where a status colour would not read: emphasis carries it.
-.channel-error {
-  font-weight: 600;
+/* The last error's reference (EP-21.5): read off a screen and typed into a report, so every
+ * character must be unambiguous — a monospace face, and the value never truncated. */
+.ref {
+  font-family: var(--font-mono);
 }
 
 .spacer {
   margin-inline-start: auto;
 }
 
-.sep {
-  opacity: 0.6;
-}
-
-// Live updates, or the polling fallback (EP-09.4). On the accent bar a colour token would not
-// read, so the difference is the glyph the locale string carries (● / ○) plus emphasis: degraded
-// is the state worth a glance, so it is the one that stands out.
-.live {
-  opacity: 0.8;
-
-  &.degraded {
-    opacity: 1;
-    font-weight: 600;
-  }
-}
-
-// A button, not an anchor: signing out is an action, not a destination. An <a> here would be
-// keyboard-focusable but announced as a link and offer a meaningless "open in new tab".
-.link {
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  text-decoration: underline;
-}
-
-.muted {
-  color: var(--color-fg-muted);
-  font-size: 0.8125rem;
-}
-
 .empty {
   color: var(--color-fg-muted);
-}
-
-.sr-only {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

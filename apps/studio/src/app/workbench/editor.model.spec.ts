@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  codiconOf,
   activeGroup,
   activeTab,
   close,
@@ -221,5 +222,23 @@ describe('editor layout', () => {
 
       expect(layout.groups[0]?.activeTabId).toBe('asset:2');
     });
+  });
+});
+
+describe('a tab’s icon (#763)', () => {
+  it('is the Codicon the tab names', () => {
+    expect(codiconOf({ type: 'asset', icon: 'codicon-file-media' })).toBe('codicon-file-media');
+  });
+
+  it('a workspace saved before the design kit names a glyph: its type’s icon stands in', () => {
+    // IAM keeps the workspace as Studio wrote it (EP-30.7), so a tab restored from it says '▤'.
+    expect(codiconOf({ type: 'asset', icon: '▤' })).toBe('codicon-file-media');
+    expect(codiconOf({ type: 'workflow', icon: '⇄' })).toBe('codicon-type-hierarchy');
+    expect(codiconOf({ type: 'something-new', icon: '▢' })).toBe('codicon-file');
+  });
+
+  it('a tab opened without one gets its type’s', () => {
+    const layout = open(emptyLayout(), { type: 'rules', resourceId: 'r1', title: 'R' });
+    expect(activeTab(layout)?.icon).toBe('codicon-checklist');
   });
 });

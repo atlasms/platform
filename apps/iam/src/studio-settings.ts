@@ -38,26 +38,29 @@ export const studioSettings = defineSettings(STUDIO_AREA, {
   /**
    * EP-30.6 — the palette a person sees (FR-UI-10). `user` scope: each person's own, and the
    * platform or a channel may set the default the person has not overridden. `system` follows the
-   * OS's light/dark. High contrast keeps Studio's palette whatever the channel's brand.
+   * OS's light/dark. The four palettes are the design kit's — VS Code's Light and Dark Modern and
+   * its two High Contrast themes (#763) — and high contrast keeps them whatever the channel's brand.
    */
   'theme.mode': {
     type: 'oneOf',
     scope: 'user',
     group: 'theme',
     label: 'Theme',
-    description: "Follow the system's light or dark, or always light, dark or high contrast.",
+    description:
+      "Follow the system's light or dark, or always light, dark, dark high contrast or light high contrast.",
     default: 'system',
     options: [
       { value: 'system', label: 'Follow the system' },
       { value: 'light', label: 'Light' },
       { value: 'dark', label: 'Dark' },
-      { value: 'high-contrast', label: 'High contrast' },
+      { value: 'high-contrast', label: 'Dark high contrast' },
+      { value: 'high-contrast-light', label: 'Light high contrast' },
     ],
   },
   /**
-   * The channel's accent in the LIGHT palette — buttons, links, the selection. Unset: Studio's
-   * own. It must read as text on the light background; Studio writes on it in whichever of
-   * white or near-black contrasts more.
+   * The channel's accent in the LIGHT palette — the primary button, the active tab's line, the focus
+   * ring, links. Unset: Studio's own. It must read as text on the light background; Studio writes
+   * on it in whichever of white or near-black contrasts more.
    */
   'brand.accentLight': {
     type: 'string',

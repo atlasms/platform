@@ -17,7 +17,11 @@ The opposite of the service rule. Studio decides what to _show_; the service enf
 
 ## An undefined CSS token fails SILENTLY
 
-`var(--nope)` is invalid at computed-value time, so it falls back to the INHERITED value rather than erroring. Three Studio panels shipped reading 14 tokens `styles.scss` never declared — invisible buttons, un-red errors, and lint/typecheck/tests green throughout. Declare every token in BOTH palettes. `--color-<s>` is a foreground and `--color-<s>-bg` its tint; never fill a control with a status colour and write on it in `white`, because the palette inverts between themes.
+`var(--nope)` is invalid at computed-value time, so it falls back to the INHERITED value rather than erroring. Three Studio panels shipped reading 14 tokens `styles.scss` never declared — invisible buttons, un-red errors, and lint/typecheck/tests green throughout. Every token comes from `src/styles/tokens.json` and is declared in all FOUR palettes by `scripts/kit.mjs`; Studio's lint (`kit.mjs --check`) now refuses an undeclared `var()` and a literal colour. `--color-<s>` is a mark (icon, edge), `--color-<s>-text` the word, `--color-<s>-bg` the tint; never fill a control with a status colour and write on it in `white`, because the palette inverts between themes (studio-frontend §5.3).
+
+## A shared stylesheet can go stale in `ng serve`
+
+An edit to a `styleUrl` file several components share (`admin-editor.scss`) was not picked up by a running dev server: the page kept the old rules until `ng serve` was restarted with `.angular/cache` removed. When a style change does not show, ask the browser which rules match (DevTools, or CDP's `CSS.getMatchedStylesForNode`) before doubting the source.
 
 ## `dir="rtl"` mirrors the whole grid
 

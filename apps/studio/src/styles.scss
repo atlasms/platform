@@ -1,150 +1,31 @@
-/* Design tokens.
+/* Studio's look: the design kit (studio-frontend §5), built from VS Code's Dark Modern, Light Modern,
+ * Dark High Contrast and Light High Contrast themes.
  *
- * Components read tokens only — never a hard-coded colour — so a new theme is a token set rather
- * than a restyle (studio-frontend.md §5). EVERY token a component reads must be declared here in
- * EVERY palette: an undefined custom property is invalid at computed-value time, so `var(--x)`
- * silently falls back to the inherited value rather than failing. That is how three panels shipped
- * with invisible buttons and un-red errors — the build was green because CSS does not have a
- * "no such token" error.
+ * Components read tokens only — never a hard-coded colour — so a palette is a token set rather
+ * than a restyle. EVERY token a component reads must be declared in EVERY palette: an undefined
+ * custom property is invalid at computed-value time, so `var(--x)` silently falls back to the
+ * inherited value rather than failing. That is how three panels shipped with invisible buttons and
+ * un-red errors. `scripts/kit.mjs --check` (in Studio's lint) now refuses both.
  *
- * A channel's BRAND (EP-30.5) is laid over these by a stylesheet of its own (core/brand.ts): the
- * three accent tokens, under these same selectors, so it wins exactly where its palette applies.
+ *   styles/tokens.json      the kit's tokens, each with its VS Code key — the source
+ *   styles/_tokens.scss     generated from it: the four palettes and the scales
+ *   styles/_codicons.scss   generated: the icons Studio names, from @vscode/codicons
+ *   styles/_base.scss       type, fonts (Vazirmatn for Arabic and Persian), focus, icons
+ *   styles/_controls.scss   the kit's controls, as the elements' defaults
+ *
+ * A channel's BRAND (EP-30.5) is laid over the palettes by a stylesheet of its own (core/brand.ts).
  * HIGH CONTRAST (EP-30.6) is never branded: legibility is the point of choosing it.
- *
- * Themes resolve in two steps: follow the OS by default, and let an explicit `data-theme` on the
- * root win — the person's `theme.mode` (EP-30.6), set by core/theme.store.ts — so their choice
- * beats `prefers-color-scheme` in both directions.
  */
 
-:root {
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-
-  --radius-md: 0.375rem;
-
-  --activity-bar-width: 3rem;
-  --side-bar-width: 15rem;
-  --status-bar-height: 1.5rem;
-
-  /* Light */
-  --color-bg: #ffffff;
-  --color-bg-activity: #f3f3f3;
-  --color-bg-side: #f8f8f8;
-  --color-bg-hover: #e8e8e8;
-  --color-bg-raised: #fafafa;
-  --color-fg: #1f1f1f;
-  --color-fg-muted: #6b6b6b;
-  --color-border: #e0e0e0;
-  --color-border-hover: #c8c8c8;
-  --color-accent: #0b5fa5;
-  --color-accent-bg: #e7f0f9;
-  --color-fg-on-accent: #ffffff;
-  --color-focus: #0b5fa5;
-
-  /* Status. A `<name>` is a FOREGROUND — text, an icon, a number — and `<name>-bg` is the tint it
-   * is legible on. They are not interchangeable: filling a button with the foreground and writing
-   * on it in white passes in light and fails WCAG in dark, because the dark foreground is the
-   * bright one. Status buttons are outlined in `currentColor`, never filled. */
-  --color-danger: #b3261e;
-  --color-danger-bg: #fdecea;
-  --color-warning: #8a5a00;
-  --color-warning-bg: #fdf3e2;
-  --color-success: #1e7a3c;
-  --color-success-bg: #e8f5ec;
-  --color-info: #0b5fa5;
-  --color-info-bg: #e7f0f9;
-
-  color-scheme: light;
-}
-
-@mixin dark-tokens {
-  --color-bg: #1f1f1f;
-  --color-bg-activity: #181818;
-  --color-bg-side: #202020;
-  --color-bg-hover: #2d2d2d;
-  --color-bg-raised: #252526;
-  --color-fg: #e6e6e6;
-  --color-fg-muted: #9a9a9a;
-  --color-border: #2f2f2f;
-  --color-border-hover: #454545;
-  --color-accent: #0e639c;
-  --color-accent-bg: #12324d;
-  --color-fg-on-accent: #ffffff;
-  --color-focus: #4daafc;
-
-  --color-danger: #f2837c;
-  --color-danger-bg: #3b1a18;
-  --color-warning: #e0b04a;
-  --color-warning-bg: #3a2d12;
-  --color-success: #6fcf8b;
-  --color-success-bg: #16301f;
-  --color-info: #4daafc;
-  --color-info-bg: #12324d;
-
-  color-scheme: dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']):not([data-theme='high-contrast']) {
-    @include dark-tokens;
-  }
-}
-
-:root[data-theme='dark'] {
-  @include dark-tokens;
-}
-
-/* High contrast (FR-UI-10): white on black, a yellow accent, every border drawn. Text tokens are
- * all ≥ 7:1 on the background (WCAG AAA); the status foregrounds keep their hue at full strength. */
-:root[data-theme='high-contrast'] {
-  --color-bg: #000000;
-  --color-bg-activity: #000000;
-  --color-bg-side: #000000;
-  --color-bg-hover: #262626;
-  --color-bg-raised: #0d0d0d;
-  --color-fg: #ffffff;
-  --color-fg-muted: #d9d9d9;
-  --color-border: #ffffff;
-  --color-border-hover: #ffff00;
-  --color-accent: #ffff00;
-  --color-accent-bg: #333300;
-  --color-fg-on-accent: #000000;
-  --color-focus: #00ffff;
-
-  --color-danger: #ff8080;
-  --color-danger-bg: #330000;
-  --color-warning: #ffd24d;
-  --color-warning-bg: #332600;
-  --color-success: #66ff99;
-  --color-success-bg: #003311;
-  --color-info: #66d9ff;
-  --color-info-bg: #002633;
-
-  color-scheme: dark;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  margin: 0;
-  padding: 0;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-  font-size: 14px;
-}
+@use 'styles/tokens';
+@use 'styles/base';
+@use 'styles/codicons';
+@use 'styles/controls';
 
 /* EP-28.2: a value a category supplies, and the way back to it — on any editor that inherits. */
 .inherited,
 .inherit {
-  font-size: 0.75rem;
+  font-size: var(--font-size-body2);
 }
 
 .inherited {
@@ -154,7 +35,7 @@ body {
 button.inherit {
   justify-self: start;
   padding: 0;
-  color: var(--color-accent);
+  color: var(--color-fg-link);
   background: none;
   border: none;
 }

@@ -51,7 +51,7 @@ export const MEDIA_TYPE_SUGGESTIONS = ['video', 'audio', 'image', 'document'];
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !mediaType.trim()">
+        <button class="primary" type="submit" [disabled]="busy() || !mediaType.trim()">
           {{ locale.t('admin.create') }}
         </button>
       </form>
@@ -163,7 +163,7 @@ export class SchemasView {
       type: 'field-schema',
       resourceId: schema.id,
       title: this.titleOf(schema),
-      icon: '☷',
+      icon: 'codicon-symbol-structure',
     });
   }
 }

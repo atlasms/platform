@@ -96,11 +96,11 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
                     <td>
                       <button
                         type="button"
-                        class="remove"
+                        class="action remove"
                         [attr.aria-label]="locale.t('shotlist.remove')"
                         (click)="remove(i)"
                       >
-                        ×
+                        <span class="codicon codicon-close" aria-hidden="true"></span>
                       </button>
                     </td>
                   }
@@ -114,7 +114,12 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
             <button type="button" class="add" (click)="add()">
               {{ locale.t('shotlist.add') }}
             </button>
-            <button type="button" class="save" [disabled]="busy() || !dirty()" (click)="save()">
+            <button
+              type="button"
+              class="primary save"
+              [disabled]="busy() || !dirty()"
+              (click)="save()"
+            >
               {{ locale.t('shotlist.save') }}
             </button>
           </div>
@@ -129,8 +134,8 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
     .shotlist {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
-      padding: var(--space-2) 0;
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) 0;
     }
     table {
       width: 100%;
@@ -138,13 +143,13 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
     }
     th {
       text-align: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
     td {
       vertical-align: top;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
     }
     .tc {
       width: 8.5rem;
@@ -155,7 +160,7 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
     }
     .actions {
       display: flex;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .muted {
       color: var(--color-fg-muted);
@@ -163,8 +168,8 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
     .field-error,
     .error {
       margin: 0;
-      color: var(--color-danger);
-      font-size: 0.8125rem;
+      color: var(--color-danger-text);
+      font-size: var(--font-size-label1);
     }
     .sr-only {
       position: absolute;

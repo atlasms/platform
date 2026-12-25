@@ -19,6 +19,7 @@ export interface EditorTab {
   readonly type: string;
   readonly resourceId: string;
   readonly title: string;
+  /** The tab's Codicon, as its whole class (`codicon-file-media`) — see {@link codiconOf}. */
   readonly icon: string;
   /** Pinned tabs survive "close others" and sort ahead of unpinned ones. */
   readonly pinned: boolean;
@@ -48,6 +49,46 @@ export interface OpenDescriptor {
 }
 
 export const tabId = (type: string, resourceId: string): string => `${type}:${resourceId}`;
+
+/**
+ * Each editor type's Codicon (the design kit, #763): what a tab shows when it names none.
+ * Whole classes, so scripts/kit.mjs finds them and emits their rules.
+ */
+export const EDITOR_ICONS: Readonly<Record<string, string>> = {
+  asset: 'codicon-file-media',
+  media: 'codicon-list-flat',
+  dashboard: 'codicon-dashboard',
+  category: 'codicon-list-tree',
+  'edit-project': 'codicon-edit',
+  feed: 'codicon-rss',
+  'field-schema': 'codicon-symbol-structure',
+  group: 'codicon-organization',
+  history: 'codicon-history',
+  'outbound-feed': 'codicon-radio-tower',
+  profile: 'codicon-settings-gear',
+  recorder: 'codicon-record',
+  'registry-entry': 'codicon-list-unordered',
+  'rights-window': 'codicon-law',
+  role: 'codicon-shield',
+  rules: 'codicon-checklist',
+  schedule: 'codicon-calendar',
+  user: 'codicon-person',
+  watcher: 'codicon-eye',
+  'web-publications': 'codicon-link-external',
+  'web-target': 'codicon-globe',
+  workflow: 'codicon-type-hierarchy',
+};
+
+const CODICON = /^codicon-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * The class a tab's icon is drawn with. A workspace saved before the design kit (EP-30.7: IAM
+ * keeps it as Studio wrote it) names a glyph — `▤` — and a glyph is no class: its type's icon
+ * stands in, and a type Studio does not know gets the plain file.
+ */
+export function codiconOf(tab: Pick<EditorTab, 'type' | 'icon'>): string {
+  return CODICON.test(tab.icon) ? tab.icon : (EDITOR_ICONS[tab.type] ?? 'codicon-file');
+}
 
 export const emptyLayout = (): EditorLayout => ({ groups: [], activeGroupId: null });
 
@@ -108,7 +149,7 @@ export function open(layout: EditorLayout, descriptor: OpenDescriptor): EditorLa
     type: descriptor.type,
     resourceId: descriptor.resourceId,
     title: descriptor.title,
-    icon: descriptor.icon ?? '▢',
+    icon: descriptor.icon ?? EDITOR_ICONS[descriptor.type] ?? 'codicon-file',
     pinned: false,
     dirty: false,
   };

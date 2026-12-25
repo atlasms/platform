@@ -47,7 +47,7 @@ import { openHistory } from './log-view.ts';
         </label>
         <small class="muted">{{ locale.t('retention.legalHoldHint') }}</small>
         <div class="row">
-          <button type="submit" [disabled]="busy() || !valid()">
+          <button class="primary" type="submit" [disabled]="busy() || !valid()">
             {{ locale.t('admin.save') }}
           </button>
           @if (!p.defaults) {
@@ -67,8 +67,8 @@ import { openHistory } from './log-view.ts';
   styles: `
     .policy {
       display: grid;
-      gap: var(--space-2);
-      font-size: 0.8125rem;
+      gap: var(--spacing-size80);
+      font-size: var(--font-size-label1);
     }
     .policy label {
       display: grid;
@@ -76,12 +76,12 @@ import { openHistory } from './log-view.ts';
     }
     .check {
       display: flex !important;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .row {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
   `,

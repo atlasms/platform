@@ -34,7 +34,12 @@ import { UploadService } from '../core/upload.service.ts';
             } @else {
               <span class="summary">{{ locale.t('transfers.idle') }}</span>
             }
-            <span class="chevron" aria-hidden="true">{{ transfers.minimized() ? '▴' : '▾' }}</span>
+            <span
+              class="codicon chevron"
+              [class.codicon-chevron-up]="transfers.minimized()"
+              [class.codicon-chevron-down]="!transfers.minimized()"
+              aria-hidden="true"
+            ></span>
           </button>
           @if (transfers.finished().length > 0) {
             <button type="button" class="link" (click)="transfers.clearFinished()">
@@ -93,16 +98,16 @@ import { UploadService } from '../core/upload.service.ts';
     .tray {
       position: fixed;
       inset-inline-end: 1rem;
-      inset-block-end: calc(var(--status-bar-height) + 0.75rem);
+      inset-block-end: calc(var(--size-status-bar) + 0.75rem);
       inline-size: min(24rem, calc(100vw - 2rem));
       max-block-size: 60vh;
       display: grid;
       grid-template-rows: auto 1fr;
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      background: var(--color-bg-raised);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-small);
+      background: var(--color-bg-notification);
       color: var(--color-fg);
-      box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+      box-shadow: var(--shadow-lg);
       z-index: 10;
     }
     header {
@@ -133,7 +138,7 @@ import { UploadService } from '../core/upload.service.ts';
     .summary,
     .muted {
       color: var(--color-fg-muted);
-      font-size: 0.8rem;
+      font-size: var(--font-size-label1);
     }
     .chevron {
       margin-inline-start: auto;
@@ -157,7 +162,7 @@ import { UploadService } from '../core/upload.service.ts';
       display: flex;
       justify-content: space-between;
       gap: 0.5rem;
-      font-size: 0.85rem;
+      font-size: var(--font-size-label1);
     }
     .name {
       overflow: hidden;
@@ -168,16 +173,16 @@ import { UploadService } from '../core/upload.service.ts';
       flex-shrink: 0;
     }
     .state-done .state {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .state-failed .state,
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .error,
     li .muted {
       margin: 0;
-      font-size: 0.8rem;
+      font-size: var(--font-size-label1);
     }
     progress {
       inline-size: 100%;
@@ -188,14 +193,14 @@ import { UploadService } from '../core/upload.service.ts';
       background: none;
       border: none;
       padding: 0;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
       font: inherit;
-      font-size: 0.8rem;
+      font-size: var(--font-size-label1);
       cursor: pointer;
     }
     .link:focus-visible,
     .toggle:focus-visible {
-      outline: 2px solid var(--color-focus);
+      outline: var(--size-stroke) solid var(--color-focus);
       outline-offset: 2px;
     }
   `,

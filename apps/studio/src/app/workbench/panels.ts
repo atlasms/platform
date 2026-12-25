@@ -18,7 +18,10 @@ export interface PanelDefinition {
    * heading. One panel, one key.
    */
   readonly titleKey: string;
-  /** Single glyph; a real icon set is EP-11.6. */
+  /**
+   * The Codicon, as its whole class (`codicon-<name>`) so scripts/kit.mjs finds it and emits its
+   * rule. The design kit's choice per panel (studio-frontend §5).
+   */
   readonly icon: string;
   /**
    * Seeing the panel at all requires this — or, given a list, ANY of it: a container whose views
@@ -50,7 +53,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'media',
     titleKey: 'workbench.panels.media',
-    icon: '▤',
+    icon: 'codicon-file-media',
     permission: 'asset:read',
     route: '/media',
     available: true,
@@ -58,7 +61,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'search',
     titleKey: 'workbench.panels.search',
-    icon: '⌕',
+    icon: 'codicon-search',
     permission: 'asset:read',
     route: '/search',
     available: true,
@@ -66,7 +69,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'ingest',
     titleKey: 'workbench.panels.ingest',
-    icon: '⇥',
+    icon: 'codicon-cloud-upload',
     permission: 'ingest:read',
     route: '/ingest',
     // Served since EP-15.6: RIM's queue and review through the gateway's /api/v1/ingest route.
@@ -75,7 +78,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'schedule',
     titleKey: 'workbench.panels.schedule',
-    icon: '▦',
+    icon: 'codicon-calendar',
     permission: 'schedule:read',
     route: '/schedule',
     available: true,
@@ -83,7 +86,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'newsroom',
     titleKey: 'workbench.panels.newsroom',
-    icon: '✎',
+    icon: 'codicon-note',
     permission: 'story:read',
     route: '/newsroom',
     available: false,
@@ -91,7 +94,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'inbox',
     titleKey: 'workbench.panels.inbox',
-    icon: '✉',
+    icon: 'codicon-inbox',
     // Everyone's own tasks, notifications, messages and preferences (EP-25.9): Notifications
     // serves the caller's and nobody else's, so no permission reveals it.
     permission: null,
@@ -101,7 +104,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'workflows',
     titleKey: 'workbench.panels.workflows',
-    icon: '⇄',
+    icon: 'codicon-type-hierarchy',
     // The channel's workflows and BPMN in/out (EP-23.8): a reader exports, an admin also imports.
     permission: ['workflow:read', 'workflow:admin'],
     route: '/workflows',
@@ -110,7 +113,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'taxonomy',
     titleKey: 'workbench.panels.taxonomy',
-    icon: '☰',
+    icon: 'codicon-tag',
     // The classification READ by those who use it (MAM's categories, vocabularies, people);
     // editing is Admin's. Keep in step with TAXONOMY_VIEWS.
     permission: ['taxonomy:read', 'people:read'],
@@ -120,7 +123,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'feeds',
     titleKey: 'workbench.panels.feeds',
-    icon: '⇅',
+    icon: 'codicon-rss',
     // EP-32.7: inbound feeds. `feed:admin` implies reading (configuration §8), so an administrator
     // without a separate read grant still sees the panel. Keep in step with the route's guard.
     permission: ['feed:read', 'feed:admin'],
@@ -130,7 +133,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'admin',
     titleKey: 'workbench.panels.admin',
-    icon: '⚙',
+    icon: 'codicon-settings-gear',
     // Each view reveals itself by its own permission, and the panel by any of them: Users,
     // Groups and Roles by `user:admin`; Transcode profiles (EP-16.6) by `config:read` or
     // `config:admin` — a channel's engineering lead need not administer its people to tune its
@@ -142,7 +145,7 @@ export const PANELS: readonly PanelDefinition[] = [
   {
     id: 'logs',
     titleKey: 'workbench.panels.logs',
-    icon: '◫',
+    icon: 'codicon-output',
     // The audit log (`logs:read`) and its retention (`compliance:admin`). It said `audit:read`,
     // which nothing grants and logging never checks — keep this in step with LOGS_VIEWS.
     permission: ['logs:read', 'compliance:admin'],

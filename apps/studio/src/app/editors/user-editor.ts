@@ -68,7 +68,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
             <span>{{ locale.t('admin.name') }}</span>
             <input name="name" [ngModel]="name()" (ngModelChange)="setName($event)" />
           </label>
-          <button type="submit" [disabled]="busy() || !dirty()">
+          <button class="primary" type="submit" [disabled]="busy() || !dirty()">
             {{ locale.t('admin.save') }}
           </button>
         </form>
@@ -266,11 +266,11 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-1) var(--space-2);
+      gap: var(--spacing-size40) var(--spacing-size80);
       margin: 0;
       padding: 0;
       border: none;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     fieldset.states legend {
@@ -285,13 +285,13 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
     }
     .secret {
       border: 1px solid var(--color-border);
-      padding: var(--space-2);
-      margin-block-end: var(--space-2);
+      padding: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .secret .value {
       display: block;
       word-break: break-all;
-      margin-block: var(--space-1);
+      margin-block: var(--spacing-size40);
     }
   `,
 })

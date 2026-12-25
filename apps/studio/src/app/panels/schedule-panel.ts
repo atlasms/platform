@@ -34,7 +34,11 @@ type ScheduleView = 'days' | 'rights';
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.schedule') }}</h2>
     @if (views().length > 1) {
-      <nav class="views" role="tablist" [attr.aria-label]="locale.t('workbench.panels.schedule')">
+      <nav
+        class="views section-tabs"
+        role="tablist"
+        [attr.aria-label]="locale.t('workbench.panels.schedule')"
+      >
         @for (v of views(); track v) {
           <button
             type="button"
@@ -99,108 +103,61 @@ type ScheduleView = 'days' | 'rights';
     }
   `,
   styles: `
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
-    .views {
-      display: flex;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .views button {
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: none;
-      border-block-end: 2px solid transparent;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.8125rem;
-    }
-    .views button.active {
-      color: var(--color-fg);
-      border-block-end-color: var(--color-accent);
-    }
-    .views button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: -2px;
-    }
     .day {
       display: flex;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
     }
     .day label {
       flex: 1;
     }
     .day input {
       inline-size: 100%;
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
     }
-    .day input:focus-visible {
-      border-color: var(--color-accent);
-      outline: none;
-    }
+    /* A section header (paneview.css): 22px, 11px bold uppercase. */
     .mode {
-      margin: var(--space-3) 0 var(--space-1);
-      font-size: 0.6875rem;
+      margin: var(--spacing-size80) 0 0;
+      font-size: var(--font-size-body2);
+      font-weight: 700;
+      line-height: var(--size-pane-header);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
     }
+    /* List rows (list.css): 22px, the hover tint, reaching the side bar's edges. */
     .items {
       list-style: none;
-      margin: 0;
+      margin: 0 calc(-1 * var(--spacing-size120));
       padding: 0;
     }
     .items button {
       display: flex;
-      gap: var(--space-2);
-      align-items: baseline;
+      gap: var(--spacing-size80);
+      align-items: center;
       inline-size: 100%;
-      padding: var(--space-1) var(--space-2);
+      block-size: var(--size-row);
+      padding: 0 var(--spacing-size120) 0 var(--spacing-size200);
+      border: 0;
+      border-radius: 0;
+      font-size: var(--font-size-body1);
       text-align: start;
       color: inherit;
       background: none;
-      border: none;
-      border-radius: var(--radius-md);
-      cursor: pointer;
     }
-    .items button:hover {
+    .items button:hover:not(:disabled) {
       background: var(--color-bg-hover);
+    }
+    .items button:focus-visible {
+      outline-offset: -1px;
     }
     .title {
       flex: 1;
     }
     .state {
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
-    }
-    .link {
-      padding: 0;
-      color: var(--color-accent);
-      background: none;
-      border: none;
-      cursor: pointer;
-      font: inherit;
     }
     .muted,
     .error {
-      color: var(--color-fg-muted);
-      font-size: 0.8125rem;
-    }
-    .error {
-      color: var(--color-danger);
+      font-size: var(--font-size-label1);
     }
     .visually-hidden {
       position: absolute;

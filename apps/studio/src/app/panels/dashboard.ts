@@ -48,7 +48,7 @@ const COUNT_MAX_PAGES = 5;
                number that might be partial and does not say so is the bug this widget started
                with. -->
           @if (approximate()) {
-            <span class="qualifier" [title]="locale.t('dashboard.approximateHint')">
+            <span class="tag warning qualifier" [title]="locale.t('dashboard.approximateHint')">
               {{ locale.t('dashboard.approximate') }}
             </span>
           }
@@ -80,7 +80,7 @@ const COUNT_MAX_PAGES = 5;
               <li>
                 <button type="button" (click)="openAsset(asset)">
                   <span class="recent-title">{{ asset.title }}</span>
-                  <span class="recent-state" [attr.data-state]="asset.state">{{
+                  <span class="tag recent-state" [attr.data-state]="asset.state">{{
                     asset.state
                   }}</span>
                   <span class="recent-type">{{ asset.mediaType }}</span>
@@ -106,204 +106,160 @@ const COUNT_MAX_PAGES = 5;
     </div>
   `,
   styles: `
+    /* The landing view, as VS Code's welcome page: contained widgets (editorWidget), section
+       headers, list rows, outlined state tags. */
     .dashboard {
       display: grid;
-      gap: 1rem;
-      padding: 1rem;
+      gap: var(--spacing-size160);
+      max-inline-size: 72rem;
       overflow-y: auto;
-    }
-
-    header {
-      margin-bottom: 0.5rem;
     }
 
     header h1 {
       margin: 0;
-      font-size: 1.25rem;
-      font-weight: 600;
+      font-size: var(--font-size-heading1);
+      font-weight: 400;
     }
 
     .widget {
+      padding: var(--spacing-size160);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-medium);
       background: var(--color-bg-raised);
-      border: 1px solid var(--color-border);
-      border-radius: 8px;
-      padding: 1rem;
     }
 
+    /* A section header (paneview.css): 11px bold uppercase. */
     .widget h2 {
-      margin: 0 0 0.75rem;
-      font-size: 0.875rem;
-      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size80);
+      margin: 0 0 var(--spacing-size120);
+      font-size: var(--font-size-body2);
+      font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--color-fg-muted);
     }
 
     .muted {
-      color: var(--color-fg-muted);
-      font-size: 0.875rem;
       margin: 0;
     }
 
     .qualifier {
-      margin-inline-start: 0.5rem;
-      padding: 0.0625rem 0.375rem;
-      border-radius: 9999px;
-      font-size: 0.6875rem;
-      font-weight: 500;
       text-transform: none;
-      letter-spacing: 0;
-      background: var(--color-warning-bg);
-      color: var(--color-warning);
     }
 
-    /* State Grid */
     .state-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 0.75rem;
+      gap: var(--spacing-size80);
     }
 
     .state-card {
-      background: var(--color-bg);
-      border: 1px solid var(--color-border);
-      border-radius: 6px;
-      padding: 0.75rem 1rem;
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
+      gap: var(--spacing-size40);
+      padding: var(--spacing-size120) var(--spacing-size160);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-small);
+      background: var(--color-bg);
     }
 
     .state-label {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
-      letter-spacing: 0.05em;
       color: var(--color-fg-muted);
     }
 
     .state-count {
-      font-size: 1.5rem;
+      font-size: var(--font-size-heading1);
       font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
 
     .state-card.state-created .state-count {
       color: var(--color-info);
     }
     .state-card.state-processing .state-count {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .state-card.state-ready .state-count {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .state-card.state-approved .state-count {
-      color: var(--color-accent);
+      color: var(--color-fg-link);
     }
-    .state-card.state-rejected .state-count {
-      color: var(--color-danger);
-    }
+    .state-card.state-rejected .state-count,
     .state-card.state-expired .state-count {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
-    .state-card.state-replaced .state-count {
-      color: var(--color-fg-muted);
-    }
+    .state-card.state-replaced .state-count,
     .state-card.state-purged .state-count {
       color: var(--color-fg-muted);
     }
 
-    /* Recent List */
+    /* List rows (list.css): 22px, the hover tint. */
     .recent-list {
       list-style: none;
       padding: 0;
-      margin: 0;
-      display: grid;
-      gap: 0.5rem;
+      margin: 0 calc(-1 * var(--spacing-size80));
     }
 
     .recent-list li button {
       display: grid;
       grid-template-columns: 1fr auto auto;
-      gap: 0.75rem;
+      gap: var(--spacing-size120);
       align-items: center;
-      width: 100%;
-      text-align: left;
-      background: transparent;
-      border: 1px solid var(--color-border);
-      border-radius: 6px;
-      padding: 0.5rem 0.75rem;
-      cursor: pointer;
-      transition:
-        background 0.1s,
-        border-color 0.1s;
+      inline-size: 100%;
+      block-size: var(--size-row);
+      padding: 0 var(--spacing-size80);
+      border: 0;
+      border-radius: var(--radius-small);
+      font-size: var(--font-size-body1);
+      text-align: start;
+      color: inherit;
+      background: none;
     }
 
-    .recent-list li button:hover {
+    .recent-list li button:hover:not(:disabled) {
       background: var(--color-bg-hover);
-      border-color: var(--color-border-hover);
     }
 
     .recent-list li button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: 2px;
+      outline-offset: -1px;
     }
 
     .recent-title {
-      flex: 1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      font-weight: 500;
-    }
-
-    .recent-state {
-      font-size: 0.75rem;
-      padding: 0.125rem 0.5rem;
-      border-radius: 9999px;
-      font-weight: 500;
-      white-space: nowrap;
     }
 
     .recent-state[data-state='created'] {
-      background: var(--color-info-bg);
       color: var(--color-info);
     }
     .recent-state[data-state='processing'] {
-      background: var(--color-warning-bg);
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .recent-state[data-state='ready'] {
-      background: var(--color-success-bg);
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .recent-state[data-state='approved'] {
-      background: var(--color-accent-bg);
-      color: var(--color-accent);
+      color: var(--color-fg-link);
     }
-    .recent-state[data-state='rejected'] {
-      background: var(--color-danger-bg);
-      color: var(--color-danger);
-    }
+    .recent-state[data-state='rejected'],
     .recent-state[data-state='expired'] {
-      background: var(--color-danger-bg);
-      color: var(--color-danger);
-    }
-    .recent-state[data-state='replaced'],
-    .recent-state[data-state='purged'] {
-      background: var(--color-bg-raised);
-      color: var(--color-fg-muted);
+      color: var(--color-danger-text);
     }
 
     .recent-type {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
       white-space: nowrap;
     }
 
-    /* Widget Row */
     .widget-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 1rem;
+      gap: var(--spacing-size160);
     }
 
     @media (max-width: 768px) {
@@ -431,6 +387,11 @@ export class Dashboard {
   }
 
   protected openAsset(asset: Asset): void {
-    this.editors.open({ type: 'asset', resourceId: asset.id, title: asset.title, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: asset.id,
+      title: asset.title,
+      icon: 'codicon-file-media',
+    });
   }
 }

@@ -27,7 +27,7 @@ import { PermissionService } from '../../core/permission.service.ts';
           <input name="imageRef" [(ngModel)]="imageRef" autocomplete="off" />
         </label>
         <p class="muted">{{ locale.t('people.minimal') }}</p>
-        <button type="submit" [disabled]="busy() || !name.trim()">
+        <button class="primary" type="submit" [disabled]="busy() || !name.trim()">
           {{ locale.t('admin.create') }}
         </button>
       </form>
@@ -54,7 +54,7 @@ import { PermissionService } from '../../core/permission.service.ts';
             @if (canWrite() && editing() === p.id) {
               <form class="row" (ngSubmit)="rename(p)">
                 <input name="editName" [(ngModel)]="editName" />
-                <button type="submit" [disabled]="busy() || !editName.trim()">
+                <button class="primary" type="submit" [disabled]="busy() || !editName.trim()">
                   {{ locale.t('admin.save') }}
                 </button>
                 <button type="button" class="link" (click)="editing.set(null)">
@@ -91,9 +91,9 @@ import { PermissionService } from '../../core/permission.service.ts';
     .check,
     .row {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
   `,
 })

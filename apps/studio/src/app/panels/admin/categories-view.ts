@@ -63,6 +63,7 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
             <p class="error" role="alert">{{ createError() }}</p>
           }
           <button
+            class="primary"
             type="submit"
             [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim() || fa.trim())"
           >
@@ -111,9 +112,9 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
   styles: `
     .check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
   `,
 })

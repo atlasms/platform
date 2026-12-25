@@ -197,13 +197,20 @@ build version; shown once per user per version (a per-user "last-seen version" f
 - Implemented as **design tokens** (CSS custom properties): color, spacing, elevation, typography.
   Components read tokens only — never hard-coded colors — so a new theme is a token set, not a
   restyle. Honors `prefers-color-scheme` and **RTL** ([FR-PLat-2](../requirements/05-functional-requirements.md#platform)).
+- **The look is the design kit** (§5.3): VS Code's own Light Modern, Dark Modern, Dark High
+  Contrast and Light High Contrast themes, its type, spacing, radius, shadow and size scales,
+  Codicons, and Vazirmatn for Arabic and Persian.
 - **Every token a component reads must be declared in every palette.** An undefined custom property
   is invalid at computed-value time, so `var(--missing)` does not fail — it silently falls back to
   the inherited value, and a component can ship unreadable with a green build. A token is part of
-  the theme contract; inventing one in a component is how a theme stops being a token set.
-- A `--color-<status>` token is a **foreground**; `--color-<status>-bg` is the tint it is legible
-  on. Because the palette inverts between light and dark, a control filled with a status color
-  cannot carry a fixed foreground — status controls are outlined in `currentColor`.
+  the theme contract; inventing one in a component is how a theme stops being a token set. Studio's
+  lint now refuses both an undeclared token and a literal colour (§5.3).
+- A status has three tokens (the kit's, from VS Code): `--color-<status>` is the **mark** — an
+  icon, the edge of a failed field — and is not always legible as text (VS Code's Light Modern
+  error red is 3.35:1 on white); `--color-<status>-text` is the **word** that must be read, ≥ 4.5:1
+  in every palette; `--color-<status>-bg` is the tint a message sits on, its text `--color-fg`.
+  Because the palette inverts between light and dark, a control filled with a status colour cannot
+  carry a fixed foreground — status controls and state tags are outlined in `currentColor`.
 - **RTL is a layout obligation, not just `dir`.** Grid and flex tracks follow the inline axis, so
   the whole workbench mirrors; anything measured in physical pixels (a drag delta, an arrow-key
   step, a `box-shadow` inset) must flip with it.
@@ -222,23 +229,60 @@ A channel names an accent per palette — `brand.accentLight`, `brand.accentDark
 settings area IAM serves ([iam.md §13c](services/iam.md#13c-the-studio-settings-area--studios-look-ep-305-decided-2026-12-05));
 accent colours only, a logo waits for an upload path. `ThemeStore` (started by the workbench) reads
 the area on sign-in and on every channel change, drops it on sign-out, and writes the brand as ONE
-`<style id="atlas-brand">` appended to `<head>`: `--color-accent`, `--color-accent-bg` (a
-`color-mix` tint toward the palette's background) and `--color-fg-on-accent` (white or near-black,
-whichever contrasts more), under the palettes' own selectors — so it wins at equal specificity
-exactly where its palette applies, and a palette the channel said nothing about keeps Studio's
-accent. Only an exact `#rrggbb` reaches the stylesheet; IAM refuses an accent under 4.5:1 against
+`<style id="atlas-brand">` appended to `<head>`: `--color-accent`, `--color-button-bg-hover` (a
+`color-mix` step darker, as VS Code's hovers are) and `--color-fg-on-accent` (white or
+near-black, whichever contrasts more), under the palettes' own selectors — so it wins at equal
+specificity exactly where its palette applies, and a palette the channel said nothing about keeps
+Studio's accent. In the two brandable palettes every colour the kit gives the accent's own value —
+the primary button, the active tab's line, the focus ring, the accent badges and status item, and
+in Light Modern the link — is written as `var(--color-accent)` (#763), so the brand moves them all. Only an exact `#rrggbb` reaches the stylesheet; IAM refuses an accent under 4.5:1 against
 its palette's background. A failed read keeps Studio's palette. The brand is edited in Admin →
 Settings, generated like every owner's, and applied as soon as it is saved.
 
 ### 5.2 As built — the person's palette (EP-30.6)
 
 `theme.mode` in the same area: `system` (no `data-theme` — `prefers-color-scheme` decides),
-`light`, `dark` or `high-contrast`, chosen from the status bar and saved as the person's own
+`light`, `dark`, `high-contrast` (Dark High Contrast) or `high-contrast-light` (Light High
+Contrast, #763), chosen from the status bar and saved as the person's own
 (`level: user`, compare-and-set on its version) — the same in every channel and on every device.
 `ThemeStore` shows a choice at once; a refusal puts the previous one back, a 409 (another tab chose
-since) re-reads. Signing out returns to the system's palette. **High contrast** is a third token set
-in `styles.scss` — white on black, a yellow accent, every border drawn, every text token ≥ 7:1 — and
-is never branded: the brand's light rule is less specific and its dark rules exclude it.
+since) re-reads. Signing out returns to the system's palette. **High contrast** is two token sets — VS Code's Dark
+and Light High Contrast, every surface and control outlined, no shadows — and is never branded: the
+brand's light rule is less specific than both, and its dark rules apply only to `dark` and to no
+`data-theme` at all. Body text is ≥ 7:1 in both; secondary text keeps VS Code's values (decided
+2026-12-25, #763) — ≥ 7:1 in Dark High Contrast, 5.5–6.6:1 in Light High Contrast (muted,
+placeholder, highlight and status words), so the floor for those is 4.5:1, not 7:1.
+
+### 5.3 As built — the design kit (#763, decided 2026-12-25)
+
+Studio's look is one design kit, built from VS Code (microsoft/vscode at `f5b2b95fc5`): the colours
+of Light Modern, Dark Modern, Dark High Contrast and Light High Contrast, exact; the workbench's
+13px type on 1.4; its spacing (`--spacing-size*`), radius, shadow and size scales; its control
+geometry (22px rows, 35px tabs, a 48px activity bar, a 22px status bar). Where VS Code says nothing
+Studio adds the least: a **success** text and tint, an outlined **state tag**, a segmented control
+in place of round radios.
+
+- **Source.** `apps/studio/src/styles/tokens.json` holds every token with the VS Code key it came
+  from and what it is for. `scripts/kit.mjs` (`npm run kit -w @atlas/studio`) generates
+  `_tokens.scss` from it — never edit that file — and `_codicons.scss`: the rule of every icon
+  src names as `codicon-<name>`, from the installed `@vscode/codicons`. Studio's lint runs it with
+  `--check`: stale output, an icon Codicons lacks, a `var()` nothing declares or a literal colour
+  in a component fails the build (`tokens:allow` on the line marks the one deliberate exception,
+  the video surround).
+- **Controls are the elements' defaults** (`_controls.scss`): a plain `<button>` is the kit's
+  secondary button, `.primary` the one main action of a form, `.danger` a destructive one
+  (outlined), `.link` an action as text, `.action` an icon; inputs, selects, checkboxes, tables,
+  `<details>`, `<code>` and `<kbd>` are the kit's as written. A component writes its layout, not
+  a control's skin — a local rule out-ranks the default, which is how a screen stops matching.
+- **Icons are Codicons** (CC BY 4.0), named by their whole class so the generator finds them: the
+  panels' (`workbench/panels.ts`), each editor type's (`EDITOR_ICONS`), the workflow steps'. A
+  workspace saved before the kit names a glyph; its tab shows its type's icon instead.
+- **Arabic and Persian** read in **Vazirmatn** (OFL 1.1) — `:lang(ar)` and `:lang(fa)` on the
+  root, from `<html lang>` — at line height 1.6.
+- **The fonts** come from their npm packages, bundled by the build; their licences ship in
+  `public/fonts`, copied by the generator.
+- **Size.** The kit is one global stylesheet, about 38 kB as built (6 kB compressed) against 3 kB
+  before; the initial-bundle budget rose 50 kB with it (warning 500 kB, error 550 kB).
 
 ## 6. History & Diff
 

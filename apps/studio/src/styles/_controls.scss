@@ -1,0 +1,789 @@
+// The kit's controls, as Studio's defaults (studio-frontend §5). Geometry is VS Code's (button.css,
+// inputBox.css, toggle.css, list.css, countBadge.css, …); every colour is a token, so nothing here
+// changes per palette. Logical properties throughout — the workbench mirrors in Arabic and Persian.
+//
+// They style the ELEMENTS, so a component's plain `<button>` or `<input>` is already the kit's,
+// and a component writes only its layout. A component rule out-ranks these (its encapsulation
+// attribute adds specificity): restyling a control locally is how a screen stops matching the kit.
+//
+// High contrast draws `--color-contrast-border` around controls and surfaces; it is transparent in
+// the Modern palettes, so the same rule costs nothing there.
+
+// ----------------------------------------------------------------------------------- buttons
+
+// A plain button is the kit's secondary button. `.primary` is the one main action of a form or a
+// dialog; `.danger` a destructive one — outlined in currentColor, never filled (§5: the status
+// foregrounds invert between the palettes); `.link` an action written as text; `.action` an icon.
+// `.button` is the same look on something that is not a <button>, such as a file picker's label.
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-size40);
+  padding: var(--spacing-size40) var(--spacing-size80);
+  border: var(--size-stroke) solid var(--color-button-border);
+  border-radius: var(--radius-small);
+  font-size: var(--font-size-label1);
+  line-height: var(--line-height-label1);
+  text-align: center;
+  color: var(--color-fg);
+  background: var(--color-button-secondary-bg);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--color-button-secondary-bg-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--size-stroke) solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
+  }
+
+  &.primary {
+    color: var(--color-fg-on-accent);
+    background: var(--color-button-bg);
+
+    &:hover:not(:disabled) {
+      background: var(--color-button-bg-hover);
+    }
+  }
+
+  &.danger {
+    color: var(--color-danger-text);
+    background: transparent;
+    border-color: currentColor;
+
+    &:hover:not(:disabled) {
+      background: var(--color-danger-bg);
+    }
+  }
+
+  &.small {
+    padding: 3px 6px;
+    font-size: var(--font-size-body2);
+    line-height: 14px;
+  }
+
+  &.link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: start;
+    color: var(--color-fg-link);
+    background: none;
+
+    &:hover:not(:disabled) {
+      text-decoration: underline;
+      background: none;
+    }
+
+    &:focus-visible {
+      outline-offset: 1px;
+    }
+  }
+
+  // An icon action (actionbar.css): a codicon on a 22px square, a tint on hover.
+  &.action {
+    display: inline-grid;
+    place-items: center;
+    padding: 3px;
+    border-color: transparent;
+    border-radius: var(--radius-medium);
+    background: none;
+
+    &:hover:not(:disabled) {
+      background: var(--color-bg-toolbar-hover);
+      outline: var(--size-stroke) dashed var(--color-contrast-border-active);
+      outline-offset: -1px;
+    }
+
+    &:active,
+    &[aria-pressed='true'] {
+      background: var(--color-bg-toolbar-active);
+    }
+
+    &[aria-pressed='true'] {
+      border-color: var(--color-input-option-border);
+      background: var(--color-input-option-bg);
+    }
+
+    &:focus-visible {
+      outline: var(--size-stroke) solid var(--color-focus);
+      outline-offset: -1px;
+    }
+  }
+}
+
+.button-row,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-size80);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size40);
+}
+
+// ----------------------------------------------------------------------------------- inputs
+
+input:not([type]),
+input[type='text'],
+input[type='search'],
+input[type='email'],
+input[type='password'],
+input[type='number'],
+input[type='url'],
+input[type='tel'],
+input[type='date'],
+input[type='datetime-local'],
+input[type='time'],
+textarea,
+select {
+  padding: var(--spacing-size40) var(--spacing-size60);
+  border: var(--size-stroke) solid var(--color-border-input);
+  border-radius: var(--radius-small);
+  line-height: var(--line-height-body1);
+  color: var(--color-fg);
+  background: var(--color-bg-input);
+
+  &::placeholder {
+    color: var(--color-fg-placeholder);
+    opacity: 1;
+  }
+
+  &:focus,
+  &:focus-visible {
+    outline: var(--size-stroke) solid var(--color-focus);
+    outline-offset: -1px;
+  }
+
+  &:disabled {
+    opacity: var(--opacity-disabled);
+  }
+
+  &[aria-invalid='true'],
+  &.invalid {
+    border-color: var(--color-danger-border);
+  }
+}
+
+textarea {
+  resize: vertical;
+}
+
+select {
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+option {
+  color: var(--color-fg);
+  background: var(--color-bg-dropdown-list);
+}
+
+// A checkbox (toggle.css): 18px, the codicon check.
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--size-checkbox);
+  block-size: var(--size-checkbox);
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  border: var(--size-stroke) solid var(--color-border-input);
+  border-radius: 3px;
+  vertical-align: middle;
+  color: var(--color-fg);
+  background: var(--color-bg-checkbox);
+  cursor: pointer;
+
+  &:checked::before {
+    content: '\eab2';
+    font: normal normal normal 16px/1 var(--font-icon);
+  }
+
+  &:indeterminate::before {
+    content: '\eb3b';
+    font: normal normal normal 16px/1 var(--font-icon);
+  }
+
+  &:focus-visible {
+    outline: var(--size-stroke) solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
+  }
+}
+
+// A checkbox and its words, on one line (toggle.css). `:not(#_)` lends the rule an id's weight on
+// purpose: a component's stacked-field rule (`.fields label { display: grid }`) must not stack this
+// one, and the kit's checkbox row is the same in every component.
+label.check:not(#_) {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+input[type='radio'] {
+  margin: 0;
+  accent-color: var(--color-accent);
+  vertical-align: middle;
+}
+
+input[type='range'],
+progress,
+meter {
+  accent-color: var(--color-accent);
+}
+
+// The message under an input (inputValidation): drawn against it, `color-fg` on the tint.
+.input-message {
+  margin-block-start: -1px;
+  padding: 0.4em;
+  border: var(--size-stroke) solid var(--color-danger-border);
+  font-size: var(--font-size-label1);
+  line-height: 17px;
+  color: var(--color-fg);
+  background: var(--color-danger-bg);
+  overflow-wrap: anywhere;
+
+  &.warning {
+    border-color: var(--color-warning-border);
+    background: var(--color-warning-bg);
+  }
+
+  &.info {
+    border-color: var(--color-info-border);
+    background: var(--color-info-bg);
+  }
+}
+
+// A segmented control (radio.css): one choice of a few, in place of round radio buttons.
+.segmented {
+  display: inline-flex;
+  justify-self: start;
+  gap: var(--spacing-size20);
+  padding: var(--spacing-size20);
+  border: var(--size-stroke) solid var(--color-radio-border);
+  border-radius: var(--radius-medium);
+
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-size40);
+    block-size: var(--spacing-size240);
+    padding: 0 var(--spacing-size60);
+    border: var(--size-stroke) solid transparent;
+    border-radius: var(--radius-small);
+    font-size: var(--font-size-body2);
+    color: var(--color-fg);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-input-option-hover);
+    }
+
+    &:has(input:checked) {
+      border-color: var(--color-contrast-border-active);
+      font-weight: 600;
+      color: var(--color-input-option-fg);
+      background: var(--color-input-option-bg);
+    }
+
+    &:has(input:focus-visible) {
+      outline: var(--size-stroke) solid var(--color-focus);
+      outline-offset: -1px;
+    }
+  }
+
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+// ----------------------------------------------------------------------------------- data
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0 var(--spacing-size100);
+  block-size: var(--size-row);
+  text-align: start;
+}
+
+th {
+  font-weight: 700;
+  border-block-end: var(--size-stroke) solid var(--color-border);
+}
+
+tbody tr:hover {
+  background: var(--color-bg-hover);
+}
+
+tbody tr[aria-selected='true'] {
+  color: var(--color-fg-selected);
+  background: var(--color-bg-selected);
+  outline: var(--size-stroke) solid var(--color-contrast-border-active);
+  outline-offset: -1px;
+}
+
+td.num,
+th.num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-label1);
+}
+
+code {
+  padding: 0 0.4em;
+  border-radius: 3px;
+  color: var(--color-fg-code);
+  background: var(--color-bg-code);
+}
+
+pre {
+  margin: 0;
+  padding: var(--spacing-size80);
+  border: var(--size-stroke) solid var(--color-contrast-border);
+  border-radius: var(--radius-small);
+  line-height: 1.4;
+  color: var(--color-fg);
+  background: var(--color-bg-code-block);
+  overflow: auto;
+
+  code {
+    padding: 0;
+    color: inherit;
+    background: none;
+  }
+}
+
+// A key in a shortcut (keybindingLabel.css).
+kbd {
+  display: inline-block;
+  min-inline-size: 12px;
+  margin: 0 2px;
+  padding: 3px 5px;
+  border: var(--size-stroke) solid var(--color-kbd-border);
+  border-block-end-color: var(--color-kbd-border-bottom);
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: var(--font-size-body2);
+  line-height: 10px;
+  text-align: center;
+  color: var(--color-fg);
+  background: var(--color-kbd-bg);
+  box-shadow: inset 0 -1px 0 var(--color-kbd-border-bottom);
+}
+
+// A count (countBadge.css).
+.badge {
+  display: inline-block;
+  min-inline-size: 18px;
+  min-block-size: 18px;
+  padding: 3px 5px;
+  border: var(--size-stroke) solid var(--color-contrast-border);
+  border-radius: 11px;
+  font-size: var(--font-size-body2);
+  font-weight: 400;
+  line-height: 11px;
+  text-align: center;
+  color: var(--color-badge-fg);
+  background: var(--color-badge-bg);
+
+  &.accent {
+    color: var(--color-fg-on-accent);
+    background: var(--color-badge-accent-bg);
+  }
+}
+
+// A tag: a short word, such as a lifecycle state — outlined, never filled (§5). Studio's addition.
+.tag {
+  display: inline-block;
+  padding: 0 var(--spacing-size40);
+  border: var(--size-stroke) solid currentColor;
+  border-radius: var(--radius-xsmall);
+  font-size: var(--font-size-label3);
+  line-height: 14px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-fg-muted);
+
+  &.info {
+    color: var(--color-info);
+  }
+
+  &.success {
+    color: var(--color-success-text);
+  }
+
+  &.warning {
+    color: var(--color-warning-text);
+  }
+
+  &.danger {
+    color: var(--color-danger-text);
+  }
+}
+
+// Status words that must be read: never `--color-danger` (a mark's colour) as text.
+.error,
+.problem {
+  color: var(--color-danger-text);
+}
+
+.warning-text {
+  color: var(--color-warning-text);
+}
+
+.success-text,
+.notice {
+  color: var(--color-success-text);
+}
+
+// A progress line (progressbar.css): 2px, the accent.
+.progress {
+  position: relative;
+  inline-size: 100%;
+  block-size: var(--size-progress);
+  overflow: hidden;
+
+  > .bit {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: var(--value, 0%);
+    background: var(--color-accent);
+  }
+
+  &.infinite > .bit {
+    inline-size: 2%;
+    animation: progress-infinite 4s linear infinite;
+  }
+}
+
+@keyframes progress-infinite {
+  from {
+    transform: translateX(0) scaleX(1);
+  }
+  50% {
+    transform: translateX(2500%) scaleX(3);
+  }
+  to {
+    transform: translateX(4900%) scaleX(1);
+  }
+}
+
+[dir='rtl'] .progress.infinite > .bit {
+  animation-name: progress-infinite-rtl;
+}
+
+@keyframes progress-infinite-rtl {
+  from {
+    transform: translateX(0) scaleX(1);
+  }
+  50% {
+    transform: translateX(-2500%) scaleX(3);
+  }
+  to {
+    transform: translateX(-4900%) scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress.infinite > .bit {
+    inline-size: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+// ----------------------------------------------------------------------------------- structure
+
+// A disclosure: the codicon chevron, turned for the reading direction.
+details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size20);
+  min-block-size: var(--size-row);
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &::before {
+    content: '\eab6';
+    flex: none;
+    inline-size: 16px;
+    font: normal normal normal 16px/1 var(--font-icon);
+  }
+
+  &:hover {
+    background: var(--color-bg-hover);
+  }
+}
+
+[dir='rtl'] details > summary::before {
+  transform: scaleX(-1);
+}
+
+details[open] > summary::before {
+  content: '\eab4';
+  transform: none;
+}
+
+// An inline message (inputValidation colours): `color-fg` text on the tint, the icon in the mark.
+.message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-size80);
+  padding: var(--spacing-size60) var(--spacing-size80);
+  border: var(--size-stroke) solid var(--color-info-border);
+  border-radius: var(--radius-small);
+  color: var(--color-fg);
+  background: var(--color-info-bg);
+
+  > .codicon {
+    margin-block-start: 1px;
+    color: var(--color-info);
+  }
+
+  &.error {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-bg);
+
+    > .codicon {
+      color: var(--color-danger);
+    }
+  }
+
+  &.warning {
+    border-color: var(--color-warning-border);
+    background: var(--color-warning-bg);
+
+    > .codicon {
+      color: var(--color-warning-text);
+    }
+  }
+
+  &.success {
+    border-color: var(--color-border);
+    background: var(--color-bg);
+
+    > .codicon {
+      color: var(--color-success);
+    }
+  }
+}
+
+// A tab strip inside an editor (paneCompositePart.css): uppercase labels, the indicator under one.
+.section-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-block-end: var(--spacing-size80);
+  border-block-end: var(--size-stroke) solid var(--color-border);
+
+  > button {
+    padding: var(--spacing-size20) var(--spacing-size100);
+    border: 0;
+    border-block-end: var(--size-stroke) solid transparent;
+    border-radius: 0;
+    font-size: var(--font-size-body2);
+    line-height: 27px;
+    text-transform: uppercase;
+    color: var(--color-fg-panel-title-inactive);
+    background: none;
+
+    &:hover:not(:disabled) {
+      color: var(--color-fg);
+      background: none;
+    }
+
+    &[aria-selected='true'],
+    &.active {
+      color: var(--color-fg);
+      border-block-end-color: var(--color-indicator);
+    }
+
+    &:focus-visible {
+      outline-offset: -1px;
+    }
+  }
+}
+
+// A row in a list or a tree (list.css): 22px, the selection in VS Code's colours.
+.tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size60);
+  block-size: var(--size-row);
+  padding-inline-start: calc(var(--depth, 0) * 8px + 8px);
+  padding-inline-end: var(--spacing-size80);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--color-bg-hover);
+  }
+
+  &[aria-selected='true'],
+  &.selected {
+    color: var(--color-fg-selected);
+    background: var(--color-bg-selected);
+    outline: var(--size-stroke) solid var(--color-contrast-border-active);
+    outline-offset: -1px;
+  }
+}
+
+// A menu (menu.ts).
+.menu {
+  min-inline-size: 160px;
+  margin: 0;
+  padding: 4px 0;
+  border: var(--size-stroke) solid var(--color-border-menu);
+  border-radius: var(--radius-large);
+  list-style: none;
+  color: var(--color-fg);
+  background: var(--color-bg-menu);
+  box-shadow: var(--shadow-lg);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  inline-size: calc(100% - 2 * var(--spacing-size40));
+  block-size: var(--spacing-size240);
+  margin: 0 var(--spacing-size40);
+  padding: 0 2em;
+  border: 0;
+  border-radius: var(--radius-medium);
+  font-size: var(--font-size-body1);
+  justify-content: flex-start;
+  color: var(--color-fg);
+  background: none;
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    background: var(--color-bg-hover);
+    outline: var(--size-stroke) solid var(--color-contrast-border-active);
+    outline-offset: -1px;
+  }
+}
+
+// A surface raised over the workbench: a tooltip, a dialog, a floating tray.
+.overlay {
+  border: var(--size-stroke) solid var(--color-border-widget);
+  border-radius: var(--radius-small);
+  color: var(--color-fg);
+  background: var(--color-bg-notification);
+  box-shadow: var(--shadow-lg);
+}
+
+// Nothing to show (VS Code's welcome views).
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-size80);
+  padding: var(--spacing-size320) var(--spacing-size160);
+  text-align: center;
+  color: var(--color-fg-muted);
+
+  > .codicon {
+    inline-size: 32px;
+    block-size: 32px;
+    font-size: 32px;
+  }
+}
+
+// A side-bar panel's title (VS Code's side bar title): 11px, uppercase, on a 35px row.
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size40);
+  min-block-size: var(--size-tab-height);
+  margin: 0 calc(-1 * var(--spacing-size120)); /* the side bar's inset: the title reaches its edges */
+  padding-inline: var(--spacing-size200) var(--spacing-size80);
+  font-size: var(--font-size-body2);
+  font-weight: 400;
+  line-height: var(--line-height-body2);
+  text-transform: uppercase;
+  color: var(--color-fg);
+
+  > .toolbar,
+  > .actions {
+    margin-inline-start: auto;
+  }
+}
+
+// A section header inside a panel (paneview.css): 22px, 11px bold uppercase.
+.pane-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size20);
+  block-size: var(--size-pane-header);
+  margin: 0;
+  padding-inline: var(--spacing-size80);
+  font-size: var(--font-size-body2);
+  font-weight: 700;
+  line-height: var(--size-pane-header);
+  text-transform: uppercase;
+  color: var(--color-fg);
+  border-block-start: var(--size-stroke) solid var(--color-border);
+}

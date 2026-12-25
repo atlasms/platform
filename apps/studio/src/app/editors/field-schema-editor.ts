@@ -49,7 +49,7 @@ import {
         <span class="muted">v{{ schema()?.version ?? 1 }}</span>
         @if (canEdit()) {
           <span class="actions">
-            <button type="button" [disabled]="busy() || !dirty()" (click)="save()">
+            <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
               {{ locale.t('schemaEditor.save') }}
             </button>
             <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="load()">
@@ -114,21 +114,21 @@ import {
                 <span class="row-actions">
                   <button
                     type="button"
-                    class="link"
+                    class="action"
                     [disabled]="i === 0"
                     [attr.aria-label]="locale.t('schemaEditor.up')"
                     (click)="move(i, -1)"
                   >
-                    ↑
+                    <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
                   </button>
                   <button
                     type="button"
-                    class="link"
+                    class="action"
                     [disabled]="i === d.fields.length - 1"
                     [attr.aria-label]="locale.t('schemaEditor.down')"
                     (click)="move(i, 1)"
                   >
-                    ↓
+                    <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
                   </button>
                   <button type="button" class="link danger" (click)="remove(i)">
                     {{ locale.t('schemaEditor.remove') }}
@@ -278,109 +278,86 @@ import {
   styles: `
     :host {
       display: block;
-      padding: var(--space-2);
+      padding: var(--spacing-size80);
       overflow: auto;
     }
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
       align-items: baseline;
-      margin-block-end: var(--space-2);
+      margin-block-end: var(--spacing-size80);
     }
     .toolbar h2 {
       margin: 0;
-      font-size: 1rem;
+      font-size: var(--font-size-heading3);
     }
     .actions {
       margin-inline-start: auto;
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .scope,
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .fields {
-      margin: var(--space-2) 0;
+      margin: var(--spacing-size80) 0;
       padding: 0;
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .field {
-      padding: var(--space-2);
+      padding: var(--spacing-size80);
       border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-small);
     }
     .row-head {
       display: flex;
       justify-content: space-between;
-      margin-block-end: var(--space-1);
+      margin-block-end: var(--spacing-size40);
     }
     label {
       display: flex;
       flex-direction: column;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     label.check {
       flex-direction: row;
       align-items: center;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     label.wide {
       grid-column: 1 / -1;
     }
-    input,
-    select,
-    textarea {
-      padding: var(--space-1);
-      color: var(--color-fg);
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
-    }
-    button {
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
-      cursor: pointer;
-    }
     button.link {
-      padding: 0 var(--space-1);
+      padding: 0 var(--spacing-size40);
       background: none;
     }
     button.danger {
-      color: var(--color-danger);
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
+      color: var(--color-danger-text);
     }
     .problem,
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .warning {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .notice {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .muted {
       color: var(--color-fg-muted);
     }
     code {
-      margin-inline-start: var(--space-1);
+      margin-inline-start: var(--spacing-size40);
     }
   `,
 })

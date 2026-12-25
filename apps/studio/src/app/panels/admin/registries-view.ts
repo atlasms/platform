@@ -64,7 +64,11 @@ interface Loaded {
               @if (createError()) {
                 <p class="error" role="alert">{{ createError() }}</p>
               }
-              <button type="submit" [disabled]="busy() || !key.trim() || !kind || !label.trim()">
+              <button
+                class="primary"
+                type="submit"
+                [disabled]="busy() || !key.trim() || !kind || !label.trim()"
+              >
                 {{ locale.t('admin.create') }}
               </button>
             </form>
@@ -95,8 +99,8 @@ interface Loaded {
   styleUrl: './admin-view.scss',
   styles: `
     .registry {
-      margin: var(--space-2) 0 var(--space-1);
-      font-size: 0.8125rem;
+      margin: var(--spacing-size80) 0 var(--spacing-size40);
+      font-size: var(--font-size-label1);
     }
   `,
 })

@@ -138,7 +138,7 @@ const EMPTY_FORM: NewItemForm = {
       } @else if (saveError()) {
         <p class="message error" role="alert">{{ saveError() }}</p>
       } @else if (saved()) {
-        <p class="message" role="status">{{ locale.t('scheduleEditor.saved') }}</p>
+        <p class="message success" role="status">{{ locale.t('scheduleEditor.saved') }}</p>
       }
 
       @if (validateError()) {
@@ -153,7 +153,8 @@ const EMPTY_FORM: NewItemForm = {
         >
           <p class="summary">
             @if (r.valid) {
-              ✓ {{ locale.t('scheduleEditor.reportValid') }}
+              <span class="codicon codicon-pass" aria-hidden="true"></span>
+              {{ locale.t('scheduleEditor.reportValid') }}
             } @else {
               {{ criticalCount() }} {{ locale.t('scheduleEditor.reportInvalid') }}
             }
@@ -285,28 +286,30 @@ const EMPTY_FORM: NewItemForm = {
               <td class="row-actions">
                 @if (mayEdit()) {
                   <button
+                    class="action"
                     type="button"
                     [disabled]="first"
                     [title]="locale.t('scheduleEditor.moveUp')"
                     (click)="moveRow(row.key, 'up')"
                   >
-                    ↑
+                    <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
                   </button>
                   <button
+                    class="action"
                     type="button"
                     [disabled]="last"
                     [title]="locale.t('scheduleEditor.moveDown')"
                     (click)="moveRow(row.key, 'down')"
                   >
-                    ↓
+                    <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
                   </button>
                   <button
                     type="button"
-                    class="danger"
+                    class="action"
                     [title]="locale.t('scheduleEditor.remove')"
                     (click)="removeRow(row.key)"
                   >
-                    ✕
+                    <span class="codicon codicon-close" aria-hidden="true"></span>
                   </button>
                 }
               </td>
@@ -414,6 +417,7 @@ const EMPTY_FORM: NewItemForm = {
 
         <div class="actions">
           <button
+            class="primary"
             type="button"
             (click)="save()"
             [disabled]="saving() || !dirty() || overlapCount() > 0"
@@ -509,7 +513,7 @@ const EMPTY_FORM: NewItemForm = {
           @if (copyError()) {
             <p class="message error" role="alert">{{ copyError() }}</p>
           } @else if (copyDone()) {
-            <p class="message" role="status">{{ copyDone() }}</p>
+            <p class="message success" role="status">{{ copyDone() }}</p>
           }
         </details>
       }

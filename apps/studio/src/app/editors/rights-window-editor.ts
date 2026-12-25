@@ -127,7 +127,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
 
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -162,25 +162,25 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--space-2);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .fields label {
       display: grid;
       gap: 2px;
       align-content: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .fields small {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .problems {
-      margin: 0 0 var(--space-2);
-      padding-inline-start: var(--space-4);
+      margin: 0 0 var(--spacing-size80);
+      padding-inline-start: var(--spacing-size160);
     }
     .actions {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
   `,
 })

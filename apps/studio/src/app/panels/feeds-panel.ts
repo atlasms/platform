@@ -68,7 +68,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
           @if (createError()) {
             <p class="error" role="alert">{{ createError() }}</p>
           }
-          <button type="submit" [disabled]="busy() || !name.trim() || !url.trim()">
+          <button class="primary" type="submit" [disabled]="busy() || !name.trim() || !url.trim()">
             {{ locale.t('admin.create') }}
           </button>
         </form>
@@ -136,7 +136,11 @@ import { EditorStore } from '../workbench/editor.store.ts';
           @if (createOutError()) {
             <p class="error" role="alert">{{ createOutError() }}</p>
           }
-          <button type="submit" [disabled]="busy() || !outName.trim() || !outSlug.trim()">
+          <button
+            class="primary"
+            type="submit"
+            [disabled]="busy() || !outName.trim() || !outSlug.trim()"
+          >
             {{ locale.t('admin.create') }}
           </button>
         </form>
@@ -193,6 +197,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
             <p class="error" role="alert">{{ createSiteError() }}</p>
           }
           <button
+            class="primary"
             type="submit"
             [disabled]="busy() || !siteName.trim() || !siteKey.trim() || !siteUrl.trim()"
           >
@@ -231,7 +236,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
   styleUrl: './admin/admin-view.scss',
   styles: `
     .outbound-title {
-      margin-block-start: var(--space-4);
+      margin-block-start: var(--spacing-size160);
     }
   `,
 })

@@ -47,7 +47,7 @@ import { LocaleService } from './locale.service.ts';
     .scope {
       display: grid;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     select {
       min-block-size: 4.5rem;

@@ -9,7 +9,13 @@ import { SettingsService } from './settings.service.ts';
 export const BRAND_STYLE_ID = 'atlas-brand';
 
 /** The palettes a person may choose (EP-30.6) — `theme.mode`'s options in IAM's `studio` area. */
-export const THEME_MODES = ['system', 'light', 'dark', 'high-contrast'] as const;
+export const THEME_MODES = [
+  'system',
+  'light',
+  'dark',
+  'high-contrast',
+  'high-contrast-light',
+] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 
 const modeOf = (value: unknown): ThemeMode =>

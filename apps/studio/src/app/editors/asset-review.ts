@@ -177,43 +177,48 @@ import {
     .review {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
-      padding: var(--space-2) 0;
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) 0;
     }
     h3 {
       margin: 0;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
+    /* The verdict as a state: outlined in its colour, never filled (studio-frontend §5) — a
+       sentence, so not the kit's count badge, whose shape it overrides. */
     .badge {
       align-self: flex-start;
+      min-inline-size: 0;
+      min-block-size: 0;
       margin: 0;
-      padding: 2px var(--space-2);
-      border-radius: var(--radius-md);
-      font-size: 0.8125rem;
+      padding: 2px var(--spacing-size80);
+      border: var(--size-stroke) solid currentColor;
+      border-radius: var(--radius-small);
+      font-size: var(--font-size-label1);
+      line-height: var(--line-height-label1);
+      text-align: start;
+      color: var(--color-fg-muted);
+      background: none;
     }
     .badge[data-tone='ok'] {
-      color: var(--color-success);
-      background: var(--color-success-bg);
+      color: var(--color-success-text);
     }
     .badge[data-tone='warning'] {
-      color: var(--color-warning);
-      background: var(--color-warning-bg);
+      color: var(--color-warning-text);
     }
     .badge[data-tone='danger'] {
-      color: var(--color-danger);
-      background: var(--color-danger-bg);
+      color: var(--color-danger-text);
     }
     .badge[data-tone='info'] {
       color: var(--color-info);
-      background: var(--color-info-bg);
     }
     .verdict,
     fieldset {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     fieldset {
       margin: 0;
@@ -222,12 +227,12 @@ import {
     }
     legend {
       padding: 0;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     label {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
       flex-wrap: wrap;
     }
@@ -237,41 +242,32 @@ import {
     }
     textarea,
     .date {
-      padding: var(--space-1);
+      padding: var(--spacing-size40);
       color: inherit;
       background: var(--color-bg-hover);
       border: 1px solid transparent;
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-small);
       font: inherit;
     }
     button {
       align-self: flex-start;
-      padding: var(--space-1) var(--space-2);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
-      cursor: pointer;
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
     }
     .approve {
       color: var(--color-fg-on-accent);
       background: var(--color-accent);
     }
     .reject {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       background: var(--color-danger-bg);
     }
     .point {
       margin: 0;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .history {
       margin: 0;
-      padding-inline-start: var(--space-3);
-      font-size: 0.8125rem;
+      padding-inline-start: var(--spacing-size120);
+      font-size: var(--font-size-label1);
     }
     .history p {
       margin: 0;
@@ -284,7 +280,7 @@ import {
     }
     .error {
       margin: 0;
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

@@ -9,7 +9,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--spacing-size120);
 }
 
 .editor-header h2 {
@@ -21,32 +21,32 @@
 .actions span,
 .muted {
   color: var(--color-fg-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-body2);
 }
 
 .eyebrow {
-  margin: 0 0 var(--space-1);
+  margin: 0 0 var(--spacing-size40);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
 .reel {
   inline-size: 100%;
-  margin-block: var(--space-3);
+  margin-block: var(--spacing-size120);
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-label1);
   font-variant-numeric: tabular-nums;
 }
 
 .reel th,
 .reel td {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--spacing-size40) var(--spacing-size80);
   text-align: start;
   border-block-end: 1px solid var(--color-border);
 }
 
 .reel th {
-  font-size: 0.6875rem;
+  font-size: var(--font-size-body2);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--color-fg-muted);
@@ -69,7 +69,7 @@
 }
 
 .child .seq {
-  padding-inline-start: var(--space-4);
+  padding-inline-start: var(--spacing-size160);
 }
 
 .unsaved td:first-child {
@@ -81,16 +81,16 @@
 }
 
 .flag {
-  margin-inline-start: var(--space-2);
-  font-size: 0.6875rem;
+  margin-inline-start: var(--spacing-size80);
+  font-size: var(--font-size-body2);
   font-weight: 600;
   text-transform: uppercase;
-  color: var(--color-danger);
+  color: var(--color-danger-text);
 }
 
 .gap td {
   padding-block: 0;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-body2);
   font-style: italic;
   color: var(--color-fg-muted);
   border-block-end: 1px dashed var(--color-border);
@@ -98,11 +98,11 @@
 
 .minutes {
   inline-size: 4.5rem;
-  padding: 0 var(--space-1);
+  padding: 0 var(--spacing-size40);
   color: inherit;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-small);
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
@@ -119,7 +119,7 @@
 }
 
 .row-actions button {
-  padding: 0 var(--space-1);
+  padding: 0 var(--spacing-size40);
   color: inherit;
   background: none;
   border: none;
@@ -132,25 +132,25 @@
 }
 
 .row-actions .danger {
-  color: var(--color-danger);
+  color: var(--color-danger-text);
 }
 
 .add {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  margin-block-end: var(--space-3);
+  gap: var(--spacing-size80);
+  padding: var(--spacing-size80);
+  margin-block-end: var(--spacing-size120);
   background: var(--color-bg-hover);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-small);
 }
 
 .add label {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  font-size: 0.75rem;
+  gap: var(--spacing-size40);
+  font-size: var(--font-size-body2);
   color: var(--color-fg-muted);
 }
 
@@ -159,22 +159,13 @@
   align-items: center;
 }
 
-.add input,
-.add select {
-  padding: var(--space-1) var(--space-2);
-  color: inherit;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
 .message {
-  margin: var(--space-2) 0;
-  font-size: 0.8125rem;
+  margin: var(--spacing-size80) 0;
+  font-size: var(--font-size-label1);
 }
 
 .error {
-  color: var(--color-danger);
+  color: var(--color-danger-text);
 }
 
 .secondary {
@@ -183,7 +174,7 @@
 }
 
 .state {
-  padding: var(--space-4);
+  padding: var(--spacing-size160);
   color: var(--color-fg-muted);
 }
 
@@ -197,15 +188,20 @@
 
 // EP-31: the validation report, and the rows it names.
 .report {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-danger);
-  border-radius: var(--radius-md);
+  margin: 0 0 var(--spacing-size120);
+  padding: var(--spacing-size80) var(--spacing-size120);
+  border: var(--size-stroke) solid var(--color-danger-border);
+  border-radius: var(--radius-small);
   background: var(--color-danger-bg);
 
+  /* A passing report: the kit's success message — the ordinary surface, the check in the mark. */
   &.valid {
-    border-color: var(--color-success);
-    background: var(--color-success-bg);
+    border-color: var(--color-border);
+    background: var(--color-bg);
+
+    .codicon-pass {
+      color: var(--color-success);
+    }
   }
 
   .summary {
@@ -218,58 +214,58 @@
   }
 
   .issues {
-    margin: var(--space-2) 0 0;
-    padding-inline-start: var(--space-4);
+    margin: var(--spacing-size80) 0 0;
+    padding-inline-start: var(--spacing-size160);
   }
 
   li[data-severity='warning'] {
-    color: var(--color-warning);
+    color: var(--color-warning-text);
   }
 
   .kind {
     font-weight: 600;
-    margin-inline-end: var(--space-1);
+    margin-inline-end: var(--spacing-size40);
   }
 }
 
 tr.flagged td.title .flag[data-severity='warning'] {
-  color: var(--color-warning);
+  color: var(--color-warning-text);
   background: var(--color-warning-bg);
 }
 
 /* Copy to another day (EP-31): folded away until asked for; the form is the add-item form's shape. */
 .copy {
-  margin-block-start: var(--space-3);
+  margin-block-start: var(--spacing-size120);
 }
 
 .copy summary {
   cursor: pointer;
-  margin-block-end: var(--space-2);
+  margin-block-end: var(--spacing-size80);
 }
 
 .copy .hint {
   color: var(--color-fg-muted);
-  margin: var(--space-1) 0;
+  margin: var(--spacing-size40) 0;
   font-size: 0.85em;
 }
 
 // EP-37.10: an airing's web overrides, folded under its title.
 details.web {
   margin-block-start: 2px;
-  font-size: 0.75rem;
+  font-size: var(--font-size-body2);
 }
 details.web summary {
   cursor: pointer;
   color: var(--color-fg-muted);
 }
 details.web summary.set {
-  color: var(--color-accent);
+  color: var(--color-fg-link);
 }
 details.web label,
 details.web .read {
   display: grid;
   gap: 2px;
-  margin-block: var(--space-1);
+  margin-block: var(--spacing-size40);
 }
 details.web input,
 details.web textarea {

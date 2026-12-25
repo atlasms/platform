@@ -73,7 +73,7 @@ interface ProfileRow {
           @if (createError()) {
             <p class="error" role="alert">{{ createError() }}</p>
           }
-          <button type="submit" [disabled]="busy() || !name.trim() || !idOk()">
+          <button class="primary" type="submit" [disabled]="busy() || !name.trim() || !idOk()">
             {{ locale.t('admin.create') }}
           </button>
         </form>

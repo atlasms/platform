@@ -66,6 +66,7 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
             </label>
           }
           <button
+            class="primary"
             type="submit"
             [disabled]="busy() || !keyOk() || !(en.trim() || ar.trim() || fa.trim())"
           >
@@ -136,7 +137,9 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
                   [(ngModel)]="editFa"
                   [placeholder]="locale.t('categories.labelFa')"
                 />
-                <button type="submit" [disabled]="busy()">{{ locale.t('admin.save') }}</button>
+                <button class="primary" type="submit" [disabled]="busy()">
+                  {{ locale.t('admin.save') }}
+                </button>
                 <button type="button" class="link" (click)="editing.set(null)">
                   {{ locale.t('admin.revert') }}
                 </button>
@@ -184,14 +187,14 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
     .pick,
     .check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .term .row {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
   `,

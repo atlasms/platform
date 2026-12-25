@@ -32,7 +32,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !name.trim()">
+        <button class="primary" type="submit" [disabled]="busy() || !name.trim()">
           {{ locale.t('admin.create') }}
         </button>
       </form>
@@ -118,6 +118,11 @@ export class GroupsView {
   }
 
   protected open(group: Group): void {
-    this.editors.open({ type: 'group', resourceId: group.id, title: group.name, icon: '⚙' });
+    this.editors.open({
+      type: 'group',
+      resourceId: group.id,
+      title: group.name,
+      icon: 'codicon-organization',
+    });
   }
 }

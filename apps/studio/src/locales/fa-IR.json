@@ -30,10 +30,10 @@
     },
     "statusBar": {
       "channel": "کانال",
-      "unsavedChanges": "● ذخیره‌نشده",
+      "unsavedChanges": "ذخیره‌نشده",
       "panelsVisible": "از پنل‌ها نمایان است",
-      "live": "● زنده",
-      "polling": "○ پرس‌وجوی دوره‌ای",
+      "live": "زنده",
+      "polling": "پرس‌وجوی دوره‌ای",
       "errorRef": "شناسهٔ خطا",
       "refCopied": "کپی شد",
       "copyRef": "این شناسه را در گزارش اشکال بگذارید — درخواست را در گزارش‌ها پیدا می‌کند",
@@ -49,7 +49,8 @@
       "system": "پوستهٔ سیستم",
       "light": "روشن",
       "dark": "تیره",
-      "high-contrast": "کنتراست بالا"
+      "high-contrast": "کنتراست بالای تیره",
+      "high-contrast-light": "کنتراست بالای روشن"
     }
   },
   "mediaPanel": {

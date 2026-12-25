@@ -31,7 +31,7 @@ export function openHistory(editors: EditorStore, entityType: string, entityId: 
     type: 'history',
     resourceId: `${entityType}/${entityId}`,
     title: `${entityType} ${entityId}`,
-    icon: '↺',
+    icon: 'codicon-history',
   });
 }
 
@@ -138,9 +138,9 @@ function instant(local: string): string {
   styles: `
     .filters {
       display: grid;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
-      font-size: 0.75rem;
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
+      font-size: var(--font-size-body2);
     }
     .filters label {
       display: grid;
@@ -149,7 +149,7 @@ function instant(local: string): string {
     .row {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .entries {
@@ -159,21 +159,21 @@ function instant(local: string): string {
     }
     .entry {
       border-block-end: 1px solid var(--color-border);
-      padding-block: var(--space-1);
-      font-size: 0.75rem;
+      padding-block: var(--spacing-size40);
+      font-size: var(--font-size-body2);
     }
     summary {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       cursor: pointer;
     }
     .payload {
       max-block-size: 16rem;
       overflow: auto;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
       background: var(--color-bg-raised);
-      padding: var(--space-1);
+      padding: var(--spacing-size40);
     }
   `,
 })

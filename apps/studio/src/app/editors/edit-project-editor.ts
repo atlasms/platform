@@ -257,29 +257,29 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                   <td class="arrange">
                     <button
                       type="button"
-                      class="up"
+                      class="action up"
                       [attr.aria-label]="locale.t('editProject.moveUp')"
                       [disabled]="first"
                       (click)="move(i, -1)"
                     >
-                      ↑
+                      <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
                     </button>
                     <button
                       type="button"
-                      class="down"
+                      class="action down"
                       [attr.aria-label]="locale.t('editProject.moveDown')"
                       [disabled]="last"
                       (click)="move(i, 1)"
                     >
-                      ↓
+                      <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
                     </button>
                     <button
                       type="button"
-                      class="remove"
+                      class="action remove"
                       [attr.aria-label]="locale.t('editProject.remove')"
                       (click)="remove(i)"
                     >
-                      ×
+                      <span class="codicon codicon-close" aria-hidden="true"></span>
                     </button>
                   </td>
                 </tr>
@@ -324,7 +324,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
 
         @if (canEdit()) {
           <div class="row actions">
-            <button type="button" class="save" [disabled]="!dirty()" (click)="save()">
+            <button type="button" class="primary save" [disabled]="!dirty()" (click)="save()">
               {{ locale.t('editProject.save') }}
             </button>
             <button type="button" class="render" [disabled]="!renderable()" (click)="render()">
@@ -349,19 +349,19 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
     .head {
       display: flex;
       align-items: baseline;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .state {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
     }
     [data-state='failed'] {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .status {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     table {
       width: 100%;
@@ -369,19 +369,20 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
     }
     th {
       text-align: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
     td {
       vertical-align: top;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
     }
     .n {
       color: var(--color-fg-muted);
     }
     tr[aria-selected='true'] {
-      background: var(--color-accent-bg);
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
     }
     .tc {
       width: 8.5rem;
@@ -389,10 +390,10 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
     }
     .secs {
       width: 3.5rem;
-      margin-inline-start: var(--space-1);
+      margin-inline-start: var(--spacing-size40);
     }
     .filters details {
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .filters label {
       display: block;
@@ -405,13 +406,13 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
     .render-options {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
-      margin-block: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block: var(--spacing-size80);
     }
     .render-options label {
       display: flex;
       align-items: center;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .muted {
       color: var(--color-fg-muted);
@@ -419,8 +420,8 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
     .field-error,
     .error {
       margin: 0;
-      color: var(--color-danger);
-      font-size: 0.8125rem;
+      color: var(--color-danger-text);
+      font-size: var(--font-size-label1);
     }
     .sr-only {
       position: absolute;
@@ -682,7 +683,7 @@ export class EditProjectEditor {
   }
 
   protected openAsset(id: string): void {
-    this.editors.open({ type: 'asset', resourceId: id, title: id, icon: '▤' });
+    this.editors.open({ type: 'asset', resourceId: id, title: id, icon: 'codicon-file-media' });
   }
 
   private load(id: string): void {

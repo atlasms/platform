@@ -120,17 +120,17 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
     table {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
-      margin-block-start: var(--space-2);
+      font-size: var(--font-size-label1);
+      margin-block-start: var(--spacing-size80);
     }
     th,
     td {
       text-align: start;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
     }
     tr[data-state='failed'] td,
     tr[data-state='skipped'] td {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     tr[data-state='withdrawn'] td {
       color: var(--color-fg-muted);

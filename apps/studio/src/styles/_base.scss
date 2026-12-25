@@ -1,0 +1,185 @@
+// The ground every component stands on: the type, the focus ring, the fonts, the icons.
+//
+// Studio's text is VS Code's workbench text: 13px on 1.4, in the system's UI face — and in Arabic
+// and Persian, Vazirmatn, which carries both scripts' letters and digits (the kit's `--font-rtl`).
+
+// The fonts come from their packages (`@vscode/codicons`, `vazirmatn`), bundled by the build from
+// these relative paths; their licences ship beside them in public/fonts (scripts/kit.mjs keeps them).
+@font-face {
+  font-family: codicon;
+  src: url('../../../../node_modules/@vscode/codicons/dist/codicon.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: Vazirmatn;
+  src: url('../../../../node_modules/vazirmatn/fonts/webfonts/Vazirmatn[wght].woff2')
+    format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-body1);
+  line-height: var(--line-height-body1);
+  color: var(--color-fg);
+  background: var(--color-bg);
+}
+
+// `<html lang>` is the locale's full tag (`fa-IR`, `ar-AE`); `:lang()` matches its language.
+:root:lang(ar),
+:root:lang(fa) {
+  font-family: var(--font-rtl);
+  line-height: 1.6;
+}
+
+// Form controls do not inherit the face by default; in Persian an input would fall back to the
+// system's, with Latin digits beside Vazirmatn's.
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--size-stroke) solid var(--color-focus);
+  outline-offset: -1px;
+}
+
+::selection {
+  color: var(--color-fg-selected);
+  background: var(--color-bg-selected);
+}
+
+a {
+  color: var(--color-fg-link);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+h1 {
+  font-size: var(--font-size-heading1);
+  line-height: var(--line-height-heading1);
+  font-weight: 600;
+}
+
+h2 {
+  font-size: var(--font-size-heading2);
+  line-height: var(--line-height-heading2);
+  font-weight: 600;
+}
+
+h3,
+h4 {
+  font-size: var(--font-size-heading3);
+  line-height: var(--line-height-heading3);
+  font-weight: 600;
+}
+
+// Scrollbars: VS Code's slider colours, thin.
+* {
+  scrollbar-color: var(--color-scrollbar) transparent;
+}
+
+::-webkit-scrollbar {
+  inline-size: 10px;
+  block-size: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar);
+
+  &:hover {
+    background: var(--color-scrollbar-hover);
+  }
+
+  &:active {
+    background: var(--color-scrollbar-active);
+  }
+}
+
+// ----------------------------------------------------------------------------------- icons
+
+.codicon {
+  display: inline-block;
+  inline-size: var(--size-icon);
+  block-size: var(--size-icon);
+  font: normal normal normal 16px/1 var(--font-icon);
+  text-align: center;
+  text-decoration: none;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  flex: none;
+  vertical-align: text-bottom;
+
+  &.compact {
+    inline-size: var(--size-icon-compact);
+    block-size: var(--size-icon-compact);
+    font-size: var(--size-icon-compact);
+  }
+
+  &.spin::before {
+    display: inline-block;
+    animation: codicon-spin 1.5s steps(30) infinite;
+  }
+}
+
+@keyframes codicon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// An icon that points along the reading direction turns with it.
+[dir='rtl'] .codicon.flip {
+  transform: scaleX(-1);
+}
+
+// ----------------------------------------------------------------------------------- helpers
+
+.muted {
+  color: var(--color-fg-muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codicon.spin::before {
+    animation: none;
+  }
+}

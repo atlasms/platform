@@ -251,7 +251,7 @@ const FIELDS = new Set([
 
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -316,13 +316,13 @@ const FIELDS = new Set([
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
       align-items: start;
     }
     .fields label {
       display: grid;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .fields .wide {
@@ -330,22 +330,22 @@ const FIELDS = new Set([
     }
     label.check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     small {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .windows {
-      margin: 0 0 var(--space-2);
-      padding-inline-start: var(--space-4);
+      margin: 0 0 var(--spacing-size80);
+      padding-inline-start: var(--spacing-size160);
       display: grid;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .windows li {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .days {
@@ -356,7 +356,7 @@ const FIELDS = new Set([
       display: flex;
       gap: 2px;
       align-items: center;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .time {
       inline-size: 5rem;
@@ -364,19 +364,19 @@ const FIELDS = new Set([
     .captures {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .captures th,
     .captures td {
-      padding: var(--space-1);
+      padding: var(--spacing-size40);
       text-align: start;
       border-block-end: 1px solid var(--color-border);
     }
     .captures tr.hole td {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .actions {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
   `,
 })
@@ -533,5 +533,5 @@ export class RecorderEditor implements OnInit {
 
 /** Open a recorder's tab — here, not in the list view, so the deferred editor stays deferred. */
 export function openRecorder(editors: EditorStore, r: Pick<Recorder, 'id' | 'name'>): void {
-  editors.open({ type: 'recorder', resourceId: r.id, title: r.name, icon: '●' });
+  editors.open({ type: 'recorder', resourceId: r.id, title: r.name, icon: 'codicon-record' });
 }

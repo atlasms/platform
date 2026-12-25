@@ -168,7 +168,7 @@ const FIELDS = new Set([
           <p class="muted">{{ locale.t('registries.enabledHint') }}</p>
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -191,23 +191,23 @@ const FIELDS = new Set([
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-      gap: var(--space-2);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .fields label {
       display: grid;
       gap: 2px;
       align-content: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     label.check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .actions {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
   `,
 })
@@ -339,6 +339,6 @@ export function openRegistryEntry(
     type: 'registry-entry',
     resourceId: `${registry}/${entry.key}`,
     title,
-    icon: '☰',
+    icon: 'codicon-list-unordered',
   });
 }
