@@ -19,7 +19,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <details class="new" [open]="creating()">
+    <details class="create" [open]="creating()">
       <summary (click)="creating.set(!creating()); $event.preventDefault()">
         {{ locale.t('watchers.new') }}
       </summary>
@@ -47,16 +47,18 @@ import { EditorStore } from '../../workbench/editor.store.ts';
     } @else if (watchers().length === 0) {
       <p class="muted">{{ locale.t('watchers.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (w of watchers(); track w.id) {
           <li>
-            <button type="button" (click)="open(w)">
-              <span class="title">{{ w.name }}</span>
-              <span class="muted">{{ w.path }}</span>
+            <button type="button" class="list-row" (click)="open(w)">
+              <span class="label">{{ w.name }}</span>
+              <span class="description">{{ w.path }}</span>
               @if (!w.enabled) {
-                <span class="state" data-state="disabled">{{ locale.t('watchers.disabled') }}</span>
+                <span class="decoration" data-tone="danger">{{
+                  locale.t('watchers.disabled')
+                }}</span>
               } @else {
-                <span class="state">{{ locale.t('watchers.after.' + w.afterPickup) }}</span>
+                <span class="decoration">{{ locale.t('watchers.after.' + w.afterPickup) }}</span>
               }
             </button>
           </li>

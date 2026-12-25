@@ -59,6 +59,7 @@ export const EDITOR_ICONS: Readonly<Record<string, string>> = {
   media: 'codicon-list-flat',
   dashboard: 'codicon-dashboard',
   category: 'codicon-list-tree',
+  collection: 'codicon-table',
   'edit-project': 'codicon-edit',
   feed: 'codicon-rss',
   'field-schema': 'codicon-symbol-structure',

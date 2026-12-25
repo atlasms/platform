@@ -4,11 +4,17 @@
 .codicon-account::before {
   content: '\eb99';
 }
+.codicon-add::before {
+  content: '\ea60';
+}
 .codicon-arrow-down::before {
   content: '\ea9a';
 }
 .codicon-arrow-up::before {
   content: '\eaa1';
+}
+.codicon-bell::before {
+  content: '\eaa2';
 }
 .codicon-broadcast::before {
   content: '\eaad';
@@ -49,8 +55,14 @@
 .codicon-color-mode::before {
   content: '\eac6';
 }
+.codicon-copy::before {
+  content: '\ebcc';
+}
 .codicon-dashboard::before {
   content: '\eacd';
+}
+.codicon-database::before {
+  content: '\eace';
 }
 .codicon-debug-pause::before {
   content: '\ead1';
@@ -61,8 +73,14 @@
 .codicon-edit::before {
   content: '\ea73';
 }
+.codicon-ellipsis::before {
+  content: '\ea7c';
+}
 .codicon-error::before {
   content: '\ea87';
+}
+.codicon-export::before {
+  content: '\ebac';
 }
 .codicon-eye::before {
   content: '\ea70';
@@ -84,6 +102,9 @@
 }
 .codicon-inbox::before {
   content: '\eb09';
+}
+.codicon-info::before {
+  content: '\ea74';
 }
 .codicon-law::before {
   content: '\eb12';
@@ -136,6 +157,9 @@
 .codicon-record::before {
   content: '\eba7';
 }
+.codicon-refresh::before {
+  content: '\eb37';
+}
 .codicon-repo-forked::before {
   content: '\ea63';
 }
@@ -147,6 +171,9 @@
 }
 .codicon-search::before {
   content: '\ea6d';
+}
+.codicon-settings::before {
+  content: '\eb52';
 }
 .codicon-settings-gear::before {
   content: '\eb51';
@@ -166,14 +193,26 @@
 .codicon-sync::before {
   content: '\ea77';
 }
+.codicon-table::before {
+  content: '\ebb7';
+}
 .codicon-tag::before {
   content: '\ea66';
+}
+.codicon-tasklist::before {
+  content: '\eb67';
+}
+.codicon-tools::before {
+  content: '\eb6d';
 }
 .codicon-type-hierarchy::before {
   content: '\ebb9';
 }
 .codicon-type-hierarchy-sub::before {
   content: '\ebba';
+}
+.codicon-warning::before {
+  content: '\ea6c';
 }
 .codicon-watch::before {
   content: '\eb7c';

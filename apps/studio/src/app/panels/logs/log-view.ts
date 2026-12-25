@@ -56,31 +56,33 @@ function instant(local: string): string {
   imports: [FormsModule],
   template: `
     <form class="filters" (ngSubmit)="apply()">
-      <label>
-        <span>{{ locale.t('logs.types') }}</span>
-        <input
-          name="types"
-          [(ngModel)]="types"
-          autocomplete="off"
-          placeholder="asset.created, audit.recorded"
-        />
-      </label>
-      <label>
-        <span>{{ locale.t('logs.correlation') }}</span>
-        <input name="correlationId" [(ngModel)]="correlationId" autocomplete="off" />
-      </label>
-      <label>
-        <span>{{ locale.t('logs.actor') }}</span>
-        <input name="actorId" [(ngModel)]="actorId" autocomplete="off" />
-      </label>
-      <label>
-        <span>{{ locale.t('logs.from') }}</span>
-        <input name="from" type="datetime-local" [(ngModel)]="from" />
-      </label>
-      <label>
-        <span>{{ locale.t('logs.to') }}</span>
-        <input name="to" type="datetime-local" [(ngModel)]="to" />
-      </label>
+      <input
+        name="types"
+        [(ngModel)]="types"
+        autocomplete="off"
+        [attr.aria-label]="locale.t('logs.types')"
+        [title]="locale.t('logs.types')"
+        placeholder="asset.created, audit.recorded"
+      />
+      <details class="more-filters" [open]="!!(correlationId || actorId || from || to)">
+        <summary>{{ locale.t('logs.moreFilters') }}</summary>
+        <label>
+          <span>{{ locale.t('logs.correlation') }}</span>
+          <input name="correlationId" [(ngModel)]="correlationId" autocomplete="off" />
+        </label>
+        <label>
+          <span>{{ locale.t('logs.actor') }}</span>
+          <input name="actorId" [(ngModel)]="actorId" autocomplete="off" />
+        </label>
+        <label>
+          <span>{{ locale.t('logs.from') }}</span>
+          <input name="from" type="datetime-local" [(ngModel)]="from" />
+        </label>
+        <label>
+          <span>{{ locale.t('logs.to') }}</span>
+          <input name="to" type="datetime-local" [(ngModel)]="to" />
+        </label>
+      </details>
       <div class="row">
         <button type="submit" [disabled]="loading()">{{ locale.t('logs.apply') }}</button>
         <button type="button" class="link" (click)="clear()">{{ locale.t('logs.clear') }}</button>
@@ -93,19 +95,20 @@ function instant(local: string): string {
     @if (entries().length === 0 && !loading()) {
       <p class="muted">{{ locale.t('logs.none') }}</p>
     }
-    <ul class="entries">
+    <ul class="list two-line entries">
       @for (e of entries(); track e.messageId) {
         <li class="entry" [attr.data-type]="e.type">
           <details>
-            <summary>
-              <span class="when muted">{{ when(e.occurredAt) }}</span>
-              <code class="type">{{ e.type }}</code>
-              @if (audited(e); as a) {
-                <span class="subject"
-                  >{{ a.entityType }} <code>{{ a.entityId }}</code> #{{ a.revision }}</span
-                >
-              }
-              <span class="actor muted">{{ e.actorId ?? '—' }}</span>
+            <summary class="list-row">
+              <span class="label type">{{ e.type }}</span>
+              <span class="description">
+                <span class="when">{{ when(e.occurredAt) }}</span> ·
+                @if (audited(e); as a) {
+                  <span class="subject">{{ a.entityType }} {{ a.entityId }} #{{ a.revision }}</span>
+                  ·
+                }
+                <span class="actor">{{ e.actorId ?? '—' }}</span>
+              </span>
             </summary>
             <div class="row">
               @if (audited(e); as a) {
@@ -138,13 +141,21 @@ function instant(local: string): string {
   styles: `
     .filters {
       display: grid;
-      gap: var(--spacing-size40);
+      gap: var(--spacing-size60);
       margin-block-end: var(--spacing-size80);
       font-size: var(--font-size-body2);
     }
-    .filters label {
+    .more-filters {
+      display: grid;
+      gap: var(--spacing-size40);
+    }
+    .more-filters[open] {
+      display: grid;
+    }
+    .more-filters label {
       display: grid;
       gap: 2px;
+      margin-block-start: var(--spacing-size40);
     }
     .row {
       display: flex;
@@ -152,24 +163,16 @@ function instant(local: string): string {
       gap: var(--spacing-size40);
       align-items: center;
     }
-    .entries {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
     .entry {
-      border-block-end: 1px solid var(--color-border);
-      padding-block: var(--spacing-size40);
-      font-size: var(--font-size-body2);
+      border-block-end: var(--size-stroke) solid var(--color-border);
     }
-    summary {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--spacing-size40);
-      cursor: pointer;
+    .type {
+      font-family: var(--font-mono);
+      font-size: var(--font-size-code);
     }
     .payload {
       max-block-size: 16rem;
+      margin-block: var(--spacing-size40);
       overflow: auto;
       font-size: var(--font-size-body2);
       background: var(--color-bg-raised);

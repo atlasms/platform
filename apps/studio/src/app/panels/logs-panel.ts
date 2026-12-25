@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { LocaleService } from '../core/locale.service.ts';
+import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { LogView } from './logs/log-view.ts';
@@ -25,26 +26,16 @@ export const LOGS_PERMISSIONS: readonly string[] = LOGS_VIEWS.flatMap((v) => v.p
 @Component({
   selector: 'atlas-logs-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LogView, RetentionView],
+  imports: [ViewTabs, LogView, RetentionView],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.logs') }}</h2>
-    <nav
-      class="views section-tabs"
-      role="tablist"
-      [attr.aria-label]="locale.t('workbench.panels.logs')"
-    >
-      @for (v of views(); track v) {
-        <button
-          type="button"
-          role="tab"
-          [attr.aria-selected]="current() === v"
-          [class.active]="current() === v"
-          (click)="view.set(v)"
-        >
-          {{ locale.t('logs.view.' + v) }}
-        </button>
-      }
-    </nav>
+    <atlas-view-tabs
+      class="views"
+      [tabs]="tabs()"
+      [current]="current()"
+      [label]="locale.t('workbench.panels.logs')"
+      (chosen)="view.set($any($event))"
+    />
     @switch (current()) {
       @case ('log') {
         <atlas-log-view />
@@ -65,6 +56,9 @@ export class LogsPanel {
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
 
+  protected readonly tabs = computed<readonly ViewTab[]>(() =>
+    this.views().map((id) => ({ id, label: this.locale.t('logs.view.' + id) })),
+  );
   protected readonly views = computed<readonly LogsView[]>(() => {
     this.session.policy();
     return LOGS_VIEWS.filter((v) => this.permissions.canAny(v.permissions)).map((v) => v.id);

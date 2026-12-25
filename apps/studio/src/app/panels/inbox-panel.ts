@@ -21,6 +21,7 @@ import type {
 import { InboxService, type AssigneeKind } from '../core/inbox.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { contentLanguage, LocaleService } from '../core/locale.service.ts';
+import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -50,33 +51,16 @@ export const INBOX_REFRESH_MS = 30_000;
 @Component({
   selector: 'atlas-inbox-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ViewTabs],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.inbox') }}</h2>
-    <nav
-      class="views section-tabs"
-      role="tablist"
-      [attr.aria-label]="locale.t('workbench.panels.inbox')"
-    >
-      @for (v of views; track v) {
-        <button
-          type="button"
-          role="tab"
-          [attr.aria-selected]="view() === v"
-          [class.active]="view() === v"
-          (click)="show(v)"
-        >
-          {{ locale.t('inboxPanel.view.' + v) }}
-          @if (v === 'notifications' && unread() > 0) {
-            <span class="badge" [attr.aria-label]="locale.t('inboxPanel.unread')">{{
-              unread()
-            }}</span>
-          }
-          @if (v === 'tasks' && tasks().length > 0) {
-            <span class="badge">{{ tasks().length }}</span>
-          }
-        </button>
-      }
-    </nav>
+    <atlas-view-tabs
+      class="views"
+      [tabs]="tabs()"
+      [current]="view()"
+      [label]="locale.t('workbench.panels.inbox')"
+      (chosen)="show($any($event))"
+    />
 
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -88,7 +72,7 @@ export const INBOX_REFRESH_MS = 30_000;
     @switch (view()) {
       @case ('tasks') {
         @if (canAssign()) {
-          <details class="assign" [open]="assigning()">
+          <details class="create assign" [open]="assigning()">
             <summary (click)="assigning.set(!assigning()); $event.preventDefault()">
               {{ locale.t('inboxPanel.assign') }}
             </summary>
@@ -169,23 +153,29 @@ export const INBOX_REFRESH_MS = 30_000;
         @if (tasks().length === 0) {
           <p class="muted">{{ locale.t('inboxPanel.noTasks') }}</p>
         }
-        <ul class="items">
+        <ul class="list two-line">
           @for (task of tasks(); track task.id) {
             <li class="task" [class.overdue]="task.overdue">
-              <span class="title">{{
-                task.title ?? locale.t('inboxPanel.kind.' + task.kind)
-              }}</span>
-              <span class="meta">
-                @if (task.assigneeKind !== 'user') {
-                  {{ locale.t('inboxPanel.offeredTo.' + task.assigneeKind) }} {{ task.assignee }}
-                }
-                @if (task.dueAt) {
-                  · {{ locale.t('inboxPanel.due') }} {{ task.dueAt.slice(0, 16).replace('T', ' ') }}
-                }
+              <div class="list-row">
+                <span class="codicon codicon-tasklist" aria-hidden="true"></span>
+                <span class="label">{{
+                  task.title ?? locale.t('inboxPanel.kind.' + task.kind)
+                }}</span>
                 @if (task.overdue) {
-                  · <strong class="overdue-badge">{{ locale.t('inboxPanel.overdue') }}</strong>
+                  <strong class="decoration overdue-badge" data-tone="danger">{{
+                    locale.t('inboxPanel.overdue')
+                  }}</strong>
                 }
-              </span>
+                <span class="description">
+                  @if (task.assigneeKind !== 'user') {
+                    {{ locale.t('inboxPanel.offeredTo.' + task.assigneeKind) }} {{ task.assignee }}
+                    ·
+                  }
+                  @if (task.dueAt) {
+                    {{ locale.t('inboxPanel.due') }} {{ task.dueAt.slice(0, 16).replace('T', ' ') }}
+                  }
+                </span>
+              </div>
               <span class="actions">
                 @if (task.assigneeKind !== 'user') {
                   <button type="button" [disabled]="busy()" (click)="claim(task)">
@@ -258,13 +248,17 @@ export const INBOX_REFRESH_MS = 30_000;
         @if (notifications().length === 0) {
           <p class="muted">{{ locale.t('inboxPanel.noNotifications') }}</p>
         }
-        <ul class="items">
+        <ul class="list">
           @for (n of notifications(); track n.id) {
             <li [class.unread]="!n.read">
-              <button type="button" class="row" (click)="openNotification(n)">
-                <span class="severity" [attr.data-severity]="n.severity">●</span>
-                <span class="title">{{ titleOf(n) }}</span>
-                <span class="meta">{{ n.createdAt.slice(0, 16).replace('T', ' ') }}</span>
+              <button type="button" class="list-row" (click)="openNotification(n)">
+                <span
+                  [class]="severityIcon(n.severity)"
+                  [attr.data-severity]="n.severity"
+                  aria-hidden="true"
+                ></span>
+                <span class="label">{{ titleOf(n) }}</span>
+                <span class="decoration">{{ n.createdAt.slice(0, 16).replace('T', ' ') }}</span>
               </button>
             </li>
           }
@@ -298,24 +292,28 @@ export const INBOX_REFRESH_MS = 30_000;
         @if (messages().length === 0) {
           <p class="muted">{{ locale.t('inboxPanel.noMessages') }}</p>
         }
-        <ul class="items">
+        <ul class="list">
           @for (m of messages(); track m.id) {
             <li class="message">
-              <span class="meta">
-                {{ m.from === me() ? locale.t('inboxPanel.you') : m.from }} →
-                {{ recipientsOf(m) }} · {{ m.sentAt.slice(0, 16).replace('T', ' ') }}
-              </span>
-              <span class="body">{{ m.body }}</span>
+              <div class="list-row">
+                <span class="codicon codicon-mail" aria-hidden="true"></span>
+                <span class="label">
+                  {{ m.from === me() ? locale.t('inboxPanel.you') : m.from }} →
+                  {{ recipientsOf(m) }}
+                </span>
+                <span class="decoration">{{ m.sentAt.slice(0, 16).replace('T', ' ') }}</span>
+              </div>
+              <p class="body">{{ m.body }}</p>
             </li>
           }
         </ul>
       }
       @case ('preferences') {
         @if (preferences(); as prefs) {
-          <ul class="items">
+          <ul class="list">
             @for (p of prefs.items; track p.key) {
               <li class="pref">
-                <label>
+                <label class="check list-row">
                   <input
                     type="checkbox"
                     [checked]="isOn(p.key, p.on)"
@@ -343,59 +341,29 @@ export const INBOX_REFRESH_MS = 30_000;
     }
   `,
   styles: `
-    .task.overdue {
-      border-inline-start: 3px solid var(--color-danger);
-    }
-    .overdue-badge {
-      color: var(--color-danger-text);
-    }
     .only-overdue {
       display: flex;
       align-items: center;
       gap: var(--spacing-size40);
     }
-    .items {
-      margin: 0;
-      padding: 0;
-      list-style: none;
+    .list > li {
+      border-block-end: var(--size-stroke) solid var(--color-border);
     }
-    .items li {
-      display: flex;
-      flex-direction: column;
-      gap: var(--spacing-size40);
-      padding: var(--spacing-size40) 0;
-      border-block-end: 1px solid var(--color-border);
-      font-size: var(--font-size-label1);
-    }
-    .items li.unread .title {
+    .list > li.unread .label {
       font-weight: 600;
     }
-    .row {
-      display: flex;
-      align-items: baseline;
-      gap: var(--spacing-size40);
-      inline-size: 100%;
-      padding: 0;
-      color: inherit;
-      text-align: start;
-      background: none;
-      border: none;
-      cursor: pointer;
-      font: inherit;
-    }
-    .row .title {
-      flex: 1;
+    .task.overdue > .list-row > .codicon {
+      color: var(--color-danger);
     }
     .severity[data-severity='warning'] {
-      color: var(--color-warning-text);
+      color: var(--color-warning);
     }
     .severity[data-severity='critical'] {
-      color: var(--color-danger-text);
+      color: var(--color-danger);
     }
     .severity[data-severity='info'] {
-      color: var(--color-fg-muted);
+      color: var(--color-info);
     }
-    .meta,
     .muted {
       color: var(--color-fg-muted);
       font-size: var(--font-size-body2);
@@ -405,6 +373,12 @@ export const INBOX_REFRESH_MS = 30_000;
       flex-wrap: wrap;
       gap: var(--spacing-size40);
       align-items: center;
+      padding-block: var(--spacing-size20) var(--spacing-size60);
+    }
+    .forward-form {
+      display: grid;
+      gap: var(--spacing-size40);
+      padding-block-end: var(--spacing-size60);
     }
     .compose {
       display: flex;
@@ -417,6 +391,7 @@ export const INBOX_REFRESH_MS = 30_000;
       inline-size: 100%;
     }
     .body {
+      margin-block: 0 var(--spacing-size60);
       white-space: pre-wrap;
     }
     .visually-hidden {
@@ -437,6 +412,14 @@ export class InboxPanel implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly locale = inject(LocaleService);
 
+  protected readonly tabs = computed<readonly ViewTab[]>(() =>
+    this.views.map((id) => ({
+      id,
+      label: this.locale.t('inboxPanel.view.' + id),
+      badge: id === 'notifications' ? this.unread() : id === 'tasks' ? this.tasks().length : null,
+      ...(id === 'notifications' ? { badgeLabel: this.locale.t('inboxPanel.unread') } : {}),
+    })),
+  );
   protected readonly views: readonly InboxView[] = [
     'tasks',
     'notifications',
@@ -617,6 +600,17 @@ export class InboxPanel implements OnInit {
       title: assetId,
       icon: 'codicon-file-media',
     });
+  }
+
+  /** A notification's mark: VS Code's status icons, coloured by the severity's token. */
+  protected severityIcon(severity: Notification['severity']): string {
+    const icon =
+      severity === 'critical'
+        ? 'codicon-error'
+        : severity === 'warning'
+          ? 'codicon-warning'
+          : 'codicon-info';
+    return `codicon severity ${icon}`;
   }
 
   protected titleOf(n: Notification): string {

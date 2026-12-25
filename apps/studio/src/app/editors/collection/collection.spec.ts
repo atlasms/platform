@@ -1,0 +1,500 @@
+// The collection tabs (#768): the grid (filter, sort, choose, keys), the pane's scoped editor
+// store (an editor written for a tab of its own, reused unchanged), the navigation tree and the
+// one-row view tabs — then the Users and Field schemas grids over their services.
+
+import { Component, inject, input, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CategoriesService } from '../../core/categories.service.ts';
+import { FieldSchemasService } from '../../core/field-schemas.service.ts';
+import type { CreateUser, User, UserPage } from '../../core/generated/iam.types.ts';
+import type { Category, FieldSchema } from '../../core/generated/mam.types.ts';
+import { LocaleService } from '../../core/locale.service.ts';
+import { MediaTypesStore } from '../../core/media-types.store.ts';
+import { UsersService } from '../../core/users.service.ts';
+import { EditorStore } from '../../workbench/editor.store.ts';
+import { NavTree, type NavNode } from '../../workbench/nav-tree.ts';
+import { ViewTabs } from '../../workbench/view-tabs.ts';
+import { FieldSchemaEditor } from '../field-schema-editor.ts';
+import { UserEditor } from '../user-editor.ts';
+import { SchemasCollection } from './admin/schemas-collection.ts';
+import { UsersCollection } from './admin/users-collection.ts';
+import { CollectionPane } from './collection-layout.ts';
+import { DataGrid, type GridColumn } from './data-grid.ts';
+
+const locale = { t: (k: string) => k, locale: () => 'en-US', loading: () => false };
+
+interface Row {
+  id: string;
+  name: string;
+  size: number;
+}
+const ROWS: Row[] = [
+  { id: 'a', name: 'Beta', size: 10 },
+  { id: 'b', name: 'alpha', size: 2 },
+  { id: 'c', name: 'Gamma', size: 30 },
+];
+const COLUMNS: GridColumn<Row>[] = [
+  { key: 'name', label: 'Name', value: (r) => r.name },
+  { key: 'size', label: 'Size', value: (r) => String(r.size), align: 'end' },
+];
+
+@Component({
+  selector: 'atlas-grid-host',
+  imports: [DataGrid],
+  template: `<atlas-data-grid
+    [columns]="columns"
+    [rows]="rows"
+    [rowId]="rowId"
+    [selected]="selected()"
+    [filter]="filter()"
+    empty="none"
+    (chosen)="chosen.push($event.id); selected.set($event.id)"
+  />`,
+})
+class GridHost {
+  columns = COLUMNS;
+  rows = ROWS;
+  rowId = (r: Row) => r.id;
+  readonly selected = signal<string | null>(null);
+  readonly filter = signal('');
+  chosen: string[] = [];
+}
+
+const names = (root: HTMLElement) =>
+  Array.from(root.querySelectorAll('tbody tr')).map(
+    (tr) => tr.querySelector('td')?.textContent?.trim() ?? '',
+  );
+
+describe('DataGrid', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
+  });
+
+  it('filters over every column, sorts by a header (numbers as numbers), and says when nothing matches', () => {
+    const fixture = TestBed.createComponent(GridHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(names(root)).toEqual(['Beta', 'alpha', 'Gamma']);
+
+    const [byName, bySize] = Array.from(root.querySelectorAll<HTMLButtonElement>('th button'));
+    bySize!.click();
+    fixture.detectChanges();
+    expect(names(root)).toEqual(['alpha', 'Beta', 'Gamma']); // 2 < 10 < 30, not "10" < "2"
+    expect(root.querySelector('th[aria-sort]')?.getAttribute('aria-sort')).toBe('ascending');
+    bySize!.click();
+    fixture.detectChanges();
+    expect(names(root)).toEqual(['Gamma', 'Beta', 'alpha']);
+    byName!.click();
+    fixture.detectChanges();
+    expect(names(root)).toEqual(['alpha', 'Beta', 'Gamma']);
+
+    fixture.componentInstance.filter.set('MM');
+    fixture.detectChanges();
+    expect(names(root)).toEqual(['Gamma']);
+    fixture.componentInstance.filter.set('zzz');
+    fixture.detectChanges();
+    expect(root.querySelector('tr.empty')?.textContent).toContain('grid.noMatch');
+  });
+
+  it('a click chooses a row; ↓ and ↑ choose the next and the previous', () => {
+    const fixture = TestBed.createComponent(GridHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    (root.querySelectorAll('tbody tr')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(root.querySelector('tr[aria-selected=true]')?.textContent).toContain('Beta');
+    const grid = root.querySelector('atlas-data-grid') as HTMLElement;
+    grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    fixture.detectChanges();
+    grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    fixture.detectChanges();
+    grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(fixture.componentInstance.chosen).toEqual(['a', 'b', 'c', 'b']);
+  });
+});
+
+/** An editor written for a tab of its own: it marks the tab dirty, renames it, closes it. */
+@Component({ selector: 'atlas-fake-editor', template: '' })
+class FakeEditor {
+  readonly tabId = input.required<string>();
+  readonly editors = inject(EditorStore);
+}
+
+@Component({
+  selector: 'atlas-pane-host',
+  imports: [CollectionPane, FakeEditor],
+  template: `<atlas-collection-pane
+    paneId="collection:admin/x#1"
+    (saved)="events.push('saved')"
+    (closed)="events.push('closed')"
+    (dirtyChange)="events.push('dirty:' + $event)"
+  >
+    <atlas-fake-editor tabId="collection:admin/x#1" />
+  </atlas-collection-pane>`,
+})
+class PaneHost {
+  events: string[] = [];
+}
+
+describe('CollectionPane', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it("turns the editor's own-tab calls into the pane's events, and passes every other call through", () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [EditorStore] });
+    const fixture = TestBed.createComponent(PaneHost);
+    fixture.detectChanges();
+    const root = TestBed.inject(EditorStore);
+    const editor = fixture.debugElement.query((d) => d.name === 'atlas-fake-editor')
+      .componentInstance as FakeEditor;
+    const store = editor.editors;
+    expect(store).not.toBe(root);
+
+    store.setDirty('collection:admin/x#1', true);
+    store.setDirty('collection:admin/x#1', false); // dirty → clean: the editor saved
+    store.setTitle('collection:admin/x#1', 'Renamed');
+    store.closeTab('collection:admin/x#1');
+    expect(fixture.componentInstance.events).toEqual([
+      'dirty:true',
+      'dirty:false',
+      'saved',
+      'saved',
+      'closed',
+    ]);
+
+    // Anything else is the workbench's: an editor opening the history opens a real tab.
+    store.open({ type: 'history', resourceId: 'asset/1', title: 'History' });
+    expect(root.activeTab()?.id).toBe('history:asset/1');
+    const close = vi.spyOn(root, 'closeTab');
+    store.closeTab('history:asset/1');
+    expect(close).toHaveBeenCalledWith('history:asset/1');
+  });
+});
+
+const TREE: NavNode[] = [
+  {
+    id: 'group:a',
+    label: 'Group A',
+    children: [
+      { id: 'one', label: 'One', icon: 'codicon-person' },
+      { id: 'two', label: 'Two', icon: 'codicon-person' },
+    ],
+  },
+  { id: 'group:b', label: 'Group B', children: [{ id: 'three', label: 'Three' }] },
+];
+
+@Component({
+  selector: 'atlas-tree-host',
+  imports: [NavTree],
+  template: `<atlas-nav-tree [nodes]="nodes" [active]="active" (opened)="opened.push($event)" />`,
+})
+class TreeHost {
+  nodes = TREE;
+  active: string | null = 'two';
+  opened: string[] = [];
+}
+
+describe('NavTree', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
+  });
+
+  it('opens a leaf, folds a group, marks the active leaf, and walks with the keys', () => {
+    const fixture = TestBed.createComponent(TreeHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const rows = () =>
+      Array.from(root.querySelectorAll('[role=treeitem]')).map((r) => r.textContent?.trim());
+    expect(rows()).toEqual(['Group A', 'One', 'Two', 'Group B', 'Three']);
+    expect(root.querySelector('[aria-selected=true]')?.textContent?.trim()).toBe('Two');
+    // The active leaf is the one row in the tab order.
+    expect(root.querySelector('[tabindex="0"]')?.textContent?.trim()).toBe('Two');
+
+    (root.querySelector('[data-node="one"]') as HTMLElement).click();
+    expect(fixture.componentInstance.opened).toEqual(['one']);
+
+    (root.querySelector('[data-node="group:a"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(rows()).toEqual(['Group A', 'Group B', 'Three']);
+    expect(root.querySelector('[data-node="group:a"]')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+
+    // → opens the folded group; ↓ steps into it; Enter opens the leaf.
+    const key = (node: string, k: string) => {
+      root
+        .querySelector(`[data-node="${node}"]`)
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      fixture.detectChanges();
+    };
+    key('group:a', 'ArrowRight');
+    expect(rows()).toEqual(['Group A', 'One', 'Two', 'Group B', 'Three']);
+    key('group:a', 'ArrowDown');
+    expect(root.querySelector('[tabindex="0"]')?.textContent?.trim()).toBe('One');
+    key('one', 'Enter');
+    expect(fixture.componentInstance.opened).toEqual(['one', 'one']);
+  });
+});
+
+@Component({
+  selector: 'atlas-tabs-host',
+  imports: [ViewTabs],
+  template: `<atlas-view-tabs
+    [tabs]="tabs"
+    [current]="current"
+    label="Panel"
+    (chosen)="current = $event"
+  />`,
+})
+class TabsHost {
+  tabs = [
+    { id: 'a', label: 'Alpha', badge: 3 },
+    { id: 'b', label: 'Beta' },
+  ];
+  current = 'a';
+}
+
+describe('ViewTabs', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
+  });
+
+  it('shows every tab when the row is not laid out, with its count, and chooses one', () => {
+    const fixture = TestBed.createComponent(TabsHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role=tab]'));
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Alpha 3', 'Beta']);
+    expect(tabs.some((t) => t.classList.contains('overflowed'))).toBe(false);
+    expect(root.querySelector('.more')).toBeNull();
+    tabs[1]!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.current).toBe('b');
+    expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+  });
+});
+
+const user = (over: Partial<User> = {}): User => ({
+  id: '01H0000000000000000000000A',
+  channelId: 'ch12',
+  username: 'ops',
+  state: 'active',
+  permVersion: 1,
+  version: 1,
+  createdAt: '2026-09-21T00:00:00.000Z',
+  ...over,
+});
+
+class FakeUsers {
+  readonly lists: { options: Record<string, unknown>; result: Subject<UserPage> }[] = [];
+  readonly creates: { body: CreateUser; result: Subject<User> }[] = [];
+  list(options: Record<string, unknown>) {
+    const result = new Subject<UserPage>();
+    this.lists.push({ options, result });
+    return result;
+  }
+  create(body: CreateUser) {
+    const result = new Subject<User>();
+    this.creates.push({ body, result });
+    return result;
+  }
+}
+
+@Component({ selector: 'atlas-user-editor', template: '' })
+class StubUserEditor {
+  readonly userId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+function usersGrid() {
+  localStorage.clear();
+  const fake = new FakeUsers();
+  TestBed.configureTestingModule({
+    providers: [
+      EditorStore,
+      { provide: UsersService, useValue: fake },
+      { provide: LocaleService, useValue: locale },
+    ],
+  });
+  TestBed.overrideComponent(UsersCollection, {
+    remove: { imports: [UserEditor] },
+    add: { imports: [StubUserEditor] },
+  });
+  const fixture = TestBed.createComponent(UsersCollection);
+  fixture.componentRef.setInput('tabId', 'collection:admin/users');
+  fixture.detectChanges();
+  return {
+    fixture,
+    fake,
+    root: fixture.nativeElement as HTMLElement,
+    component: fixture.componentInstance as unknown as {
+      username: string;
+      password: string;
+      service: boolean;
+      createError: () => string | null;
+      create(): void;
+    },
+    pane: () =>
+      fixture.debugElement.query((d) => d.name === 'atlas-user-editor')?.componentInstance as
+        StubUserEditor | undefined,
+  };
+}
+
+describe('UsersCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('reads every page IAM serves, keyset after keyset, and edits the chosen user in the pane', () => {
+    const t = usersGrid();
+    expect(t.fake.lists[0]?.options).toEqual({ limit: 200 });
+    t.fake.lists[0]?.result.next({
+      items: [user(), user({ id: '01H0000000000000000000000B', username: 'anchor' })],
+      nextCursor: '01H0000000000000000000000B',
+    });
+    expect(t.fake.lists[1]?.options).toEqual({ limit: 200, after: '01H0000000000000000000000B' });
+    t.fake.lists[1]?.result.next({
+      items: [user({ id: '01H0000000000000000000000C', username: 'third', state: 'locked' })],
+    });
+    t.fake.lists.forEach((l) => l.result.complete());
+    t.fixture.detectChanges();
+    expect(names(t.root)).toEqual(['ops', 'anchor', 'third']);
+    expect(t.root.querySelector('td[data-tone=danger]')?.textContent).toContain(
+      'admin.state.locked',
+    );
+
+    (t.root.querySelectorAll('tbody tr')[1] as HTMLElement).click();
+    t.fixture.detectChanges();
+    expect(t.pane()?.userId()).toBe('01H0000000000000000000000B');
+    expect(t.pane()?.tabId()).toBe('collection:admin/users#01H0000000000000000000000B');
+  });
+
+  it('creates a user, leads the grid with it, edits it — and says when the username is taken', () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [] });
+    t.fake.lists[0]?.result.complete();
+    t.component.username = ' newbie ';
+    t.component.password = 'secret-pass-1';
+    t.component.create();
+    expect(t.fake.creates[0]?.body).toEqual({ username: 'newbie', password: 'secret-pass-1' });
+    t.fake.creates[0]?.result.next(user({ id: '01H0000000000000000000000N', username: 'newbie' }));
+    t.fixture.detectChanges();
+    expect(names(t.root)).toEqual(['newbie']);
+    expect(t.pane()?.userId()).toBe('01H0000000000000000000000N');
+    expect(t.component.username).toBe('');
+
+    t.component.username = 'newbie';
+    t.component.create();
+    t.fake.creates[1]?.result.error({ status: 409, error: { message: 'username taken' } });
+    expect(t.component.createError()).toBe('admin.usernameTaken');
+  });
+
+  it('creates a service principal: kind service, never a password; the grid says so', () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [] });
+    t.fake.lists[0]?.result.complete();
+    t.component.username = 'svc-integration';
+    t.component.password = 'left-over';
+    t.component.service = true;
+    t.component.create();
+    expect(t.fake.creates[0]?.body).toEqual({ username: 'svc-integration', kind: 'service' });
+    t.fake.creates[0]?.result.next(
+      user({ id: '01H0000000000000000000000S', username: 'svc-integration', kind: 'service' }),
+    );
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('tbody')?.textContent).toContain('admin.service.badge');
+    expect(t.component.service).toBe(false);
+  });
+
+  it('a failed read reports rather than staying on "loading"', () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.error(new Error('403'));
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('[role=alert]')?.textContent).toContain('admin.loadError');
+  });
+});
+
+class FakeSchemas {
+  readonly lists: Subject<FieldSchema[]>[] = [];
+  readonly puts: { schema: FieldSchema; result: Subject<FieldSchema> }[] = [];
+  list() {
+    const s = new Subject<FieldSchema[]>();
+    this.lists.push(s);
+    return s;
+  }
+  put(schema: FieldSchema) {
+    const result = new Subject<FieldSchema>();
+    this.puts.push({ schema, result });
+    return result;
+  }
+}
+
+@Component({ selector: 'atlas-field-schema-editor', template: '' })
+class StubSchemaEditor {
+  readonly schemaId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+describe('SchemasCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  function schemasGrid() {
+    const fake = new FakeSchemas();
+    TestBed.configureTestingModule({
+      providers: [
+        EditorStore,
+        { provide: FieldSchemasService, useValue: fake },
+        { provide: CategoriesService, useValue: { list: () => new Subject<Category[]>() } },
+        { provide: MediaTypesStore, useValue: { ensure: () => undefined, keys: () => ['video'] } },
+        { provide: LocaleService, useValue: locale },
+      ],
+    });
+    TestBed.overrideComponent(SchemasCollection, {
+      remove: { imports: [FieldSchemaEditor] },
+      add: { imports: [StubSchemaEditor] },
+    });
+    const fixture = TestBed.createComponent(SchemasCollection);
+    fixture.componentRef.setInput('tabId', 'collection:admin/schemas');
+    fixture.detectChanges();
+    return { fixture, fake, root: fixture.nativeElement as HTMLElement };
+  }
+
+  it('lists each schema by where it applies and how many fields it defines', () => {
+    const t = schemasGrid();
+    t.fake.lists[0]?.next([
+      { id: 'a', mediaType: 'video', fields: [{ name: 'x', label: 'X', type: 'string' }] },
+      { id: 'b', mediaType: 'audio', categoryPath: '/news/', fields: [] },
+    ]);
+    t.fixture.detectChanges();
+    const rows = Array.from(t.root.querySelectorAll('tbody tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('td')).map((td) => td.textContent?.trim()),
+    );
+    expect(rows).toEqual([
+      ['video', 'admin.wholeChannel', '1'],
+      ['audio', '/news/', '0'],
+    ]);
+  });
+
+  it('creates a schema with no fields — a browser-minted ULID, the branch chosen — and edits it', () => {
+    const t = schemasGrid();
+    t.fake.lists[0]?.next([]);
+    const c = t.fixture.componentInstance as unknown as {
+      mediaType: string;
+      categoryPath: string;
+      create(): void;
+    };
+    c.mediaType = 'image';
+    c.categoryPath = '/sports/';
+    c.create();
+    const sent = t.fake.puts[0]!;
+    expect(sent.schema.id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(sent.schema).toMatchObject({ mediaType: 'image', categoryPath: '/sports/', fields: [] });
+    sent.result.next({ ...sent.schema, version: 1 });
+    t.fixture.detectChanges();
+    const editor = t.fixture.debugElement.query((d) => d.name === 'atlas-field-schema-editor');
+    expect(editor.componentInstance.schemaId()).toBe(sent.schema.id);
+  });
+});

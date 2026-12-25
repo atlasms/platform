@@ -146,11 +146,13 @@ describe('WorkflowsPanel', () => {
       summary({ draftVersion: 3 }),
       summary({ id: 'w2', name: 'Re-review', state: 'draft', latestVersion: 0, draftVersion: 1 }),
     ]);
-    const rows = [...t.root.querySelectorAll('.items li')].map((li) =>
+    const rows = [...t.root.querySelectorAll('.list li')].map((li) =>
       li.textContent?.replace(/\s+/g, ' ').trim(),
     );
-    expect(rows[0]).toContain('workflowsPanel.state.active · v2 · workflowsPanel.draft v3');
-    expect(rows[1]).toContain('workflowsPanel.state.draft · workflowsPanel.draft v1');
+    expect(rows[0]).toContain('workflowsPanel.state.active');
+    expect(rows[0]).toContain('v2 · workflowsPanel.draft v3');
+    expect(rows[1]).toContain('workflowsPanel.state.draft');
+    expect(rows[1]).toContain('workflowsPanel.draft v1');
     expect(rows[1]).not.toContain('v0');
 
     t.ws.events$.next({ subject: 'atlas.ch12.workflow.changed' });
@@ -176,9 +178,10 @@ describe('WorkflowsPanel', () => {
     const reader = setup(['workflow:read']);
     reader.page([summary()]);
     expect(reader.root.querySelector('input[type=file]')).toBeNull();
-    expect(reader.root.querySelector('.items button:not(.title)')?.textContent?.trim()).toBe(
-      'workflowsPanel.export',
-    );
+    // A reader is offered Export and nothing else.
+    expect(
+      [...reader.root.querySelectorAll('.row-actions button')].map((b) => b.getAttribute('title')),
+    ).toEqual(['workflowsPanel.export']);
   });
 
   it('an import sends the file as it is, says so, and lists again', () => {
@@ -238,8 +241,8 @@ describe('WorkflowsPanel', () => {
     const t = setup();
     const w = summary();
     t.page([w]);
-    const button = [...t.root.querySelectorAll<HTMLButtonElement>('.items button')].find(
-      (b) => b.textContent?.trim() === 'workflowsPanel.duplicate',
+    const button = [...t.root.querySelectorAll<HTMLButtonElement>('.row-actions button')].find(
+      (b) => b.getAttribute('title') === 'workflowsPanel.duplicate',
     );
     expect(button).toBeDefined();
     button!.click();
@@ -275,7 +278,7 @@ describe('WorkflowsPanel', () => {
       summary({ id: '01K00000000000000000000WF2', scope: { categoryId: 'cat-gone' } }),
       summary({ id: '01K00000000000000000000WF3' }),
     ]);
-    const metas = [...t.root.querySelectorAll('.items .meta')].map((m) =>
+    const metas = [...t.root.querySelectorAll('.list .meta')].map((m) =>
       m.textContent?.replace(/\s+/g, ' ').trim(),
     );
     expect(metas[0]).toContain('News · video');
@@ -287,8 +290,8 @@ describe('WorkflowsPanel', () => {
     const t = setup(['workflow:read']);
     const w = summary();
     t.page([w]);
-    (t.root.querySelector('.items .title') as HTMLButtonElement).click();
-    (t.root.querySelector('.items .title') as HTMLButtonElement).click();
+    (t.root.querySelector('.list .list-row') as HTMLButtonElement).click();
+    (t.root.querySelector('.list .list-row') as HTMLButtonElement).click();
     const tabs = t.editors.layout().groups.flatMap((g) => g.tabs);
     expect(tabs.map((x) => x.id)).toEqual([`workflow:${w.id}`]);
     expect(tabs[0]?.title).toBe(w.name);

@@ -283,8 +283,8 @@ describe('FeedsPanel', () => {
     api.lists[0]?.next([stored({ enabled: false })]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.items')?.textContent).toContain('wire.example.com');
-    expect(root.querySelector('.items')?.textContent).toContain('feeds.disabled');
+    expect(root.querySelector('.list')?.textContent).toContain('wire.example.com');
+    expect(root.querySelector('.list')?.textContent).toContain('feeds.disabled');
 
     const panel = fixture.componentInstance as unknown as {
       name: string;

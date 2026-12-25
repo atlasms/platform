@@ -143,6 +143,17 @@
   min-block-size: 100%;
 }
 
+/* A collection tab (issue 768) fills the body edge to edge and scrolls inside: its toolbar stays put
+   over the grid, and the grid and the pane scroll on their own. */
+.editor-body:has(> .editor-pane.full:not([hidden])) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.editor-pane.full {
+  block-size: 100%;
+}
+
 .empty-state {
   display: grid;
   place-content: center;

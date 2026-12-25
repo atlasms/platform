@@ -59,3 +59,18 @@ backwards clip.
 
 _Kept by hand. When a screen ships, remove its row; when a backend change adds one, add it here in the
 same PR._
+
+## Redesign on the design kit (#768, decided 2026-12-25)
+
+The screens are being laid out on the kit's patterns (studio-frontend.md §2.0), one PR per area:
+
+1. **Side bar and Admin** — the side bar's list rows and `+` new forms (Feeds, Ingest, Logs and
+   Inbox rows no longer overlap or spill); the views of a panel not yet a tree on one row of tabs
+   with a … menu; Admin as a navigation tree whose every leaf opens a collection tab (grid + pane).
+   Found on the way: a translation key holding dots of its own (a notification type's name,
+   `inboxPanel.type.asset.approved`) never resolved — fixed in the lookup.
+2. **The other multi-view panels as trees** — Ingest, Logs, Schedule (a day opens its own tab),
+   Inbox and Taxonomy.
+3. **Form editors** — the label beside its control, under a sticky editor header.
+4. **The rich editors** — asset, schedule, workflow, edit project, review, dashboard.
+

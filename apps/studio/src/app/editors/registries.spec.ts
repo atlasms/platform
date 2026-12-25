@@ -3,6 +3,7 @@
 // read (0 for a built-in never written), places the owner's 422 by field and says its 409; the
 // media-types store resolves a key to the handler it behaves as.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +18,7 @@ import {
   type RegistryEntryReplace,
 } from '../core/registries.service.ts';
 import { SessionStore } from '../core/session.store.ts';
-import { RegistriesView } from '../panels/admin/registries-view.ts';
+import { RegistriesCollection } from './collection/admin/registries-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { RegistryEntryEditor, draftOf, entryLabel, replaceOf } from './registry-entry-editor.ts';
 
@@ -117,49 +118,74 @@ describe('registry entry form model', () => {
   });
 });
 
-describe('RegistriesView', () => {
+/** The pane's editor, as a stand-in: the grid's job is to give it the right reference. */
+@Component({ selector: 'atlas-registry-entry-editor', template: '' })
+class StubEntryEditor {
+  readonly entryRef = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+/** Before `configure`: a component's metadata cannot change once the module exists. */
+function stubPane() {
+  TestBed.overrideComponent(RegistriesCollection, {
+    remove: { imports: [RegistryEntryEditor] },
+    add: { imports: [StubEntryEditor] },
+  });
+}
+
+function grid() {
+  const fixture = TestBed.createComponent(RegistriesCollection);
+  fixture.componentRef.setInput('tabId', 'collection:admin/registries');
+  fixture.detectChanges();
+  return fixture;
+}
+
+describe('RegistriesCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it("lists the owner's entries; adds one labelled in the interface's language and opens it", () => {
-    const { client, editors } = configure(['config:admin'], 'fa-IR');
-    const fixture = TestBed.createComponent(RegistriesView);
-    fixture.detectChanges();
+  it("lists the owner's entries; adds one labelled in the interface's language and edits it in the pane", () => {
+    stubPane();
+    const { client } = configure(['config:admin'], 'fa-IR');
+    const fixture = grid();
     client.lists[0]?.next(registry());
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    const items = root.querySelector('.items')?.textContent ?? '';
+    const items = root.querySelector('tbody')?.textContent ?? '';
     expect(items).toContain('ویدیو');
     expect(items).toContain('registries.builtIn');
     expect(items).toContain('registries.disabled');
-    expect(root.querySelectorAll('select option')).toHaveLength(6);
+    (root.querySelector('button.new') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('select[name=kind] option')).toHaveLength(registry().kinds.length);
 
     const view = fixture.componentInstance as unknown as {
       key: string;
       kind: string;
       label: string;
-      create(c: RegistryClient, r: Registry): void;
+      create(): void;
     };
     view.key = ' news-clip ';
     view.kind = 'video';
     view.label = ' خبر ';
-    view.create(client, registry());
+    view.create();
     expect(client.creates[0]?.input).toEqual({
       key: 'news-clip',
       kind: 'video',
       labels: { fa: 'خبر' },
     });
     client.creates[0]?.result.next({ ...promo, key: 'news-clip', labels: { fa: 'خبر' } });
-    expect(editors.activeTab()?.type).toBe('registry-entry');
-    expect(editors.activeTab()?.resourceId).toBe('media-type/news-clip');
+    fixture.detectChanges();
+    const editor = fixture.debugElement.query((d) => d.name === 'atlas-registry-entry-editor');
+    expect(editor.componentInstance.entryRef()).toBe('media-type/news-clip');
   });
 
-  it('offers no new entry without config:admin', () => {
+  it('offers no New without config:admin', () => {
+    stubPane();
     const { client } = configure(['config:read']);
-    const fixture = TestBed.createComponent(RegistriesView);
-    fixture.detectChanges();
+    const fixture = grid();
     client.lists[0]?.next(registry());
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('details.new')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('button.new')).toBeNull();
   });
 });
 

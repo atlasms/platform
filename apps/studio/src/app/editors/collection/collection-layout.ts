@@ -1,0 +1,339 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  Injectable,
+  input,
+  model,
+  output,
+  signal,
+  SkipSelf,
+} from '@angular/core';
+import { LocaleService } from '../../core/locale.service.ts';
+import { EditorStore } from '../../workbench/editor.store.ts';
+
+const PANE_WIDTH_KEY = 'atlas.collectionPane';
+const PANE_MIN = 320;
+
+/**
+ * A collection tab (#768, decided 2026-12-25): a toolbar — the view's name, how many, a filter,
+ * Refresh and New — over a grid of its items, and beside the grid a PANE where the chosen item is
+ * edited (or a new one made). The pane is as wide as the person last dragged it, kept on this
+ * device. studio-frontend.md §2.
+ *
+ * Projected: `[grid]` — the grid; `[detail]` — what the pane shows (an `atlas-collection-pane`);
+ * `[tools]` — a view's own toolbar controls (a "show deprecated" switch), before Refresh.
+ */
+@Component({
+  selector: 'atlas-collection-layout',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header class="bar">
+      <h2 class="title">
+        <span [class]="'codicon ' + icon()" aria-hidden="true"></span>
+        {{ heading() }}
+        @if (count() !== null) {
+          <span class="badge">{{ count() }}</span>
+        }
+      </h2>
+      <input
+        type="search"
+        class="filter"
+        [placeholder]="locale.t('grid.filter')"
+        [attr.aria-label]="locale.t('grid.filter')"
+        [value]="filter()"
+        (input)="filter.set($any($event.target).value)"
+      />
+      <span class="toolbar">
+        <ng-content select="[tools]" />
+        <button
+          type="button"
+          class="action codicon codicon-refresh"
+          [title]="locale.t('grid.refresh')"
+          [attr.aria-label]="locale.t('grid.refresh')"
+          [disabled]="busy()"
+          (click)="refresh.emit()"
+        ></button>
+        @if (canCreate()) {
+          <button type="button" class="primary new" (click)="create.emit()">
+            <span class="codicon codicon-add" aria-hidden="true"></span>
+            {{ createLabel() }}
+          </button>
+        }
+      </span>
+    </header>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <div class="body" [class.with-pane]="paneOpen()" [style.--pane-width.px]="paneWidth()">
+      <div class="grid-area">
+        @if (busy() && !loaded()) {
+          <p class="muted">{{ locale.t('admin.loading') }}</p>
+        } @else {
+          <ng-content select="[grid]" />
+        }
+      </div>
+      @if (paneOpen()) {
+        <div
+          class="sash"
+          role="separator"
+          aria-orientation="vertical"
+          [attr.aria-label]="locale.t('grid.resizePane')"
+          (pointerdown)="startDrag($event)"
+        ></div>
+        <aside class="pane" [attr.aria-label]="paneTitle()">
+          <header class="pane-bar">
+            <span class="pane-title">{{ paneTitle() }}</span>
+            <button
+              type="button"
+              class="action codicon codicon-close"
+              [title]="locale.t('grid.closePane')"
+              [attr.aria-label]="locale.t('grid.closePane')"
+              (click)="closePane.emit()"
+            ></button>
+          </header>
+          <div class="pane-body">
+            <ng-content select="[detail]" />
+          </div>
+        </aside>
+      }
+    </div>
+  `,
+  styles: `
+    :host {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      block-size: 100%;
+      min-block-size: 0;
+    }
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size80);
+      min-block-size: var(--size-tab-height);
+      padding-inline: var(--spacing-size200) var(--spacing-size120);
+      border-block-end: var(--size-stroke) solid var(--color-border);
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size60);
+      margin: 0;
+      font-size: var(--font-size-body1);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .filter {
+      flex: 0 1 18rem;
+      min-inline-size: 8rem;
+      margin-inline-start: auto;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size40);
+    }
+    .new {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--spacing-size40);
+    }
+    .error,
+    .muted {
+      margin: var(--spacing-size80) var(--spacing-size200);
+    }
+    .body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      min-block-size: 0;
+    }
+    .body.with-pane {
+      grid-template-columns: minmax(0, 1fr) 4px minmax(${PANE_MIN}px, var(--pane-width));
+    }
+    .grid-area {
+      display: grid;
+      min-block-size: 0;
+      overflow: hidden;
+    }
+    .sash {
+      cursor: ew-resize;
+      border-inline-start: var(--size-stroke) solid var(--color-border);
+      touch-action: none;
+    }
+    .sash:hover,
+    .sash:active {
+      background: var(--color-focus);
+    }
+    .pane {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-block-size: 0;
+      background: var(--color-bg);
+    }
+    .pane-bar {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size40);
+      min-block-size: var(--size-pane-header);
+      padding-inline: var(--spacing-size120) var(--spacing-size40);
+      border-block-end: var(--size-stroke) solid var(--color-border);
+      font-size: var(--font-size-body2);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .pane-title {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pane-body {
+      min-block-size: 0;
+      overflow: auto;
+    }
+  `,
+})
+export class CollectionLayout {
+  protected readonly locale = inject(LocaleService);
+
+  readonly heading = input.required<string>();
+  readonly icon = input<string>('codicon-list-flat');
+  readonly count = input<number | null>(null);
+  readonly busy = input(false);
+  readonly loaded = input(true);
+  readonly error = input<string | null>(null);
+  readonly canCreate = input(false);
+  readonly createLabel = input<string>('');
+  readonly paneOpen = input(false);
+  readonly paneTitle = input<string>('');
+  readonly filter = model<string>('');
+  readonly create = output<void>();
+  readonly refresh = output<void>();
+  readonly closePane = output<void>();
+
+  protected readonly paneWidth = signal(readWidth());
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected startDrag(event: PointerEvent): void {
+    const sash = event.currentTarget as HTMLElement;
+    sash.setPointerCapture(event.pointerId);
+    const start = event.clientX;
+    const from = this.paneWidth();
+    const body = sash.parentElement as HTMLElement;
+    // The pane sits at the inline END: dragging toward the start widens it — leftwards in LTR,
+    // rightwards in RTL (studio-frontend.md §5: a physical delta flips with the direction).
+    const sign = document.documentElement.dir === 'rtl' ? 1 : -1;
+    const move = (e: PointerEvent): void => {
+      const max = Math.max(PANE_MIN, body.clientWidth * 0.7);
+      this.paneWidth.set(
+        Math.round(Math.min(max, Math.max(PANE_MIN, from + sign * (e.clientX - start)))),
+      );
+    };
+    const up = (): void => {
+      sash.removeEventListener('pointermove', move);
+      sash.removeEventListener('pointerup', up);
+      try {
+        localStorage.setItem(PANE_WIDTH_KEY, String(this.paneWidth()));
+      } catch {
+        /* storage refused: the width lasts this session */
+      }
+    };
+    sash.addEventListener('pointermove', move);
+    sash.addEventListener('pointerup', up);
+    this.destroyRef.onDestroy(up);
+  }
+}
+
+function readWidth(): number {
+  try {
+    const stored = Number(localStorage.getItem(PANE_WIDTH_KEY));
+    return Number.isFinite(stored) && stored >= PANE_MIN ? stored : 460;
+  } catch {
+    return 460;
+  }
+}
+
+/**
+ * What the pane's editor tells its tab, through a scoped {@link EditorStore}. The editors were
+ * written for a tab of their own: they mark it dirty, rename it after a save and close it after a
+ * delete. In a pane those same calls, made with the pane's id, mean "the item changed", "the item
+ * is gone" and "the pane has unsaved edits" — so the editors are reused unchanged, and every other
+ * call (open the history, open an asset) still reaches the workbench.
+ */
+@Injectable()
+export class PaneBridge {
+  paneIdOf: () => string = () => '';
+  onSaved: () => void = () => undefined;
+  onClosed: () => void = () => undefined;
+  onDirty: (dirty: boolean) => void = () => undefined;
+  private dirty = false;
+
+  store(root: EditorStore): EditorStore {
+    return new Proxy(root, {
+      get: (target, prop, receiver) => {
+        if (prop === 'closeTab') {
+          return (id: string) => (id === this.paneIdOf() ? this.onClosed() : target.closeTab(id));
+        }
+        if (prop === 'close') {
+          return (groupId: string, id: string) =>
+            id === this.paneIdOf() ? this.onClosed() : target.close(groupId, id);
+        }
+        if (prop === 'setDirty') {
+          return (id: string, dirty: boolean) => {
+            if (id !== this.paneIdOf()) return target.setDirty(id, dirty);
+            const was = this.dirty;
+            this.dirty = dirty;
+            this.onDirty(dirty);
+            if (was && !dirty) this.onSaved();
+          };
+        }
+        if (prop === 'setTitle') {
+          return (id: string, title: string) =>
+            id === this.paneIdOf() ? this.onSaved() : target.setTitle(id, title);
+        }
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+}
+
+/**
+ * The pane's content: an item's editor (or a "new" form), given the scoped store above. Content
+ * children see this element's providers, so an editor placed inside reads the bridge's store.
+ */
+@Component({
+  selector: 'atlas-collection-pane',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [
+    PaneBridge,
+    {
+      provide: EditorStore,
+      useFactory: (root: EditorStore, bridge: PaneBridge) => bridge.store(root),
+      deps: [[new SkipSelf(), EditorStore], PaneBridge],
+    },
+  ],
+  template: `<ng-content />`,
+  styles: `
+    :host {
+      display: block;
+    }
+  `,
+})
+export class CollectionPane {
+  private readonly bridge = inject(PaneBridge);
+
+  /** The id the editor inside is given as its tab id. */
+  readonly paneId = input.required<string>();
+  readonly saved = output<void>();
+  readonly closed = output<void>();
+  readonly dirtyChange = output<boolean>();
+
+  constructor() {
+    this.bridge.onSaved = () => this.saved.emit();
+    this.bridge.onClosed = () => this.closed.emit();
+    this.bridge.onDirty = (dirty) => this.dirtyChange.emit(dirty);
+    this.bridge.paneIdOf = () => this.paneId();
+  }
+}

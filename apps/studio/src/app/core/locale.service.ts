@@ -106,18 +106,13 @@ export class LocaleService {
     await this.load(locale);
   }
 
-  /** Translate a dot-notation key, e.g. `t('mediaPanel.search')`. */
+  /**
+   * Translate a dot-notation key, e.g. `t('mediaPanel.search')`. A key may itself hold dots — a
+   * notification type is named by its event, `inboxPanel.type.asset.approved` — so at each level
+   * the longest key that exists is taken first. The key itself when nothing matches.
+   */
   t(key: string): string {
-    const parts = key.split('.');
-    let current: unknown = this._translations();
-    for (const part of parts) {
-      if (typeof current === 'object' && current !== null && part in current) {
-        current = (current as Record<string, unknown>)[part];
-      } else {
-        return key; // fallback to key itself
-      }
-    }
-    return typeof current === 'string' ? current : key;
+    return lookup(this._translations(), key.split('.')) ?? key;
   }
 
   /** Load a locale's translations, laid over English. */
@@ -161,4 +156,19 @@ function overlay(base: Translations, own: Translations): Translations {
       typeof value === 'object' && typeof under === 'object' ? overlay(under, value) : value;
   }
   return out;
+}
+
+/** The string at `parts` under `node`, a key with dots of its own tried before its pieces. */
+function lookup(node: unknown, parts: readonly string[]): string | undefined {
+  if (parts.length === 0) return typeof node === 'string' ? node : undefined;
+  if (typeof node !== 'object' || node === null) return undefined;
+  const record = node as Record<string, unknown>;
+  for (let n = parts.length; n >= 1; n--) {
+    const key = parts.slice(0, n).join('.');
+    if (key in record) {
+      const found = lookup(record[key], parts.slice(n));
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
 }

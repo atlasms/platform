@@ -18,7 +18,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <details class="new" [open]="creating()">
+    <details class="create" [open]="creating()">
       <summary (click)="creating.set(!creating()); $event.preventDefault()">
         {{ locale.t('recorders.new') }}
       </summary>
@@ -51,14 +51,14 @@ import { EditorStore } from '../../workbench/editor.store.ts';
     } @else if (recorders().length === 0) {
       <p class="muted">{{ locale.t('recorders.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (r of recorders(); track r.id) {
           <li>
-            <button type="button" (click)="open(r)">
-              <span class="title">{{ r.name }}</span>
-              <span class="muted">{{ windows(r) }}</span>
+            <button type="button" class="list-row" (click)="open(r)">
+              <span class="label">{{ r.name }}</span>
+              <span class="description">{{ windows(r) }}</span>
               @if (!r.enabled) {
-                <span class="state" data-state="disabled">{{
+                <span class="decoration" data-tone="danger">{{
                   locale.t('recorders.disabled')
                 }}</span>
               } @else if (statusOf(r); as s) {
@@ -67,10 +67,10 @@ import { EditorStore } from '../../workbench/editor.store.ts';
                     >● {{ locale.t('recorders.recordingOn') }} {{ workers(s) }}</span
                   >
                 } @else {
-                  <span class="state">{{ locale.t('recorders.idle') }}</span>
+                  <span class="decoration">{{ locale.t('recorders.idle') }}</span>
                 }
                 @if (s.missed24h > 0 || s.partial24h > 0) {
-                  <span class="state" [attr.data-state]="s.missed24h > 0 ? 'disabled' : null">
+                  <span class="decoration" [attr.data-tone]="s.missed24h > 0 ? 'danger' : null">
                     {{ s.missed24h }} {{ locale.t('recorders.missed24h') }} · {{ s.partial24h }}
                     {{ locale.t('recorders.partial24h') }}
                   </span>

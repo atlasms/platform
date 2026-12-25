@@ -160,7 +160,7 @@ describe('#766: the sites stay current', () => {
   it('a secret the site’s tab issued shows in the panel without reading it again', async () => {
     const { fixture, el } = mount([SITE]);
     await fixture.whenStable();
-    const state = () => el.querySelector('[data-part="sites"] .state')?.textContent?.trim();
+    const state = () => el.querySelector('[data-part="sites"] .decoration')?.textContent?.trim();
     expect(state()).toBe('webSites.noSecretShort');
     // The site tab adopts Integration's answer after issuing (web-target-editor.ts).
     TestBed.inject(WebSitesStore).put({ ...SITE, hasSecret: true, version: 2 });

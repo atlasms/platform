@@ -14,6 +14,7 @@ import { IngestService } from '../core/ingest.service.ts';
 import type { IngestJob, Recorder, RecorderStatus, Watcher } from '../core/generated/rim.types.ts';
 import { IfCanDirective } from '../core/if-can.directive.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { UploadService } from '../core/upload.service.ts';
@@ -44,23 +45,37 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
 @Component({
   selector: 'atlas-ingest-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IfCanDirective, WatchersView, RecordersView, RulesView],
+  imports: [ViewTabs, IfCanDirective, WatchersView, RecordersView, RulesView],
   template: `
     <h2 class="panel-title">{{ locale.t('ingest.title') }}</h2>
     @if (views().length > 1) {
-      <nav class="views section-tabs" role="tablist" [attr.aria-label]="locale.t('ingest.title')">
-        @for (v of views(); track v) {
-          <button
-            type="button"
-            role="tab"
-            [attr.aria-selected]="current() === v"
-            [class.active]="current() === v"
-            (click)="view.set(v)"
-          >
-            {{ locale.t('ingest.view.' + v) }}
-          </button>
-        }
-      </nav>
+      <atlas-view-tabs
+        class="views"
+        [tabs]="tabs()"
+        [current]="current()"
+        [label]="locale.t('ingest.title')"
+        (chosen)="view.set($any($event))"
+      />
+    }
+
+    @if (current() === 'queue') {
+      <div class="actions">
+        <!-- EP-34.2: where the uploaded assets are filed, and which workflow takes them. RIM asks
+             MAM before any bytes, so a category this person may not file in fails at once. -->
+        <label class="category" *atlasIfCan="'ingest:write'">
+          <span>{{ locale.t('ingest.category') }}</span>
+          <select [value]="categoryId()" (change)="categoryId.set($any($event.target).value)">
+            <option value="">{{ locale.t('ingest.noCategory') }}</option>
+            @for (o of categoryOptions(); track o.id) {
+              <option [value]="o.id" [disabled]="!o.choosable">{{ o.label }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="primary" *atlasIfCan="'ingest:write'" (click)="picker.click()">
+          <span class="codicon codicon-cloud-upload" aria-hidden="true"></span>
+          {{ locale.t('ingest.upload') }}
+        </button>
+      </div>
     }
 
     @if (current() === 'rules') {
@@ -85,35 +100,37 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
     } @else if (jobs().length === 0) {
       <p class="muted">{{ locale.t('ingest.empty') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list two-line">
         @for (job of jobs(); track job.id) {
-          <li class="job-row" [class]="'state-' + job.state">
-            <div class="job-main">
-              <span class="job-id">{{ job.id }}</span>
-              <!-- Both are optional in the contract: a detected job exists before the watcher has
-                   named its source or finished sizing the file. An em dash says "not known yet";
-                   the previous code rendered a raw undefined and "NaN GB". -->
-              <span class="job-source" [title]="job.source ?? ''">{{ sourceLabel(job) }}</span>
-              <span class="job-size">{{ formatSize(job.sizeBytes) }}</span>
-              <span class="tag job-state" [attr.data-state]="job.state">{{
+          <li class="job-row" [class]="'job-row state-' + job.state">
+            <div class="list-row" [title]="job.id">
+              <span [class]="'codicon ' + sourceIcon(job)" aria-hidden="true"></span>
+              <span class="label job-source">{{ sourceLabel(job) }}</span>
+              <span class="decoration job-state" [attr.data-state]="job.state">{{
                 locale.t('ingest.state.' + job.state)
               }}</span>
+              <!-- Both are optional in the contract: a detected job exists before the watcher has
+                   named its source or finished sizing the file. An em dash says "not known yet". -->
+              <span class="description"
+                >{{ formatSize(job.sizeBytes) }}
+                @if (job.technicalMetadata; as tech) {
+                  <!-- What the probe read (EP-15.4): the operator's one-line answer to "what is it".
+                       Every field is optional — audio has no picture, a still has no rate. -->
+                  · {{ formatTech(tech) }}
+                }
+                · <span class="job-id">{{ job.id }}</span></span
+              >
+            </div>
+            @if (job.reason) {
+              <p class="job-reason">{{ job.reason }}</p>
+            }
+            <div class="job-actions">
               @if (job.assetId) {
                 <!-- EP-15.5: a registered job IS an asset now — the asset id is the job id. -->
                 <button type="button" class="job-asset link" (click)="openAsset(job)">
-                  → {{ locale.t('ingest.openAsset') }}
+                  {{ locale.t('ingest.openAsset') }}
                 </button>
               }
-            </div>
-            @if (job.technicalMetadata; as tech) {
-              <!-- What the probe read (EP-15.4): the operator's one-line answer to "what is it".
-                   Every field is optional — audio has no picture, a still has no rate. -->
-              <div class="job-tech">{{ formatTech(tech) }}</div>
-            }
-            @if (job.reason) {
-              <div class="job-reason">{{ job.reason }}</div>
-            }
-            <div class="job-actions">
               @if (job.state === 'quarantined') {
                 <button
                   type="button"
@@ -148,28 +165,11 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
       (change)="onFilesPicked($event)"
       [attr.aria-label]="locale.t('ingest.upload')"
     />
-    @if (current() === 'queue') {
-      <div class="actions">
-        <!-- EP-34.2: where the uploaded assets are filed, and which workflow takes them. RIM asks
-             MAM before any bytes, so a category this person may not file in fails at once. -->
-        <label class="category" *atlasIfCan="'ingest:write'">
-          {{ locale.t('ingest.category') }}
-          <select [value]="categoryId()" (change)="categoryId.set($any($event.target).value)">
-            <option value="">{{ locale.t('ingest.noCategory') }}</option>
-            @for (o of categoryOptions(); track o.id) {
-              <option [value]="o.id" [disabled]="!o.choosable">{{ o.label }}</option>
-            }
-          </select>
-        </label>
-        <button type="button" *atlasIfCan="'ingest:write'" (click)="picker.click()">
-          {{ locale.t('ingest.upload') }}
-        </button>
-      </div>
-    }
   `,
   styles: `
     :host {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       align-content: start;
       gap: var(--spacing-size80);
     }
@@ -177,46 +177,11 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
     .error {
       margin: 0;
     }
-    .items {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      display: grid;
-      gap: var(--spacing-size80);
-    }
-    /* A job: a contained surface (editorWidget), its outline drawn in high contrast. */
-    .job-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: var(--spacing-size80);
-      align-items: start;
-      padding: var(--spacing-size80);
-      border: var(--size-stroke) solid var(--color-border-widget);
-      border-radius: var(--radius-medium);
-      background: var(--color-bg-raised);
-    }
-    .job-main {
-      display: grid;
-      grid-template-columns: auto 1fr auto auto auto;
-      gap: var(--spacing-size80);
-      align-items: center;
-      min-inline-size: 0;
+    .list > li {
+      padding-block-end: var(--spacing-size20);
     }
     .job-id {
       font-family: var(--font-mono);
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .job-source {
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .job-size {
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-      white-space: nowrap;
     }
     .job-state[data-state='detected'] {
       color: var(--color-info);
@@ -232,27 +197,26 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
     .job-state[data-state='registered'] {
       color: var(--color-success-text);
     }
-    .job-asset {
-      font-size: var(--font-size-body2);
-    }
-    .job-tech {
-      font-size: var(--font-size-label1);
-      color: var(--color-fg-muted);
-    }
     .job-reason {
-      grid-column: 1 / -1;
+      margin-block: 0 var(--spacing-size40);
+      font-size: var(--font-size-label1);
       color: var(--color-danger-text);
     }
     .job-actions {
       display: flex;
       gap: var(--spacing-size80);
     }
+    .job-actions:empty {
+      display: none;
+    }
     .actions {
-      display: flex;
+      display: grid;
       gap: var(--spacing-size80);
     }
-    .actions button {
-      flex: 1;
+    .category {
+      display: grid;
+      gap: var(--spacing-size40);
+      font-size: var(--font-size-label1);
     }
   `,
 })
@@ -288,6 +252,9 @@ export class IngestPanel {
     this.session.policy(); // the dependency; the check reads it internally
     return this.permissions.can('ingest:admin');
   });
+  protected readonly tabs = computed<readonly ViewTab[]>(() =>
+    this.views().map((id) => ({ id, label: this.locale.t('ingest.view.' + id) })),
+  );
   protected readonly views = computed<readonly IngestView[]>(() =>
     this.canAdmin() ? ['queue', 'watchers', 'recorders', 'rules'] : ['queue'],
   );
@@ -345,6 +312,13 @@ export class IngestPanel {
    * watchers, "Folder watcher" when it may not; the raw id for a kind Studio does not know yet.
    * The id stays on the cell's title, for whoever needs to quote it.
    */
+  /** A job's mark: where it came from — an upload, a watched folder, a recorder. */
+  protected sourceIcon(job: IngestJob): string {
+    if (job.sourceKind === 'watch') return 'codicon-eye';
+    if (job.sourceKind === 'recorder') return 'codicon-record';
+    return 'codicon-cloud-upload';
+  }
+
   protected sourceLabel(job: IngestJob): string {
     if (job.sourceKind === 'upload') return this.locale.t('ingest.source.upload');
     if (job.sourceKind === 'watch') {

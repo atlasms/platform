@@ -8,6 +8,7 @@ import type {
   VocabularyTerm,
 } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PeopleService } from '../core/people.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -33,25 +34,16 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
 @Component({
   selector: 'atlas-taxonomy-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ViewTabs],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.taxonomy') }}</h2>
-    <nav
-      class="views section-tabs"
-      role="tablist"
-      [attr.aria-label]="locale.t('workbench.panels.taxonomy')"
-    >
-      @for (v of views(); track v) {
-        <button
-          type="button"
-          role="tab"
-          [attr.aria-selected]="current() === v"
-          [class.active]="current() === v"
-          (click)="choose(v)"
-        >
-          {{ locale.t('taxonomyPanel.view.' + v) }}
-        </button>
-      }
-    </nav>
+    <atlas-view-tabs
+      class="views"
+      [tabs]="tabs()"
+      [current]="current()"
+      [label]="locale.t('workbench.panels.taxonomy')"
+      (chosen)="choose($any($event))"
+    />
 
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -133,7 +125,7 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
         @if (terms().length === 0) {
           <p class="muted">{{ locale.t('vocab.none') }}</p>
         }
-        <ul class="items">
+        <ul class="list">
           @for (t of terms(); track t.id) {
             <li class="term">
               <span class="title">{{ termName(t) }}</span>
@@ -146,7 +138,7 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
         @if (people().length === 0) {
           <p class="muted">{{ locale.t('people.none') }}</p>
         }
-        <ul class="items">
+        <ul class="list">
           @for (p of people(); track p.id) {
             <li class="person">{{ p.name }}</li>
           }
@@ -247,6 +239,9 @@ export class TaxonomyPanel {
   protected readonly locale = inject(LocaleService);
 
   protected readonly vocabularies = VOCABULARY_NAMES;
+  protected readonly tabs = computed<readonly ViewTab[]>(() =>
+    this.views().map((id) => ({ id, label: this.locale.t('taxonomyPanel.view.' + id) })),
+  );
   protected readonly views = computed<readonly TaxonomyView[]>(() => {
     this.session.policy();
     return TAXONOMY_VIEWS.filter((v) => this.permissions.canAny(v.permissions)).map((v) => v.id);

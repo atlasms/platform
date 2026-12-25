@@ -1,4 +1,4 @@
-// The Admin panel's Storage, Notifications and Maintenance views (Studio coverage, 2026-11-30):
+// The Admin panel's Storage targets grid (#768), Notifications and Maintenance views (Studio coverage, 2026-11-30):
 // HSM's storage targets, the notification-type registry, and the search reindex.
 
 import { TestBed } from '@angular/core/testing';
@@ -15,7 +15,13 @@ import {
 import { StorageTargetsService } from '../../core/storage-targets.service.ts';
 import { MaintenanceView } from './maintenance-view.ts';
 import { changeOf, NotificationTypesView, unknownSlots } from './notification-types-view.ts';
-import { draftComplete, draftOf, emptyDraft, inputOf, StorageView } from './storage-view.ts';
+import { StorageCollection } from '../../editors/collection/admin/storage-collection.ts';
+import {
+  draftComplete,
+  draftOf,
+  emptyDraft,
+  inputOf,
+} from '../../editors/collection/admin/storage.model.ts';
 
 class FakeLocale {
   locale = () => 'en';
@@ -113,21 +119,21 @@ describe('storage targets', () => {
         },
       ],
     });
-    const fixture = TestBed.createComponent(StorageView);
+    const fixture = TestBed.createComponent(StorageCollection);
+    fixture.componentRef.setInput('tabId', 'collection:admin/storage');
     fixture.detectChanges();
     lists[0]!.next([target(), platform()]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect([...root.querySelectorAll('.target .title')].map((e) => e.textContent)).toEqual([
-      'Online A',
-      'Platform',
-    ]);
+    expect(
+      [...root.querySelectorAll('tbody tr td:first-child')].map((e) => e.textContent?.trim()),
+    ).toEqual(['Online A', 'Platform']);
 
     const view = fixture.componentInstance as unknown as {
       draft: ReturnType<typeof emptyDraft>;
       scope: 'channel' | 'platform';
       create(): void;
-      edit(t: StorageTarget): void;
+      pick(t: StorageTarget): void;
       editDraft: ReturnType<typeof emptyDraft>;
       save(t: StorageTarget): void;
     };
@@ -137,7 +143,7 @@ describe('storage targets', () => {
     expect(creates[0]?.scope).toBe('platform');
     expect(creates[0]?.input.root).toBe('/mnt/new');
 
-    view.edit(target());
+    view.pick(target());
     view.editDraft.enabled = false;
     view.save(target());
     expect(updates[0]).toMatchObject({ id: 't1', version: 3 });

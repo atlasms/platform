@@ -49,7 +49,7 @@ export interface FacetValue {
     <h2 class="panel-title">{{ locale.t('workbench.panels.media') }}</h2>
 
     @if (canCreate()) {
-      <details class="new-asset" [open]="creating()">
+      <details class="create new-asset" [open]="creating()">
         <summary (click)="creating.set(!creating()); $event.preventDefault()">
           {{ locale.t('mediaPanel.newAsset') }}
         </summary>
@@ -367,19 +367,6 @@ export interface FacetValue {
     .error {
       margin: 0;
       font-size: var(--font-size-body2);
-    }
-    .new-asset {
-      margin-block-end: var(--spacing-size80);
-    }
-    .new-asset form {
-      display: grid;
-      gap: var(--spacing-size80);
-      padding: var(--spacing-size80) 0 var(--spacing-size80) var(--spacing-size200);
-    }
-    .new-asset label {
-      display: grid;
-      gap: var(--spacing-size40);
-      font-size: var(--font-size-label1);
     }
     .create-asset {
       justify-self: start;

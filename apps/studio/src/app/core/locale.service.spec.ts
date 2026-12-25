@@ -45,6 +45,20 @@ describe('LocaleService', () => {
     http.verify();
   });
 
+  it('reads a key that holds dots of its own — a notification type is named by its event', async () => {
+    const { service, http } = setup();
+    http.expectOne('/locales/en-US.json').flush({
+      inboxPanel: { type: { 'asset.approved': 'An asset I created is approved', alert: 'Alerts' } },
+      a: { b: { c: 'nested' }, 'b.c': 'flat' },
+    });
+    await settle();
+    expect(service.t('inboxPanel.type.asset.approved')).toBe('An asset I created is approved');
+    expect(service.t('inboxPanel.type.alert')).toBe('Alerts');
+    // The longest key that exists is taken first.
+    expect(service.t('a.b.c')).toBe('flat');
+    expect(service.t('inboxPanel.type.task.escalated')).toBe('inboxPanel.type.task.escalated');
+  });
+
   it('en-GB is English with British wording, left to right', async () => {
     const { service, http } = setup();
     http.expectOne('/locales/en-US.json').flush(EN);

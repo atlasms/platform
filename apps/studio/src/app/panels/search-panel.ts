@@ -86,11 +86,11 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
     } @else if (assets().length === 0 && (query().trim() !== '' || filtering())) {
       <p class="muted">{{ locale.t('search.noResults') }}</p>
     } @else if (assets().length > 0) {
-      <ul class="items">
+      <ul class="list">
         @for (asset of assets(); track asset.id) {
           <li>
-            <button type="button" (click)="open(asset)">
-              <span class="title">{{ asset.title }}</span>
+            <button type="button" class="list-row" (click)="open(asset)">
+              <span class="label">{{ asset.title }}</span>
               @if (asset.state) {
                 <span class="tag state">{{ asset.state }}</span>
               }

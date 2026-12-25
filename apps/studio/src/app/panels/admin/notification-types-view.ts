@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { NotificationType } from '../../core/generated/notifications.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
@@ -68,17 +76,17 @@ export function unknownSlots(title: string, vars: readonly string[]): string[] {
     @if (loading()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <ul class="items">
-        @for (t of types(); track t.key) {
+      <ul class="list">
+        @for (t of shownTypes(); track t.key) {
           <li class="type" [attr.data-key]="t.key">
-            <div class="row">
-              <span class="title">{{ locale.t('inboxPanel.type.' + t.key) }}</span>
-              <code class="muted">{{ t.key }}</code>
-              <span class="state" [attr.data-state]="t.enabled ? null : 'disabled'">
+            <div class="list-row">
+              <span class="label">{{ locale.t('inboxPanel.type.' + t.key) }}</span>
+              <code class="description">{{ t.key }}</code>
+              <span class="decoration" [attr.data-tone]="t.enabled ? null : 'danger'">
                 {{ locale.t('notificationTypes.severity.' + t.severity) }}
               </span>
               @if (t.origin === 'channel') {
-                <span class="state">{{ locale.t('notificationTypes.overridden') }}</span>
+                <span class="decoration">{{ locale.t('notificationTypes.overridden') }}</span>
               }
             </div>
             <p class="muted">
@@ -188,6 +196,14 @@ export class NotificationTypesView {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly editing = signal<string | null>(null);
+  /** One type only, open for editing — the view as a collection tab's pane (#768); null is all. */
+  readonly only = input<string | null>(null);
+  /** A type was saved. */
+  readonly changed = output<void>();
+  protected readonly shownTypes = computed(() => {
+    const only = this.only();
+    return only === null ? this.types() : this.types().filter((t) => t.key === only);
+  });
   protected draft: Draft = {
     severity: 'info',
     enabled: true,
@@ -206,12 +222,19 @@ export class NotificationTypesView {
       next: (types) => {
         this.types.set(types);
         this.loading.set(false);
+        this.editOnly();
       },
       error: () => {
         this.error.set(this.locale.t('admin.loadError'));
         this.loading.set(false);
       },
     });
+  }
+
+  /** In a pane the one type is always open for editing. */
+  private editOnly(): void {
+    const only = this.types().find((t) => t.key === this.only());
+    if (only) this.edit(only);
   }
 
   protected edit(t: NotificationType): void {
@@ -244,6 +267,8 @@ export class NotificationTypesView {
         this.busy.set(false);
         this.editing.set(null);
         this.types.set(this.types().map((x) => (x.key === updated.key ? updated : x)));
+        this.changed.emit();
+        this.editOnly();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);

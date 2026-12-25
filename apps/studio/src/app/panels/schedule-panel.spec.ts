@@ -93,8 +93,8 @@ describe('SchedulePanel', () => {
     });
     t.fixture.detectChanges();
     const root = t.fixture.nativeElement as HTMLElement;
-    const buttons = [...root.querySelectorAll('.items button')];
-    expect(buttons.map((b) => b.querySelector('.title')?.textContent)).toEqual([
+    const buttons = [...root.querySelectorAll('.list button')];
+    expect(buttons.map((b) => b.querySelector('.label')?.textContent)).toEqual([
       '2026-09-13',
       '2026-09-12',
     ]);

@@ -264,7 +264,7 @@ describe('IngestPanel', () => {
     const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
       'button.job-asset',
     );
-    expect(link?.textContent?.trim()).toBe('→ ingest.openAsset');
+    expect(link?.textContent?.trim()).toBe('ingest.openAsset');
     link!.click();
     const tabs = TestBed.inject(EditorStore)
       .groups()
