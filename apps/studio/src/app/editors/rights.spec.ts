@@ -1,8 +1,9 @@
 // Rights windows in Studio (EP-31): the form's body is what Scheduling is sent, whole, in instants;
 // a change carries the version it was read at, and a 409 is a reload, never a retry; the service's
-// 422 lands under the control it names; the Schedule panel shows the view only to whoever may read
-// asset rights, and the create form only to whoever may write them.
+// 422 lands under the control it names; the Schedule panel's tree offers the windows only to
+// whoever may read asset rights, and their tab offers New only to whoever may write them.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +13,7 @@ import { RightsService } from '../core/rights.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { SchedulePanel } from '../panels/schedule-panel.ts';
-import { RightsView } from '../panels/schedule/rights-view.ts';
+import { RightsCollection } from './collection/schedule/rights-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { RightsWindowEditor } from './rights-window-editor.ts';
 import { draftOf, inputOf, localInput } from './rights-window.model.ts';
@@ -141,23 +142,44 @@ describe('rights window form model', () => {
   });
 });
 
-describe('RightsView', () => {
+@Component({ selector: 'atlas-rights-window-editor', template: '' })
+class StubRightsEditor {
+  readonly windowId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+function rightsGrid() {
+  const fixture = TestBed.createComponent(RightsCollection);
+  fixture.componentRef.setInput('tabId', 'collection:schedule/rights');
+  fixture.detectChanges();
+  return { fixture, root: fixture.nativeElement as HTMLElement };
+}
+
+const stubRightsEditor = () =>
+  TestBed.overrideComponent(RightsCollection, {
+    remove: { imports: [RightsWindowEditor] },
+    add: { imports: [StubRightsEditor] },
+  });
+
+describe('RightsCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('lists the channel’s windows, creates one in instants and opens it as a tab', () => {
-    const { api, editors } = configure();
-    const fixture = TestBed.createComponent(RightsView);
-    fixture.detectChanges();
+  it('lists the channel’s windows; a new one is sent in instants and the pane moves to it', () => {
+    stubRightsEditor();
+    const { api } = configure();
+    const { fixture, root } = rightsGrid();
     api.lists[0]!.next([stored()]);
     fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.list')?.textContent).toContain(`rights.subject.asset ${ASSET}`);
-    expect(root.querySelector('.list')?.textContent).toContain('GB');
+    const row = root.querySelector(`[data-row="${ID}"]`)?.textContent ?? '';
+    expect(row).toContain(`rights.subject.asset ${ASSET}`);
+    expect(row).toContain('GB');
 
     const view = fixture.componentInstance as unknown as {
       draft: { subject: string; subjectId: string; from: string; to: string };
+      startCreate(): void;
       create(): void;
     };
+    view.startCreate();
     view.draft = {
       ...view.draft,
       subject: 'category',
@@ -176,36 +198,42 @@ describe('RightsView', () => {
       id: '01RIGHTS00000000000000000B',
       categoryId: 'films',
     });
-    const tabs = editors.groups().flatMap((g) => g.tabs);
-    expect(tabs.map((t) => [t.type, t.title])).toEqual([['rights-window', 'films']]);
+    fixture.detectChanges();
+    const pane = fixture.debugElement.query((d) => d.name === 'atlas-rights-window-editor')
+      ?.componentInstance as StubRightsEditor;
+    expect(pane.windowId()).toBe('01RIGHTS00000000000000000B');
+    expect(pane.tabId()).toBe('collection:schedule/rights#01RIGHTS00000000000000000B');
   });
 
-  it('someone who may only read rights sees the list and no create form', () => {
+  it('someone who may only read rights sees the list and no New', () => {
+    stubRightsEditor();
     configure([{ id: 'read', permissions: ['asset:read'] }]);
-    const fixture = TestBed.createComponent(RightsView);
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('details.new')).toBeNull();
+    const { root } = rightsGrid();
+    expect(root.querySelector('button.new')).toBeNull();
   });
 });
 
-describe('SchedulePanel views', () => {
+describe('SchedulePanel tree', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('offers Rights only to whoever may read asset rights', () => {
-    configure();
+  it('offers Rights windows only to whoever may read asset rights, and opens them as a tab', () => {
+    const { editors } = configure();
     let fixture = TestBed.createComponent(SchedulePanel);
     fixture.detectChanges();
-    const tabs = (f: typeof fixture) =>
-      [...(f.nativeElement as HTMLElement).querySelectorAll('[role=tab]')].map((t) =>
-        t.textContent?.trim(),
-      );
-    expect(tabs(fixture)).toEqual(['schedulePanel.view.days', 'schedulePanel.view.rights']);
+    const leaf = (f: typeof fixture) =>
+      (f.nativeElement as HTMLElement).querySelector<HTMLElement>('[data-node="rights"]');
+    expect(leaf(fixture)?.textContent?.trim()).toBe('schedulePanel.view.rights');
+    leaf(fixture)!.click();
+    expect(editors.activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'schedule/rights',
+    });
 
     TestBed.resetTestingModule();
     configure([{ id: 'read', permissions: ['asset:read'], fieldGroups: ['core'] }]);
     fixture = TestBed.createComponent(SchedulePanel);
     fixture.detectChanges();
-    expect(tabs(fixture)).toEqual([]);
+    expect(leaf(fixture)).toBeNull();
   });
 });
 

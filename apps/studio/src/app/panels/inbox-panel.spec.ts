@@ -1,6 +1,11 @@
+// The Inbox (EP-25.9): since #768 a tree whose leaves open the caller's tasks, notifications and
+// messages as grids acted on in their pane, and the preferences as a page — panel and tabs reading
+// ONE inbox (core/inbox.store.ts), kept current while any of them is open.
+
 import { ReviewContextStore } from '../core/review-context.store.ts';
 import { HttpErrorResponse } from '@angular/common/http';
-import { TestBed } from '@angular/core/testing';
+import { type Type } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -17,7 +22,11 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { MessagesCollection } from '../editors/collection/inbox/messages-collection.ts';
+import { NotificationsCollection } from '../editors/collection/inbox/notifications-collection.ts';
+import { TasksCollection } from '../editors/collection/inbox/tasks-collection.ts';
 import { InboxPanel, parseRecipients } from './inbox-panel.ts';
+import { PreferencesView } from './inbox/preferences-view.ts';
 
 const task = (overrides: Partial<InboxTask> = {}): InboxTask => ({
   id: '01K0000000000000000000TASK',
@@ -115,24 +124,22 @@ class FakeLocale {
   }
 }
 
-interface Internal {
-  show(view: string): void;
-  claim(t: InboxTask): void;
-  complete(t: InboxTask, outcome: string): void;
-  openNotification(n: Notification): void;
-  unread: () => number;
-  error: () => string | null;
-  to: { set(v: string): void };
-  body: { set(v: string): void };
-  send(event: Event): void;
-  messages: () => Message[];
-  toggle(key: string, on: boolean): void;
-  savePreferences(): void;
-}
-
-function setup() {
+function setup(permissions: string[] = []) {
   localStorage.clear();
   const fake = new FakeInbox();
+  const extra = {
+    creates: [] as unknown[],
+    forwards: [] as Array<{ id: string; assignee: string; kind: string }>,
+    cancels: [] as string[],
+  };
+  Object.assign(fake, {
+    createTask: (input: unknown) => (extra.creates.push(input), new Subject()),
+    forward: (id: string, assignee: string, kind: string) => (
+      extra.forwards.push({ id, assignee, kind }),
+      new Subject()
+    ),
+    cancel: (id: string) => (extra.cancels.push(id), new Subject()),
+  });
   const ws = {
     resync$: new Subject<string>(),
     events$: new Subject<{ subject: string; payload: unknown }>(),
@@ -153,11 +160,22 @@ function setup() {
   TestBed.inject(SessionStore).signIn({
     userId: 'u1',
     channelId: 'ch12',
-    // No permission at all: the inbox is everyone's own.
-    policy: { subjectId: 'u1', permVersion: 1, rules: [] },
+    // No permission at all by default: the inbox is everyone's own.
+    policy: {
+      subjectId: 'u1',
+      permVersion: 1,
+      rules: permissions.length ? [{ id: 'r', permissions, scope: { channelIds: ['ch12'] } }] : [],
+    },
   });
-  const fixture = TestBed.createComponent(InboxPanel);
-  fixture.detectChanges();
+  const fixtures: ComponentFixture<unknown>[] = [];
+  const mount = <T>(type: Type<T>, key?: string) => {
+    const fixture = TestBed.createComponent(type);
+    if (key) fixture.componentRef.setInput('tabId', 'collection:' + key);
+    fixture.detectChanges();
+    fixtures.push(fixture);
+    return { fixture, root: fixture.nativeElement as HTMLElement };
+  };
+  const detect = () => fixtures.forEach((f) => f.detectChanges());
   const deliver = (inbox: Partial<Inbox>) => {
     fake.inboxes.at(-1)?.next({
       tasks: [],
@@ -166,26 +184,36 @@ function setup() {
       partial: false,
       ...inbox,
     });
-    fixture.detectChanges();
+    detect();
   };
-  return {
-    fixture,
-    root: fixture.nativeElement as HTMLElement,
-    component: fixture.componentInstance as unknown as Internal,
-    fake,
-    ws,
-    deliver,
-    editors: TestBed.inject(EditorStore),
-  };
+  return { fake, ws, mount, detect, deliver, editors: TestBed.inject(EditorStore), ...extra };
 }
 
 const conflict = () => new HttpErrorResponse({ status: 409, error: { detail: 'taken' } });
+
+const row = (root: HTMLElement, id: string) =>
+  root.querySelector<HTMLElement>(`tbody tr[data-row="${id}"]`);
+
+/** The Tasks tab with these tasks, the one given chosen. */
+function tasksTab(permissions: string[], tasks: InboxTask[], chosen?: string) {
+  const t = setup(permissions);
+  const tab = t.mount(TasksCollection, 'inbox/tasks');
+  t.deliver({ tasks });
+  if (chosen) {
+    row(tab.root, chosen)!.click();
+    t.detect();
+  }
+  const buttons = () =>
+    [...tab.root.querySelectorAll('.task .actions button')].map((b) => b.textContent?.trim());
+  return { ...t, ...tab, buttons };
+}
 
 describe('InboxPanel', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
   it('reads the inbox on opening and again when the socket resyncs', () => {
     const t = setup();
+    t.mount(InboxPanel);
     expect(t.fake.inboxes.length).toBe(1);
     t.ws.resync$.next('reconnected');
     expect(t.fake.inboxes.length).toBe(2);
@@ -193,6 +221,7 @@ describe('InboxPanel', () => {
 
   it('EP-25.7: subscribes to its own personal stream, and reads again when a frame says it changed', () => {
     const t = setup();
+    t.mount(InboxPanel);
     expect(t.ws.patterns).toContain('atlas.ch12.inbox.>');
     const before = t.fake.inboxes.length;
     t.ws.events$.next({
@@ -205,21 +234,55 @@ describe('InboxPanel', () => {
     expect(t.fake.inboxes.length).toBe(before + 1);
   });
 
-  it('EP-34.6: an overdue task is flagged; "only overdue" asks the server for those alone', () => {
+  it('the tree counts the open tasks and the unread; a leaf opens its tab', () => {
     const t = setup();
-    t.deliver({
-      tasks: [
-        task({
-          id: '01K0000000000000000000LATE',
-          dueAt: '2026-12-06T11:00:00.000Z',
-          overdue: true,
-        }),
-        task({ id: '01K000000000000000000ONTIM', dueAt: '2026-12-06T13:00:00.000Z' }),
-      ],
+    const { root } = t.mount(InboxPanel);
+    t.deliver({ tasks: [task(), task({ id: 'b' })], unreadCount: 3 });
+    const badge = (id: string) =>
+      root.querySelector(`[data-node="${id}"] .badge`)?.textContent?.trim();
+    expect(badge('tasks')).toBe('2');
+    expect(badge('notifications')).toBe('3');
+    expect(badge('messages')).toBeUndefined();
+    (root.querySelector('[data-node="preferences"]') as HTMLElement).click();
+    expect(t.editors.activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'inbox/preferences',
     });
-    const rows = [...t.root.querySelectorAll('.task')];
-    expect(rows.map((r) => r.classList.contains('overdue'))).toEqual([true, false]);
-    expect(rows[0]?.textContent).toContain('inboxPanel.overdue');
+  });
+
+  it('stops following once nothing shows the inbox', () => {
+    const t = setup();
+    const { fixture } = t.mount(InboxPanel);
+    fixture.destroy();
+    const before = t.fake.inboxes.length;
+    t.ws.resync$.next('reconnected');
+    expect(t.fake.inboxes.length).toBe(before);
+  });
+
+  it('parses recipients — a bare id is a user, # a group — and nothing usable as none', () => {
+    expect(parseRecipients('u1  #desk,u2')).toEqual([
+      { kind: 'user', id: 'u1' },
+      { kind: 'group', id: 'desk' },
+      { kind: 'user', id: 'u2' },
+    ]);
+    expect(parseRecipients('  ')).toBeNull();
+    expect(parseRecipients('#')).toBeNull();
+  });
+});
+
+describe('TasksCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('EP-34.6: an overdue task is flagged; "only overdue" asks the server for those alone', () => {
+    const t = tasksTab(
+      [],
+      [
+        task({ id: 'late', dueAt: '2026-12-06T11:00:00.000Z', overdue: true }),
+        task({ id: 'ontime', dueAt: '2026-12-06T13:00:00.000Z' }),
+      ],
+    );
+    expect(row(t.root, 'late')?.querySelector('[data-tone=danger]')).not.toBeNull();
+    expect(row(t.root, 'ontime')?.querySelector('[data-tone=danger]')).toBeNull();
     expect(t.fake.inboxOptions.at(-1)).toEqual({ overdue: false });
 
     const box = t.root.querySelector('.only-overdue input') as HTMLInputElement;
@@ -229,45 +292,41 @@ describe('InboxPanel', () => {
   });
 
   it('a task offered to a role is claimed first — and someone else’s claim is said so', () => {
-    const t = setup();
     const offered = task({ assigneeKind: 'role', assignee: 'editor' });
-    t.deliver({ tasks: [offered] });
-    const buttons = [...t.root.querySelectorAll('.task button')].map((b) => b.textContent?.trim());
-    expect(buttons).toEqual(['inboxPanel.claim']);
-    t.component.claim(offered);
+    const t = tasksTab([], [offered], offered.id);
+    expect(t.buttons()).toEqual(['inboxPanel.claim']);
+    (t.root.querySelector('button.claim') as HTMLButtonElement).click();
     expect(t.fake.claims[0]?.id).toBe(offered.id);
     t.fake.claims[0]?.result.error(conflict());
-    expect(t.component.error()).toBe('inboxPanel.claimTaken');
+    t.detect();
+    expect(t.root.querySelector('.task [role=alert]')?.textContent).toContain(
+      'inboxPanel.claimTaken',
+    );
   });
 
   it('a task the caller holds is completed with an outcome; an approval offers approve and reject', () => {
-    const t = setup();
     const approve = task({ kind: 'approve' });
-    t.deliver({ tasks: [approve] });
-    const buttons = [...t.root.querySelectorAll('.task button:not(.link)')].map((b) =>
-      b.textContent?.trim(),
-    );
-    expect(buttons).toEqual(['inboxPanel.outcome.approved', 'inboxPanel.outcome.rejected']);
-    t.component.complete(approve, 'rejected');
+    const t = tasksTab([], [approve], approve.id);
+    expect(t.buttons()).toEqual(['inboxPanel.outcome.approved', 'inboxPanel.outcome.rejected']);
+    const reads = t.fake.inboxes.length;
+    ([...t.root.querySelectorAll('button.outcome')][1] as HTMLButtonElement).click();
     expect(t.fake.completes[0]).toMatchObject({ id: approve.id, outcome: 'rejected' });
     t.fake.completes[0]?.result.next({ ...approve, state: 'done' });
     // Read again after the action.
-    expect(t.fake.inboxes.length).toBe(2);
+    expect(t.fake.inboxes.length).toBe(reads + 1);
   });
 
-  it('a review task is never completed here: it points at MAM and opens the asset', () => {
-    const t = setup();
+  it('a review task is never completed here: it points at MAM and opens the asset for that review', () => {
     const review = task({
       kind: 'approve',
       reviewPointId: 'pre-schedule',
       approving: false,
       subjectRef: { entityType: 'asset', entityId: '01K00000000000000000000AST' },
     });
-    t.deliver({ tasks: [review] });
-    const buttons = [...t.root.querySelectorAll('.task button')];
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['inboxPanel.openAsset']);
-    expect(t.root.textContent).toContain('pre-schedule');
-    (buttons[0] as HTMLButtonElement).click();
+    const t = tasksTab([], [review], review.id);
+    expect(t.buttons()).toEqual(['inboxPanel.openAsset']);
+    expect(t.root.querySelector('.task')?.textContent).toContain('pre-schedule');
+    (t.root.querySelector('button.open-review') as HTMLButtonElement).click();
     expect(t.editors.activeTab()).toMatchObject({
       type: 'asset',
       resourceId: '01K00000000000000000000AST',
@@ -279,27 +338,134 @@ describe('InboxPanel', () => {
     });
   });
 
-  it('opening an unread notification marks it read and opens its asset', () => {
+  it('a claim in the tab is the panel’s count too: one inbox', () => {
+    const offered = task({ assigneeKind: 'role', assignee: 'editor' });
     const t = setup();
-    const n = notification();
-    t.deliver({ notifications: [n], unreadCount: 1 });
-    t.component.show('notifications');
-    t.fixture.detectChanges();
-    expect(t.root.querySelector('.views .badge')?.textContent?.trim()).toBe('1');
-    t.component.openNotification(n);
-    expect(t.fake.reads[0]).toMatchObject({ id: n.id, read: true });
-    t.fake.reads[0]?.result.next();
-    expect(t.component.unread()).toBe(0);
-    expect(t.editors.activeTab()?.resourceId).toBe('01K00000000000000000000AST');
+    const panel = t.mount(InboxPanel);
+    const tab = t.mount(TasksCollection, 'inbox/tasks');
+    t.deliver({ tasks: [offered, task({ id: 'b' })] });
+    expect(panel.root.querySelector('[data-node="tasks"] .badge')?.textContent?.trim()).toBe('2');
+    expect(tab.root.querySelectorAll('tbody tr[data-row]')).toHaveLength(2);
+    t.deliver({ tasks: [task({ id: 'b' })] });
+    expect(panel.root.querySelector('[data-node="tasks"] .badge')?.textContent?.trim()).toBe('1');
+    expect(tab.root.querySelectorAll('tbody tr[data-row]')).toHaveLength(1);
   });
 
-  it('messages: listed when the view opens, sent to users and #groups', () => {
+  it('task:assign offers New, and sends who, what and about which asset', () => {
+    const t = tasksTab(['task:assign'], []);
+    expect(t.root.querySelector('button.new')).not.toBeNull();
+    (t.root.querySelector('button.new') as HTMLButtonElement).click();
+    t.detect();
+    const c = t.fixture.componentInstance as unknown as {
+      newKindOfAssignee: string;
+      newAssignee: string;
+      newTitle: string;
+      newAsset: string;
+      assign(): void;
+    };
+    c.newKindOfAssignee = 'group';
+    c.newAssignee = ' g-desk ';
+    c.newTitle = 'Check the captions';
+    c.newAsset = '01K00000000000000000000AST';
+    c.assign();
+    expect(t.creates).toEqual([
+      {
+        assignee: 'g-desk',
+        assigneeKind: 'group',
+        kind: 'generic',
+        title: 'Check the captions',
+        subjectRef: { entityType: 'asset', entityId: '01K00000000000000000000AST' },
+      },
+    ]);
+  });
+
+  it('nobody without task:assign is offered New; a holder may forward; only task:admin cancels, never a workflow task', () => {
+    const plain = tasksTab([], [task({ kind: 'generic' }), task({ id: 'other', assignee: 'u2' })]);
+    expect(plain.root.querySelector('button.new')).toBeNull();
+    row(plain.root, task().id)!.click();
+    plain.detect();
+    expect(plain.root.querySelector('button.forward')).not.toBeNull(); // u1 holds it
+    expect(plain.root.querySelector('button.cancel-task')).toBeNull();
+    row(plain.root, 'other')!.click();
+    plain.detect();
+    expect(plain.root.querySelector('button.forward')).toBeNull(); // u2's
+
+    TestBed.resetTestingModule();
+    const admin = tasksTab(
+      ['task:admin'],
+      [
+        task({ kind: 'generic' }),
+        task({ id: 'wf', workflowInstanceId: '01K0000000000000000000WFIN' }),
+      ],
+      'wf',
+    );
+    expect(admin.root.querySelector('button.cancel-task')).toBeNull(); // a workflow's
+    row(admin.root, task().id)!.click();
+    admin.detect();
+    expect(admin.root.querySelector('button.cancel-task')).not.toBeNull();
+    const c = admin.fixture.componentInstance as unknown as {
+      forwardKind: string;
+      forwardTo: string;
+      forward(t: InboxTask): void;
+    };
+    c.forwardKind = 'role';
+    c.forwardTo = 'editor';
+    c.forward(task({ kind: 'generic' }));
+    expect(admin.forwards).toEqual([
+      { id: '01K0000000000000000000TASK', assignee: 'editor', kind: 'role' },
+    ]);
+  });
+
+  it('task:admin cancels a task that is not a workflow’s', () => {
+    const admin = tasksTab(['task:admin'], [task({ kind: 'generic' })], task().id);
+    (admin.root.querySelector('button.cancel-task') as HTMLButtonElement).click();
+    expect(admin.cancels).toEqual(['01K0000000000000000000TASK']);
+  });
+});
+
+describe('NotificationsCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('choosing an unread notification marks it read — the panel’s count too — and its asset opens from the pane', () => {
     const t = setup();
-    t.component.show('messages');
+    const panel = t.mount(InboxPanel);
+    const tab = t.mount(NotificationsCollection, 'inbox/notifications');
+    const n = notification();
+    t.deliver({ notifications: [n], unreadCount: 1 });
+    expect(row(tab.root, n.id)?.textContent).toContain('An asset you created was approved');
+    expect(
+      panel.root.querySelector('[data-node="notifications"] .badge')?.textContent?.trim(),
+    ).toBe('1');
+    row(tab.root, n.id)!.click();
+    t.detect();
+    expect(t.fake.reads[0]).toMatchObject({ id: n.id, read: true });
+    t.fake.reads[0]?.result.next();
+    t.detect();
+    expect(panel.root.querySelector('[data-node="notifications"] .badge')).toBeNull();
+    (tab.root.querySelector('button.open-asset') as HTMLButtonElement).click();
+    expect(t.editors.activeTab()?.resourceId).toBe('01K00000000000000000000AST');
+  });
+});
+
+describe('MessagesCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('lists the messages when the tab opens; New sends to users and #groups', () => {
+    const t = setup();
+    const tab = t.mount(MessagesCollection, 'inbox/messages');
     expect(t.fake.messageLists.length).toBe(1);
-    t.component.to.set('u2, #g-desk');
-    t.component.body.set('Rundown at 6');
-    t.component.send(new Event('submit'));
+    t.fake.messageLists[0]?.next({ items: [], partial: false });
+    t.detect();
+    (tab.root.querySelector('button.new') as HTMLButtonElement).click();
+    t.detect();
+    const c = tab.fixture.componentInstance as unknown as {
+      to: string;
+      body: string;
+      send(): void;
+    };
+    c.to = 'u2, #g-desk';
+    c.body = 'Rundown at 6';
+    c.send();
     expect(t.fake.sends[0]).toMatchObject({
       to: [
         { kind: 'user', id: 'u2' },
@@ -315,12 +481,18 @@ describe('InboxPanel', () => {
       body: 'Rundown at 6',
       sentAt: '2026-10-20T09:00:00.000Z',
     });
-    expect(t.component.messages().length).toBe(1);
+    t.detect();
+    expect(row(tab.root, '01K000000000000000000000MS')?.textContent).toContain('inboxPanel.you');
+    expect(tab.root.querySelector('.message .body')?.textContent).toBe('Rundown at 6');
   });
+});
 
-  it('preferences: a mandatory type cannot be switched; a save sends the whole set over the version read', () => {
+describe('PreferencesView', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('a mandatory type cannot be switched; a save sends the whole set over the version read', () => {
     const t = setup();
-    t.component.show('preferences');
+    const { root, fixture } = t.mount(PreferencesView);
     t.fake.prefLoads[0]?.next({
       version: 3,
       items: [
@@ -329,134 +501,27 @@ describe('InboxPanel', () => {
         { key: 'asset.re-review-due', on: true, defaultOn: true, mandatory: true, chosen: false },
       ],
     });
-    t.fixture.detectChanges();
-    const boxes = [...t.root.querySelectorAll<HTMLInputElement>('.pref input')];
+    fixture.detectChanges();
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('.pref input')];
     expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([
       [true, false],
       [false, false],
       [true, true],
     ]);
-    t.component.toggle('asset.approved', false);
-    t.component.savePreferences();
+    boxes[0]!.checked = false;
+    boxes[0]!.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    (root.querySelector('button.save') as HTMLButtonElement).click();
     expect(t.fake.saves[0]).toMatchObject({
       version: 3,
       types: { 'transcode.failed': false, 'asset.approved': false },
     });
     // Saved elsewhere meanwhile: read again, never retried.
     t.fake.saves[0]?.result.error(conflict());
-    expect(t.component.error()).toBe('inboxPanel.preferencesMoved');
+    fixture.detectChanges();
+    expect(root.querySelector('[role=alert]')?.textContent).toContain(
+      'inboxPanel.preferencesMoved',
+    );
     expect(t.fake.prefLoads.length).toBe(2);
-  });
-
-  it('parses recipients — a bare id is a user, # a group — and nothing usable as none', () => {
-    expect(parseRecipients('u1  #desk,u2')).toEqual([
-      { kind: 'user', id: 'u1' },
-      { kind: 'group', id: 'desk' },
-      { kind: 'user', id: 'u2' },
-    ]);
-    expect(parseRecipients('  ')).toBeNull();
-    expect(parseRecipients('#')).toBeNull();
-  });
-});
-
-// --- handing tasks out, passing them on, cancelling them (Studio coverage, 2026-11-30) ---------
-
-describe('InboxPanel — task actions', () => {
-  beforeEach(() => TestBed.resetTestingModule());
-
-  function as(permissions: string[]) {
-    const t = setup();
-    const extra = {
-      creates: [] as unknown[],
-      forwards: [] as Array<{ id: string; assignee: string; kind: string }>,
-      cancels: [] as string[],
-    };
-    Object.assign(t.fake, {
-      createTask: (input: unknown) => (extra.creates.push(input), new Subject()),
-      forward: (id: string, assignee: string, kind: string) => (
-        extra.forwards.push({ id, assignee, kind }),
-        new Subject()
-      ),
-      cancel: (id: string) => (extra.cancels.push(id), new Subject()),
-    });
-    TestBed.inject(SessionStore).signIn({
-      userId: 'u1',
-      channelId: 'ch12',
-      policy: {
-        subjectId: 'u1',
-        permVersion: 2,
-        rules: [{ id: 'r', permissions, scope: { channelIds: ['ch12'] } }],
-      },
-    });
-    t.fixture.detectChanges();
-    return { ...t, ...extra };
-  }
-
-  it('task:assign offers "assign a task", and sends who, what and about which asset', () => {
-    const t = as(['task:assign']);
-    t.deliver({ tasks: [] });
-    expect(t.root.querySelector('details.assign')).not.toBeNull();
-    const c = t.component as unknown as {
-      newKindOfAssignee: { set(v: string): void };
-      newAssignee: { set(v: string): void };
-      newTitle: { set(v: string): void };
-      newAsset: { set(v: string): void };
-      assign(e: Event): void;
-    };
-    c.newKindOfAssignee.set('group');
-    c.newAssignee.set(' g-desk ');
-    c.newTitle.set('Check the captions');
-    c.newAsset.set('01K00000000000000000000AST');
-    c.assign(new Event('submit'));
-    expect(t.creates).toEqual([
-      {
-        assignee: 'g-desk',
-        assigneeKind: 'group',
-        kind: 'generic',
-        title: 'Check the captions',
-        subjectRef: { entityType: 'asset', entityId: '01K00000000000000000000AST' },
-      },
-    ]);
-  });
-
-  it('nobody without task:assign is offered it; a holder may forward; only task:admin cancels, never a workflow task', () => {
-    const plain = as([]);
-    plain.deliver({ tasks: [task({ kind: 'generic' }), task({ id: 'other', assignee: 'u2' })] });
-    expect(plain.root.querySelector('details.assign')).toBeNull();
-    const forwards = [...plain.root.querySelectorAll('button.forward')];
-    expect(forwards).toHaveLength(1); // only the task u1 holds
-    expect(plain.root.querySelector('button.cancel-task')).toBeNull();
-
-    TestBed.resetTestingModule();
-    const admin = as(['task:admin']);
-    admin.deliver({
-      tasks: [
-        task({ kind: 'generic' }),
-        task({ id: 'wf', workflowInstanceId: '01K0000000000000000000WFIN' }),
-      ],
-    });
-    expect(admin.root.querySelectorAll('button.cancel-task')).toHaveLength(1);
-    (admin.root.querySelector('button.forward') as HTMLButtonElement).click();
-    admin.fixture.detectChanges();
-    const c = admin.component as unknown as {
-      forwardKind: { set(v: string): void };
-      forwardTo: { set(v: string): void };
-      forward(e: Event, t: InboxTask): void;
-    };
-    c.forwardKind.set('role');
-    c.forwardTo.set('editor');
-    c.forward(new Event('submit'), task({ kind: 'generic' }));
-    expect(admin.forwards).toEqual([
-      { id: '01K0000000000000000000TASK', assignee: 'editor', kind: 'role' },
-    ]);
-    // One action at a time: the forward is in flight, so the cancel waits for a fresh read.
-    admin.deliver({ tasks: [task({ kind: 'generic' })] });
-  });
-
-  it('task:admin cancels a task that is not a workflow’s', () => {
-    const admin = as(['task:admin']);
-    admin.deliver({ tasks: [task({ kind: 'generic' })] });
-    (admin.root.querySelector('button.cancel-task') as HTMLButtonElement).click();
-    expect(admin.cancels).toEqual(['01K0000000000000000000TASK']);
   });
 });

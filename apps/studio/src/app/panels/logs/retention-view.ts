@@ -4,7 +4,7 @@ import type { RetentionPolicy } from '../../core/generated/logging.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 import { LogsService } from '../../core/logs.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
-import { openHistory } from './log-view.ts';
+import { openHistory } from './log.model.ts';
 
 /**
  * The channel's audit-log retention (EP-19.4; `compliance:admin`): how long a record stays in the

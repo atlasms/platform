@@ -70,7 +70,10 @@ The screens are being laid out on the kit's patterns (studio-frontend.md §2.0),
    Found on the way: a translation key holding dots of its own (a notification type's name,
    `inboxPanel.type.asset.approved`) never resolved — fixed in the lookup.
 2. **The other multi-view panels as trees** — Ingest, Logs, Schedule (a day opens its own tab),
-   Inbox and Taxonomy.
+   Inbox and Taxonomy. With every multi-view panel a tree, the one-row view tabs are gone. A tab
+   is now named by what it holds, so Taxonomy and Admin share the catalogue's tabs; the Inbox's
+   panel and tabs read one store. Found on the way: the `task.escalated` notification type had
+   no name in any locale.
 3. **Form editors** — the label beside its control, under a sticky editor header.
 4. **The rich editors** — asset, schedule, workflow, edit project, review, dashboard.
 

@@ -90,9 +90,22 @@ The product owner's decisions for laying the screens out on the design kit (§5.
   the tab dirty, and choosing another row or closing the pane asks first.
 - **An item too big for a pane opens its own tab** — a schedule day (the reel), a workflow (the
   designer), an asset. Its row opens that tab instead of the pane.
-- Maintenance is not a collection: its leaf opens a page of its operator actions.
-- **Until a panel becomes a tree, its views are one row of tabs**; the tabs that do not fit move
-  into a … menu (the chosen one always stays on the row).
+- A view that is one form, not a list — Admin's Maintenance, the log's Retention, the Inbox's
+  Preferences — opens as a **page** in its tab.
+- **A tab is named by what it holds** (`taxonomy/categories`, `ingest/queue`), not by the panel
+  that opened it: two panels offering one view open ONE tab. Taxonomy's leaves open the same
+  Categories, Vocabularies and People tabs as Admin's Catalogue group, which offer editing only
+  to whoever may administer them.
+- The other panels, as built: **Ingest** — Upload (with its category) above the tree, which is
+  Queue and, for `ingest:admin`, Watchers, Recorders and Acceptance rules; uploading opens the
+  queue, and a job joins it when its transfer settles, wherever the upload was started. **Logs**
+  — the Log (its query a row under the toolbar, an entry's payload, history and "same request"
+  in the pane) and Retention. **Schedule** — the day picker above the tree, which is Rights
+  windows and the recent days, each day opening its own schedule tab. **Inbox** — Tasks and
+  Notifications counted on their leaves, Messages, Preferences; the panel and the three tabs read
+  one inbox, kept current (the person's stream, a timer, the socket's resync) while any of them
+  is open, so a task claimed in its tab leaves the panel's count at once. **Taxonomy** —
+  Categories, Vocabularies, People.
 - **The pane reuses the editors.** An editor written for a tab of its own is given the pane's id
   and a scoped editor store: its "mark my tab dirty", "rename my tab" and "close my tab" calls
   mean "the pane has edits", "the item changed — read the grid again" and "the item is gone —

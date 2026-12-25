@@ -2,15 +2,21 @@
 // a new one starts switched OFF; RIM's reasons land under the field they name; the captures show
 // in the recorder's own zone, and a missed one — a hole in the recording — is marked.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Capture, Recorder, RecorderInput } from '../core/generated/rim.types.ts';
+import type {
+  Capture,
+  Recorder,
+  RecorderInput,
+  RecorderStatus,
+} from '../core/generated/rim.types.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { SessionStore } from '../core/session.store.ts';
-import { RecordersView } from '../panels/ingest/recorders-view.ts';
+import { RecordersCollection } from './collection/ingest/recorders-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { RecorderEditor } from './recorder-editor.ts';
 import { allDay, describeWindows, draftOf, inputOf, localTime } from './recorder.model.ts';
@@ -93,7 +99,19 @@ describe('recorder model', () => {
 });
 
 class FakeRecorders {
+  readonly lists: Subject<Recorder[]>[] = [];
+  readonly statuses: Subject<RecorderStatus[]>[] = [];
   readonly gets: Subject<Recorder>[] = [];
+  list() {
+    const s = new Subject<Recorder[]>();
+    this.lists.push(s);
+    return s;
+  }
+  status() {
+    const s = new Subject<RecorderStatus[]>();
+    this.statuses.push(s);
+    return s;
+  }
   readonly captureReads: Subject<Capture[]>[] = [];
   readonly creates: { body: RecorderInput; result: Subject<Recorder> }[] = [];
   readonly replaces: { id: string; body: RecorderInput; result: Subject<Recorder> }[] = [];
@@ -158,21 +176,34 @@ function configure(permissions: string[] = ['ingest:admin']) {
   };
 }
 
-describe('RecordersView', () => {
+@Component({ selector: 'atlas-recorder-editor', template: '' })
+class StubRecorderEditor {
+  readonly recorderId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+describe('RecordersCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('lists windows in a line; a new recorder starts OFF, all day, hourly, and opens', () => {
-    const { api, editors } = configure();
-    const fixture = TestBed.createComponent(RecordersView);
-    fixture.componentRef.setInput('recorders', [stored({ enabled: false })]);
+  it('lists windows in a line and each one’s health; a new recorder starts OFF, all day, hourly, in the pane', () => {
+    TestBed.overrideComponent(RecordersCollection, {
+      remove: { imports: [RecorderEditor] },
+      add: { imports: [StubRecorderEditor] },
+    });
+    const { api } = configure();
+    const fixture = TestBed.createComponent(RecordersCollection);
+    fixture.componentRef.setInput('tabId', 'collection:ingest/recorders');
     fixture.detectChanges();
-    const row = (fixture.nativeElement as HTMLElement).querySelector('.list button')!;
-    expect(row.textContent).toContain('mon–fri 06:00–24:00 (Europe/London)');
-    expect(row.textContent).toContain('recorders.disabled');
+    const root = fixture.nativeElement as HTMLElement;
+    api.lists[0]!.next([stored({ enabled: false })]);
+    fixture.detectChanges();
+    const row = () => root.querySelector(`[data-row="${ID}"]`)!;
+    expect(row().textContent).toContain('mon–fri 06:00–24:00 (Europe/London)');
+    expect(row().textContent).toContain('recorders.disabled');
 
     // Health (EP-39 slice 2): recording now on a worker, and the holes of the last day.
-    fixture.componentRef.setInput('recorders', [stored()]);
-    fixture.componentRef.setInput('statuses', [
+    api.lists[0]!.next([stored()]);
+    api.statuses[0]!.next([
       {
         recorderId: ID,
         recording: [{ holder: 'rim-recorder-1', part: 1, fileStart: 'x', fileEnd: 'y' }],
@@ -181,18 +212,18 @@ describe('RecordersView', () => {
       },
     ]);
     fixture.detectChanges();
-    const live = (fixture.nativeElement as HTMLElement).querySelector('.list button')!;
-    expect(live.textContent).toContain('recorders.recordingOn rim-recorder-1');
-    const holes = live.querySelector('[data-tone=danger]');
-    expect(holes?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+    expect(row().textContent).toContain('recorders.recordingOn rim-recorder-1');
+    expect(row().querySelector('[data-tone=danger]')?.textContent?.trim()).toBe(
       '2 recorders.missed24h · 1 recorders.partial24h',
     );
 
     const view = fixture.componentInstance as unknown as {
       name: string;
       url: string;
+      startCreate(): void;
       create(): void;
     };
+    view.startCreate();
     view.name = 'News 24';
     view.url = 'srt://encoder:9000';
     view.create();
@@ -207,8 +238,10 @@ describe('RecordersView', () => {
     });
     expect(body.timezone).toBeTruthy();
     api.creates[0]!.result.next(stored({ id: '01NEWS', name: 'News 24', enabled: false }));
-    expect(editors.activeTab()?.type).toBe('recorder');
-    expect(editors.activeTab()?.resourceId).toBe('01NEWS');
+    fixture.detectChanges();
+    const pane = fixture.debugElement.query((d) => d.name === 'atlas-recorder-editor')
+      ?.componentInstance as StubRecorderEditor;
+    expect(pane.recorderId()).toBe('01NEWS');
   });
 });
 

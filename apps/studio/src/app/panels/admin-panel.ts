@@ -4,6 +4,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { openCollection } from './collection-leaf.ts';
 
 type AdminView =
   | 'users'
@@ -31,6 +32,8 @@ const VIEWS: readonly {
   group: AdminGroup;
   icon: string;
   permissions: readonly string[];
+  /** The collection tab's key, when it is not `admin/<id>`: a view the Taxonomy panel offers too. */
+  key?: string;
 }[] = [
   { id: 'users', group: 'users', icon: 'codicon-person', permissions: ['user:admin'] },
   { id: 'groups', group: 'users', icon: 'codicon-organization', permissions: ['user:admin'] },
@@ -47,9 +50,16 @@ const VIEWS: readonly {
     group: 'catalogue',
     icon: 'codicon-list-tree',
     permissions: ['taxonomy:admin'],
+    key: 'taxonomy/categories',
   },
   // EP-28.3: the flat controlled vocabularies — taxonomy administration too.
-  { id: 'vocabularies', group: 'catalogue', icon: 'codicon-tag', permissions: ['taxonomy:admin'] },
+  {
+    id: 'vocabularies',
+    group: 'catalogue',
+    icon: 'codicon-tag',
+    permissions: ['taxonomy:admin'],
+    key: 'taxonomy/vocabularies',
+  },
   // EP-27.4: the custom field schemas — what extended fields each media type / branch carries.
   {
     id: 'schemas',
@@ -58,7 +68,13 @@ const VIEWS: readonly {
     permissions: ['metadata:admin'],
   },
   // EP-28.5: the people register.
-  { id: 'people', group: 'catalogue', icon: 'codicon-account', permissions: ['people:admin'] },
+  {
+    id: 'people',
+    group: 'catalogue',
+    icon: 'codicon-account',
+    permissions: ['people:admin'],
+    key: 'taxonomy/people',
+  },
   // EP-33.3: every owner's Tier-3 settings, generated from their descriptors.
   {
     id: 'settings',
@@ -152,20 +168,17 @@ export class AdminPanel {
   /** The leaf of the focused tab, when that tab is one of this panel's views. */
   protected readonly active = computed(() => {
     const tab = this.editors.activeTab();
-    return tab?.type === 'collection' && tab.resourceId.startsWith('admin/')
-      ? tab.resourceId.slice('admin/'.length)
-      : null;
+    if (tab?.type !== 'collection') return null;
+    return VIEWS.find((v) => keyOf(v) === tab.resourceId)?.id ?? null;
   });
 
   /** A leaf opens its view as a collection tab — or focuses the one already open. */
   protected open(id: AdminView): void {
     const view = VIEWS.find((v) => v.id === id);
-    if (!view) return;
-    this.editors.open({
-      type: 'collection',
-      resourceId: 'admin/' + id,
-      title: this.locale.t('admin.' + id),
-      icon: view.icon,
-    });
+    if (view) openCollection(this.editors, keyOf(view), this.locale.t('admin.' + id), view.icon);
   }
+}
+
+function keyOf(view: (typeof VIEWS)[number]): string {
+  return view.key ?? 'admin/' + view.id;
 }

@@ -85,7 +85,7 @@ function setup(permissions: string[] = ['schedule:read', 'schedule:write']) {
 describe('SchedulePanel', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('lists the recent program tables, newest first as the service gives them, and opens one as a tab', () => {
+  it('the recent program tables are the tree’s leaves, newest first as the service gives them; one opens as its own tab', () => {
     const t = setup();
     expect(t.fake.lists[0]?.options).toEqual({ limit: 30 });
     t.fake.lists[0]?.result.next({
@@ -93,15 +93,19 @@ describe('SchedulePanel', () => {
     });
     t.fixture.detectChanges();
     const root = t.fixture.nativeElement as HTMLElement;
-    const buttons = [...root.querySelectorAll('.list button')];
-    expect(buttons.map((b) => b.querySelector('.label')?.textContent)).toEqual([
+    const days = [...root.querySelectorAll<HTMLElement>('[data-node^="day:"]')];
+    expect(days.map((d) => d.querySelector('.label')?.textContent)).toEqual([
       '2026-09-13',
       '2026-09-12',
     ]);
-    (buttons[1] as HTMLButtonElement).click();
+    expect(days[0]?.querySelector('.decoration')?.textContent).toBe('draft');
+    days[1]!.click();
+    t.fixture.detectChanges();
     expect(t.editors.activeTab()?.type).toBe('schedule');
     expect(t.editors.activeTab()?.resourceId).toBe('a');
     expect(t.editors.activeTab()?.title).toBe('schedulePanel.tabPrefix 2026-09-12');
+    // The focused day's leaf is the tree's selection.
+    expect(root.querySelector('[aria-selected=true]')?.getAttribute('data-node')).toBe('day:a');
   });
 
   it('opening a day that has a table opens it; a day without one offers to create it', () => {

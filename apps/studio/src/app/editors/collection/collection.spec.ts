@@ -15,7 +15,6 @@ import { MediaTypesStore } from '../../core/media-types.store.ts';
 import { UsersService } from '../../core/users.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 import { NavTree, type NavNode } from '../../workbench/nav-tree.ts';
-import { ViewTabs } from '../../workbench/view-tabs.ts';
 import { FieldSchemaEditor } from '../field-schema-editor.ts';
 import { UserEditor } from '../user-editor.ts';
 import { SchemasCollection } from './admin/schemas-collection.ts';
@@ -238,44 +237,20 @@ describe('NavTree', () => {
     key('one', 'Enter');
     expect(fixture.componentInstance.opened).toEqual(['one', 'one']);
   });
-});
 
-@Component({
-  selector: 'atlas-tabs-host',
-  imports: [ViewTabs],
-  template: `<atlas-view-tabs
-    [tabs]="tabs"
-    [current]="current"
-    label="Panel"
-    (chosen)="current = $event"
-  />`,
-})
-class TabsHost {
-  tabs = [
-    { id: 'a', label: 'Alpha', badge: 3 },
-    { id: 'b', label: 'Beta' },
-  ];
-  current = 'a';
-}
-
-describe('ViewTabs', () => {
-  beforeEach(() => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
-  });
-
-  it('shows every tab when the row is not laid out, with its count, and chooses one', () => {
-    const fixture = TestBed.createComponent(TabsHost);
+  it('a leaf carries its count and its quiet text; a zero count is no badge', () => {
+    const fixture = TestBed.createComponent(TreeHost);
+    fixture.componentInstance.nodes = [
+      { id: 'tasks', label: 'Tasks', badge: 3, badgeLabel: 'open' },
+      { id: 'none', label: 'Nothing', badge: 0 },
+      { id: 'day', label: '2026-12-25', decoration: 'draft' },
+    ];
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role=tab]'));
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Alpha 3', 'Beta']);
-    expect(tabs.some((t) => t.classList.contains('overflowed'))).toBe(false);
-    expect(root.querySelector('.more')).toBeNull();
-    tabs[1]!.click();
-    fixture.detectChanges();
-    expect(fixture.componentInstance.current).toBe('b');
-    expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+    const badges = Array.from(root.querySelectorAll('.badge'));
+    expect(badges.map((b) => b.textContent?.trim())).toEqual(['3']);
+    expect(badges[0]?.getAttribute('aria-label')).toBe('3 open');
+    expect(root.querySelector('[data-node="day"] .decoration')?.textContent?.trim()).toBe('draft');
   });
 });
 

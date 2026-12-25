@@ -8,89 +8,63 @@ import {
 } from '@angular/core';
 import type { Schedule } from '../core/generated/scheduling.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
-import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
-import { RightsView } from './schedule/rights-view.ts';
-
-type ScheduleView = 'days' | 'rights';
+import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
+import { openCollection } from './collection-leaf.ts';
 
 /**
  * The Schedule panel (EP-20.5): pick a broadcast day, open its program table — or create it.
  *
  * One program table per channel per day (data-model §3.1), so the panel's question is "which
- * day?", and the answer is either an existing schedule to open or a day with none yet. The list
- * below the picker is the channel's recent tables, newest day first, for the common case of going
- * back to yesterday's.
+ * day?", and the answer is either an existing schedule to open or a day with none yet. Below the
+ * picker, a navigation tree (#768): the channel's recent tables, newest day first, each opening
+ * its day as its OWN tab (a day is too big for a pane), for the common case of going back to
+ * yesterday's.
  *
- * The Rights view (EP-31) is the channel's rights windows — when it may air an asset or a
- * category, which validation holds each reel to. Revealed by `asset:read` on the rights group,
- * the grant Scheduling reads them under.
+ * The tree's Rights windows leaf (EP-31) opens the channel's rights windows as a collection tab —
+ * when it may air an asset or a category, which validation holds each reel to. Revealed by
+ * `asset:read` on the rights group, the grant Scheduling reads them under.
  */
 @Component({
   selector: 'atlas-schedule-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ViewTabs, RightsView],
+  imports: [NavTree],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.schedule') }}</h2>
-    @if (views().length > 1) {
-      <atlas-view-tabs
-        class="views"
-        [tabs]="tabs()"
-        [current]="current()"
-        [label]="locale.t('workbench.panels.schedule')"
-        (chosen)="view.set($any($event))"
-      />
+    <form class="day" (submit)="openDay($event)">
+      <label>
+        <span class="visually-hidden">{{ locale.t('schedulePanel.broadcastDay') }}</span>
+        <input type="date" required [value]="day()" (input)="day.set($any($event.target).value)" />
+      </label>
+      <button type="submit" [disabled]="busy()">{{ locale.t('schedulePanel.open') }}</button>
+    </form>
+
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    @if (missing(); as none) {
+      <p class="muted">
+        {{ locale.t('schedulePanel.noTableFor') }} {{ none }}.
+        @if (mayCreate()) {
+          <button type="button" class="link" [disabled]="busy()" (click)="create(none)">
+            {{ locale.t('schedulePanel.createIt') }}
+          </button>
+        }
+      </p>
     }
 
-    @if (current() === 'rights') {
-      <atlas-rights-view />
-    } @else {
-      <form class="day" (submit)="openDay($event)">
-        <label>
-          <span class="visually-hidden">{{ locale.t('schedulePanel.broadcastDay') }}</span>
-          <input
-            type="date"
-            required
-            [value]="day()"
-            (input)="day.set($any($event.target).value)"
-          />
-        </label>
-        <button type="submit" [disabled]="busy()">{{ locale.t('schedulePanel.open') }}</button>
-      </form>
-
-      @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
-      }
-      @if (missing(); as none) {
-        <p class="muted">
-          {{ locale.t('schedulePanel.noTableFor') }} {{ none }}.
-          @if (mayCreate()) {
-            <button type="button" class="link" [disabled]="busy()" (click)="create(none)">
-              {{ locale.t('schedulePanel.createIt') }}
-            </button>
-          }
-        </p>
-      }
-
-      <h3 class="pane-header">{{ locale.t('schedulePanel.recent') }}</h3>
-      @if (loading()) {
-        <p class="muted">{{ locale.t('schedulePanel.loading') }}</p>
-      } @else if (recent().length === 0) {
-        <p class="muted">{{ locale.t('schedulePanel.none') }}</p>
-      } @else {
-        <ul class="list">
-          @for (schedule of recent(); track schedule.id) {
-            <li>
-              <button type="button" class="list-row" (click)="open(schedule)">
-                <span class="label">{{ schedule.broadcastDate }}</span>
-                <span class="decoration">{{ schedule.state }}</span>
-              </button>
-            </li>
-          }
-        </ul>
-      }
+    <atlas-nav-tree
+      [nodes]="tree()"
+      [active]="active()"
+      [label]="locale.t('workbench.panels.schedule')"
+      (opened)="openNode($event)"
+    />
+    @if (loading()) {
+      <p class="muted">{{ locale.t('schedulePanel.loading') }}</p>
+    } @else if (recent().length === 0) {
+      <p class="muted">{{ locale.t('schedulePanel.none') }}</p>
     }
   `,
   styles: `
@@ -104,47 +78,6 @@ type ScheduleView = 'days' | 'rights';
     }
     .day input {
       inline-size: 100%;
-    }
-    /* A section header (paneview.css): 22px, 11px bold uppercase. */
-    .mode {
-      margin: var(--spacing-size80) 0 0;
-      font-size: var(--font-size-body2);
-      font-weight: 700;
-      line-height: var(--size-pane-header);
-      text-transform: uppercase;
-    }
-    /* List rows (list.css): 22px, the hover tint, reaching the side bar's edges. */
-    .items {
-      list-style: none;
-      margin: 0 calc(-1 * var(--spacing-size120));
-      padding: 0;
-    }
-    .items button {
-      display: flex;
-      gap: var(--spacing-size80);
-      align-items: center;
-      inline-size: 100%;
-      block-size: var(--size-row);
-      padding: 0 var(--spacing-size120) 0 var(--spacing-size200);
-      border: 0;
-      border-radius: 0;
-      font-size: var(--font-size-body1);
-      text-align: start;
-      color: inherit;
-      background: none;
-    }
-    .items button:hover:not(:disabled) {
-      background: var(--color-bg-hover);
-    }
-    .items button:focus-visible {
-      outline-offset: -1px;
-    }
-    .title {
-      flex: 1;
-    }
-    .state {
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
     }
     .muted,
     .error {
@@ -174,17 +107,31 @@ export class SchedulePanel implements OnInit {
   protected readonly missing = signal<string | null>(null);
   protected readonly mayCreate = () => this.permissions.can('schedule:write');
 
-  protected readonly view = signal<ScheduleView>('days');
-  protected readonly tabs = computed<readonly ViewTab[]>(() =>
-    this.views().map((id) => ({ id, label: this.locale.t('schedulePanel.view.' + id) })),
-  );
-  protected readonly views = computed<ScheduleView[]>(() =>
-    this.permissions.can('asset:read', { fieldGroup: 'rights' }) ? ['days', 'rights'] : ['days'],
-  );
-  /** A view the caller lost the grant for falls back to the days. */
-  protected readonly current = computed(() =>
-    this.views().includes(this.view()) ? this.view() : 'days',
-  );
+  /** The Rights windows leaf first — the recent days below it can be a month long. */
+  protected readonly tree = computed<readonly NavNode[]>(() => {
+    const rights: NavNode[] = this.permissions.can('asset:read', { fieldGroup: 'rights' })
+      ? [{ id: 'rights', label: this.locale.t('schedulePanel.view.rights'), icon: 'codicon-law' }]
+      : [];
+    const days = this.recent().map((s) => ({
+      id: 'day:' + s.id,
+      label: s.broadcastDate,
+      icon: 'codicon-calendar',
+      decoration: s.state,
+    }));
+    return [
+      ...rights,
+      ...(days.length > 0
+        ? [{ id: 'recent', label: this.locale.t('schedulePanel.recent'), children: days }]
+        : []),
+    ];
+  });
+
+  /** The focused tab's row: a day's table, or the rights windows. */
+  protected readonly active = computed(() => {
+    const tab = this.editors.activeTab();
+    if (tab?.type === 'schedule') return 'day:' + tab.resourceId;
+    return tab?.type === 'collection' && tab.resourceId === 'schedule/rights' ? 'rights' : null;
+  });
 
   ngOnInit(): void {
     this.loadRecent();
@@ -244,6 +191,20 @@ export class SchedulePanel implements OnInit {
         this.error.set(this.locale.t('schedulePanel.createError'));
       },
     });
+  }
+
+  protected openNode(id: string): void {
+    if (id === 'rights') {
+      openCollection(
+        this.editors,
+        'schedule/rights',
+        this.locale.t('schedulePanel.view.rights'),
+        'codicon-law',
+      );
+      return;
+    }
+    const schedule = this.recent().find((s) => 'day:' + s.id === id);
+    if (schedule) this.open(schedule);
   }
 
   protected open(schedule: Schedule): void {

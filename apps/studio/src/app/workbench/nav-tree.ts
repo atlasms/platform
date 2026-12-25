@@ -17,6 +17,12 @@ export interface NavNode {
   /** A whole Codicon class; a group shows its chevron instead. */
   readonly icon?: string;
   readonly children?: readonly NavNode[];
+  /** A count after the label (the Inbox's unread); nothing when null or 0. */
+  readonly badge?: number | null;
+  /** What the badge counts, for a screen reader ("unread"). */
+  readonly badgeLabel?: string;
+  /** Quiet text at the row's end (a schedule day's state). */
+  readonly decoration?: string;
 }
 
 interface Row {
@@ -65,6 +71,16 @@ interface Row {
             <span [class]="'codicon ' + row.node.icon" aria-hidden="true"></span>
           }
           <span class="label">{{ row.node.label }}</span>
+          @if (row.node.decoration) {
+            <span class="decoration">{{ row.node.decoration }}</span>
+          }
+          @if (row.node.badge) {
+            <span
+              class="badge"
+              [attr.aria-label]="row.node.badge + ' ' + (row.node.badgeLabel ?? '')"
+              >{{ row.node.badge }}</span
+            >
+          }
         </li>
       }
     </ul>
@@ -89,8 +105,16 @@ interface Row {
       outline-offset: -1px;
     }
     .label {
+      flex: 1;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .decoration {
+      font-size: var(--font-size-body2);
+      color: var(--color-fg-muted);
+    }
+    .badge {
+      margin-inline-end: var(--spacing-size60);
     }
     :host-context([dir='rtl']) .codicon-chevron-right {
       transform: scaleX(-1);

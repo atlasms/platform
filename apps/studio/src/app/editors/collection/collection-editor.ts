@@ -13,11 +13,24 @@ import { RegistriesCollection } from './admin/registries-collection.ts';
 import { SchemasCollection } from './admin/schemas-collection.ts';
 import { CategoriesCollection } from './admin/categories-collection.ts';
 import { ProfilesCollection } from './admin/profiles-collection.ts';
+import { RetentionView } from '../../panels/logs/retention-view.ts';
+import { PreferencesView } from '../../panels/inbox/preferences-view.ts';
+import { RightsCollection } from './schedule/rights-collection.ts';
+import { LogCollection } from './logs/log-collection.ts';
+import { QueueCollection } from './ingest/queue-collection.ts';
+import { WatchersCollection } from './ingest/watchers-collection.ts';
+import { RecordersCollection } from './ingest/recorders-collection.ts';
+import { RulesCollection } from './ingest/rules-collection.ts';
+import { TasksCollection } from './inbox/tasks-collection.ts';
+import { NotificationsCollection } from './inbox/notifications-collection.ts';
+import { MessagesCollection } from './inbox/messages-collection.ts';
 
 /**
  * A collection tab (#768): the editor-area type `collection`, its resource the view's key —
- * `admin/groups` — as a panel's navigation tree opened it. Each key is its own grid. Maintenance
- * is not a collection — a page of operator actions — and shows as that page.
+ * `admin/groups`, `ingest/queue` — as a panel's navigation tree opened it. Each key is its own
+ * grid, named by what it holds, so two panels offering one view (Admin and Taxonomy both offer
+ * the categories) open one tab. A view that is one form, not a list — Maintenance, the log's
+ * Retention, the Inbox's Preferences — shows as a page.
  */
 @Component({
   selector: 'atlas-collection-editor',
@@ -35,7 +48,18 @@ import { ProfilesCollection } from './admin/profiles-collection.ts';
     SchemasCollection,
     CategoriesCollection,
     ProfilesCollection,
+    RightsCollection,
+    LogCollection,
+    QueueCollection,
+    WatchersCollection,
+    RecordersCollection,
+    RulesCollection,
+    TasksCollection,
+    NotificationsCollection,
+    MessagesCollection,
     MaintenanceView,
+    RetentionView,
+    PreferencesView,
   ],
   template: `
     @switch (key()) {
@@ -51,7 +75,7 @@ import { ProfilesCollection } from './admin/profiles-collection.ts';
       @case ('admin/profiles') {
         <atlas-profiles-collection [tabId]="tabId()" />
       }
-      @case ('admin/categories') {
+      @case ('taxonomy/categories') {
         <atlas-categories-collection [tabId]="tabId()" />
       }
       @case ('admin/schemas') {
@@ -60,10 +84,10 @@ import { ProfilesCollection } from './admin/profiles-collection.ts';
       @case ('admin/registries') {
         <atlas-registries-collection [tabId]="tabId()" />
       }
-      @case ('admin/people') {
+      @case ('taxonomy/people') {
         <atlas-people-collection [tabId]="tabId()" />
       }
-      @case ('admin/vocabularies') {
+      @case ('taxonomy/vocabularies') {
         <atlas-vocabularies-collection [tabId]="tabId()" />
       }
       @case ('admin/storage') {
@@ -75,11 +99,44 @@ import { ProfilesCollection } from './admin/profiles-collection.ts';
       @case ('admin/notifications') {
         <atlas-notification-types-collection [tabId]="tabId()" />
       }
+      @case ('schedule/rights') {
+        <atlas-rights-collection [tabId]="tabId()" />
+      }
+      @case ('logs/log') {
+        <atlas-log-collection [tabId]="tabId()" />
+      }
+      @case ('ingest/queue') {
+        <atlas-queue-collection [tabId]="tabId()" />
+      }
+      @case ('ingest/watchers') {
+        <atlas-watchers-collection [tabId]="tabId()" />
+      }
+      @case ('ingest/recorders') {
+        <atlas-recorders-collection [tabId]="tabId()" />
+      }
+      @case ('ingest/rules') {
+        <atlas-rules-collection [tabId]="tabId()" />
+      }
+      @case ('inbox/tasks') {
+        <atlas-tasks-collection [tabId]="tabId()" />
+      }
+      @case ('inbox/notifications') {
+        <atlas-notifications-collection [tabId]="tabId()" />
+      }
+      @case ('inbox/messages') {
+        <atlas-messages-collection [tabId]="tabId()" />
+      }
       @default {
         <div class="page">
           @switch (key()) {
             @case ('admin/maintenance') {
               <atlas-maintenance-view />
+            }
+            @case ('logs/retention') {
+              <atlas-retention-view />
+            }
+            @case ('inbox/preferences') {
+              <atlas-preferences-view />
             }
             @default {
               <p class="muted">{{ locale.t('editor.loadFailed') }}</p>

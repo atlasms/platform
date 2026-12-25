@@ -51,8 +51,7 @@
       "dark": "تیره",
       "high-contrast": "کنتراست بالای تیره",
       "high-contrast-light": "کنتراست بالای روشن"
-    },
-    "moreViews": "نماهای دیگر"
+    }
   },
   "mediaPanel": {
     "search": "جست‌وجو",
@@ -387,7 +386,6 @@
     "createError": "ایجاد جدول برنامه ممکن نشد.",
     "tabPrefix": "جدول",
     "view": {
-      "days": "روزها",
       "rights": "حقوق"
     }
   },
@@ -886,7 +884,8 @@
       "asset.re-review-due": "تأییدی که داده‌ام منقضی شد",
       "transcode.failed": "تبدیلی که خواسته‌ام ناموفق بود",
       "message.mention": "در پیامی از من نام برده شد",
-      "alert": "هشدارهای عملیات"
+      "alert": "هشدارهای عملیات",
+      "task.escalated": "کاری از موعدش گذشت و ارجاع شد"
     },
     "loadError": "بارگذاری صندوق کار ممکن نشد.",
     "sendError": "ارسال پیام ممکن نشد.",
@@ -909,7 +908,8 @@
     "taskAsset": "دربارهٔ رسانه (شناسه، اختیاری)",
     "assignSubmit": "واگذار کن",
     "forward": "ارجاع",
-    "cancelTask": "لغو کار"
+    "cancelTask": "لغو کار",
+    "newMessage": "پیام جدید"
   },
   "workflowsPanel": {
     "import": "درون‌بُرد BPMN…",
@@ -1314,7 +1314,7 @@
     "openHistory": "باز کردن پیشینه‌اش",
     "sameRequest": "هرچه این درخواست پدید آورد",
     "indexing": "نمایهٔ گزارش در حال به‌روز شدن است. کمی بعد دوباره تلاش کنید.",
-    "moreFilters": "فیلترهای بیشتر"
+    "type": "نوع رویداد"
   },
   "retention": {
     "defaults": "سیاستی برای این کانال تعیین نشده: پیش‌فرض‌های استقرار اعمال می‌شوند.",
@@ -1729,6 +1729,32 @@
     "key": "کلید",
     "origin": "منبع",
     "off": "خاموش",
-    "mandatory": "اجباری"
+    "mandatory": "اجباری",
+    "afterPickup": "پس از برداشت",
+    "appliesTo": "اعمال بر",
+    "assignee": "مسئول",
+    "created": "ایجاد",
+    "file": "فایل",
+    "from": "از",
+    "last24h": "۲۴ ساعت گذشته",
+    "media": "رسانه",
+    "notification": "اعلان",
+    "received": "دریافت",
+    "sent": "ارسال",
+    "severity": "اهمیت",
+    "size": "اندازه",
+    "source": "منبع",
+    "subject": "موضوع",
+    "type": "نوع",
+    "when": "زمان",
+    "windows": "بازه‌ها",
+    "severityOf": {
+      "info": "اطلاع",
+      "warning": "هشدار",
+      "critical": "بحرانی"
+    },
+    "title": "عنوان",
+    "due": "سررسید",
+    "unread": "خوانده‌نشده"
   }
 }

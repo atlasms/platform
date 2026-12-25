@@ -1,0 +1,44 @@
+/* The Inbox tabs' panes (issue 768): an item's facts, its actions, and the forms beside them. */
+.task,
+.note,
+.message,
+.forward-form {
+  display: grid;
+  gap: var(--spacing-size80);
+}
+.task,
+.note,
+.message {
+  padding: var(--spacing-size120);
+}
+.forward-form label {
+  display: grid;
+  gap: var(--spacing-size40);
+  font-size: var(--font-size-label1);
+}
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--spacing-size120);
+  margin: 0;
+}
+.facts dt {
+  color: var(--color-fg-muted);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+.overdue {
+  color: var(--color-danger-text);
+}
+.review {
+  flex-basis: 100%;
+}
+.body {
+  margin: 0;
+  white-space: pre-wrap;
+}

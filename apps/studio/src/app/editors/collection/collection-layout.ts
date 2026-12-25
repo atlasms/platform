@@ -23,7 +23,9 @@ const PANE_MIN = 320;
  * device. studio-frontend.md §2.
  *
  * Projected: `[grid]` — the grid; `[detail]` — what the pane shows (an `atlas-collection-pane`);
- * `[tools]` — a view's own toolbar controls (a "show deprecated" switch), before Refresh.
+ * `[tools]` — a view's own toolbar controls (a "show deprecated" switch), before Refresh;
+ * `[filters]` — a view's own query, a row under the toolbar (the log's); `[below]` — under the
+ * grid (a "more" for a paged view).
  */
 @Component({
   selector: 'atlas-collection-layout',
@@ -63,6 +65,7 @@ const PANE_MIN = 320;
         }
       </span>
     </header>
+    <div class="filters"><ng-content select="[filters]" /></div>
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
     }
@@ -73,6 +76,7 @@ const PANE_MIN = 320;
         } @else {
           <ng-content select="[grid]" />
         }
+        <ng-content select="[below]" />
       </div>
       @if (paneOpen()) {
         <div
@@ -103,7 +107,7 @@ const PANE_MIN = 320;
   styles: `
     :host {
       display: grid;
-      grid-template-rows: auto auto minmax(0, 1fr);
+      grid-template-rows: auto auto auto minmax(0, 1fr);
       block-size: 100%;
       min-block-size: 0;
     }
@@ -143,6 +147,14 @@ const PANE_MIN = 320;
     .muted {
       margin: var(--spacing-size80) var(--spacing-size200);
     }
+    /* A view's own query (the log's filters): a row under the toolbar, gone when there is none. */
+    .filters {
+      padding: var(--spacing-size80) var(--spacing-size200);
+      border-block-end: var(--size-stroke) solid var(--color-border);
+    }
+    .filters:empty {
+      display: none;
+    }
     .body {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -153,6 +165,8 @@ const PANE_MIN = 320;
     }
     .grid-area {
       display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      grid-auto-rows: auto;
       min-block-size: 0;
       overflow: hidden;
     }
