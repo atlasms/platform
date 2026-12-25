@@ -17,6 +17,7 @@ import { pickerOptions } from '../core/category-tree.ts';
 import type { Category } from '../core/generated/mam.types.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import {
   DAYS,
   FILE_MINUTES,
@@ -53,20 +54,31 @@ const FIELDS = new Set([
 @Component({
   selector: 'atlas-recorder-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!recorder()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ recorder()!.name }}</h2>
-        <span class="state">v{{ recorder()!.version }}</span>
+      <atlas-editor-header [heading]="recorder()!.name" [version]="recorder()!.version">
         @if (!recorder()!.enabled) {
-          <span class="state" data-state="disabled">{{ locale.t('recorders.disabled') }}</span>
+          <span class="tag warning">{{ locale.t('recorders.disabled') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -74,7 +86,7 @@ const FIELDS = new Set([
         <p class="error" role="alert">{{ m }}</p>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -248,17 +260,6 @@ const FIELDS = new Set([
             }
             <p class="muted">{{ locale.t('recorders.windowsHint') }}</p>
           </section>
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -307,32 +308,6 @@ const FIELDS = new Set([
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      align-items: start;
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields .wide {
-      grid-column: span 2;
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
     small {
       font-size: var(--font-size-body2);
     }
@@ -375,14 +350,13 @@ const FIELDS = new Set([
     .captures tr.hole td {
       color: var(--color-danger-text);
     }
-    .actions {
-      margin-block-start: var(--spacing-size120);
-    }
   `,
 })
 export class RecorderEditor implements OnInit {
   readonly recorderId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(RecordersService);
   private readonly editors = inject(EditorStore);

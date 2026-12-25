@@ -21,6 +21,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 
 export type OutboundKind = OutboundFeedInput['kind'];
 export const OUTBOUND_KINDS: readonly OutboundKind[] = [
@@ -186,17 +187,28 @@ export function openOutboundFeed(
 @Component({
   selector: 'atlas-outbound-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!feed()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ feed()!.name }}</h2>
-        <span class="state">v{{ feed()!.version }}</span>
-      </header>
+      <atlas-editor-header [heading]="feed()!.name" [version]="feed()!.version">
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       <p class="muted">
         {{ locale.t('outbound.pullAt') }} <code dir="ltr">{{ pullUrl() }}</code>
       </p>
@@ -212,7 +224,7 @@ export function openOutboundFeed(
         <p class="error" role="alert">{{ error() }}</p>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -431,16 +443,6 @@ export function openOutboundFeed(
               </label>
             </section>
           }
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -646,30 +648,6 @@ export function openOutboundFeed(
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields label.check {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-size40);
-    }
     .keys {
       margin-block-start: var(--spacing-size160);
     }
@@ -679,13 +657,6 @@ export function openOutboundFeed(
     .part h3 {
       margin-block: 0 var(--spacing-size40);
       font-size: var(--font-size-body1);
-    }
-    .part label.wide {
-      display: grid;
-      gap: 2px;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-      max-inline-size: 40rem;
     }
     table.rows td input,
     table.rows td select {
@@ -738,6 +709,8 @@ export function openOutboundFeed(
 export class OutboundFeedEditor implements OnInit {
   readonly feedId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(OutboundFeedsService);
   private readonly categoriesApi = inject(CategoriesService);

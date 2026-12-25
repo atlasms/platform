@@ -338,6 +338,76 @@ legend {
   font-weight: 600;
 }
 
+// A form (issue 768, decided 2026-12-25): each label BESIDE its control, as VS Code's settings
+// editor reads. A `<label>` (or a `.field` group) in `.fields` is one row: its first child is the label, in the first
+// column; the control, the hints (`small`) and the problems go under one another in the second.
+// A checkbox row (`label.check`) and anything else in `.fields` (a note, a sub-list) take the
+// second column. The label column is as wide as the longest label, up to 14rem, where it wraps.
+// Narrower than 360px — a collection tab's pane dragged towards its least — the label goes above.
+// (In px: Studio's rem is VS Code's 13px, so a rem breakpoint is smaller than it reads.)
+.fields {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: [label] var(--form-label-width, min(11rem, 35%)) [control] minmax(0, 1fr);
+  gap: var(--spacing-size100) var(--spacing-size160);
+  align-items: start;
+  margin-block-end: var(--spacing-size160);
+
+  > * {
+    grid-column: control;
+    min-inline-size: 0;
+  }
+
+  > label:not(.check),
+  > .field {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    row-gap: 2px;
+    align-items: start;
+
+    > * {
+      grid-column: control;
+      min-inline-size: 0;
+    }
+
+    // The label's words sit on the control's first line: an input's padding and border above.
+    > :first-child {
+      grid-column: label;
+      padding-block: calc(var(--spacing-size40) + var(--size-stroke));
+      overflow-wrap: anywhere;
+    }
+
+    // A select is as wide as its longest option otherwise, and pushes the column past the form.
+    > select,
+    > input:not([type='checkbox'], [type='radio']),
+    > textarea {
+      inline-size: 100%;
+    }
+  }
+
+  small {
+    font-size: var(--font-size-body2);
+  }
+}
+
+@container (inline-size < 360px) {
+  .fields > label:not(.check),
+  .fields > .field {
+    grid-template-columns: minmax(0, 1fr);
+
+    > *,
+    > :first-child {
+      grid-column: 1;
+      padding-block: 0;
+    }
+  }
+
+  .fields > * {
+    grid-column: 1 / -1;
+  }
+}
+
 // ----------------------------------------------------------------------------------- data
 
 table {

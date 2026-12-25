@@ -405,7 +405,7 @@ const graphOf = (d: WorkflowDefinition) =>
                 <section class="command-help">
                   @if (cmd.input) {
                     <p class="muted">{{ locale.t('workflowEditor.commandInputs') }}</p>
-                    <ul class="fields">
+                    <ul class="inputs">
                       @for (f of cmd.input.fields; track f) {
                         <li [class.missing]="!hasInput(s, f) && cmd.input.required.includes(f)">
                           @if (hasInput(s, f)) {
@@ -878,7 +878,7 @@ const graphOf = (d: WorkflowDefinition) =>
     .command-help p {
       margin: 0 0 2px;
     }
-    .command-help .fields {
+    .command-help .inputs {
       list-style: none;
       margin: 0 0 var(--spacing-size40);
       padding: 0;

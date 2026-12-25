@@ -74,6 +74,9 @@ The screens are being laid out on the kit's patterns (studio-frontend.md §2.0),
    is now named by what it holds, so Taxonomy and Admin share the catalogue's tabs; the Inbox's
    panel and tabs read one store. Found on the way: the `task.escalated` notification type had
    no name in any locale.
-3. **Form editors** — the label beside its control, under a sticky editor header.
+3. **Form editors** — the label beside its control, under a sticky editor header holding Save
+   and Revert (fourteen editors, in a tab or a pane; studio-frontend.md §5.3). The editors that
+   saved one field in a row (user, group, role) gained Revert. Found on the way: Studio's rem is
+   13px, so a rem breakpoint is a fifth smaller than it reads — the narrow-form one is in px.
 4. **The rich editors** — asset, schedule, workflow, edit project, review, dashboard.
 

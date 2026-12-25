@@ -322,6 +322,19 @@ in place of round radios.
   `.description`, `.decoration` and a `data-tone`), its `+` new form (`.create`), the navigation
   tree, the one-row view tabs, and the collection tab's toolbar, grid and pane. A screen arranges
   itself from these rather than writing its own rows.
+- **A form editor** (#768, decided 2026-12-25) — category, user, group, role, transcode profile,
+  feed, outbound feed, watcher, recorder, acceptance rules, registry entry, rights window, web
+  site, field schema — opens under the **editor header** (`atlas-editor-header`): sticky over the
+  form as it scrolls, in a tab or in a collection pane; the item's name, its key or path, its state
+  tags, its version, and the editor's actions — **Save** first, then Revert. Save sits outside the
+  form and submits it by `form="…"`, so Enter in a field still saves. The form is `.fields`: each
+  **label beside its control** (one label column for the whole editor, 11rem or 35% of a narrow
+  form, so every section's controls line up), the hints and problems under the control, a checkbox
+  in the control column with its words beside it. A form narrower than 360px — a pane dragged
+  towards its least — puts the label above its control. A quick add (add a member, grant a role)
+  reads the same way, its button at the end of the row; read-only facts line up with the labels.
+  Immediate actions with a consequence — deprecate, delete, disable — stay at the foot of the page
+  under their explanation, never in the header.
 - **Icons are Codicons** (CC BY 4.0), named by their whole class so the generator finds them: the
   panels' (`workbench/panels.ts`), each editor type's (`EDITOR_ICONS`), the workflow steps'. A
   workspace saved before the kit names a glyph; its tab shows its type's icon instead.

@@ -14,6 +14,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
 import { RightsService } from '../core/rights.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-window.model.ts';
 
 /**
@@ -26,17 +27,32 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
 @Component({
   selector: 'atlas-rights-window-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!window()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ locale.t('rights.subject.' + d().subject) }} {{ d().subjectId }}</h2>
-        <span class="state">v{{ window()!.version }}</span>
-      </header>
+      <atlas-editor-header
+        [heading]="locale.t('rights.subject.' + d().subject)"
+        [path]="d().subjectId"
+        [version]="window()!.version"
+      >
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (conflict()) {
         <p class="error" role="alert">
           {{ locale.t('rights.conflict') }}
@@ -56,7 +72,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
         </ul>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -124,17 +140,6 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
           <p class="muted">
             {{ locale.t('rights.localTime') }} {{ zone }}. {{ locale.t('rights.rule') }}
           </p>
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -152,41 +157,12 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
     }
   `,
   styleUrls: ['./admin-editor.scss'],
-  styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields small {
-      font-size: var(--font-size-body2);
-    }
-    .problems {
-      margin: 0 0 var(--spacing-size80);
-      padding-inline-start: var(--spacing-size160);
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
-    }
-  `,
 })
 export class RightsWindowEditor implements OnInit {
   readonly windowId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(RightsService);
   private readonly editors = inject(EditorStore);

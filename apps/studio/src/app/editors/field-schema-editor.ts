@@ -17,6 +17,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { VOCABULARY_NAMES } from '../core/vocabularies.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader } from './editor-header.ts';
 import {
   FIELD_GROUPS,
   FIELD_TYPES,
@@ -42,24 +43,24 @@ import {
 @Component({
   selector: 'atlas-field-schema-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EditorHeader],
   template: `
     @if (draft(); as d) {
-      <header class="toolbar">
-        <h2>{{ d.mediaType }} · {{ d.categoryPath || locale.t('admin.wholeChannel') }}</h2>
-        <span class="muted">v{{ schema()?.version ?? 1 }}</span>
+      <atlas-editor-header
+        [heading]="d.mediaType + ' · ' + (d.categoryPath || locale.t('admin.wholeChannel'))"
+        [version]="schema()?.version ?? 1"
+      >
         @if (canEdit()) {
-          <span class="actions">
-            <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
-              {{ locale.t('schemaEditor.save') }}
-            </button>
-            <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="load()">
-              {{ locale.t('schemaEditor.revert') }}
-            </button>
-          </span>
+          <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
+            {{ locale.t('schemaEditor.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="load()">
+            {{ locale.t('schemaEditor.revert') }}
+          </button>
         } @else {
-          <span class="muted">{{ locale.t('schemaEditor.readOnly') }}</span>
+          <span class="tag">{{ locale.t('schemaEditor.readOnly') }}</span>
         }
-      </header>
+      </atlas-editor-header>
 
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
@@ -79,7 +80,7 @@ import {
         <p class="error">{{ p }}</p>
       }
 
-      <div class="scope">
+      <div class="fields">
         <label>
           <span>{{ locale.t('admin.mediaType') }}</span>
           <input
@@ -105,7 +106,7 @@ import {
         </label>
       </div>
 
-      <ol class="fields">
+      <ol class="field-list">
         @for (row of d.fields; track $index; let i = $index) {
           <li class="field" [attr.data-type]="row.type">
             <div class="row-head">
@@ -277,33 +278,17 @@ import {
   `,
   styles: `
     :host {
+      --editor-padding: var(--spacing-size160);
       display: block;
-      padding: var(--spacing-size80);
-      overflow: auto;
+      padding: 0 var(--editor-padding) var(--editor-padding);
+      max-inline-size: 64rem;
     }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--spacing-size80);
-      align-items: baseline;
-      margin-block-end: var(--spacing-size80);
-    }
-    .toolbar h2 {
-      margin: 0;
-      font-size: var(--font-size-heading3);
-    }
-    .actions {
-      margin-inline-start: auto;
-      display: flex;
-      gap: var(--spacing-size40);
-    }
-    .scope,
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
       gap: var(--spacing-size80);
     }
-    .fields {
+    .field-list {
       margin: var(--spacing-size80) 0;
       padding: 0;
       list-style: none;
@@ -321,19 +306,19 @@ import {
       justify-content: space-between;
       margin-block-end: var(--spacing-size40);
     }
-    label {
+    .field-list label {
       display: flex;
       flex-direction: column;
       gap: 2px;
       font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
-    label.check {
+    .field-list label.check {
       flex-direction: row;
       align-items: center;
       gap: var(--spacing-size40);
     }
-    label.wide {
+    .field-list label.wide {
       grid-column: 1 / -1;
     }
     button.link {

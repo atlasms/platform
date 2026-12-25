@@ -1,21 +1,15 @@
-/* The Admin panel's editor tabs — user, group, role, transcode profile — share one look: a header
- * with the state, sections under a section header, rows of a label + control + button, a list of
- * grants with a kind. Layout only: the controls are the design kit's own (styles/_controls.scss),
- * the one red button is `button.danger`. Tokens only (studio-frontend.md §5). */
+/* The form editors — user, group, role, category, profile, feed, watcher, … — share one look (issue
+ * 768, studio-frontend §5.3): the sticky editor header (editor-header.ts) with the item's name,
+ * state, version and actions; sections under a section header; the form's labels beside their
+ * controls (`.fields`, styles/_controls.scss); rows of a control + button for the quick adds; a
+ * list of grants with a kind. Layout only: the controls are the design kit's own, the one red
+ * button is `button.danger`. Tokens only (studio-frontend.md §5). */
 
 :host {
+  --editor-padding: var(--spacing-size160);
   display: block;
-  padding: var(--spacing-size160);
-  max-inline-size: 48rem;
-}
-.head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-size80);
-  margin-block-end: var(--spacing-size120);
-}
-h2 {
-  margin: 0;
+  padding: 0 var(--editor-padding) var(--editor-padding);
+  max-inline-size: 52rem;
 }
 /* A section header (paneview.css): 11px bold uppercase. */
 h3 {
@@ -45,10 +39,11 @@ h3 {
   flex: 1;
   font-size: var(--font-size-label1);
 }
+/* Read-only facts line up with the form's labels and controls. */
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px var(--spacing-size120);
+  grid-template-columns: var(--form-label-width, min(11rem, 35%)) minmax(0, 1fr);
+  gap: 2px var(--spacing-size160);
   margin: 0;
   font-size: var(--font-size-label1);
 }
@@ -83,4 +78,48 @@ h3 {
 .muted,
 .error {
   font-size: var(--font-size-label1);
+}
+/* Problems the service named for no one field: a list above the form. */
+.problems {
+  margin: 0 0 var(--spacing-size80);
+  padding-inline-start: var(--spacing-size160);
+}
+.tag {
+  align-self: center;
+}
+/* A quick add — a form of one labelled control and its button (add a member, grant a role, set a
+ * password) — reads like the form above it: the label in the label column, the control beside it,
+ * the button at the end; a category scope goes under the control. */
+form.row:has(> label) {
+  display: grid;
+  grid-template-columns:
+    [label] var(--form-label-width, min(11rem, 35%))
+    [control] minmax(0, 1fr)
+    [end] auto;
+  gap: var(--spacing-size80) var(--spacing-size160);
+  align-items: start;
+}
+form.row:has(> label) > label {
+  display: contents;
+}
+form.row:has(> label) > label > :first-child {
+  grid-column: label;
+  padding-block: calc(var(--spacing-size40) + var(--size-stroke));
+  overflow-wrap: anywhere;
+}
+form.row:has(> label) > label > :not(:first-child) {
+  grid-column: control;
+  inline-size: 100%;
+}
+form.row:has(> label) > atlas-category-scope {
+  grid-row: 2;
+  grid-column: control;
+}
+form.row:has(> label) > fieldset {
+  grid-row: 3;
+  grid-column: control;
+}
+form.row:has(> label) > button {
+  grid-row: 1;
+  grid-column: end;
 }

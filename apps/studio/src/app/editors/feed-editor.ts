@@ -13,6 +13,7 @@ import type { InboundFeed, MappingPreview } from '../core/generated/integration.
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import { FeedActivity } from './feed-activity.ts';
 import {
   DATE_FORMATS,
@@ -53,21 +54,32 @@ const SAMPLE_MAX = 524_288;
 @Component({
   selector: 'atlas-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, FeedActivity],
+  imports: [FormsModule, FeedActivity, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!feed()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ feed()!.name }}</h2>
-        <span class="state">v{{ feed()!.version }}</span>
-        <span class="state">{{ feed()!.format.toUpperCase() }}</span>
+      <atlas-editor-header [heading]="feed()!.name" [version]="feed()!.version">
+        <span class="tag">{{ feed()!.format.toUpperCase() }}</span>
         @if (!feed()!.enabled) {
-          <span class="state" data-state="disabled">{{ locale.t('feeds.disabled') }}</span>
+          <span class="tag warning">{{ locale.t('feeds.disabled') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -79,7 +91,7 @@ const SAMPLE_MAX = 524_288;
         </ul>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <h3>{{ locale.t('feeds.definition') }}</h3>
           <div class="fields">
@@ -342,17 +354,6 @@ const SAMPLE_MAX = 524_288;
             }
             <p class="muted">{{ locale.t('feeds.constantHint') }}</p>
           }
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -414,36 +415,6 @@ const SAMPLE_MAX = 524_288;
     :host {
       max-inline-size: 64rem;
     }
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields label.wide {
-      grid-column: 1 / -1;
-    }
-    .fields small {
-      font-size: var(--font-size-body2);
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
     .rows {
       inline-size: 100%;
       border-collapse: collapse;
@@ -471,16 +442,9 @@ const SAMPLE_MAX = 524_288;
     .rows input.short {
       inline-size: 4rem;
     }
-    .problems {
-      margin: 0 0 var(--spacing-size80);
-      padding-inline-start: var(--spacing-size160);
-    }
     .hint {
       color: var(--color-warning-text);
       font-size: var(--font-size-label1);
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
     }
     .sample {
       inline-size: 100%;
@@ -513,6 +477,8 @@ const SAMPLE_MAX = 524_288;
 export class FeedEditor implements OnInit {
   readonly feedId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(FeedsService);
   private readonly editors = inject(EditorStore);
