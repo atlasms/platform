@@ -166,7 +166,7 @@ describe('RecordersView', () => {
     const fixture = TestBed.createComponent(RecordersView);
     fixture.componentRef.setInput('recorders', [stored({ enabled: false })]);
     fixture.detectChanges();
-    const row = (fixture.nativeElement as HTMLElement).querySelector('.items button')!;
+    const row = (fixture.nativeElement as HTMLElement).querySelector('.list button')!;
     expect(row.textContent).toContain('mon–fri 06:00–24:00 (Europe/London)');
     expect(row.textContent).toContain('recorders.disabled');
 
@@ -181,9 +181,9 @@ describe('RecordersView', () => {
       },
     ]);
     fixture.detectChanges();
-    const live = (fixture.nativeElement as HTMLElement).querySelector('.items button')!;
+    const live = (fixture.nativeElement as HTMLElement).querySelector('.list button')!;
     expect(live.textContent).toContain('recorders.recordingOn rim-recorder-1');
-    const holes = live.querySelector('[data-state=disabled]');
+    const holes = live.querySelector('[data-tone=danger]');
     expect(holes?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       '2 recorders.missed24h · 1 recorders.partial24h',
     );

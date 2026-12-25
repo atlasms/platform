@@ -209,7 +209,7 @@ describe('RulesView', () => {
     api.lists[0]?.next([stored(), stored({ id: '01OFF', name: 'Old', scope: {}, enabled: false })]);
     fixture.detectChanges();
     const rows = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('.items button'),
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.list button'),
     );
     expect(rows[0]?.textContent).toContain('Playout drops');
     expect(rows[0]?.textContent).toContain('2 rules.count');

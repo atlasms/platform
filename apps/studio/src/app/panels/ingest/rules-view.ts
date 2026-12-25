@@ -18,7 +18,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule],
   template: `
-    <details class="new" [open]="creating()">
+    <details class="create" [open]="creating()">
       <summary (click)="creating.set(!creating()); $event.preventDefault()">
         {{ locale.t('rules.new') }}
       </summary>
@@ -44,15 +44,15 @@ import { EditorStore } from '../../workbench/editor.store.ts';
     } @else if (sets().length === 0) {
       <p class="muted">{{ locale.t('rules.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (s of sets(); track s.id) {
           <li>
-            <button type="button" (click)="open(s)">
-              <span class="title">{{ s.name }}</span>
-              <span class="muted">{{ scopeOf(s) }}</span>
-              <span class="state">{{ s.rules.length }} {{ locale.t('rules.count') }}</span>
+            <button type="button" class="list-row" (click)="open(s)">
+              <span class="label">{{ s.name }}</span>
+              <span class="description">{{ scopeOf(s) }}</span>
+              <span class="decoration">{{ s.rules.length }} {{ locale.t('rules.count') }}</span>
               @if (!s.enabled) {
-                <span class="state" data-state="disabled">{{ locale.t('rules.disabled') }}</span>
+                <span class="decoration" data-tone="danger">{{ locale.t('rules.disabled') }}</span>
               }
             </button>
           </li>

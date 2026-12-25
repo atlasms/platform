@@ -632,7 +632,8 @@ details[open] > summary::before {
   margin-block-end: var(--spacing-size80);
   border-block-end: var(--size-stroke) solid var(--color-border);
 
-  > button {
+  > button,
+  > [role='tablist'] > button {
     padding: var(--spacing-size20) var(--spacing-size100);
     border: 0;
     border-block-end: var(--size-stroke) solid transparent;
@@ -688,6 +689,203 @@ details[open] > summary::before {
     background: var(--color-bg-selected);
     outline: var(--size-stroke) solid var(--color-contrast-border-active);
     outline-offset: -1px;
+  }
+}
+
+// A list of items (VS Code's list rows, list.css; issue 768). A row is the item's button or link:
+// a label, its description muted after it, a decoration at the end (a state, a count) — each
+// truncates on its own, so a long name never pushes the state off the row or onto the next one.
+// `.two-line` puts the description under the label, for rows that carry a sentence. In the side
+// bar a list reaches its edges, like the panel's title.
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  .side-bar & {
+    margin-inline: calc(-1 * var(--spacing-size120));
+  }
+
+  // What an item shows under its row — a sentence, an inline form — starts where the label does.
+  > li > :not(.list-row) {
+    margin-inline: var(--spacing-size200) var(--spacing-size120);
+  }
+  > li:has(> .list-row > .codicon:first-child, > .list-row:is(summary)) > :not(.list-row),
+  > li > details:has(> summary.list-row) > :not(summary) {
+    margin-inline-start: calc(var(--spacing-size200) + var(--size-icon) + var(--spacing-size60));
+  }
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size60);
+  inline-size: 100%;
+  min-block-size: var(--size-row);
+  margin: 0;
+  padding: 0 var(--spacing-size120) 0 var(--spacing-size200);
+  border: 0;
+  border-radius: 0;
+  font-size: var(--font-size-body1);
+  font-weight: 400;
+  line-height: var(--size-row);
+  text-align: start;
+  white-space: nowrap;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    color: inherit;
+    background: var(--color-bg-hover);
+  }
+
+  &[aria-selected='true'],
+  &[aria-current='true'],
+  &.selected {
+    color: var(--color-fg-selected);
+    background: var(--color-bg-selected);
+    outline: var(--size-stroke) solid var(--color-contrast-border-active);
+    outline-offset: -1px;
+  }
+
+  &:focus-visible {
+    outline-offset: -1px;
+  }
+
+  // A row that only shows (its item is edited in place below it, or not at all).
+  &:is(div, span) {
+    cursor: default;
+
+    &:hover {
+      background: none;
+    }
+  }
+
+  > .codicon {
+    flex: none;
+  }
+
+  > .label {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  > .description {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--font-size-body2);
+    color: var(--color-fg-muted);
+  }
+
+  > .decoration {
+    flex: none;
+    margin-inline-start: auto;
+    font-size: var(--font-size-body2);
+    color: var(--color-fg-muted);
+  }
+
+  > .label + .decoration {
+    padding-inline-start: var(--spacing-size80);
+  }
+}
+
+// A decoration's tone: the word in its status colour (styles/tokens.json, the `-text` tokens).
+.decoration,
+.list-row > .description {
+  &[data-tone='danger'] {
+    color: var(--color-danger-text);
+  }
+  &[data-tone='warning'] {
+    color: var(--color-warning-text);
+  }
+  &[data-tone='success'] {
+    color: var(--color-success-text);
+  }
+}
+
+.list.two-line .list-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon label decoration'
+    'icon description description';
+  column-gap: var(--spacing-size60);
+  padding-block: var(--spacing-size20);
+  line-height: var(--line-height-body1);
+
+  > .codicon,
+  &::before {
+    grid-area: icon;
+    align-self: start;
+    margin-block-start: 2px;
+  }
+  > .label {
+    grid-area: label;
+  }
+  > .description {
+    grid-area: description;
+  }
+  > .decoration {
+    grid-area: decoration;
+  }
+}
+
+// A control in the side bar never widens it: a select is as wide as its longest option otherwise.
+.side-bar :is(input, select, textarea) {
+  max-inline-size: 100%;
+}
+
+// A side-bar view's "new" form (issue 768): a disclosure row with an add icon, its form indented under
+// it. The panel's lists open the created item as an editor tab.
+.create {
+  margin-block-end: var(--spacing-size40);
+
+  > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-size40);
+    min-block-size: var(--size-row);
+    margin-inline: calc(-1 * var(--spacing-size120));
+    padding-inline: var(--spacing-size120);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &::before {
+      content: '\ea60'; // codicon-add
+      transform: none;
+    }
+    &:hover {
+      background: var(--color-bg-hover);
+    }
+  }
+
+  &[open] > summary::before {
+    content: '\ea60'; // open or not, the add icon
+  }
+
+  > form {
+    display: grid;
+    gap: var(--spacing-size80);
+    margin-block: var(--spacing-size80);
+    padding-inline-start: var(--spacing-size200);
+
+    > label {
+      display: grid;
+      gap: var(--spacing-size40);
+      font-size: var(--font-size-label1);
+    }
+
+    > button {
+      justify-self: start;
+    }
   }
 }
 
@@ -773,6 +971,11 @@ details[open] > summary::before {
 }
 
 // A section header inside a panel (paneview.css): 22px, 11px bold uppercase.
+.side-bar .pane-header {
+  margin-inline: calc(-1 * var(--spacing-size120));
+  padding-inline: var(--spacing-size200) var(--spacing-size120);
+}
+
 .pane-header {
   display: flex;
   align-items: center;

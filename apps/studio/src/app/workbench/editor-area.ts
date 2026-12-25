@@ -23,6 +23,7 @@ import { EditProjectEditor } from '../editors/edit-project-editor.ts';
 import { HistoryView } from '../editors/history-view.ts';
 import { MediaResults } from '../editors/media-results.ts';
 import { Dashboard } from '../panels/dashboard.ts';
+import { CollectionEditor } from '../editors/collection/collection-editor.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from './editor.store.ts';
 
@@ -48,6 +49,7 @@ import { EditorStore } from './editor.store.ts';
     CdkDropList,
     CdkDropListGroup,
     AssetEditor,
+    CollectionEditor,
     Dashboard,
     ScheduleEditor,
     UserEditor,
@@ -152,8 +154,21 @@ import { EditorStore } from './editor.store.ts';
 
             <div class="editor-body">
               @for (tab of group.tabs; track tab.id) {
-                <div class="editor-pane" [hidden]="tab.id !== group.activeTabId">
+                <div
+                  class="editor-pane"
+                  [class.full]="tab.type === 'collection'"
+                  [hidden]="tab.id !== group.activeTabId"
+                >
                   @switch (tab.type) {
+                    @case ('collection') {
+                      @defer (on immediate) {
+                        <atlas-collection-editor [key]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
                     @case ('asset') {
                       @defer (on immediate) {
                         <atlas-asset-editor [assetId]="tab.resourceId" [tabId]="tab.id" />

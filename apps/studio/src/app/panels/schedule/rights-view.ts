@@ -35,7 +35,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
   imports: [FormsModule],
   template: `
     @if (mayWrite()) {
-      <details class="new" [open]="creating()">
+      <details class="create" [open]="creating()">
         <summary (click)="creating.set(!creating()); $event.preventDefault()">
           {{ locale.t('rights.new') }}
         </summary>
@@ -88,17 +88,17 @@ import { EditorStore } from '../../workbench/editor.store.ts';
     } @else if (windows().length === 0) {
       <p class="muted">{{ locale.t('rights.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (w of windows(); track w.id) {
           <li>
-            <button type="button" (click)="open(w)">
-              <span class="title">
+            <button type="button" class="list-row" (click)="open(w)">
+              <span class="label">
                 {{ locale.t(w.assetId ? 'rights.subject.asset' : 'rights.subject.category') }}
                 {{ w.assetId ?? w.categoryId }}
               </span>
-              <span class="muted">{{ span(w) }}</span>
+              <span class="description">{{ span(w) }}</span>
               @if (w.territory) {
-                <span class="state">{{ w.territory }}</span>
+                <span class="decoration">{{ w.territory }}</span>
               }
             </button>
           </li>

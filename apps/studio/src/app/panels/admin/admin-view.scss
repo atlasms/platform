@@ -1,81 +1,14 @@
-/* The Admin panel's views share one look: a collapsible "new" form, a list of items that open as
- * editor tabs (22px list rows, list.css), a state. Layout only: the title, the controls and the
- * disclosure are the design kit's (styles/_controls.scss). Tokens only (studio-frontend.md §5). */
+/* The side-bar views share one look (issue 768): a "new" form (`.create`), section headers
+ * (`.pane-header`) and lists of items that open as editor tabs (`.list` / `.list-row`) — all the
+ * design kit's, styles/_controls.scss. What is left here is the views' messages, inset to the
+ * rows' labels. Tokens only (studio-frontend.md §5). */
 
-.new {
-  margin-inline: var(--spacing-size80);
-}
-.new summary {
-  font-size: var(--font-size-label1);
-}
-.new form {
-  display: grid;
-  gap: var(--spacing-size80);
-  margin-block: var(--spacing-size80);
-  padding-inline-start: var(--spacing-size200);
-}
-.new label {
-  display: grid;
-  gap: var(--spacing-size40);
-  font-size: var(--font-size-label1);
-}
-.new form > button {
-  justify-self: start;
-}
-/* A section header (paneview.css): 22px, 11px bold uppercase. */
-.mode {
-  margin: var(--spacing-size80) 0 0;
-  padding-inline: var(--spacing-size80);
-  font-size: var(--font-size-body2);
-  font-weight: 700;
-  line-height: var(--size-pane-header);
-  text-transform: uppercase;
-}
-.items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.items button {
-  display: flex;
-  gap: var(--spacing-size80);
-  align-items: center;
-  justify-content: flex-start;
-  inline-size: 100%;
-  block-size: var(--size-row);
-  padding: 0 var(--spacing-size80) 0 var(--spacing-size200);
-  border: 0;
-  border-radius: 0;
-  font-size: var(--font-size-body1);
-  line-height: var(--size-row);
-  text-align: start;
-  color: inherit;
-  background: none;
-
-  &:hover:not(:disabled) {
-    background: var(--color-bg-hover);
-  }
-
-  &:focus-visible {
-    outline-offset: -1px;
-  }
-}
-.title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.state {
-  font-size: var(--font-size-body2);
-  color: var(--color-fg-muted);
-}
-.state[data-state='disabled'],
-.state[data-state='locked'] {
-  color: var(--color-danger-text);
-}
 .muted,
 .error {
-  margin-inline: var(--spacing-size200) var(--spacing-size80);
+  margin-inline: var(--spacing-size80);
   font-size: var(--font-size-label1);
+}
+.list .muted,
+.list .error {
+  margin-inline: 0;
 }

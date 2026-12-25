@@ -39,7 +39,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
     <h2 class="panel-title">{{ locale.t('workbench.panels.feeds') }}</h2>
 
     @if (canAdmin()) {
-      <details class="new" [open]="creating()">
+      <details class="create" [open]="creating()">
         <summary (click)="creating.set(!creating()); $event.preventDefault()">
           {{ locale.t('feeds.new') }}
         </summary>
@@ -81,21 +81,21 @@ import { EditorStore } from '../workbench/editor.store.ts';
     } @else if (loaded() && feeds().length === 0) {
       <p class="muted">{{ locale.t('feeds.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (f of feeds(); track f.id) {
           <li>
-            <button type="button" (click)="open(f)">
-              <span class="title">{{ f.name }}</span>
-              <span class="muted">{{ f.format.toUpperCase() }} · {{ host(f) }}</span>
+            <button type="button" class="list-row" (click)="open(f)">
+              <span class="label">{{ f.name }}</span>
+              <span class="description">{{ f.format.toUpperCase() }} · {{ host(f) }}</span>
               @if (!f.enabled) {
-                <span class="state" data-state="disabled">{{ locale.t('feeds.disabled') }}</span>
+                <span class="decoration" data-tone="danger">{{ locale.t('feeds.disabled') }}</span>
               } @else if (f.schedule) {
-                <span class="state"
+                <span class="decoration"
                   >{{ locale.t('feeds.every') }} {{ f.schedule.everyMinutes }}
                   {{ locale.t('feeds.minutes') }}</span
                 >
               } @else {
-                <span class="state">{{ locale.t('feeds.manualOnly') }}</span>
+                <span class="decoration">{{ locale.t('feeds.manualOnly') }}</span>
               }
             </button>
           </li>
@@ -106,7 +106,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
     <!-- EP-37.12: what partners PULL — outbound feeds, each opened as its own tab (definition, keys). -->
     <h3 class="panel-title outbound-title">{{ locale.t('outbound.title') }}</h3>
     @if (canAdmin()) {
-      <details class="new" [open]="creatingOut()">
+      <details class="create" [open]="creatingOut()">
         <summary (click)="creatingOut.set(!creatingOut()); $event.preventDefault()">
           {{ locale.t('outbound.new') }}
         </summary>
@@ -152,13 +152,13 @@ import { EditorStore } from '../workbench/editor.store.ts';
     } @else if (outLoaded() && outbound().length === 0) {
       <p class="muted">{{ locale.t('outbound.none') }}</p>
     } @else {
-      <ul class="items">
+      <ul class="list">
         @for (f of outbound(); track f.id) {
           <li>
-            <button type="button" (click)="openOut(f)">
-              <span class="title">{{ f.name }}</span>
-              <span class="muted" dir="ltr">/pub/{{ f.slug }}</span>
-              <span class="state" [attr.data-state]="f.enabled ? null : 'disabled'">{{
+            <button type="button" class="list-row" (click)="openOut(f)">
+              <span class="label">{{ f.name }}</span>
+              <span class="description" dir="ltr">/pub/{{ f.slug }}</span>
+              <span class="decoration" [attr.data-tone]="f.enabled ? null : 'danger'">{{
                 f.enabled ? locale.t('outbound.kinds.' + f.kind) : locale.t('feeds.disabled')
               }}</span>
             </button>
@@ -170,7 +170,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
     <!-- EP-37.10: the web connector — the sites categories publish to, and what was published. -->
     <h3 class="panel-title outbound-title">{{ locale.t('webSites.title') }}</h3>
     @if (canAdmin()) {
-      <details class="new" [open]="creatingSite()">
+      <details class="create" [open]="creatingSite()">
         <summary (click)="creatingSite.set(!creatingSite()); $event.preventDefault()">
           {{ locale.t('webSites.new') }}
         </summary>
@@ -212,13 +212,13 @@ import { EditorStore } from '../workbench/editor.store.ts';
     } @else if (sitesLoaded() && sites().length === 0) {
       <p class="muted">{{ locale.t('webSites.none') }}</p>
     } @else {
-      <ul class="items" data-part="sites">
+      <ul class="list" data-part="sites">
         @for (t of sites(); track t.id) {
           <li>
-            <button type="button" (click)="openSite(t)">
-              <span class="title">{{ t.name }}</span>
-              <span class="muted" dir="ltr">{{ t.key }}</span>
-              <span class="state" [attr.data-state]="t.enabled ? null : 'disabled'">{{
+            <button type="button" class="list-row" (click)="openSite(t)">
+              <span class="label">{{ t.name }}</span>
+              <span class="description" dir="ltr">{{ t.key }}</span>
+              <span class="decoration" [attr.data-tone]="t.enabled ? null : 'danger'">{{
                 t.enabled
                   ? t.hasSecret
                     ? locale.t('webSites.ready')

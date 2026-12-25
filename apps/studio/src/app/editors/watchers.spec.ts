@@ -131,7 +131,7 @@ describe('WatchersView', () => {
     fixture.componentInstance.created.subscribe((w) => created.push(w));
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.items')?.textContent).toContain('watchers.disabled');
+    expect(root.querySelector('.list')?.textContent).toContain('watchers.disabled');
 
     const view = fixture.componentInstance as unknown as {
       name: string;

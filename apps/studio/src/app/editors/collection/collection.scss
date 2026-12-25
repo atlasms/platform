@@ -1,0 +1,31 @@
+/* A collection tab's own parts (issue 768): the "new" form in its pane. The layout, the grid and the
+ * pane are collection-layout.ts and data-grid.ts; controls are the design kit's. Tokens only. */
+:host {
+  display: block;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.create-form {
+  display: grid;
+  gap: var(--spacing-size80);
+  max-inline-size: 32rem;
+  padding: var(--spacing-size120);
+}
+.create-form label:not(.check) {
+  display: grid;
+  gap: var(--spacing-size40);
+  font-size: var(--font-size-label1);
+}
+.create-form > button {
+  justify-self: start;
+}
+.muted,
+.error {
+  margin: 0;
+  font-size: var(--font-size-label1);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-size80);
+}

@@ -51,7 +51,8 @@
       "dark": "Dark",
       "high-contrast": "Dark high contrast",
       "high-contrast-light": "Light high contrast"
-    }
+    },
+    "moreViews": "More views"
   },
   "mediaPanel": {
     "search": "Search",
@@ -481,7 +482,12 @@
     "holdersPlatformWide": "A platform-wide role's holders span every channel, so they are shown only to a platform administrator.",
     "grantTo": "Grant to a user or a group",
     "viaGroup": "via",
-    "group": "Group",
+    "group": {
+      "users": "Users",
+      "catalogue": "Catalogue",
+      "processing": "Media processing",
+      "configuration": "Configuration"
+    },
     "user": "User",
     "profiles": "Transcode profiles",
     "profilesWhy": "A job's preset resolves to this channel's enabled profile, then the platform-wide one, then the built-in — when the job runs.",
@@ -831,7 +837,8 @@
     "name": "Name",
     "imageRef": "Image reference (optional)",
     "minimal": "A person is a name and an optional image — nothing else is kept.",
-    "none": "No people yet."
+    "none": "No people yet.",
+    "new": "New person"
   },
   "inboxPanel": {
     "view": {
@@ -1306,7 +1313,8 @@
     "none": "Nothing in the log matches — or nothing you may read.",
     "openHistory": "Open its history",
     "sameRequest": "Everything this request caused",
-    "indexing": "The log index is catching up. Try again in a moment."
+    "indexing": "The log index is catching up. Try again in a moment.",
+    "moreFilters": "More filters"
   },
   "retention": {
     "defaults": "No policy is set for this channel: the deployment's defaults are in force.",
@@ -1697,5 +1705,30 @@
       "broadcast": "On broadcast",
       "manual": "By hand"
     }
+  },
+  "grid": {
+    "filter": "Filter",
+    "refresh": "Refresh",
+    "closePane": "Close",
+    "resizePane": "Resize the pane",
+    "noMatch": "Nothing matches the filter.",
+    "discardChanges": "Discard the unsaved changes to this item?",
+    "scope": "Scope",
+    "kind": "Kind",
+    "person": "Person",
+    "state": "State",
+    "lastLogin": "Last sign-in",
+    "rules": "Rules",
+    "id": "Id",
+    "label": "Label",
+    "path": "Path",
+    "fields": "Fields",
+    "registry": "Registry",
+    "updated": "Updated",
+    "location": "Location",
+    "key": "Key",
+    "origin": "From",
+    "off": "Off",
+    "mandatory": "Mandatory"
   }
 }

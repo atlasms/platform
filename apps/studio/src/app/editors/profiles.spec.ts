@@ -1,8 +1,9 @@
 // The transcode profile registry in Studio (EP-16.6): the form's model — starting targets MTS
 // accepts, a body that says only what the form says, MTS's 422 placed under the field it names —
-// the list, which says what resolution will do, and the editor tab: a save is a compare-and-set,
+// the grid, which says what resolution will do, and the editor tab: a save is a compare-and-set,
 // a platform profile is read-only to a channel administrator and can be redefined for the channel.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ import type { Profile, ProfileInput } from '../core/generated/mts.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { ProfilesService, type ProfileScope } from '../core/profiles.service.ts';
 import { SessionStore } from '../core/session.store.ts';
-import { ProfilesView } from '../panels/admin/profiles-view.ts';
+import { ProfilesCollection } from './collection/admin/profiles-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { ProfileEditor } from './profile-editor.ts';
 import {
@@ -182,13 +183,40 @@ const houseBroadcast = (channelId?: string, over: Partial<Profile> = {}) =>
     over,
   );
 
-describe('ProfilesView', () => {
+/** The pane's editor, as a stand-in: the grid's job is to give it the right reference. */
+@Component({ selector: 'atlas-profile-editor', template: '' })
+class StubProfileEditor {
+  readonly profileRef = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+/** Before `configure`: a component's metadata cannot change once the module exists. */
+function stubPane() {
+  TestBed.overrideComponent(ProfilesCollection, {
+    remove: { imports: [ProfileEditor] },
+    add: { imports: [StubProfileEditor] },
+  });
+}
+
+function grid() {
+  const fixture = TestBed.createComponent(ProfilesCollection);
+  fixture.componentRef.setInput('tabId', 'collection:admin/profiles');
+  fixture.detectChanges();
+  return fixture;
+}
+
+const paneRef = (fixture: ReturnType<typeof grid>) =>
+  fixture.debugElement
+    .query((d) => d.name === 'atlas-profile-editor')
+    ?.componentInstance.profileRef();
+
+describe('ProfilesCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
   it('lists in resolution order and says what each row means; a channel admin creates in the channel only', () => {
-    const { api, editors } = configure();
-    const fixture = TestBed.createComponent(ProfilesView);
-    fixture.detectChanges();
+    stubPane();
+    const { api } = configure();
+    const fixture = grid();
     api.lists[0]?.next([
       houseBroadcast(undefined),
       stored(
@@ -201,17 +229,18 @@ describe('ProfilesView', () => {
     ]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    const rows = Array.from(root.querySelectorAll('.items button')).map((b) =>
-      Array.from(b.querySelectorAll('span'))
-        .map((s) => s.textContent?.trim())
-        .join(' '),
-    );
+    const rows = Array.from(root.querySelectorAll('tbody tr')).map((tr) => {
+      const td = Array.from(tr.querySelectorAll('td')).map((c) => c.textContent?.trim());
+      return [td[0], td[3], td[4]].join(' ');
+    });
     expect(rows).toEqual([
       // The channel's first: it is what the channel resolves to.
-      'House broadcast admin.scopeChannel admin.profileBuiltIn',
-      'Platform broadcast admin.platformWide admin.profileOverridden',
-      'Fast fast-proxy admin.scopeChannel admin.profileDisabled',
+      'House admin.scopeChannel admin.profileBuiltIn',
+      'Platform admin.platformWide admin.profileOverridden',
+      'Fast admin.scopeChannel admin.profileDisabled',
     ]);
+    (root.querySelector('button.new') as HTMLButtonElement).click();
+    fixture.detectChanges();
     // A channel administrator is not offered the platform scope — MTS would refuse it.
     expect(root.querySelector('select[name=scope]')).toBeNull();
 
@@ -236,9 +265,10 @@ describe('ProfilesView', () => {
     expect(api.creates[0]?.body).not.toHaveProperty('channelId');
     api.creates[0]?.result.next(stored(api.creates[0].body, { channelId: 'ch12' }));
     fixture.detectChanges();
-    expect(editors.activeTab()?.type).toBe('profile');
-    expect(editors.activeTab()?.resourceId).toBe('channel/house-proxy');
+    // The new profile is edited in the pane, by its own reference.
+    expect(paneRef(fixture)).toBe('channel/house-proxy');
 
+    (root.querySelector('button.new') as HTMLButtonElement).click();
     view.id = 'broadcast';
     view.name = 'Again';
     view.create();
@@ -248,13 +278,13 @@ describe('ProfilesView', () => {
   });
 
   it('offers the platform scope to an unscoped administrator, and a platform create says so in the body', () => {
-    const { api, editors } = configure(['config:admin'], true);
-    const fixture = TestBed.createComponent(ProfilesView);
-    fixture.detectChanges();
+    stubPane();
+    const { api } = configure(['config:admin'], true);
+    const fixture = grid();
     api.lists[0]?.next([]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    (root.querySelector('summary') as HTMLElement).click();
+    (root.querySelector('button.new') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(root.querySelector('select[name=scope]')).not.toBeNull();
     const view = fixture.componentInstance as unknown as {
@@ -269,18 +299,19 @@ describe('ProfilesView', () => {
     view.create();
     expect(api.creates[0]?.body.channelId).toBeNull();
     api.creates[0]?.result.next(stored(api.creates[0].body));
-    expect(editors.activeTab()?.resourceId).toBe('platform/broadcast');
+    fixture.detectChanges();
+    expect(paneRef(fixture)).toBe('platform/broadcast');
   });
 
-  it('shows a reader the registry with no create form', () => {
+  it('shows a reader the registry with no New', () => {
+    stubPane();
     const { api } = configure(['config:read']);
-    const fixture = TestBed.createComponent(ProfilesView);
-    fixture.detectChanges();
+    const fixture = grid();
     api.lists[0]?.next([houseBroadcast('ch12')]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('details.new')).toBeNull();
-    expect(root.querySelectorAll('.items button')).toHaveLength(1);
+    expect(root.querySelector('button.new')).toBeNull();
+    expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
   });
 });
 

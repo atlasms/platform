@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import {
   validateWrite,
   type ScopeLevel,
@@ -46,17 +54,19 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
     }
     @if (loading()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
-    } @else if (rows().length === 0) {
+    } @else if (shownRows().length === 0) {
       <p class="muted">{{ locale.t('settings.none') }}</p>
     } @else {
-      <ul class="items">
-        @for (r of rows(); track r.area + '.' + r.view.key) {
+      <ul class="list">
+        @for (r of shownRows(); track r.area + '.' + r.view.key) {
           <li class="setting" [attr.data-key]="r.area + '.' + r.view.key">
-            <div class="row">
-              <span class="title">{{ r.view.descriptor.label ?? r.view.key }}</span>
-              <code class="muted">{{ r.area }}.{{ r.view.key }}</code>
+            <div class="list-row">
+              <span class="label">{{ r.view.descriptor.label ?? r.view.key }}</span>
+              <code class="description">{{ r.area }}.{{ r.view.key }}</code>
               @if (r.view.descriptor.restart) {
-                <span class="state" data-state="disabled">{{ locale.t('settings.restart') }}</span>
+                <span class="decoration" data-tone="danger">{{
+                  locale.t('settings.restart')
+                }}</span>
               }
             </div>
             @if (r.view.descriptor.description) {
@@ -191,6 +201,16 @@ export class SettingsView {
   protected readonly locale = inject(LocaleService);
 
   protected readonly rows = signal<Row[]>([]);
+  /** One setting only (`area.key`) — the view as a collection tab's pane (#768); null is all. */
+  readonly only = input<string | null>(null);
+  /** A level was saved or reset: the owner's answer is the new state. */
+  readonly changed = output<void>();
+  protected readonly shownRows = computed(() => {
+    const only = this.only();
+    return only === null
+      ? this.rows()
+      : this.rows().filter((r) => `${r.area}.${r.view.key}` === only);
+  });
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -342,6 +362,7 @@ export class SettingsView {
         );
         // Studio's own look (EP-30.5) changes under the administrator's hand, not at next sign-in.
         if (r.area === 'studio') this.theme.load();
+        this.changed.emit();
       },
       error: (err: {
         status?: number;

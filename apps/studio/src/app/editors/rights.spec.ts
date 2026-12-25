@@ -151,8 +151,8 @@ describe('RightsView', () => {
     api.lists[0]!.next([stored()]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.items')?.textContent).toContain(`rights.subject.asset ${ASSET}`);
-    expect(root.querySelector('.items')?.textContent).toContain('GB');
+    expect(root.querySelector('.list')?.textContent).toContain(`rights.subject.asset ${ASSET}`);
+    expect(root.querySelector('.list')?.textContent).toContain('GB');
 
     const view = fixture.componentInstance as unknown as {
       draft: { subject: string; subjectId: string; from: string; to: string };

@@ -71,6 +71,37 @@ Each Activity-Bar icon opens a container; views inside are collapsible sub-panel
 | **Admin** | Users, Groups, Roles/Rules, Transcode profiles, Categories, Vocabularies, People, **Notifications** (✅ 2026-11-30: the notification-type registry — the event and recipients shown, a channel's title per language (en/ar/fa, slots checked), severity, on/on-by-default/mandatory; `config:admin`), **Storage** (✅ 2026-11-30: HSM's storage targets — the channel's and the platform's, per tier, fs or S3 with a credential NAME only, disabled never deleted, compare-and-set; `storage:admin`), **Maintenance** (✅ 2026-11-30: rebuild the search index, pressed twice; `taxonomy:admin`), **Settings** (✅ EP-33.3: every owner's Tier-3 settings GENERATED from their descriptors — what each resolves to and where from, an editor per level the owner says the caller may write, validated in the browser by the same `@atlas/reference` rules, compare-and-set save, Reset to inherited; revealed by `config:read`/`config:admin`), **Registries** (✅ EP-33.4: every Tier-1 registry an owner serves at `/registries/<name>`, rendered generically — today MAM's media types: built-ins and the channel's own, a new entry labelled in the interface's language, an entry tab for its labels per language, icon, enabled and order, its key and kind never edited; `config:read`/`config:admin`), Field schemas (✅ EP-27.4: a schema per media type / branch as an editor tab — fields added, reordered, removed; type-dependent controls; MAM's 422 under each control; a rename warned of; revealed by `metadata:admin` since 2026-11-06), Theme — each view revealed by its own permission, the panel by any of them. An inline rule granted from a user, group or role editor can be narrowed to **category subtrees** (`scope.categoryPaths`, picked from the channel's live tree; none chosen = the whole channel) | Admin editors |
 | **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** | Report / **diff** viewer |
 
+### 2.0 As built — navigation trees and collection tabs (#768, decided 2026-12-25)
+
+The product owner's decisions for laying the screens out on the design kit (§5.3):
+
+- **A panel with several views is a navigation TREE** in the side bar, and each of its leaves
+  opens a **collection tab** in the editor area — a grid of that view's items. Every multi-view
+  panel takes this form (Admin first; Ingest, Logs, Schedule, Inbox and Taxonomy follow). In
+  Admin the tree's roots are the four groups — **Users** (Users, Groups, Roles), **Catalogue**
+  (Categories, Vocabularies, Field schemas, People), **Media processing** (Transcode profiles,
+  Storage targets) and **Configuration** (Settings, Registries, Notification types,
+  Maintenance) — with no "System" level above them. A leaf is shown by its own permission, a
+  group only when one of its leaves is; the leaf of the focused tab is the tree's selected row.
+- **A collection tab is a master-detail view.** A toolbar (the view's name and count, a filter
+  over every column, the view's own switches, Refresh, New) over a sortable grid; choosing a row
+  edits that item in a **pane beside the grid**, in the same tab, and New puts the create form
+  there. The pane is resizable and keeps its width on the device. Unsaved edits in the pane mark
+  the tab dirty, and choosing another row or closing the pane asks first.
+- **An item too big for a pane opens its own tab** — a schedule day (the reel), a workflow (the
+  designer), an asset. Its row opens that tab instead of the pane.
+- Maintenance is not a collection: its leaf opens a page of its operator actions.
+- **Until a panel becomes a tree, its views are one row of tabs**; the tabs that do not fit move
+  into a … menu (the chosen one always stays on the row).
+- **The pane reuses the editors.** An editor written for a tab of its own is given the pane's id
+  and a scoped editor store: its "mark my tab dirty", "rename my tab" and "close my tab" calls
+  mean "the pane has edits", "the item changed — read the grid again" and "the item is gone —
+  close the pane", and every other call (open the history, open an asset) still reaches the
+  workbench. Settings and Notification types are their generated forms, shown for one item.
+- **A side-bar list is the kit's list row** — the label, its description muted after it, a
+  decoration at the end (a state, in its status colour), each truncating on its own; `.two-line`
+  puts the description under the label. A side-bar "new" form is a `+` row that opens in place.
+
 ### 2.1 The asset editor (tabs)
 
 The most-used editor. Fields are **permission-gated per group** — a user edits only what their access
@@ -274,6 +305,10 @@ in place of round radios.
   (outlined), `.link` an action as text, `.action` an icon; inputs, selects, checkboxes, tables,
   `<details>`, `<code>` and `<kbd>` are the kit's as written. A component writes its layout, not
   a control's skin — a local rule out-ranks the default, which is how a screen stops matching.
+- **Layout patterns** (#768, §2.0): the side bar's list row (`.list`, `.list-row` with `.label`,
+  `.description`, `.decoration` and a `data-tone`), its `+` new form (`.create`), the navigation
+  tree, the one-row view tabs, and the collection tab's toolbar, grid and pane. A screen arranges
+  itself from these rather than writing its own rows.
 - **Icons are Codicons** (CC BY 4.0), named by their whole class so the generator finds them: the
   panels' (`workbench/panels.ts`), each editor type's (`EDITOR_ICONS`), the workflow steps'. A
   workspace saved before the kit names a glyph; its tab shows its type's icon instead.

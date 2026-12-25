@@ -117,41 +117,45 @@ export function fileNameOf(name: string): string {
     @if (loaded() && items().length === 0) {
       <p class="muted">{{ locale.t('workflowsPanel.none') }}</p>
     }
-    <ul class="items">
+    <ul class="list two-line">
       @for (w of items(); track w.id) {
-        <li>
-          <button type="button" class="title" (click)="open(w)">{{ w.name }}</button>
-          <span class="meta">
-            {{ locale.t('workflowsPanel.state.' + w.state) }}
-            @if (w.latestVersion > 0) {
-              · v{{ w.latestVersion }}
-            }
-            @if (w.draftVersion !== undefined) {
-              · {{ locale.t('workflowsPanel.draft') }} v{{ w.draftVersion }}
-            }
-            <!-- EP-34.8: where it applies — channel-wide unless scoped. -->
-            · {{ scopeOf(w) }}
-          </span>
+        <li class="workflow">
+          <button type="button" class="list-row" (click)="open(w)">
+            <span class="codicon codicon-type-hierarchy" aria-hidden="true"></span>
+            <span class="label">{{ w.name }}</span>
+            <span class="decoration" [attr.data-tone]="w.state === 'active' ? 'success' : null">{{
+              locale.t('workflowsPanel.state.' + w.state)
+            }}</span>
+            <span class="description meta">
+              @if (w.latestVersion > 0) {
+                v{{ w.latestVersion }} ·
+              }
+              @if (w.draftVersion !== undefined) {
+                {{ locale.t('workflowsPanel.draft') }} v{{ w.draftVersion }} ·
+              }
+              <!-- EP-34.8: where it applies — channel-wide unless scoped. -->
+              {{ scopeOf(w) }}
+            </span>
+          </button>
+          <!-- The row's actions, as VS Code's: icons at its end, on hover or focus. -->
           <span class="row-actions">
             <button
               type="button"
-              class="link"
+              class="action codicon codicon-export export"
               [disabled]="busy()"
+              [title]="locale.t('workflowsPanel.export')"
               [attr.aria-label]="locale.t('workflowsPanel.export') + ' ' + w.name"
               (click)="export(w)"
-            >
-              {{ locale.t('workflowsPanel.export') }}
-            </button>
+            ></button>
             @if (canAdmin()) {
               <button
                 type="button"
-                class="link"
+                class="action codicon codicon-copy duplicate"
                 [disabled]="busy()"
+                [title]="locale.t('workflowsPanel.duplicate')"
                 [attr.aria-label]="locale.t('workflowsPanel.duplicate') + ' ' + w.name"
                 (click)="duplicate(w)"
-              >
-                {{ locale.t('workflowsPanel.duplicate') }}
-              </button>
+              ></button>
             }
           </span>
         </li>
@@ -172,27 +176,20 @@ export function fileNameOf(name: string): string {
     .import:focus-within .button {
       outline: var(--size-stroke) solid var(--color-focus);
     }
-    .items {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-    /* One column: the name, what it is, then its actions. A grid put every button — the name too —
-       in column 2, row 1, so the names and Export lay under Duplicate and could not be clicked. */
-    .items li {
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 2px;
-      padding: var(--spacing-size40) 0;
-      border-block-end: 1px solid var(--color-border);
+    .workflow {
+      position: relative;
     }
     .row-actions {
-      display: flex;
-      gap: var(--spacing-size80);
+      position: absolute;
+      inset-block-start: var(--spacing-size20);
+      inset-inline-end: var(--spacing-size80);
+      display: none;
+      gap: var(--spacing-size20);
+      background: var(--color-bg-hover);
     }
-    .row-actions .link {
-      font-size: var(--font-size-body2);
+    .workflow:hover .row-actions,
+    .workflow:focus-within .row-actions {
+      display: flex;
     }
     .create {
       display: flex;
@@ -202,22 +199,6 @@ export function fileNameOf(name: string): string {
     .create input {
       flex: 1;
       min-inline-size: 0;
-    }
-    .items .title {
-      padding: 0;
-      background: none;
-      text-align: start;
-      color: var(--color-fg);
-      font-weight: 600;
-    }
-    .title {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .meta {
-      color: var(--color-fg-muted);
-      font-size: var(--font-size-body2);
     }
     .more {
       margin-block-start: var(--spacing-size80);

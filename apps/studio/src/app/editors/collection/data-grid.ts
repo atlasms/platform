@@ -1,0 +1,268 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { LocaleService } from '../../core/locale.service.ts';
+
+/** A status word's colour: the kit's `-text` tokens (styles/_controls.scss `.decoration`). */
+export type Tone = 'danger' | 'warning' | 'success' | null;
+
+/** One column of a grid. */
+export interface GridColumn<T> {
+  readonly key: string;
+  /** Already translated. */
+  readonly label: string;
+  /** What the cell shows, as text — also what the filter and the sort read. */
+  readonly value: (row: T) => string;
+  readonly tone?: (row: T) => Tone;
+  /** Ids, keys, paths: the monospace face. */
+  readonly mono?: boolean;
+  /** A CSS track size; the default shares the room. */
+  readonly width?: string;
+  readonly align?: 'end';
+}
+
+/**
+ * A view's items as a GRID (#768): a header that sorts, a row per item, the chosen one selected.
+ * Rows are filtered by the tab's filter box over every column's text. ↑/↓ choose the next row; the
+ * click and the keys say the same thing — "this one" — and the tab shows it in its pane.
+ */
+@Component({
+  selector: 'atlas-data-grid',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown)': 'onKey($event)' },
+  template: `
+    <table class="grid" [style.--columns]="tracks()">
+      <thead>
+        <tr>
+          @for (c of columns(); track c.key) {
+            <th
+              scope="col"
+              [class.end]="c.align === 'end'"
+              [attr.aria-sort]="
+                sortKey() === c.key ? (descending() ? 'descending' : 'ascending') : null
+              "
+            >
+              <button type="button" class="sort" (click)="sortBy(c.key)">
+                {{ c.label }}
+                @if (sortKey() === c.key) {
+                  <span
+                    class="codicon"
+                    [class.codicon-arrow-down]="descending()"
+                    [class.codicon-arrow-up]="!descending()"
+                    aria-hidden="true"
+                  ></span>
+                }
+              </button>
+            </th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of shown(); track rowId()(row)) {
+          <tr
+            [attr.data-row]="rowId()(row)"
+            [attr.aria-selected]="rowId()(row) === selected() ? 'true' : null"
+            [attr.tabindex]="rowId()(row) === focusRow() ? 0 : -1"
+            (click)="choose(row)"
+          >
+            @for (c of columns(); track c.key) {
+              <td
+                [class.mono]="c.mono"
+                [class.end]="c.align === 'end'"
+                [attr.data-tone]="c.tone ? c.tone(row) : null"
+                [title]="c.value(row)"
+              >
+                {{ c.value(row) }}
+              </td>
+            }
+          </tr>
+        } @empty {
+          <tr class="empty">
+            <td [attr.colspan]="columns().length">
+              {{ filter().trim() ? locale.t('grid.noMatch') : empty() }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  `,
+  styles: `
+    :host {
+      display: block;
+      min-block-size: 0;
+      overflow: auto;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: var(--columns);
+      inline-size: 100%;
+      border-collapse: collapse;
+    }
+    thead,
+    tbody,
+    tr {
+      display: contents;
+    }
+    th,
+    td {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: var(--size-row);
+      padding: 0 var(--spacing-size80);
+      text-align: start;
+    }
+    th {
+      position: sticky;
+      z-index: 1;
+      inset-block-start: 0;
+      padding: 0;
+      border-block-end: var(--size-stroke) solid var(--color-border);
+      background: var(--color-bg);
+      font-weight: 400;
+    }
+    .sort {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-size20);
+      inline-size: 100%;
+      padding: 0 var(--spacing-size80);
+      border: 0;
+      border-radius: 0;
+      font-size: var(--font-size-body2);
+      font-weight: 700;
+      line-height: var(--size-row);
+      text-transform: uppercase;
+      color: var(--color-fg-muted);
+      background: none;
+    }
+    .sort:hover:not(:disabled) {
+      color: var(--color-fg);
+      background: var(--color-bg-hover);
+    }
+    th.end .sort {
+      justify-content: flex-end;
+    }
+    td.end {
+      text-align: end;
+    }
+    td.mono {
+      font-family: var(--font-mono);
+      font-size: var(--font-size-code);
+    }
+    td[data-tone='danger'] {
+      color: var(--color-danger-text);
+    }
+    td[data-tone='warning'] {
+      color: var(--color-warning-text);
+    }
+    td[data-tone='success'] {
+      color: var(--color-success-text);
+    }
+    tbody tr {
+      cursor: pointer;
+    }
+    tbody tr:not(.empty):hover > td {
+      background: var(--color-bg-hover);
+    }
+    tbody tr[aria-selected='true'] > td {
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
+    }
+    tbody tr:focus-visible {
+      outline: none;
+    }
+    tbody tr:focus-visible > td {
+      box-shadow:
+        inset 0 1px var(--color-focus),
+        inset 0 -1px var(--color-focus);
+    }
+    tr.empty > td {
+      grid-column: 1 / -1;
+      padding: var(--spacing-size160) var(--spacing-size80);
+      color: var(--color-fg-muted);
+      cursor: default;
+    }
+  `,
+})
+export class DataGrid<T> {
+  protected readonly locale = inject(LocaleService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  readonly columns = input.required<readonly GridColumn<T>[]>();
+  readonly rows = input.required<readonly T[]>();
+  readonly rowId = input.required<(row: T) => string>();
+  readonly selected = input<string | null>(null);
+  readonly filter = input<string>('');
+  /** What an empty grid says when no filter hides anything. */
+  readonly empty = input<string>('');
+  readonly chosen = output<T>();
+
+  protected readonly sortKey = signal<string | null>(null);
+  protected readonly descending = signal(false);
+
+  protected readonly tracks = computed(() =>
+    this.columns()
+      .map((c) => c.width ?? 'minmax(8rem, 1fr)')
+      .join(' '),
+  );
+
+  protected readonly shown = computed<readonly T[]>(() => {
+    const words = this.filter().trim().toLocaleLowerCase();
+    const columns = this.columns();
+    let rows = words
+      ? this.rows().filter((r) =>
+          columns.some((c) => c.value(r).toLocaleLowerCase().includes(words)),
+        )
+      : [...this.rows()];
+    const column = columns.find((c) => c.key === this.sortKey());
+    if (column) {
+      const collator = new Intl.Collator(this.locale.locale(), { numeric: true });
+      rows = rows.sort((a, b) => collator.compare(column.value(a), column.value(b)));
+      if (this.descending()) rows.reverse();
+    }
+    return rows;
+  });
+
+  protected readonly focusRow = computed(() => {
+    const ids = this.shown().map((r) => this.rowId()(r));
+    const selected = this.selected();
+    return selected && ids.includes(selected) ? selected : (ids[0] ?? null);
+  });
+
+  protected sortBy(key: string): void {
+    if (this.sortKey() === key) this.descending.update((d) => !d);
+    else {
+      this.sortKey.set(key);
+      this.descending.set(false);
+    }
+  }
+
+  protected choose(row: T): void {
+    this.chosen.emit(row);
+  }
+
+  protected onKey(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const rows = this.shown();
+    if (rows.length === 0) return;
+    const at = rows.findIndex((r) => this.rowId()(r) === this.focusRow());
+    const next =
+      rows[Math.min(rows.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1)))];
+    if (!next) return;
+    event.preventDefault();
+    this.chosen.emit(next);
+    const id = this.rowId()(next);
+    queueMicrotask(() =>
+      this.host.nativeElement.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`)?.focus(),
+    );
+  }
+}

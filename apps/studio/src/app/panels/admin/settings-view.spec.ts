@@ -152,7 +152,7 @@ describe('SettingsView', () => {
   it('renders each setting from its descriptor: what is in effect, where from, an editor per writable level', () => {
     const t = setup([retention(), batch()]);
     const r = t.item('review.rejectedRetention');
-    expect(r.querySelector('.title')?.textContent?.trim()).toBe('Keep rejected media for');
+    expect(r.querySelector('.label')?.textContent?.trim()).toBe('Keep rejected media for');
     expect(r.querySelector('.resolved .value')?.textContent?.trim()).toBe('settings.unset');
     expect(r.querySelector('.resolved .origin')?.textContent?.trim()).toBe(
       'settings.origin.default',
@@ -168,7 +168,7 @@ describe('SettingsView', () => {
     const b = t.item('sweep.batch');
     expect(b.querySelector('.resolved .value')?.textContent?.trim()).toBe('100');
     expect(b.querySelectorAll('form.level').length).toBe(0);
-    expect(b.querySelector('.state')?.textContent?.trim()).toBe('settings.restart');
+    expect(b.querySelector('.decoration')?.textContent?.trim()).toBe('settings.restart');
   });
 
   it("validates in the browser with the owner's rules — a bad duration cannot be saved", async () => {

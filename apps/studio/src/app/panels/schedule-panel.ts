@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import type { Schedule } from '../core/generated/scheduling.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -30,27 +31,17 @@ type ScheduleView = 'days' | 'rights';
 @Component({
   selector: 'atlas-schedule-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RightsView],
+  imports: [ViewTabs, RightsView],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.schedule') }}</h2>
     @if (views().length > 1) {
-      <nav
-        class="views section-tabs"
-        role="tablist"
-        [attr.aria-label]="locale.t('workbench.panels.schedule')"
-      >
-        @for (v of views(); track v) {
-          <button
-            type="button"
-            role="tab"
-            [attr.aria-selected]="current() === v"
-            [class.active]="current() === v"
-            (click)="view.set(v)"
-          >
-            {{ locale.t('schedulePanel.view.' + v) }}
-          </button>
-        }
-      </nav>
+      <atlas-view-tabs
+        class="views"
+        [tabs]="tabs()"
+        [current]="current()"
+        [label]="locale.t('workbench.panels.schedule')"
+        (chosen)="view.set($any($event))"
+      />
     }
 
     @if (current() === 'rights') {
@@ -83,18 +74,18 @@ type ScheduleView = 'days' | 'rights';
         </p>
       }
 
-      <p class="mode">{{ locale.t('schedulePanel.recent') }}</p>
+      <h3 class="pane-header">{{ locale.t('schedulePanel.recent') }}</h3>
       @if (loading()) {
         <p class="muted">{{ locale.t('schedulePanel.loading') }}</p>
       } @else if (recent().length === 0) {
         <p class="muted">{{ locale.t('schedulePanel.none') }}</p>
       } @else {
-        <ul class="items">
+        <ul class="list">
           @for (schedule of recent(); track schedule.id) {
             <li>
-              <button type="button" (click)="open(schedule)">
-                <span class="title">{{ schedule.broadcastDate }}</span>
-                <span class="state">{{ schedule.state }}</span>
+              <button type="button" class="list-row" (click)="open(schedule)">
+                <span class="label">{{ schedule.broadcastDate }}</span>
+                <span class="decoration">{{ schedule.state }}</span>
               </button>
             </li>
           }
@@ -184,6 +175,9 @@ export class SchedulePanel implements OnInit {
   protected readonly mayCreate = () => this.permissions.can('schedule:write');
 
   protected readonly view = signal<ScheduleView>('days');
+  protected readonly tabs = computed<readonly ViewTab[]>(() =>
+    this.views().map((id) => ({ id, label: this.locale.t('schedulePanel.view.' + id) })),
+  );
   protected readonly views = computed<ScheduleView[]>(() =>
     this.permissions.can('asset:read', { fieldGroup: 'rights' }) ? ['days', 'rights'] : ['days'],
   );
