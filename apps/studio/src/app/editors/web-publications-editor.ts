@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import type { WebPublication } from '../core/generated/integration.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { EditorHeader } from './editor-header.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
 
@@ -30,11 +31,9 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
 @Component({
   selector: 'atlas-web-publications-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
-    <header class="head">
-      <h2>{{ locale.t('webPublications.title') }}</h2>
-    </header>
+    <atlas-editor-header [heading]="locale.t('webPublications.title')" />
     <p class="muted">{{ locale.t('webPublications.why') }}</p>
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>

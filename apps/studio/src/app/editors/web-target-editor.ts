@@ -14,6 +14,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
 import { WebSitesStore } from '../core/web-sites.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 
 /** The editable half of a site. The key is not here: categories name the site by it. */
 export interface SiteDraft {
@@ -48,17 +49,28 @@ export const siteInputOf = (t: WebTarget, d: SiteDraft): WebTargetInput => ({
 @Component({
   selector: 'atlas-web-target-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!site()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ site()!.name }}</h2>
-        <span class="state">v{{ site()!.version }}</span>
-      </header>
+      <atlas-editor-header [heading]="site()!.name" [version]="site()!.version">
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (conflict()) {
         <p class="error" role="alert">
           {{ locale.t('webSites.conflict') }}
@@ -71,7 +83,7 @@ export const siteInputOf = (t: WebTarget, d: SiteDraft): WebTargetInput => ({
         <p class="error" role="alert">{{ error() }}</p>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -105,16 +117,6 @@ export const siteInputOf = (t: WebTarget, d: SiteDraft): WebTargetInput => ({
               <span>{{ locale.t('webSites.enabled') }}</span>
             </label>
           </div>
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -151,33 +153,6 @@ export const siteInputOf = (t: WebTarget, d: SiteDraft): WebTargetInput => ({
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields label.wide {
-      grid-column: 1 / -1;
-    }
-    .fields label.check {
-      display: flex;
-      align-items: center;
-      gap: var(--spacing-size40);
-    }
     .signing {
       margin-block-start: var(--spacing-size160);
     }
@@ -196,6 +171,8 @@ export const siteInputOf = (t: WebTarget, d: SiteDraft): WebTargetInput => ({
 export class WebTargetEditor implements OnInit {
   readonly siteId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(WebConnectorService);
   private readonly sites = inject(WebSitesStore);

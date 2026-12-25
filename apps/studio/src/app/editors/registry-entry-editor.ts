@@ -18,6 +18,7 @@ import {
   type RegistryEntryReplace,
 } from '../core/registries.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 
 /** The interface's languages — a label is written per language (as notification titles are). */
 export const LABEL_LANGUAGES = ['en', 'ar', 'fa'] as const;
@@ -89,22 +90,36 @@ const FIELDS = new Set([
 @Component({
   selector: 'atlas-registry-entry-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!entry()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ entry()!.icon ?? '' }} {{ title() }}</h2>
-        <span class="state" dir="ltr">{{ entry()!.key }}</span>
-        <span class="state">{{ kind() }}</span>
-        <span class="state">v{{ entry()!.version }}</span>
+      <atlas-editor-header
+        [heading]="(entry()!.icon ? entry()!.icon + ' ' : '') + title()"
+        [path]="entry()!.key"
+        [version]="entry()!.version"
+      >
+        <span class="tag">{{ kind() }}</span>
         @if (entry()!.builtIn) {
-          <span class="state">{{ locale.t('registries.builtIn') }}</span>
+          <span class="tag info">{{ locale.t('registries.builtIn') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       <p class="muted">
         {{ locale.t(entry()!.builtIn ? 'registries.builtInHint' : 'registries.ownHint') }}
       </p>
@@ -114,7 +129,7 @@ const FIELDS = new Set([
       @for (rule of problems().general; track rule) {
         <p class="error" role="alert">{{ rule }}</p>
       }
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             @for (l of languages; track l) {
@@ -166,55 +181,18 @@ const FIELDS = new Set([
             <small class="error">{{ m }}</small>
           }
           <p class="muted">{{ locale.t('registries.enabledHint') }}</p>
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
     }
   `,
   styleUrls: ['./admin-editor.scss'],
-  styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
-    }
-  `,
 })
 export class RegistryEntryEditor implements OnInit {
   /** `<registry>/<key>`, e.g. `media-type/promo`. */
   readonly entryRef = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(RegistriesService);
   private readonly editors = inject(EditorStore);

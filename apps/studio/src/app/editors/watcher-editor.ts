@@ -17,6 +17,7 @@ import { pickerOptions } from '../core/category-tree.ts';
 import type { Category } from '../core/generated/mam.types.ts';
 import { WatchersService } from '../core/watchers.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 
 /** The form's state: flat, one control per field; extensions as the text the operator types. */
 interface WatcherDraft {
@@ -83,20 +84,35 @@ export function inputOf(d: WatcherDraft): WatcherInput {
 @Component({
   selector: 'atlas-watcher-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!watcher()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ watcher()!.name }}</h2>
-        <span class="state">v{{ watcher()!.version }}</span>
+      <atlas-editor-header
+        [heading]="watcher()!.name"
+        [path]="watcher()!.path"
+        [version]="watcher()!.version"
+      >
         @if (!watcher()!.enabled) {
-          <span class="state" data-state="disabled">{{ locale.t('watchers.disabled') }}</span>
+          <span class="tag warning">{{ locale.t('watchers.disabled') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -108,7 +124,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
         </ul>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -193,64 +209,19 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               />
               <span>{{ locale.t('watchers.enabled') }}</span>
             </label>
+            <p class="muted">{{ locale.t('watchers.enabledWhy') }}</p>
           </div>
-          <p class="muted">{{ locale.t('watchers.enabledWhy') }}</p>
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
     }
   `,
   styleUrls: ['./admin-editor.scss'],
-  styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields small {
-      font-size: var(--font-size-body2);
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
-    .problems {
-      margin: 0 0 var(--spacing-size80);
-      padding-inline-start: var(--spacing-size160);
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
-    }
-  `,
 })
 export class WatcherEditor implements OnInit {
   readonly watcherId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(WatchersService);
   private readonly editors = inject(EditorStore);

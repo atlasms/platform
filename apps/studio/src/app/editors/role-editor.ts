@@ -18,6 +18,7 @@ import { UsersService } from '../core/users.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ulid } from '../core/ulid.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import { parsePermissions } from './user-editor.ts';
 
 /**
@@ -30,20 +31,30 @@ import { parsePermissions } from './user-editor.ts';
 @Component({
   selector: 'atlas-role-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CategoryScope],
+  imports: [FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!role()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ role()!.name ?? role()!.id }}</h2>
-        <span class="state">{{ role()!.id }}</span>
+      <atlas-editor-header [heading]="role()!.name ?? role()!.id" [path]="role()!.id">
         @if (readOnly()) {
-          <span class="muted">{{ locale.t('admin.platformWideRole') }}</span>
+          <span class="tag">{{ locale.t('admin.platformWideRole') }}</span>
+        } @else {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
         }
-      </header>
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -51,7 +62,7 @@ import { parsePermissions } from './user-editor.ts';
       @if (!readOnly()) {
         <section>
           <h3>{{ locale.t('admin.profile') }}</h3>
-          <form class="row" (ngSubmit)="saveProfile()">
+          <form class="fields" [id]="formId" (ngSubmit)="saveProfile()">
             <label>
               <span>{{ locale.t('admin.name') }}</span>
               <input name="name" [ngModel]="name()" (ngModelChange)="setName($event)" />
@@ -64,9 +75,6 @@ import { parsePermissions } from './user-editor.ts';
                 (ngModelChange)="setDescription($event)"
               />
             </label>
-            <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-              {{ locale.t('admin.save') }}
-            </button>
           </form>
         </section>
       }
@@ -200,6 +208,8 @@ import { parsePermissions } from './user-editor.ts';
 export class RoleEditor implements OnInit {
   readonly roleId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(RolesService);
   private readonly groupsApi = inject(GroupsService);
@@ -363,6 +373,15 @@ export class RoleEditor implements OnInit {
   protected setDescription(value: string): void {
     this.description.set(value);
     this.recomputeDirty();
+  }
+
+  /** Back to the role as last read: the name and description, the only fields Save sends. */
+  protected revert(): void {
+    const role = this.role();
+    if (!role) return;
+    this.name.set(role.name ?? '');
+    this.description.set(role.description ?? '');
+    this.setDirty(false);
   }
 
   protected saveProfile(): void {

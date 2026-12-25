@@ -13,6 +13,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { ProfilesService, type ProfileScope } from '../core/profiles.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import {
   AUDIO_CODECS,
   CHROMAS,
@@ -54,24 +55,38 @@ import {
 @Component({
   selector: 'atlas-profile-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!profile()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ profile()!.name }}</h2>
-        <span class="state">{{ profile()!.id }}</span>
-        <span class="state">{{
+      <atlas-editor-header
+        [heading]="profile()!.name"
+        [path]="profile()!.id"
+        [version]="profile()!.version"
+      >
+        <span class="tag">{{
           locale.t(scope() === 'platform' ? 'admin.platformWide' : 'admin.scopeChannel')
         }}</span>
-        <span class="state">v{{ profile()!.version }}</span>
         @if (!profile()!.enabled) {
-          <span class="state" data-state="disabled">{{ locale.t('admin.profileDisabled') }}</span>
+          <span class="tag warning">{{ locale.t('admin.profileDisabled') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
 
       @if (readOnly()) {
         <p class="muted">{{ locale.t('admin.profileReadOnly') }}</p>
@@ -102,7 +117,7 @@ import {
         </ul>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <section>
             <h3>{{ locale.t('admin.profile') }}</h3>
@@ -403,60 +418,15 @@ import {
               </div>
             }
           </section>
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
     }
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields small {
-      font-size: var(--font-size-body2);
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
     h3 label.check {
       font: inherit;
       color: inherit;
-    }
-    .problems {
-      margin: 0 0 var(--spacing-size80);
-      padding-inline-start: var(--spacing-size160);
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
     }
   `,
 })
@@ -464,6 +434,8 @@ export class ProfileEditor implements OnInit {
   /** `channel/<id>` or `platform/<id>` — both scopes may hold one id, so the scope is in the key. */
   readonly profileRef = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(ProfilesService);
   private readonly editors = inject(EditorStore);

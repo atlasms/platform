@@ -24,6 +24,7 @@ import { PeopleService } from '../core/people.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import {
   TERM_FIELD_VOCABULARY,
   termLabel,
@@ -261,21 +262,36 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
 @Component({
   selector: 'atlas-category-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!category()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ title() }}</h2>
-        <code class="path">{{ category()!.path }}</code>
-        <span class="state">v{{ category()!.version }}</span>
+      <atlas-editor-header
+        [heading]="title()"
+        [path]="category()!.path"
+        [version]="category()!.version"
+      >
         @if (category()!.deprecatedAt) {
-          <span class="state" data-state="disabled">{{ locale.t('categories.deprecated') }}</span>
+          <span class="tag warning">{{ locale.t('categories.deprecated') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
+
       @if (conflict()) {
         <p class="error" role="alert">
           {{ locale.t('categories.conflict') }}
@@ -288,7 +304,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
         <p class="error" role="alert">{{ error() }}</p>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -771,16 +787,6 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               </select>
             </label>
           </fieldset>
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -835,55 +841,17 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      margin-block-end: var(--spacing-size80);
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      align-content: start;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    .fields label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
-    /* A select is as wide as its longest option; the site picker's (a name and a key) pushed its
-       column wider than the grid's until it was held to the column (found in a browser). */
-    .fields label {
-      min-inline-size: 0;
-    }
-    .fields select {
-      inline-size: 100%;
-      min-inline-size: 0;
-    }
-    .path {
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
     .warning {
       color: var(--color-warning-text);
       font-size: var(--font-size-label1);
-    }
-    .actions {
-      margin-block-start: var(--spacing-size120);
     }
   `,
 })
 export class CategoryEditor implements OnInit {
   readonly categoryId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(CategoriesService);
   private readonly siteStore = inject(WebSitesStore);

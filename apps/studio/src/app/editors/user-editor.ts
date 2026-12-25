@@ -15,6 +15,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { ulid } from '../core/ulid.ts';
 import { UsersService } from '../core/users.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 
 /**
  * A user, as an editor tab (EP-20.7, basic): the profile, the account state, the credential,
@@ -37,40 +38,46 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
 @Component({
   selector: 'atlas-user-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CategoryScope],
+  imports: [FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!user()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ user()!.username }}</h2>
-        <span class="state" [attr.data-state]="user()!.state">{{
-          locale.t('admin.state.' + user()!.state)
-        }}</span>
+      <atlas-editor-header [heading]="user()!.username">
+        <span
+          class="tag"
+          [class.success]="user()!.state === 'active'"
+          [class.danger]="user()!.state !== 'active'"
+          [attr.data-state]="user()!.state"
+          >{{ locale.t('admin.state.' + user()!.state) }}</span
+        >
         @if (user()!.channelId) {
-          <span class="muted"
+          <span class="tag"
             >{{ locale.t('workbench.statusBar.channel') }} {{ user()!.channelId }}</span
           >
         } @else {
-          <span class="muted">{{ locale.t('admin.platformWide') }}</span>
+          <span class="tag">{{ locale.t('admin.platformWide') }}</span>
         }
-      </header>
+        <button class="primary" type="submit" [attr.form]="formId" [disabled]="busy() || !dirty()">
+          {{ locale.t('admin.save') }}
+        </button>
+        <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+          {{ locale.t('admin.revert') }}
+        </button>
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
 
       <section>
         <h3>{{ locale.t('admin.profile') }}</h3>
-        <form class="row" (ngSubmit)="saveName()">
+        <form class="fields" [id]="formId" (ngSubmit)="saveName()">
           <label>
             <span>{{ locale.t('admin.name') }}</span>
             <input name="name" [ngModel]="name()" (ngModelChange)="setName($event)" />
           </label>
-          <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-            {{ locale.t('admin.save') }}
-          </button>
         </form>
         <dl class="facts">
           <dt>{{ locale.t('admin.lastLogin') }}</dt>
@@ -298,6 +305,8 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
 export class UserEditor implements OnInit {
   readonly userId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(UsersService);
   private readonly editors = inject(EditorStore);
@@ -364,6 +373,12 @@ export class UserEditor implements OnInit {
   protected setName(value: string): void {
     this.name.set(value);
     this.setDirty(value.trim() !== (this.user()?.name ?? ''));
+  }
+
+  /** Back to the name as last read, the one field Save sends. */
+  protected revert(): void {
+    this.name.set(this.user()?.name ?? '');
+    this.setDirty(false);
   }
 
   protected saveName(): void {

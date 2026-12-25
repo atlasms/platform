@@ -16,6 +16,7 @@ import { RecordersService } from '../core/recorders.service.ts';
 import { RulesService } from '../core/rules.service.ts';
 import { WatchersService } from '../core/watchers.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import {
   ON_FAIL,
   RULE_KINDS,
@@ -42,20 +43,31 @@ import {
 @Component({
   selector: 'atlas-rule-set-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!set()) {
       <p class="muted">{{ locale.t('admin.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>{{ set()!.name }}</h2>
-        <span class="state">v{{ set()!.version }}</span>
+      <atlas-editor-header [heading]="set()!.name" [version]="set()!.version">
         @if (!set()!.enabled) {
-          <span class="state" data-state="disabled">{{ locale.t('rules.disabled') }}</span>
+          <span class="tag warning">{{ locale.t('rules.disabled') }}</span>
         }
-      </header>
+        @if (!readOnly()) {
+          <button
+            class="primary"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="busy() || !dirty()"
+          >
+            {{ locale.t('admin.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('admin.revert') }}
+          </button>
+        }
+      </atlas-editor-header>
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
       }
@@ -63,7 +75,7 @@ import {
         <p class="error" role="alert">{{ m }}</p>
       }
 
-      <form (ngSubmit)="save()">
+      <form [id]="formId" (ngSubmit)="save()">
         <fieldset [disabled]="readOnly() || busy()">
           <div class="fields">
             <label>
@@ -197,17 +209,6 @@ import {
               </button>
             }
           </section>
-
-          @if (!readOnly()) {
-            <div class="row actions">
-              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
-                {{ locale.t('admin.save') }}
-              </button>
-              <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-                {{ locale.t('admin.revert') }}
-              </button>
-            </div>
-          }
         </fieldset>
       </form>
 
@@ -226,29 +227,6 @@ import {
   `,
   styleUrls: ['./admin-editor.scss'],
   styles: `
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
-      min-inline-size: 0;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--spacing-size80);
-      align-items: end;
-    }
-    .fields label {
-      display: grid;
-      gap: 2px;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    label.check {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
-    }
     .rules {
       margin: 0 0 var(--spacing-size80);
       padding-inline-start: var(--spacing-size160);
@@ -276,14 +254,13 @@ import {
     small {
       font-size: var(--font-size-body2);
     }
-    .actions {
-      margin-block-start: var(--spacing-size120);
-    }
   `,
 })
 export class RuleSetEditor implements OnInit {
   readonly setId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly api = inject(RulesService);
   private readonly watchersApi = inject(WatchersService);
