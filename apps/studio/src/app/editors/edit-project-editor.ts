@@ -20,6 +20,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader } from './editor-header.ts';
 import { EditPlayer } from './edit-player.ts';
 import {
   changed,
@@ -61,25 +62,51 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
 @Component({
   selector: 'atlas-edit-project-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditPlayer],
+  imports: [EditPlayer, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
     } @else if (!project() || rows() === null) {
       <p class="muted">{{ locale.t('editor.loading') }}</p>
     } @else {
-      <header class="head">
-        <h2>
-          {{ locale.t('editProject.title') }}
-          <button type="button" class="link" (click)="openAsset(project()!.sourceAssetId)">
-            {{ source()?.title ?? project()!.sourceAssetId }}
+      <atlas-editor-header
+        [heading]="
+          locale.t('editProject.title') + ' ' + (source()?.title ?? project()!.sourceAssetId)
+        "
+        [version]="project()!.version"
+      >
+        <span
+          class="tag"
+          [class.danger]="project()!.state === 'failed'"
+          [class.success]="project()!.state === 'rendered'"
+          [attr.data-state]="project()!.state"
+          >{{ locale.t('editProject.state.' + project()!.state) }}</span
+        >
+        @if (canEdit()) {
+          @if (dirty()) {
+            <span class="muted">{{ locale.t('editProject.saveFirst') }}</span>
+          }
+          <button
+            type="button"
+            class="primary save"
+            [disabled]="!dirty() || busy() || project()!.state === 'rendering'"
+            (click)="save()"
+          >
+            {{ locale.t('editProject.save') }}
           </button>
-        </h2>
-        <span class="state" [attr.data-state]="project()!.state">
-          {{ locale.t('editProject.state.' + project()!.state) }}
-        </span>
-        <span class="muted">v{{ project()!.version }}</span>
-      </header>
+          <button
+            type="button"
+            class="render"
+            [disabled]="!renderable() || busy() || project()!.state === 'rendering'"
+            (click)="render()"
+          >
+            {{ locale.t('editProject.render') }}
+          </button>
+        }
+        <button type="button" class="source" (click)="openAsset(project()!.sourceAssetId)">
+          {{ locale.t('editProject.openSource') }}
+        </button>
+      </atlas-editor-header>
 
       @if (project()!.state === 'rendering') {
         <div class="status" role="status">
@@ -321,20 +348,6 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
             <span>{{ locale.t('editProject.asVersion') }}</span>
           </label>
         </div>
-
-        @if (canEdit()) {
-          <div class="row actions">
-            <button type="button" class="primary save" [disabled]="!dirty()" (click)="save()">
-              {{ locale.t('editProject.save') }}
-            </button>
-            <button type="button" class="render" [disabled]="!renderable()" (click)="render()">
-              {{ locale.t('editProject.render') }}
-            </button>
-            @if (dirty()) {
-              <span class="muted">{{ locale.t('editProject.saveFirst') }}</span>
-            }
-          </div>
-        }
       </fieldset>
     }
   `,
@@ -346,18 +359,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
       border: none;
       min-inline-size: 0;
     }
-    .head {
-      display: flex;
-      align-items: baseline;
-      gap: var(--spacing-size80);
-    }
-    .state {
-      font-size: var(--font-size-body2);
-      text-transform: uppercase;
-    }
-    [data-state='failed'] {
-      color: var(--color-danger-text);
-    }
+
     .status {
       display: flex;
       align-items: center;

@@ -36,10 +36,11 @@ import { LocaleService } from '../core/locale.service.ts';
     }
   `,
   styles: `
+    /* Under its field, in the form's control column (.fields, issue 768). */
     :host {
       display: block;
-      grid-column: 1 / -1;
-      margin-block-start: calc(-1 * var(--spacing-size80));
+      grid-column: control;
+      margin-block-start: calc(2px - var(--spacing-size100));
     }
     :host:empty {
       display: none;

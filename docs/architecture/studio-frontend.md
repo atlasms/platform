@@ -335,6 +335,18 @@ in place of round radios.
   reads the same way, its button at the end of the row; read-only facts line up with the labels.
   Immediate actions with a consequence — deprecate, delete, disable — stay at the foot of the page
   under their explanation, never in the header.
+- **The rich editors** (#768) open under the same header. The **asset**: title, media type, state
+  and version; Save with the count of changed fields while its Basic info section is open. Its
+  sections are the kit's section tabs, and each section's groups have section headers with their
+  labels beside their controls. A group the caller may not write says "read only" beside its
+  heading. A section saved on its own (tags, custom fields, a verdict) keeps its button at its
+  foot. The **review** verdict is two short forms: the expiry choice and Approve, then the reason,
+  the keep-until date and Reject. A **schedule day**: date, zone, state, item count and runtime;
+  Save reel, Discard and Validate. A **workflow**: name, state and version; the instance and
+  version pickers, Fit, Save draft, Revert, Publish, then Activate, Deactivate and Archive as
+  buttons. Its designer fills the tab, so the header sets its own inset. An **edit project**:
+  "Edit of" its source, its state and version; Save, Render, and Open the source. The
+  **dashboard** takes the header for its title.
 - **Icons are Codicons** (CC BY 4.0), named by their whole class so the generator finds them: the
   panels' (`workbench/panels.ts`), each editor type's (`EDITOR_ICONS`), the workflow steps'. A
   workspace saved before the kit names a glyph; its tab shows its type's icon instead.

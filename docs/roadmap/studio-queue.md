@@ -78,5 +78,9 @@ The screens are being laid out on the kit's patterns (studio-frontend.md §2.0),
    and Revert (fourteen editors, in a tab or a pane; studio-frontend.md §5.3). The editors that
    saved one field in a row (user, group, role) gained Revert. Found on the way: Studio's rem is
    13px, so a rem breakpoint is a fifth smaller than it reads — the narrow-form one is in px.
-4. **The rich editors** — asset, schedule, workflow, edit project, review, dashboard.
+4. **The rich editors** — asset, schedule, workflow, edit project, review and dashboard, under the
+   same header. The asset's sections are the kit's section tabs, with labels beside their
+   controls, and its local restyling of inputs and buttons is gone. Found on the way: removing one
+   style rule from the workflow editor had joined `.muted` onto `.error`, so the side pane's
+   hints turned red; the browser walk caught it before it shipped.
 

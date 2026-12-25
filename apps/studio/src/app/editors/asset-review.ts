@@ -55,79 +55,86 @@ import {
               {{ locale.t(p.approving ? 'review.pointApproves' : 'review.pointPasses') }}
             </p>
           }
-          @if (point()?.approving !== false) {
-            <fieldset>
-              <legend>{{ locale.t('review.expiry') }}</legend>
-              <label>
-                <input
-                  type="radio"
-                  name="expiry"
-                  [checked]="choice() === 'inherit'"
-                  (change)="choice.set('inherit')"
-                />
-                {{ locale.t('review.inherit') }}
-                @if (defaultExpiry(); as d) {
-                  <span class="muted">({{ d }})</span>
-                } @else {
-                  <span class="muted">({{ locale.t('review.noDefault') }})</span>
-                }
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="expiry"
-                  [checked]="choice() === 'date'"
-                  (change)="choice.set('date')"
-                />
-                {{ locale.t('review.onDate') }}
-                <input
-                  type="date"
-                  class="date"
-                  [attr.aria-label]="locale.t('review.onDate')"
-                  [value]="date()"
-                  (input)="date.set($any($event.target).value); choice.set('date')"
-                />
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="expiry"
-                  [checked]="choice() === 'permanent'"
-                  (change)="choice.set('permanent')"
-                />
-                {{ locale.t('review.permanent') }}
-              </label>
-            </fieldset>
-          }
-          <button type="button" class="approve" [disabled]="busy()" (click)="approve()">
-            {{ locale.t(point()?.approving === false ? 'review.pass' : 'review.approve') }}
-          </button>
+          <div class="fields">
+            @if (point()?.approving !== false) {
+              <div class="field">
+                <span>{{ locale.t('review.expiry') }}</span>
+                <fieldset class="choices">
+                  <legend class="visually-hidden">{{ locale.t('review.expiry') }}</legend>
+                  <label class="check">
+                    <input
+                      type="radio"
+                      name="expiry"
+                      [checked]="choice() === 'inherit'"
+                      (change)="choice.set('inherit')"
+                    />
+                    {{ locale.t('review.inherit') }}
+                    @if (defaultExpiry(); as d) {
+                      <span class="muted">({{ d }})</span>
+                    } @else {
+                      <span class="muted">({{ locale.t('review.noDefault') }})</span>
+                    }
+                  </label>
+                  <label class="check">
+                    <input
+                      type="radio"
+                      name="expiry"
+                      [checked]="choice() === 'date'"
+                      (change)="choice.set('date')"
+                    />
+                    {{ locale.t('review.onDate') }}
+                    <input
+                      type="date"
+                      class="date"
+                      [attr.aria-label]="locale.t('review.onDate')"
+                      [value]="date()"
+                      (input)="date.set($any($event.target).value); choice.set('date')"
+                    />
+                  </label>
+                  <label class="check">
+                    <input
+                      type="radio"
+                      name="expiry"
+                      [checked]="choice() === 'permanent'"
+                      (change)="choice.set('permanent')"
+                    />
+                    {{ locale.t('review.permanent') }}
+                  </label>
+                </fieldset>
+              </div>
+            }
+            <button type="button" class="primary approve" [disabled]="busy()" (click)="approve()">
+              {{ locale.t(point()?.approving === false ? 'review.pass' : 'review.approve') }}
+            </button>
+          </div>
 
-          <label class="reason">
-            {{ locale.t('review.reason') }}
-            <textarea
-              rows="2"
-              [value]="reason()"
-              (input)="reason.set($any($event.target).value)"
-            ></textarea>
-          </label>
-          <label>
-            {{ locale.t('review.retainUntil') }}
-            <input
-              type="date"
-              class="date"
-              [value]="retainUntil()"
-              (input)="retainUntil.set($any($event.target).value)"
-            />
-          </label>
-          <button
-            type="button"
-            class="reject"
-            [disabled]="busy() || reason().trim() === ''"
-            (click)="reject()"
-          >
-            {{ locale.t('review.reject') }}
-          </button>
+          <div class="fields">
+            <label class="reason">
+              <span>{{ locale.t('review.reason') }}</span>
+              <textarea
+                rows="2"
+                [value]="reason()"
+                (input)="reason.set($any($event.target).value)"
+              ></textarea>
+            </label>
+            <label>
+              <span>{{ locale.t('review.retainUntil') }}</span>
+              <input
+                type="date"
+                class="date"
+                [value]="retainUntil()"
+                (input)="retainUntil.set($any($event.target).value)"
+              />
+            </label>
+            <button
+              type="button"
+              class="danger reject"
+              [disabled]="busy() || reason().trim() === ''"
+              (click)="reject()"
+            >
+              {{ locale.t('review.reject') }}
+            </button>
+          </div>
         </div>
       }
 
@@ -180,11 +187,13 @@ import {
       gap: var(--spacing-size80);
       padding: var(--spacing-size80) 0;
     }
+    /* A section header, as the asset editor's groups (paneview.css). */
     h3 {
-      margin: 0;
+      margin: var(--spacing-size80) 0 0;
       font-size: var(--font-size-body2);
+      font-weight: 700;
+      line-height: var(--size-pane-header);
       text-transform: uppercase;
-      color: var(--color-fg-muted);
     }
     /* The verdict as a state: outlined in its colour, never filled (studio-frontend §5) — a
        sentence, so not the kit's count badge, whose shape it overrides. */
@@ -214,51 +223,21 @@ import {
     .badge[data-tone='info'] {
       color: var(--color-info);
     }
-    .verdict,
-    fieldset {
+    .choices {
       display: flex;
       flex-direction: column;
       gap: var(--spacing-size40);
+      padding-block: calc(var(--spacing-size40) + var(--size-stroke));
     }
-    fieldset {
-      margin: 0;
-      padding: 0;
-      border: none;
+    .visually-hidden {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
-    legend {
-      padding: 0;
-      font-size: var(--font-size-body2);
-      color: var(--color-fg-muted);
-    }
-    label {
-      display: flex;
-      gap: var(--spacing-size40);
-      align-items: center;
+    .choices label.check {
       flex-wrap: wrap;
-    }
-    .reason {
-      flex-direction: column;
-      align-items: stretch;
-    }
-    textarea,
-    .date {
-      padding: var(--spacing-size40);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-small);
-      font: inherit;
-    }
-    button {
-      align-self: flex-start;
-    }
-    .approve {
-      color: var(--color-fg-on-accent);
-      background: var(--color-accent);
-    }
-    .reject {
-      color: var(--color-danger-text);
-      background: var(--color-danger-bg);
     }
     .point {
       margin: 0;

@@ -18,6 +18,10 @@ export function formId(): string {
  * it names the item and holds the editor's actions. On the first line the title, the item's key or
  * path, the projected state tags (`.tag`) and the version; at the end, everything else projected —
  * Save, Revert and the editor's other actions, Save first.
+ *
+ * It spans the editor's padding (`--editor-padding` on the host). An editor that fills its tab
+ * edge to edge — the workflow designer — sets `--editor-head-inset` (the header's own inline
+ * padding) and `--editor-head-gap` (the space under it) instead.
  */
 @Component({
   selector: 'atlas-editor-header',
@@ -47,8 +51,8 @@ export function formId(): string {
       align-items: center;
       gap: var(--spacing-size40) var(--spacing-size120);
       margin-inline: calc(-1 * var(--editor-padding, 0px));
-      margin-block-end: var(--spacing-size120);
-      padding: var(--spacing-size80) var(--editor-padding, 0px);
+      margin-block-end: var(--editor-head-gap, var(--spacing-size120));
+      padding: var(--spacing-size80) var(--editor-head-inset, var(--editor-padding, 0px));
       border-block-end: var(--size-stroke) solid var(--color-border);
       background: var(--color-bg);
     }

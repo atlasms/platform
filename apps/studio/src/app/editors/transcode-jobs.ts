@@ -48,7 +48,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
       <section class="jobs" [attr.aria-label]="locale.t('assetEditor.jobs')">
         <h4>{{ locale.t('assetEditor.jobs') }}</h4>
         @if (canTranscode()) {
-          <div class="again">
+          <div class="again actions">
             <select
               [attr.aria-label]="locale.t('assetEditor.preset')"
               [value]="preset()"

@@ -33,6 +33,7 @@ import { pickerOptions } from '../core/category-tree.ts';
 import type { Job } from '../core/generated/mts.types.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader, formId } from './editor-header.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -104,6 +105,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   selector: 'atlas-asset-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    EditorHeader,
     TranscodeJobs,
     AssetReview,
     AssetShotList,
@@ -128,15 +130,30 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         </button>
       </div>
     } @else if (asset(); as current) {
-      <header class="editor-header">
-        <div>
-          <p class="eyebrow">{{ current.mediaType }} · {{ current.state }}</p>
-          <h2>{{ current.title }}</h2>
-        </div>
-        <span class="version">v{{ current.version }}</span>
-      </header>
+      <atlas-editor-header [heading]="current.title" [version]="current.version">
+        <span class="tag">{{ current.mediaType }}</span>
+        <span
+          class="tag"
+          [class.success]="current.state === 'approved'"
+          [class.danger]="current.state === 'rejected' || current.state === 'expired'"
+          >{{ current.state }}</span
+        >
+        @if (section() === 'basic' && mayEditAnything()) {
+          <span class="muted changed"
+            >{{ dirtyCount() }} {{ locale.t('assetEditor.changedFields') }}</span
+          >
+          <button
+            class="primary save"
+            type="submit"
+            [attr.form]="formId"
+            [disabled]="saving() || dirtyCount() === 0"
+          >
+            {{ saving() ? locale.t('assetEditor.saving') : locale.t('assetEditor.saveChanges') }}
+          </button>
+        }
+      </atlas-editor-header>
 
-      <nav class="sections" aria-label="Asset sections" role="tablist">
+      <nav class="section-tabs" aria-label="Asset sections" role="tablist">
         <button
           type="button"
           role="tab"
@@ -225,19 +242,22 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       </nav>
 
       @if (section() === 'basic' && draft(); as form) {
-        <form class="basic" (submit)="save($event)">
+        <form class="basic" [id]="formId" (submit)="save($event)">
+          @if (saveError()) {
+            <p class="message error" role="alert">{{ saveError() }}</p>
+          } @else if (saved()) {
+            <p class="message success" role="status">{{ locale.t('assetEditor.saved') }}</p>
+          }
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.identity') }}</h3>
-              <span>{{
-                canEdit('core')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('core')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
-            <div class="grid">
-              <label class="wide">
-                {{ locale.t('assetEditor.title') }}
+            <div class="fields">
+              <label>
+                <span>{{ locale.t('assetEditor.title') }}</span>
                 <input
                   name="title"
                   required
@@ -254,15 +274,15 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 (dismiss)="dismissDerived('title')"
               />
               <label>
-                {{ locale.t('assetEditor.mediaType') }}
+                <span>{{ locale.t('assetEditor.mediaType') }}</span>
                 <input [value]="current.mediaType" disabled />
               </label>
               <label>
-                {{ locale.t('assetEditor.state') }}
+                <span>{{ locale.t('assetEditor.state') }}</span>
                 <input [value]="current.state" disabled />
               </label>
-              <label class="wide">
-                {{ locale.t('assetEditor.description') }}
+              <label>
+                <span>{{ locale.t('assetEditor.description') }}</span>
                 <textarea
                   name="description"
                   rows="4"
@@ -279,7 +299,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 (dismiss)="dismissDerived('description')"
               />
               <label>
-                {{ locale.t('assetEditor.episodeNumber') }}
+                <span>{{ locale.t('assetEditor.episodeNumber') }}</span>
                 <input
                   name="episodeNo"
                   type="number"
@@ -298,7 +318,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 (dismiss)="dismissDerived('episodeNo')"
               />
               <label>
-                {{ locale.t('assetEditor.duration') }}
+                <span>{{ locale.t('assetEditor.duration') }}</span>
                 <input
                   name="durationSec"
                   type="number"
@@ -322,15 +342,13 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.classification') }}</h3>
-              <span>{{
-                canEdit('taxonomy')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('taxonomy')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
-            <div class="grid">
+            <div class="fields">
               <label>
-                {{ locale.t('assetEditor.categoryId') }}
+                <span>{{ locale.t('assetEditor.categoryId') }}</span>
                 <!-- The live tree (#260): a node media cannot go in directly is shown, for its
                      place in the tree, but cannot be chosen. A category the asset has that is no
                      longer offered (deprecated, or never existed) is kept visible as itself. -->
@@ -359,7 +377,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 </select>
               </label>
               <label>
-                {{ locale.t('assetEditor.structureId') }}
+                <span>{{ locale.t('assetEditor.structureId') }}</span>
                 <!-- EP-28.3: a term of the structureId vocabulary. Empty inherits the category's. -->
                 <select
                   name="structureId"
@@ -396,7 +414,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 }
               </label>
               <label>
-                {{ locale.t('assetEditor.genre') }}
+                <span>{{ locale.t('assetEditor.genre') }}</span>
                 <!-- EP-28.3: a term of the genre vocabulary. Empty inherits the category's. -->
                 <select
                   name="genre"
@@ -438,11 +456,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.aboutness') }}</h3>
-              <span>{{
-                canEdit('taxonomy')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('taxonomy')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
             <!-- EP-28.4: an unset list inherits the category's; a set one — even empty — replaces it. -->
             @for (field of listFields; track field) {
@@ -483,11 +499,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.cast') }}</h3>
-              <span>{{
-                canEdit('cast')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('cast')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
             <!-- EP-28.5: inherited PER ROLE — a role named here replaces the category's people for it. -->
             <ul class="cast">
@@ -541,15 +555,13 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.production') }}</h3>
-              <span>{{
-                canEdit('core')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('core')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
-            <div class="grid">
+            <div class="fields">
               <label>
-                {{ locale.t('assetEditor.supplyType') }}
+                <span>{{ locale.t('assetEditor.supplyType') }}</span>
                 <!-- EP-28.3: a term of the supplyType vocabulary. Empty inherits the category's. -->
                 <select
                   name="supplyType"
@@ -586,7 +598,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 }
               </label>
               <label>
-                {{ locale.t('assetEditor.productionGroup') }}
+                <span>{{ locale.t('assetEditor.productionGroup') }}</span>
                 <!-- EP-28.3: a term of the productionGroup vocabulary. Empty inherits the category's. -->
                 <select
                   name="productionGroup"
@@ -623,7 +635,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 }
               </label>
               <label>
-                {{ locale.t('assetEditor.productionDate') }}
+                <span>{{ locale.t('assetEditor.productionDate') }}</span>
                 <input
                   name="productionDate"
                   type="date"
@@ -653,15 +665,13 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           <section class="field-group">
             <div class="group-heading">
               <h3>{{ locale.t('assetEditor.rights') }}</h3>
-              <span>{{
-                canEdit('rights')
-                  ? locale.t('assetEditor.editable')
-                  : locale.t('assetEditor.readOnly')
-              }}</span>
+              @if (!canEdit('rights')) {
+                <span class="tag">{{ locale.t('assetEditor.readOnly') }}</span>
+              }
             </div>
-            <div class="grid">
+            <div class="fields">
               <label>
-                {{ locale.t('assetEditor.allowedBroadcasts') }}
+                <span>{{ locale.t('assetEditor.allowedBroadcasts') }}</span>
                 <input
                   name="allowedBroadcastCount"
                   type="number"
@@ -673,7 +683,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 />
               </label>
               <label>
-                {{ locale.t('assetEditor.expiresAt') }}
+                <span>{{ locale.t('assetEditor.expiresAt') }}</span>
                 <input
                   name="expiresAt"
                   [disabled]="!canEdit('rights')"
@@ -682,7 +692,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 />
               </label>
               @if (policies(); as p) {
-                <div class="readonly-value">
+                <div class="field readonly-value">
                   <span>{{ locale.t('assetEditor.categoryPolicies') }}</span>
                   <strong>
                     @if (p.reviewNeeded; as r) {
@@ -702,7 +712,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   </strong>
                 </div>
               }
-              <div class="readonly-value">
+              <div class="field readonly-value">
                 <span>{{ locale.t('assetEditor.recommendedWindow') }}</span>
                 <strong>
                   {{ current.recommendedBroadcastStart || locale.t('assetEditor.notSet') }}
@@ -718,23 +728,6 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             <span>{{ locale.t('assetEditor.createdAt') }} {{ current.createdAt }}</span>
             <span>{{ locale.t('assetEditor.updatedAt') }} {{ current.updatedAt }}</span>
           </section>
-
-          @if (saveError()) {
-            <p class="message error" role="alert">{{ saveError() }}</p>
-          } @else if (saved()) {
-            <p class="message success" role="status">{{ locale.t('assetEditor.saved') }}</p>
-          }
-
-          @if (mayEditAnything()) {
-            <div class="actions">
-              <button class="primary" type="submit" [disabled]="saving() || dirtyCount() === 0">
-                {{
-                  saving() ? locale.t('assetEditor.saving') : locale.t('assetEditor.saveChanges')
-                }}
-              </button>
-              <span>{{ dirtyCount() }} {{ locale.t('assetEditor.changedFields') }}</span>
-            </div>
-          }
         </form>
       } @else if (section() === 'review') {
         <atlas-asset-review
@@ -858,6 +851,8 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
 export class AssetEditor implements OnInit {
   readonly assetId = input.required<string>();
   readonly tabId = input.required<string>();
+  /** The form the header's Save submits. */
+  protected readonly formId = formId();
 
   private readonly assetsApi = inject(AssetsService);
   private readonly categoriesApi = inject(CategoriesService);

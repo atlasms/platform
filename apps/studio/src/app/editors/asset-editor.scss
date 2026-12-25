@@ -1,161 +1,71 @@
+/* The asset editor (issue 768, studio-frontend §5.3): the editor header, the kit's section tabs,
+ * and each section's groups under a section header with their labels beside their controls
+ * (`.fields`, styles/_controls.scss). Layout only: the controls are the kit's. */
+
 :host {
+  --editor-padding: var(--spacing-size160);
   display: block;
-  max-inline-size: 72rem;
-  margin-inline: auto;
-}
-
-.editor-header,
-.group-heading,
-.actions,
-.file-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-size120);
-}
-
-.editor-header h2,
-.field-group h3,
-.file-summary h3,
-.file-summary p {
-  margin: 0;
-}
-
-.eyebrow,
-.version,
-.group-heading span,
-.record-meta,
-.actions span,
-.files-note {
-  color: var(--color-fg-muted);
-  font-size: var(--font-size-body2);
-}
-
-.eyebrow {
-  margin: 0 0 var(--spacing-size40);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.version {
-  padding: var(--spacing-size40) var(--spacing-size80);
-  background: var(--color-bg-hover);
-  border-radius: var(--radius-small);
-}
-
-.sections {
-  display: flex;
-  gap: var(--spacing-size40);
-  margin-block: var(--spacing-size160);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.sections button {
-  padding: var(--spacing-size80) var(--spacing-size120);
-  color: var(--color-fg-muted);
-  background: none;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  cursor: pointer;
-}
-
-.sections button.active {
-  color: var(--color-fg);
-  border-block-end-color: var(--color-indicator);
+  max-inline-size: 64rem;
+  padding: 0 var(--editor-padding) var(--editor-padding);
 }
 
 .basic,
 .files {
   display: grid;
-  gap: var(--spacing-size160);
+  gap: var(--spacing-size80);
 }
 
-.field-group,
-.files {
-  padding: var(--spacing-size160);
-  background: var(--color-bg-side);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
+/* A group's section header (paneview.css): 11px bold uppercase, "read only" beside it. */
+.group-heading,
+.file-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-size80);
+  margin-block: var(--spacing-size120) var(--spacing-size80);
 }
 
-.group-heading {
-  margin-block-end: var(--spacing-size120);
+.group-heading h3,
+.file-summary h3,
+.file-summary p {
+  margin: 0;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-size120);
+.group-heading h3 {
+  font-size: var(--font-size-body2);
+  font-weight: 700;
+  line-height: var(--size-pane-header);
+  text-transform: uppercase;
 }
 
-label,
-.readonly-value {
-  display: grid;
-  align-content: start;
-  gap: var(--spacing-size40);
+.changed,
+.record-meta,
+.files-note {
   color: var(--color-fg-muted);
   font-size: var(--font-size-body2);
 }
 
-label.wide {
-  grid-column: 1 / -1;
-}
-
-input,
-textarea,
-button {
-  font: inherit;
-}
-
-input,
-textarea {
-  inline-size: 100%;
-}
-
-input:focus-visible,
-textarea:focus-visible,
-button:focus-visible {
-  outline: var(--size-stroke) solid var(--color-focus);
-  outline-offset: 1px;
-}
-
+/* A value the form shows but does not edit, in the control column. */
 .readonly-value strong {
-  min-block-size: 2.3rem;
-  padding: var(--spacing-size80);
-  color: var(--color-fg-muted);
-  background: var(--color-bg-hover);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-small);
+  padding-block: calc(var(--spacing-size40) + var(--size-stroke));
   font-weight: 400;
+  color: var(--color-fg-muted);
 }
 
 .record-meta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-size80) var(--spacing-size160);
-}
-
-.actions {
-  justify-content: flex-start;
+  margin-block-start: var(--spacing-size120);
 }
 
 .message {
   margin: 0;
-  color: var(--color-fg-muted);
-}
-
-.message.error {
-  color: var(--color-danger, var(--color-fg));
 }
 
 .state {
   display: grid;
   justify-items: start;
   gap: var(--spacing-size80);
-}
-
-.file-summary {
-  justify-content: flex-start;
 }
 
 .file-icon {
@@ -170,17 +80,13 @@ button:focus-visible {
 
 .files dl {
   display: grid;
-  gap: 1px;
+  grid-template-columns: var(--form-label-width, min(11rem, 35%)) minmax(0, 1fr);
+  gap: 2px var(--spacing-size160);
   margin: 0;
-  background: var(--color-border);
-  border: 1px solid var(--color-border);
 }
 
 .files dl div {
-  display: grid;
-  grid-template-columns: minmax(10rem, 1fr) 2fr;
-  padding: var(--spacing-size80);
-  background: var(--color-bg);
+  display: contents;
 }
 
 .files dt {
@@ -189,21 +95,12 @@ button:focus-visible {
 
 .files dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .files-note {
   margin: 0;
   max-inline-size: 48rem;
-}
-
-@media (max-width: 48rem) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
-
-  label.wide {
-    grid-column: auto;
-  }
 }
 
 /* The FileRef rows (EP-17.8): one line per file; the path and the checksum are for a hover. */
@@ -241,4 +138,24 @@ button:focus-visible {
 }
 .file-rows .muted {
   color: var(--color-fg-muted);
+}
+
+/* A list of terms (subjects, classifications): its name, then its checkboxes wrapping under it. */
+.terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-size40) var(--spacing-size120);
+  margin-block-end: var(--spacing-size120);
+
+  > legend {
+    float: inline-start;
+    inline-size: 100%;
+    margin-block-end: var(--spacing-size40);
+  }
+
+  > label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-size60);
+  }
 }

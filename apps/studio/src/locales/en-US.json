@@ -1204,6 +1204,7 @@
     "failed": "The render failed:",
     "rendered": "Rendered as an asset of its own.",
     "openRendered": "Open the rendered asset",
+    "openSource": "Open the source",
     "versionRefused": "It could not be made the next version:",
     "conflict": "Someone changed this edit since you opened it.",
     "reload": "Reload",
