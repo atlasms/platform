@@ -9,8 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CategoriesService } from '../core/categories.service.ts';
-import type { WebTarget } from '../core/generated/integration.types.ts';
-import { WebConnectorService } from '../core/web-connector.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
 import { categoryLabel, moveTargets } from '../core/category-tree.ts';
 import type {
   Category,
@@ -887,9 +886,9 @@ export class CategoryEditor implements OnInit {
   readonly tabId = input.required<string>();
 
   private readonly api = inject(CategoriesService);
-  private readonly webApi = inject(WebConnectorService);
+  private readonly siteStore = inject(WebSitesStore);
   /** EP-37.10: the channel's web sites — what `webTarget` picks from (empty without `feed:read`). */
-  protected readonly sites = signal<WebTarget[]>([]);
+  protected readonly sites = this.siteStore.sites;
   /**
    * The keys the picker offers: the channel's sites, and the node's own value even when the list
    * lacks it (a reader without `feed:read`, a site since removed), so a save never drops it.
@@ -956,11 +955,9 @@ export class CategoryEditor implements OnInit {
 
   ngOnInit(): void {
     this.reload();
-    this.webApi.sites().subscribe({
-      next: (sites) => this.sites.set(sites),
-      // Without feed:read the picker offers only the node's own value; MAM still checks the shape.
-      error: () => undefined,
-    });
+    // One copy for every view (#766): a site created or saved later shows in an open tab too.
+    // Without feed:read the read fails and the picker offers only the node's own value.
+    this.siteStore.load();
     const vocabularies = {
       ...TERM_FIELD_VOCABULARY,
       subjectIds: 'subject',

@@ -18,9 +18,10 @@ feeds panel in Arabic. No browser console error and no failed API call. The walk
 (the push panel needed reopening after a save added a push address; the rule form's states choice
 and the secret panel were mislaid; the site picker widened its column), all fixed in #734.
 
-**Known, left for the redesign:** the side panels read their lists once, so a site shows *No
-secret* in the feeds panel until the panel is read again after its tab issued one, and an open
-category tab offers the sites as they were when it opened.
+**Fixed after the design kit (#766, 2026-12-25):** the feeds panel and every category tab read one
+copy of the web sites, which each site tab updates with Integration's answer — a secret issued there
+shows in the panel at once, and an open category tab offers a site created after it opened. Both were
+walked in a real browser against the dev cluster.
 
 ## Integration — outbound feeds (EP-37)
 
@@ -45,7 +46,14 @@ guide §9 step 6, now doable in Studio).
 
 ## Still owed from earlier work
 
-- EP-26.4's player still owes a pass in a real browser (STATUS, EP-26).
+Nothing. EP-26.4's player was walked in a real browser (headless Edge, driven by a script) against the
+dev cluster on 2026-12-25, on a 25 fps editing proxy with a filmstrip: play and pause (a real click —
+a scripted `click()` is no user gesture, and the browser refuses to play sound without one), one
+frame per step either way, the scrub bar, a click on the filmstrip, Set in at the start of the frame
+shown and Set out at the start of the next, and a forced media error re-signed with the position
+kept. No console error; no failed call but the one injected. A clip whose out is before its in is
+refused at the save (`order`, under the row), but the clip count's total shown before it counts the
+backwards clip.
 
 ---
 

@@ -11,6 +11,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
 import type { WebTarget, WebTargetInput } from '../core/generated/integration.types.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { FeedsPanel } from './feeds-panel.ts';
@@ -27,10 +28,25 @@ class FakeOutbound {
   }
 }
 
+const SITE: WebTarget = {
+  id: '01SITE00000000000000000001',
+  channelId: 'ch12',
+  key: 'main-site',
+  name: 'Main site',
+  url: 'https://www.example/atlas',
+  enabled: true,
+  version: 1,
+  hasSecret: false,
+  createdBy: 'admin',
+  createdAt: '2026-12-20T10:00:00.000Z',
+  updatedAt: '2026-12-20T10:00:00.000Z',
+};
+
 class FakeWeb {
   readonly creates: Array<{ input: WebTargetInput; result: Subject<WebTarget> }> = [];
+  list: WebTarget[] = [];
   sites() {
-    return of([] as WebTarget[]);
+    return of(this.list);
   }
   createSite(input: WebTargetInput) {
     const result = new Subject<WebTarget>();
@@ -39,13 +55,15 @@ class FakeWeb {
   }
 }
 
-function mount() {
+function mount(sites: WebTarget[] = []) {
+  const fakeWeb = new FakeWeb();
+  fakeWeb.list = sites;
   TestBed.configureTestingModule({
     providers: [
       EditorStore,
       { provide: FeedsService, useValue: { list: () => of([]) } },
       { provide: OutboundFeedsService, useValue: new FakeOutbound() },
-      { provide: WebConnectorService, useValue: new FakeWeb() },
+      { provide: WebConnectorService, useValue: fakeWeb },
       { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
@@ -135,5 +153,18 @@ describe('the web sites section', () => {
       enabled: true,
     });
     expect(el.textContent).toContain('webSites.none');
+  });
+});
+
+describe('#766: the sites stay current', () => {
+  it('a secret the site’s tab issued shows in the panel without reading it again', async () => {
+    const { fixture, el } = mount([SITE]);
+    await fixture.whenStable();
+    const state = () => el.querySelector('[data-part="sites"] .state')?.textContent?.trim();
+    expect(state()).toBe('webSites.noSecretShort');
+    // The site tab adopts Integration's answer after issuing (web-target-editor.ts).
+    TestBed.inject(WebSitesStore).put({ ...SITE, hasSecret: true, version: 2 });
+    fixture.detectChanges();
+    expect(state()).toBe('webSites.ready');
   });
 });
