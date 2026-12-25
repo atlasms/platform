@@ -19,6 +19,7 @@ import {
 } from '../editors/outbound-feed-editor.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
 import { openWebPublications, openWebTarget } from '../editors/web-tabs.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
@@ -268,9 +269,13 @@ export class FeedsPanel implements OnInit {
   protected readonly creatingOut = signal(false);
   protected readonly createOutError = signal<string | null>(null);
   // EP-37.10: the web connector's sites.
-  protected readonly sites = signal<WebTarget[]>([]);
-  protected readonly sitesLoaded = signal(false);
-  protected readonly sitesError = signal<string | null>(null);
+  /** One copy of the sites for every view (#766): a site tab's save or new secret shows here. */
+  private readonly siteStore = inject(WebSitesStore);
+  protected readonly sites = this.siteStore.sites;
+  protected readonly sitesLoaded = this.siteStore.loaded;
+  protected readonly sitesError = computed(() =>
+    this.siteStore.failed() ? this.locale.t('webSites.loadError') : null,
+  );
   protected readonly creatingSite = signal(false);
   protected readonly createSiteError = signal<string | null>(null);
   protected siteName = '';
@@ -295,13 +300,7 @@ export class FeedsPanel implements OnInit {
       },
       error: () => this.outError.set(this.locale.t('outbound.loadError')),
     });
-    this.webApi.sites().subscribe({
-      next: (sites) => {
-        this.sites.set(sites);
-        this.sitesLoaded.set(true);
-      },
-      error: () => this.sitesError.set(this.locale.t('webSites.loadError')),
-    });
+    this.siteStore.load();
   }
 
   /**
@@ -322,9 +321,7 @@ export class FeedsPanel implements OnInit {
         this.siteUrl = '';
         this.busy.set(false);
         this.creatingSite.set(false);
-        this.sites.update((ts) =>
-          [...ts, site].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
-        );
+        this.siteStore.put(site);
         this.openSite(site);
       },
       error: (err: { error?: { message?: string } }) => {

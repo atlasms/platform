@@ -8,6 +8,7 @@ import type { WebTarget, WebTargetInput } from '../core/generated/integration.ty
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { WebTargetEditor, siteDraftOf, siteInputOf } from './web-target-editor.ts';
 
@@ -138,6 +139,19 @@ describe('the web site editor', () => {
     button(el, 'webSites.rotate').click();
     expect(confirm).toHaveBeenCalled();
     expect(api.secrets).toHaveLength(1);
+  });
+
+  it('#766: what Integration answers for the site is what every other view shows', () => {
+    const { api, el, render } = mount();
+    const sites = TestBed.inject(WebSitesStore);
+    api.gets[0]!.next(site());
+    expect(sites.sites().map((t) => t.hasSecret)).toEqual([false]);
+    render();
+    button(el, 'webSites.issue').click();
+    api.secrets[0]!.next({ secret: SECRET });
+    api.gets[1]!.next(site({ hasSecret: true, version: 2 }));
+    // The feeds panel and every category tab read this list: no stale "No secret" anywhere.
+    expect(sites.sites()).toEqual([expect.objectContaining({ hasSecret: true, version: 2 })]);
   });
 
   it('a reader sees the site read-only and no secret panel', () => {

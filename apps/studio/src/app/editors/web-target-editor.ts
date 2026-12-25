@@ -12,6 +12,7 @@ import type { WebTarget, WebTargetInput } from '../core/generated/integration.ty
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
 /** The editable half of a site. The key is not here: categories name the site by it. */
@@ -197,6 +198,7 @@ export class WebTargetEditor implements OnInit {
   readonly tabId = input.required<string>();
 
   private readonly api = inject(WebConnectorService);
+  private readonly sites = inject(WebSitesStore);
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
@@ -299,7 +301,9 @@ export class WebTargetEditor implements OnInit {
     else this.error.set(err.error?.message ?? this.locale.t('admin.writeError'));
   }
 
+  /** Every answer Integration gives for the site is the one the other views show (#766). */
   private adopt(t: WebTarget): void {
+    this.sites.put(t);
     this.site.set(t);
     this.draft.set(siteDraftOf(t));
     this.editors.setDirty(this.tabId(), false);
