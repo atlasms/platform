@@ -51,8 +51,7 @@
       "dark": "داكن",
       "high-contrast": "تباين عالٍ داكن",
       "high-contrast-light": "تباين عالٍ فاتح"
-    },
-    "moreViews": "طرق عرض أخرى"
+    }
   },
   "mediaPanel": {
     "search": "بحث",
@@ -387,7 +386,6 @@
     "createError": "تعذّر إنشاء جدول البرامج.",
     "tabPrefix": "جدول",
     "view": {
-      "days": "الأيام",
       "rights": "الحقوق"
     }
   },
@@ -886,7 +884,8 @@
       "asset.re-review-due": "انتهاء صلاحية موافقة منحتها",
       "transcode.failed": "فشل تحويل طلبته",
       "message.mention": "ذكري في رسالة",
-      "alert": "تنبيهات العمليات"
+      "alert": "تنبيهات العمليات",
+      "task.escalated": "تأخرت مهمة وصُعِّدت"
     },
     "loadError": "تعذّر تحميل صندوق الوارد.",
     "sendError": "تعذّر إرسال الرسالة.",
@@ -909,7 +908,8 @@
     "taskAsset": "بشأن مادة (معرّف، اختياري)",
     "assignSubmit": "إسناد",
     "forward": "إعادة توجيه",
-    "cancelTask": "إلغاء المهمة"
+    "cancelTask": "إلغاء المهمة",
+    "newMessage": "رسالة جديدة"
   },
   "workflowsPanel": {
     "import": "استيراد BPMN…",
@@ -1314,7 +1314,7 @@
     "openHistory": "فتح سجل تغييراته",
     "sameRequest": "كل ما سببه هذا الطلب",
     "indexing": "فهرس السجل يلحق بالتحديثات. حاول بعد لحظة.",
-    "moreFilters": "عوامل تصفية إضافية"
+    "type": "نوع الحدث"
   },
   "retention": {
     "defaults": "لم تُحدَّد سياسة لهذه القناة: الإعدادات الافتراضية للنشر سارية.",
@@ -1729,6 +1729,32 @@
     "key": "المفتاح",
     "origin": "المصدر",
     "off": "متوقف",
-    "mandatory": "إلزامي"
+    "mandatory": "إلزامي",
+    "afterPickup": "بعد الالتقاط",
+    "appliesTo": "ينطبق على",
+    "assignee": "المكلَّف",
+    "created": "أُنشئ",
+    "file": "الملف",
+    "from": "من",
+    "last24h": "آخر 24 ساعة",
+    "media": "الوسائط",
+    "notification": "الإشعار",
+    "received": "وصل",
+    "sent": "أُرسل",
+    "severity": "الأهمية",
+    "size": "الحجم",
+    "source": "المصدر",
+    "subject": "الموضوع",
+    "type": "النوع",
+    "when": "الوقت",
+    "windows": "النوافذ",
+    "severityOf": {
+      "info": "معلومة",
+      "warning": "تحذير",
+      "critical": "حرج"
+    },
+    "title": "العنوان",
+    "due": "الاستحقاق",
+    "unread": "غير مقروء"
   }
 }

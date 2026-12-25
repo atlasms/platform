@@ -51,8 +51,7 @@
       "dark": "Dark",
       "high-contrast": "Dark high contrast",
       "high-contrast-light": "Light high contrast"
-    },
-    "moreViews": "More views"
+    }
   },
   "mediaPanel": {
     "search": "Search",
@@ -387,7 +386,6 @@
     "createError": "Could not create the program table.",
     "tabPrefix": "Schedule",
     "view": {
-      "days": "Days",
       "rights": "Rights"
     }
   },
@@ -886,7 +884,8 @@
       "asset.re-review-due": "An approval I gave has expired",
       "transcode.failed": "A transcode I asked for failed",
       "message.mention": "I am mentioned in a message",
-      "alert": "Operations alerts"
+      "alert": "Operations alerts",
+      "task.escalated": "A task is overdue and was escalated"
     },
     "loadError": "The inbox could not be loaded.",
     "sendError": "The message could not be sent.",
@@ -909,7 +908,8 @@
     "taskAsset": "About asset (id, optional)",
     "assignSubmit": "Assign",
     "forward": "Forward",
-    "cancelTask": "Cancel task"
+    "cancelTask": "Cancel task",
+    "newMessage": "New message"
   },
   "workflowsPanel": {
     "import": "Import BPMN…",
@@ -1314,7 +1314,7 @@
     "openHistory": "Open its history",
     "sameRequest": "Everything this request caused",
     "indexing": "The log index is catching up. Try again in a moment.",
-    "moreFilters": "More filters"
+    "type": "Event type"
   },
   "retention": {
     "defaults": "No policy is set for this channel: the deployment's defaults are in force.",
@@ -1729,6 +1729,32 @@
     "key": "Key",
     "origin": "From",
     "off": "Off",
-    "mandatory": "Mandatory"
+    "mandatory": "Mandatory",
+    "afterPickup": "After pickup",
+    "appliesTo": "Applies to",
+    "assignee": "Assignee",
+    "created": "Created",
+    "file": "File",
+    "from": "From",
+    "last24h": "Last 24 h",
+    "media": "Media",
+    "notification": "Notification",
+    "received": "Received",
+    "sent": "Sent",
+    "severity": "Severity",
+    "size": "Size",
+    "source": "Source",
+    "subject": "Subject",
+    "type": "Type",
+    "when": "When",
+    "windows": "Windows",
+    "severityOf": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "title": "Title",
+    "due": "Due",
+    "unread": "Unread"
   }
 }

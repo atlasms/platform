@@ -65,11 +65,16 @@ export abstract class CollectionBase<T> implements OnInit {
         const chosen = this.selected();
         if (chosen !== null && !rows.some((r) => this.rowId(r) === chosen)) this.selected.set(null);
       },
-      error: () => {
-        this.error.set(this.locale.t('admin.loadError'));
+      error: (err: unknown) => {
+        this.error.set(this.errorOf(err));
         this.loading.set(false);
       },
     });
+  }
+
+  /** What the toolbar says when a read fails; a view whose service says more overrides it. */
+  protected errorOf(_err: unknown): string {
+    return this.locale.t('admin.loadError');
   }
 
   protected choose(row: T): void {

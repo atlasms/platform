@@ -1,19 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { LocaleService } from '../core/locale.service.ts';
-import { ViewTabs, type ViewTab } from '../workbench/view-tabs.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
-import { LogView } from './logs/log-view.ts';
-import { RetentionView } from './logs/retention-view.ts';
+import { EditorStore } from '../workbench/editor.store.ts';
+import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
+import { collectionLeaf, openCollection } from './collection-leaf.ts';
 
 type LogsView = 'log' | 'retention';
 
 /** What reveals each view. The panel is revealed by any of these (panels.ts). */
-export const LOGS_VIEWS: readonly { id: LogsView; permissions: readonly string[] }[] = [
+export const LOGS_VIEWS: readonly {
+  id: LogsView;
+  icon: string;
+  permissions: readonly string[];
+}[] = [
   // The browse and every history: `logs:read` (logging adds each entry's own read rule).
-  { id: 'log', permissions: ['logs:read'] },
+  { id: 'log', icon: 'codicon-output', permissions: ['logs:read'] },
   // The audit log's own governance (EP-19.4).
-  { id: 'retention', permissions: ['compliance:admin'] },
+  { id: 'retention', icon: 'codicon-archive', permissions: ['compliance:admin'] },
 ];
 export const LOGS_PERMISSIONS: readonly string[] = LOGS_VIEWS.flatMap((v) => v.permissions);
 
@@ -22,28 +26,22 @@ export const LOGS_PERMISSIONS: readonly string[] = LOGS_VIEWS.flatMap((v) => v.p
  * filtered, each entry opening its entity's history — and the log's retention policy. Reports and
  * metrics are logging's later stories (EP-41); the contract declares them, the service does not
  * serve them yet, so they are not offered here.
+ *
+ * Since #768 the panel is a navigation tree: the Log leaf opens the browse as a collection tab
+ * (`logs/log` — a grid of entries, the chosen one in the pane), Retention opens its form as a page.
  */
 @Component({
   selector: 'atlas-logs-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ViewTabs, LogView, RetentionView],
+  imports: [NavTree],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.logs') }}</h2>
-    <atlas-view-tabs
-      class="views"
-      [tabs]="tabs()"
-      [current]="current()"
+    <atlas-nav-tree
+      [nodes]="tree()"
+      [active]="active()"
       [label]="locale.t('workbench.panels.logs')"
-      (chosen)="view.set($any($event))"
+      (opened)="open($any($event))"
     />
-    @switch (current()) {
-      @case ('log') {
-        <atlas-log-view />
-      }
-      @case ('retention') {
-        <atlas-retention-view />
-      }
-    }
   `,
   styles: `
     :host {
@@ -55,18 +53,26 @@ export class LogsPanel {
   protected readonly locale = inject(LocaleService);
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
+  private readonly editors = inject(EditorStore);
 
-  protected readonly tabs = computed<readonly ViewTab[]>(() =>
-    this.views().map((id) => ({ id, label: this.locale.t('logs.view.' + id) })),
-  );
-  protected readonly views = computed<readonly LogsView[]>(() => {
+  private readonly views = computed(() => {
     this.session.policy();
-    return LOGS_VIEWS.filter((v) => this.permissions.canAny(v.permissions)).map((v) => v.id);
+    return LOGS_VIEWS.filter((v) => this.permissions.canAny(v.permissions));
   });
-  protected readonly view = signal<LogsView | null>(null);
-  protected readonly current = computed<LogsView | undefined>(() => {
-    const chosen = this.view();
-    const views = this.views();
-    return chosen !== null && views.includes(chosen) ? chosen : views[0];
-  });
+
+  protected readonly tree = computed<readonly NavNode[]>(() =>
+    this.views().map((v) => ({
+      id: v.id,
+      label: this.locale.t('logs.view.' + v.id),
+      icon: v.icon,
+    })),
+  );
+
+  protected readonly active = computed(() => collectionLeaf(this.editors, 'logs/'));
+
+  protected open(id: LogsView): void {
+    const view = LOGS_VIEWS.find((v) => v.id === id);
+    if (view)
+      openCollection(this.editors, 'logs/' + id, this.locale.t('logs.view.' + id), view.icon);
+  }
 }

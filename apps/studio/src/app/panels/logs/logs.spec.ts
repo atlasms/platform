@@ -18,7 +18,8 @@ import { SessionStore } from '../../core/session.store.ts';
 import { changesOf, HistoryView } from '../../editors/history-view.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 import { LogsPanel } from '../logs-panel.ts';
-import { LogView } from './log-view.ts';
+import { LogCollection } from '../../editors/collection/logs/log-collection.ts';
+import { logQuery, NO_LOG_FILTER } from './log.model.ts';
 import { RetentionView } from './retention-view.ts';
 
 class FakeLogs {
@@ -101,72 +102,87 @@ describe('LogsPanel', () => {
     TestBed.resetTestingModule();
   });
 
-  const tabs = (root: HTMLElement) =>
-    [...root.querySelectorAll('[role=tab]')].map((t) => t.textContent?.trim());
+  const leaves = (root: HTMLElement) =>
+    [...root.querySelectorAll('[role=treeitem]')].map((t) => t.textContent?.trim());
 
-  it('logs:read shows the log; compliance:admin adds retention; each opens on its first view', () => {
-    setup();
+  it('logs:read shows the log; compliance:admin adds retention; a leaf opens its tab', () => {
+    const t = setup();
     signIn(['logs:read']);
     const fixture = TestBed.createComponent(LogsPanel);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(tabs(root)).toEqual(['logs.view.log']);
-    expect(root.querySelector('atlas-log-view')).not.toBeNull();
+    expect(leaves(root)).toEqual(['logs.view.log']);
 
     signIn(['logs:read', 'compliance:admin']);
     fixture.detectChanges();
-    expect(tabs(root)).toEqual(['logs.view.log', 'logs.view.retention']);
+    expect(leaves(root)).toEqual(['logs.view.log', 'logs.view.retention']);
 
     signIn(['compliance:admin']);
     fixture.detectChanges();
-    expect(tabs(root)).toEqual(['logs.view.retention']);
-    expect(root.querySelector('atlas-retention-view')).not.toBeNull();
+    expect(leaves(root)).toEqual(['logs.view.retention']);
+    (root.querySelector('[data-node="retention"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(t.editors.activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'logs/retention',
+    });
+    expect(root.querySelector('[aria-selected=true]')?.getAttribute('data-node')).toBe('retention');
   });
 });
 
-describe('LogView', () => {
+function logGrid() {
+  const fixture = TestBed.createComponent(LogCollection);
+  fixture.componentRef.setInput('tabId', 'collection:logs/log');
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  return {
+    fixture,
+    root,
+    view: fixture.componentInstance as unknown as {
+      query: { types: string; actorId: string; from: string };
+      apply(): void;
+      choose(e: unknown): void;
+    },
+    types: () =>
+      [...root.querySelectorAll('tbody tr[data-row]')].map((tr) =>
+        tr.querySelectorAll('td')[1]?.textContent?.trim(),
+      ),
+  };
+}
+
+describe('LogCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
   it('browses newest first, sends only the filters given, and pages on the cursor', () => {
     const t = setup();
-    const fixture = TestBed.createComponent(LogView);
-    fixture.detectChanges();
+    const g = logGrid();
     expect(t.logs.browses[0]?.query).toEqual({ limit: 50 });
     t.logs.browses[0]!.result.next({ items: [event(9), event(8)], nextCursor: 8 });
-    fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
-    expect([...root.querySelectorAll('.entry .type')].map((e) => e.textContent)).toEqual([
-      'asset.created',
-      'asset.created',
-    ]);
+    g.fixture.detectChanges();
+    expect(g.types()).toEqual(['asset.created', 'asset.created']);
 
-    (root.querySelector('button.more') as HTMLButtonElement).click();
+    (g.root.querySelector('button.more') as HTMLButtonElement).click();
     expect(t.logs.browses[1]?.query).toEqual({ limit: 50, before: 8 });
     t.logs.browses[1]!.result.next({ items: [event(7)] });
-    fixture.detectChanges();
-    expect(root.querySelectorAll('.entry').length).toBe(3);
-    expect(root.querySelector('button.more')).toBeNull(); // the log ran out
+    g.fixture.detectChanges();
+    expect(g.types()).toHaveLength(3);
+    expect(g.root.querySelector('button.more')).toBeNull(); // the log ran out
 
-    const view = fixture.componentInstance as unknown as {
-      types: string;
-      actorId: string;
-      from: string;
-      query(): LogQuery;
-    };
-    view.types = ' audit.recorded, asset.created ,';
-    view.actorId = ' u2 ';
-    view.from = '2026-11-30T09:00';
-    const q = view.query();
+    g.view.query.types = ' audit.recorded, asset.created ,';
+    g.view.query.actorId = ' u2 ';
+    g.view.query.from = '2026-11-30T09:00';
+    g.view.apply();
+    const q = t.logs.browses[2]!.query;
     expect(q.types).toEqual(['audit.recorded', 'asset.created']);
     expect(q.actorId).toBe('u2');
     expect(q.from).toBe(new Date('2026-11-30T09:00').toISOString());
     expect('correlationId' in q).toBe(false);
+    expect(logQuery(NO_LOG_FILTER)).toEqual({ limit: 50 });
   });
 
-  it('an audit record opens its entity’s history; a correlation id filters to its request', () => {
+  it('an audit record, in the pane, opens its entity’s history; its correlation id filters to its request', () => {
     const t = setup();
-    const fixture = TestBed.createComponent(LogView);
-    fixture.detectChanges();
+    const g = logGrid();
     t.logs.browses[0]!.result.next({
       items: [
         event(3, {
@@ -176,26 +192,25 @@ describe('LogView', () => {
         }),
       ],
     });
-    fixture.detectChanges();
-    const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.subject')?.textContent).toContain('#4');
-    (root.querySelector('button.history') as HTMLButtonElement).click();
-    const tab = t.editors.layout().groups.flatMap((g) => g.tabs)[0]!;
+    g.fixture.detectChanges();
+    expect(g.root.querySelector('tbody tr[data-row="m3"]')?.textContent).toContain('#4');
+    (g.root.querySelector('tbody tr[data-row="m3"]') as HTMLElement).click();
+    g.fixture.detectChanges();
+    expect(g.root.querySelector('.payload')?.textContent).toContain('asset.updated');
+    (g.root.querySelector('button.history') as HTMLButtonElement).click();
+    const tab = t.editors.layout().groups.flatMap((gr) => gr.tabs)[0]!;
     expect(tab).toMatchObject({ type: 'history', resourceId: 'asset/a/1' });
 
-    (root.querySelector('button.correlation') as HTMLButtonElement).click();
+    (g.root.querySelector('button.correlation') as HTMLButtonElement).click();
     expect(t.logs.browses.at(-1)?.query).toEqual({ limit: 50, correlationId: 'corr-1' });
   });
 
   it('a 503 says the index is catching up, not that the log is down', () => {
     const t = setup();
-    const fixture = TestBed.createComponent(LogView);
-    fixture.detectChanges();
+    const g = logGrid();
     t.logs.browses[0]!.result.error({ status: 503 });
-    fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).querySelector('.error')?.textContent).toContain(
-      'logs.indexing',
-    );
+    g.fixture.detectChanges();
+    expect(g.root.querySelector('.error')?.textContent).toContain('logs.indexing');
   });
 });
 

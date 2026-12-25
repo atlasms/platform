@@ -1,7 +1,9 @@
 // Folder watchers in Studio (EP-15.2): the form's body is what RIM is sent, whole; RIM's 422 lands
 // under the field it names and its 409 (a folder another watcher has) above the form; a new watcher
-// opens as its own tab; someone without ingest:admin sees the settings and cannot change them.
+// is chosen in the Watchers tab's pane; someone without ingest:admin sees the settings and cannot
+// change them.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,7 +12,7 @@ import { CategoriesService } from '../core/categories.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WatchersService } from '../core/watchers.service.ts';
-import { WatchersView } from '../panels/ingest/watchers-view.ts';
+import { WatchersCollection } from './collection/ingest/watchers-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { WatcherEditor, draftOf, inputOf } from './watcher-editor.ts';
 
@@ -31,7 +33,13 @@ const stored = (over: Partial<Watcher> = {}): Watcher => ({
 });
 
 class FakeWatchers {
+  readonly lists: Subject<Watcher[]>[] = [];
   readonly gets: Subject<Watcher>[] = [];
+  list() {
+    const s = new Subject<Watcher[]>();
+    this.lists.push(s);
+    return s;
+  }
   readonly creates: { body: WatcherInput; result: Subject<Watcher> }[] = [];
   readonly replaces: { id: string; body: WatcherInput; result: Subject<Watcher> }[] = [];
   get() {
@@ -120,33 +128,48 @@ describe('watcher form model', () => {
   });
 });
 
-describe('WatchersView', () => {
+@Component({ selector: 'atlas-watcher-editor', template: '' })
+class StubWatcherEditor {
+  readonly watcherId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+describe('WatchersCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it("creates with RIM's defaults, announces it, and opens it; RIM's refusal is shown as said", () => {
-    const { api, editors } = configure();
-    const fixture = TestBed.createComponent(WatchersView);
-    fixture.componentRef.setInput('watchers', [stored({ enabled: false })]);
-    const created: Watcher[] = [];
-    fixture.componentInstance.created.subscribe((w) => created.push(w));
+  it("lists the watchers; a new one has RIM's defaults and the pane moves to it; RIM's refusal is shown as said", () => {
+    TestBed.overrideComponent(WatchersCollection, {
+      remove: { imports: [WatcherEditor] },
+      add: { imports: [StubWatcherEditor] },
+    });
+    const { api } = configure();
+    const fixture = TestBed.createComponent(WatchersCollection);
+    fixture.componentRef.setInput('tabId', 'collection:ingest/watchers');
+    fixture.detectChanges();
+    api.lists[0]?.next([stored({ enabled: false })]);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.querySelector('.list')?.textContent).toContain('watchers.disabled');
+    expect(root.querySelector('atlas-data-grid')?.textContent).toContain('watchers.disabled');
 
     const view = fixture.componentInstance as unknown as {
       name: string;
       path: string;
+      startCreate(): void;
       create(): void;
     };
+    view.startCreate();
     view.name = ' News desk ';
     view.path = 'news';
     view.create();
     expect(api.creates[0]?.body).toEqual({ name: 'News desk', path: 'news' });
     api.creates[0]?.result.next(stored({ id: '01NEWS', name: 'News desk', path: 'news' }));
-    expect(created.map((w) => w.id)).toEqual(['01NEWS']);
-    expect(editors.activeTab()?.type).toBe('watcher');
-    expect(editors.activeTab()?.resourceId).toBe('01NEWS');
+    fixture.detectChanges();
+    const pane = fixture.debugElement.query((d) => d.name === 'atlas-watcher-editor')
+      ?.componentInstance as StubWatcherEditor;
+    expect(pane.watcherId()).toBe('01NEWS');
+    expect(pane.tabId()).toBe('collection:ingest/watchers#01NEWS');
 
+    view.startCreate();
     view.name = 'Out';
     view.path = '../ch99';
     view.create();

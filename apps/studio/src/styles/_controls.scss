@@ -632,8 +632,7 @@ details[open] > summary::before {
   margin-block-end: var(--spacing-size80);
   border-block-end: var(--size-stroke) solid var(--color-border);
 
-  > button,
-  > [role='tablist'] > button {
+  > button {
     padding: var(--spacing-size20) var(--spacing-size100);
     border: 0;
     border-block-end: var(--size-stroke) solid transparent;

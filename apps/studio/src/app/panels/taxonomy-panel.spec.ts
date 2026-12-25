@@ -1,5 +1,6 @@
 // The People & Taxonomy panel (Studio coverage, 2026-11-30): MAM's classification READ by those
-// who use it — categories with their defaults and policies, vocabularies, people.
+// who use it — categories, vocabularies, people. Since #768 a tree whose leaves open the same
+// collection tabs as Admin's Catalogue, read-only to whoever may not administer them.
 
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
@@ -10,6 +11,8 @@ import { LocaleService } from '../core/locale.service.ts';
 import { PeopleService } from '../core/people.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { VocabulariesService } from '../core/vocabularies.service.ts';
+import { CategoriesCollection } from '../editors/collection/admin/categories-collection.ts';
+import { EditorStore } from '../workbench/editor.store.ts';
 import { TaxonomyPanel } from './taxonomy-panel.ts';
 
 class FakeLocale {
@@ -47,8 +50,10 @@ const term = (id: string, label: string): VocabularyTerm =>
 
 function setup(permissions: string[]) {
   const categories = new Subject<Category[]>();
+  localStorage.clear();
   TestBed.configureTestingModule({
     providers: [
+      EditorStore,
       { provide: LocaleService, useClass: FakeLocale },
       { provide: CategoriesService, useValue: { list: () => categories } },
       {
@@ -77,58 +82,49 @@ function setup(permissions: string[]) {
   });
   const fixture = TestBed.createComponent(TaxonomyPanel);
   fixture.detectChanges();
-  return { fixture, root: fixture.nativeElement as HTMLElement, categories };
+  return {
+    fixture,
+    root: fixture.nativeElement as HTMLElement,
+    categories,
+    editors: TestBed.inject(EditorStore),
+  };
 }
+
+const leaves = (root: HTMLElement) =>
+  [...root.querySelectorAll('[role=treeitem]')].map((t) => t.textContent?.trim());
 
 describe('TaxonomyPanel', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('a reader of the taxonomy sees the tree, and a category’s defaults by their terms', () => {
+  it('each permission reveals its leaves; a leaf opens the view’s ONE tab, shared with Admin', () => {
     const t = setup(['taxonomy:read']);
-    expect([...t.root.querySelectorAll('[role=tab]')].map((b) => b.textContent?.trim())).toEqual([
+    expect(leaves(t.root)).toEqual([
       'taxonomyPanel.view.categories',
       'taxonomyPanel.view.vocabularies',
     ]);
-    t.categories.next([
-      category({ reviewNeeded: false, defaults: { genre: 'g1', tags: ['match'] } }),
-      category({
-        id: 'c2',
-        key: 'football',
-        parentId: 'c1',
-        path: '/sports/football/',
-        depth: 1,
-        labels: { en: 'Football' },
-      }),
-    ]);
+    (t.root.querySelector('[data-node="categories"]') as HTMLElement).click();
     t.fixture.detectChanges();
-    expect([...t.root.querySelectorAll('.tree .name')].map((n) => n.textContent?.trim())).toEqual([
-      'Sports',
-    ]);
-    (t.root.querySelector('.twist') as HTMLButtonElement).click();
-    t.fixture.detectChanges();
-    expect(t.root.querySelectorAll('.tree .name')).toHaveLength(2);
+    expect(t.editors.activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'taxonomy/categories',
+    });
+    expect(t.root.querySelector('[aria-selected=true]')?.getAttribute('data-node')).toBe(
+      'categories',
+    );
 
-    (t.root.querySelector('.tree .name') as HTMLButtonElement).click();
-    t.fixture.detectChanges();
-    const details = [...t.root.querySelectorAll('.details dd')].map((d) => d.textContent?.trim());
-    expect(details).toContain('categories.no'); // review not needed
-    expect(details).toContain('Football'); // the genre by its term, not its id
-    expect(details).toContain('match');
+    TestBed.resetTestingModule();
+    expect(leaves(setup(['people:read']).root)).toEqual(['taxonomyPanel.view.people']);
   });
 
-  it('vocabularies list their terms; people:read alone shows the people, by name', () => {
-    const t = setup(['taxonomy:read', 'people:read']);
-    (t.root.querySelectorAll('[role=tab]')[1] as HTMLButtonElement).click();
-    t.fixture.detectChanges();
-    expect([...t.root.querySelectorAll('.term .title')].map((e) => e.textContent?.trim())).toEqual([
-      'Football',
-      'Tennis',
-    ]);
-    TestBed.resetTestingModule();
-    const people = setup(['people:read']);
-    expect([...people.root.querySelectorAll('.person')].map((e) => e.textContent?.trim())).toEqual([
-      'Ana',
-      'Zed',
-    ]);
+  it('the categories tab is read-only to a reader: the grid, and no New', () => {
+    const t = setup(['taxonomy:read']);
+    const fixture = TestBed.createComponent(CategoriesCollection);
+    fixture.componentRef.setInput('tabId', 'collection:taxonomy/categories');
+    fixture.detectChanges();
+    t.categories.next([category({})]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('tbody')?.textContent).toContain('Sports');
+    expect(root.querySelector('button.new')).toBeNull();
   });
 });

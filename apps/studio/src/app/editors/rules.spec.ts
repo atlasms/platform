@@ -3,6 +3,7 @@
 // `ruleId` still names its rule — a set scoped to one watcher by name, RIM's 422 under the rule it
 // names, and delete closing the tab.
 
+import { Component, input } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +18,7 @@ import { RulesService } from '../core/rules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ULID_RE } from '../core/ulid.ts';
 import { WatchersService } from '../core/watchers.service.ts';
-import { RulesView } from '../panels/ingest/rules-view.ts';
+import { RulesCollection } from './collection/ingest/rules-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { RuleSetEditor } from './rule-set-editor.ts';
 import {
@@ -198,31 +199,49 @@ function configure(permissions: string[] = ['ingest:admin']) {
   };
 }
 
-describe('RulesView', () => {
+@Component({ selector: 'atlas-rule-set-editor', template: '' })
+class StubRuleSetEditor {
+  readonly setId = input.required<string>();
+  readonly tabId = input.required<string>();
+}
+
+describe('RulesCollection', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('lists what each set applies to, by watcher NAME; a new set is empty, every job, and opened', () => {
-    const { api, editors } = configure();
-    const fixture = TestBed.createComponent(RulesView);
-    fixture.componentRef.setInput('watchers', [watcher]);
+  it('lists what each set applies to, by watcher NAME; a new set is empty, every job, and in the pane', () => {
+    TestBed.overrideComponent(RulesCollection, {
+      remove: { imports: [RuleSetEditor] },
+      add: { imports: [StubRuleSetEditor] },
+    });
+    const { api, watchers } = configure();
+    const fixture = TestBed.createComponent(RulesCollection);
+    fixture.componentRef.setInput('tabId', 'collection:ingest/rules');
     fixture.detectChanges();
+    watchers.lists[0]?.next([watcher]);
     api.lists[0]?.next([stored(), stored({ id: '01OFF', name: 'Old', scope: {}, enabled: false })]);
     fixture.detectChanges();
-    const rows = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll('.list button'),
-    );
-    expect(rows[0]?.textContent).toContain('Playout drops');
-    expect(rows[0]?.textContent).toContain('2 rules.count');
-    expect(rows[1]?.textContent).toContain('rules.scope.all');
-    expect(rows[1]?.textContent).toContain('rules.disabled');
+    const root = fixture.nativeElement as HTMLElement;
+    const on = root.querySelector(`[data-row="${SET}"]`)?.textContent ?? '';
+    const off = root.querySelector('[data-row="01OFF"]')?.textContent ?? '';
+    expect(on).toContain('Playout drops');
+    expect(on).toContain('2');
+    expect(off).toContain('rules.scope.all');
+    expect(off).toContain('rules.disabled');
 
-    const view = fixture.componentInstance as unknown as { name: string; create(): void };
+    const view = fixture.componentInstance as unknown as {
+      name: string;
+      startCreate(): void;
+      create(): void;
+    };
+    view.startCreate();
     view.name = ' News ';
     view.create();
     expect(api.creates[0]?.body).toEqual({ name: 'News', scope: {}, rules: [], enabled: true });
     api.creates[0]?.result.next(stored({ id: '01NEWS', name: 'News', rules: [], scope: {} }));
-    expect(editors.activeTab()?.type).toBe('rules');
-    expect(editors.activeTab()?.resourceId).toBe('01NEWS');
+    fixture.detectChanges();
+    const pane = fixture.debugElement.query((d) => d.name === 'atlas-rule-set-editor')
+      ?.componentInstance as StubRuleSetEditor;
+    expect(pane.setId()).toBe('01NEWS');
   });
 });
 

@@ -5,6 +5,7 @@
 // — three fields the contract leaves OPTIONAL were typed required in a hand-written "generated"
 // file, so the panel rendered "NaN GB" and a raw undefined against a perfectly valid response.
 // Since EP-15.6 the queue is a PAGE (`{ items, nextCursor }`), like every list on the platform.
+// Since #768 the panel is the upload and a tree; the queue is a collection tab of its own.
 
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
@@ -17,6 +18,15 @@ import type { Transfer } from '../core/transfer.store.ts';
 import { UploadService } from '../core/upload.service.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { WatchersService } from '../core/watchers.service.ts';
+import { CategoriesService } from '../core/categories.service.ts';
+import { TransferStore } from '../core/transfer.store.ts';
+import { QueueCollection } from '../editors/collection/ingest/queue-collection.ts';
+import {
+  formatSize,
+  formatTech,
+  NO_SOURCE_NAMES,
+  sourceLabel,
+} from '../editors/collection/ingest/job.model.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { IngestPanel } from './ingest-panel.ts';
 
@@ -139,19 +149,8 @@ const watcher = (over: Partial<Watcher> = {}): Watcher => ({
   ...over,
 });
 
-interface InternalIngestPanel {
-  jobs: () => IngestJob[];
-  onFilesPicked(event: Event): void;
-  error: () => string | null;
-  loading: () => boolean;
-  formatSize(bytes: number | undefined): string;
-  formatTech(tech: NonNullable<IngestJob['technicalMetadata']>): string;
-  accept(job: IngestJob): void;
-  reject(job: IngestJob, reason: string): void;
-  sourceLabel(job: IngestJob): string;
-}
-
-function setup(options: { withoutAdmin?: boolean } = {}) {
+function configure(options: { withoutAdmin?: boolean } = {}) {
+  localStorage.clear();
   const fake = new FakeIngest();
   const uploads = new FakeUploads();
   const watchers = new FakeWatchers();
@@ -165,19 +164,27 @@ function setup(options: { withoutAdmin?: boolean } = {}) {
       { provide: UploadService, useValue: uploads },
       { provide: WatchersService, useValue: watchers },
       { provide: RecordersService, useValue: recorders },
+      { provide: CategoriesService, useValue: { list: () => new Subject() } },
       { provide: LocaleService, useClass: FakeLocale },
       { provide: PermissionService, useValue: permissions },
     ],
   });
-  const fixture = TestBed.createComponent(IngestPanel);
-  return {
-    fixture,
-    component: fixture.componentInstance as unknown as InternalIngestPanel,
-    fake,
-    uploads,
-    watchers,
-    recorders,
+  return { fake, uploads, watchers, recorders, editors: TestBed.inject(EditorStore) };
+}
+
+function queue(options: { withoutAdmin?: boolean } = {}) {
+  const t = configure(options);
+  const fixture = TestBed.createComponent(QueueCollection);
+  fixture.componentRef.setInput('tabId', 'collection:ingest/queue');
+  fixture.detectChanges();
+  const root = fixture.nativeElement as HTMLElement;
+  const ids = () =>
+    [...root.querySelectorAll('tbody tr[data-row]')].map((r) => r.getAttribute('data-row'));
+  const choose = (id: string) => {
+    (root.querySelector(`tbody tr[data-row="${id}"]`) as HTMLElement).click();
+    fixture.detectChanges();
   };
+  return { ...t, fixture, root, ids, choose };
 }
 
 /** A `change` on a file input whose files are these — jsdom lets the list be set this way. */
@@ -190,25 +197,23 @@ function picked(files: File[]): Event {
   return event;
 }
 
-describe('IngestPanel', () => {
-  beforeEach(() => TestBed.resetTestingModule());
+const t = (k: string) => k;
 
+describe('ingest job model', () => {
   it('a job with no size yet reads as unknown, not as NaN', () => {
     // rim.yaml requires only id, channelId and state: a `detected` job exists before the watcher
     // has finished sizing the file. `undefined / 1024**3` is NaN, and "NaN GB" is a bug report
     // from the operator, not a size.
-    const { component } = setup();
-    expect(component.formatSize(undefined)).toBe('—');
-    expect(component.formatSize(0)).toBe('0 B');
-    expect(component.formatSize(2048)).toBe('2.0 KB');
-    expect(component.formatSize(5 * 1024 * 1024)).toBe('5.0 MB');
-    expect(component.formatSize(3 * 1024 ** 3)).toBe('3.0 GB');
+    expect(formatSize(undefined)).toBe('—');
+    expect(formatSize(0)).toBe('0 B');
+    expect(formatSize(2048)).toBe('2.0 KB');
+    expect(formatSize(5 * 1024 * 1024)).toBe('5.0 MB');
+    expect(formatSize(3 * 1024 ** 3)).toBe('3.0 GB');
   });
 
   it('what the probe read is one line, with only what is known', () => {
-    const { component } = setup();
     expect(
-      component.formatTech({
+      formatTech({
         container: 'mxf',
         videoCodec: 'mpeg2video',
         width: 1920,
@@ -222,165 +227,175 @@ describe('IngestPanel', () => {
     ).toBe('mxf · mpeg2video 1920×1080 16:9 25 fps · pcm_s24le 2ch · 12.5 s');
     // Audio only: no picture segment at all, not a row of dashes.
     expect(
-      component.formatTech({
-        container: 'wav',
-        audioCodec: 'pcm_s16le',
-        audioChannels: 1,
-        durationSec: 1,
-      }),
+      formatTech({ container: 'wav', audioCodec: 'pcm_s16le', audioChannels: 1, durationSec: 1 }),
     ).toBe('wav · pcm_s16le 1ch · 1 s');
-    expect(component.formatTech({})).toBe('');
+    expect(formatTech({})).toBe('');
   });
 
-  it('loads the queue on mount and renders what came back', () => {
-    const { component, fake } = setup();
-    expect(fake.listCalls).toEqual([{ limit: 100 }]);
+  it("names a job's source: the web upload, a watcher or recorder by name — or by kind when it is not listed", () => {
+    const w = watcher();
+    const names = {
+      watchers: new Map([[w.id, w.name]]),
+      recorders: new Map([['01REC', 'Channel 1 air']]),
+    };
+    expect(sourceLabel(job({ sourceKind: 'upload', source: 'upload' }), names, t)).toBe(
+      'ingest.source.upload',
+    );
+    expect(sourceLabel(job({ sourceKind: 'watch', source: w.id }), names, t)).toBe('Playout drops');
+    expect(sourceLabel(job({ sourceKind: 'watch', source: '01GONE' }), names, t)).toBe(
+      'ingest.source.watch',
+    );
+    expect(sourceLabel(job({ sourceKind: 'recorder', source: '01REC' }), names, t)).toBe(
+      'Channel 1 air',
+    );
+    expect(sourceLabel(job({ sourceKind: 'recorder', source: '01OTHER' }), names, t)).toBe(
+      'ingest.source.recorder',
+    );
+    expect(sourceLabel(job({ sourceKind: 'watch', source: w.id }), NO_SOURCE_NAMES, t)).toBe(
+      'ingest.source.watch',
+    );
+  });
+});
 
-    fake.lists[0]?.next({ items: [job(), unsizedJob] });
-    expect(component.jobs()).toHaveLength(2);
-    expect(component.loading()).toBe(false);
-    expect(component.error()).toBeNull();
+describe('IngestPanel', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('an administrator gets Watchers, Recorders and Rules leaves; an operator the queue only', () => {
+    const admin = configure();
+    const fixture = TestBed.createComponent(IngestPanel);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const leaves = () =>
+      [...root.querySelectorAll('[role=treeitem]')].map((r) => r.getAttribute('data-node'));
+    expect(leaves()).toEqual(['queue', 'watchers', 'recorders', 'rules']);
+    (root.querySelector('[data-node="watchers"]') as HTMLElement).click();
+    expect(admin.editors.activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'ingest/watchers',
+    });
+
+    TestBed.resetTestingModule();
+    configure({ withoutAdmin: true });
+    const plain = TestBed.createComponent(IngestPanel);
+    plain.detectChanges();
+    expect(
+      [...(plain.nativeElement as HTMLElement).querySelectorAll('[role=treeitem]')].map((r) =>
+        r.getAttribute('data-node'),
+      ),
+    ).toEqual(['queue']);
   });
 
-  it('accepting splices the returned job in rather than refetching the whole queue', () => {
-    const { component, fake } = setup();
-    fake.lists[0]?.next({ items: [job(), job({ id: '01DEF' })] });
+  it('picking files hands each to the uploader and opens the queue', () => {
+    const t = configure();
+    const fixture = TestBed.createComponent(IngestPanel);
+    fixture.detectChanges();
+    const a = new File([new Uint8Array(3)], 'a.mxf');
+    const b = new File([new Uint8Array(3)], 'b.mxf');
+    (fixture.componentInstance as unknown as { onFilesPicked(e: Event): void }).onFilesPicked(
+      picked([a, b]),
+    );
+    expect(t.uploads.started.map((s) => s.file.name)).toEqual(['a.mxf', 'b.mxf']);
+    expect(t.editors.activeTab()).toMatchObject({ type: 'collection', resourceId: 'ingest/queue' });
+  });
+});
 
-    component.accept(job());
-    fake.accepts[0]?.next(job({ state: 'accepted' }));
+describe('QueueCollection', () => {
+  beforeEach(() => TestBed.resetTestingModule());
 
-    expect(component.jobs().map((j) => j.state)).toEqual(['accepted', 'quarantined']);
-    expect(fake.listCalls).toHaveLength(1);
+  it('loads the queue and shows each job’s state; a job with no size yet is "—", not NaN', () => {
+    const q = queue();
+    expect(q.fake.listCalls).toEqual([{ limit: 100 }]);
+    q.fake.lists[0]?.next({ items: [job(), unsizedJob] });
+    q.fixture.detectChanges();
+    expect(q.ids()).toEqual(['01ABC', '01DEF']);
+    expect(q.root.querySelector('tbody tr[data-row="01DEF"]')?.textContent).toContain('—');
+    expect(
+      q.root.querySelector('tbody tr[data-row="01ABC"] [data-tone=warning]')?.textContent,
+    ).toContain('ingest.state.quarantined');
   });
 
-  it('a registered job links to its asset — the asset id is the job id — and opens it as a tab (EP-15.5)', () => {
-    const { fake, fixture } = setup();
-    fake.lists[0]?.next({
+  it('accepting, in the pane, splices the returned job in rather than refetching the whole queue', () => {
+    const q = queue();
+    q.fake.lists[0]?.next({ items: [job(), job({ id: '01DEF' })] });
+    q.fixture.detectChanges();
+    q.choose('01ABC');
+    (q.root.querySelector('button.accept') as HTMLButtonElement).click();
+    q.fake.accepts[0]?.next(job({ state: 'accepted' }));
+    q.fixture.detectChanges();
+    expect(q.root.querySelector('tbody tr[data-row="01ABC"]')?.textContent).toContain(
+      'ingest.state.accepted',
+    );
+    expect(q.fake.listCalls).toHaveLength(1);
+    expect(q.root.querySelector('button.accept')).toBeNull(); // no longer held
+  });
+
+  it('rejecting carries the operator’s reason through to the service', () => {
+    const q = queue();
+    q.fake.lists[0]?.next({ items: [job()] });
+    q.fixture.detectChanges();
+    q.choose('01ABC');
+    const view = q.fixture.componentInstance as unknown as {
+      reason: string;
+      reject(j: IngestJob): void;
+    };
+    view.reason = ' wrong aspect ratio ';
+    view.reject(job());
+    expect(q.fake.rejectCalls).toEqual([{ id: '01ABC', reason: 'wrong aspect ratio' }]);
+    q.fake.rejects[0]?.next(job({ state: 'rejected', reason: 'wrong aspect ratio' }));
+    q.fixture.detectChanges();
+    expect(q.root.querySelector('.job-reason')?.textContent).toContain('wrong aspect ratio');
+  });
+
+  it('a registered job opens its asset — the asset id is the job id — as a tab (EP-15.5)', () => {
+    const q = queue();
+    q.fake.lists[0]?.next({
       items: [
         job({ state: 'registered', assetId: '01ASSETREGISTERED000000001', filename: 'news.mov' }),
       ],
     });
-    fixture.detectChanges();
-    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      'button.job-asset',
+    q.fixture.detectChanges();
+    q.choose('01ABC');
+    (q.root.querySelector('button.job-asset') as HTMLButtonElement).click();
+    expect(q.editors.activeTab()).toMatchObject({
+      type: 'asset',
+      resourceId: '01ASSETREGISTERED000000001',
+      title: 'news.mov',
+    });
+  });
+
+  it('a failed load says so without leaving the grid on "loading"', () => {
+    const q = queue();
+    q.fake.lists[0]?.error(new Error('502 upstream "rim" unreachable'));
+    q.fixture.detectChanges();
+    expect(q.root.querySelector('[role=alert]')?.textContent).toContain('admin.loadError');
+  });
+
+  it('a transfer that settles with a job — started anywhere — joins the grid once; a newer version replaces it', () => {
+    const q = queue();
+    q.fake.lists[0]?.next({ items: [job()] });
+    q.fixture.detectChanges();
+    const transfers = TestBed.inject(TransferStore);
+    const a = transfers.add({ name: 'b.mxf', sizeBytes: 3 });
+    transfers.update(a.id, { state: 'done', job: job({ id: '01NEW', state: 'accepted' }) });
+    const b = transfers.add({ name: 'a.mxf', sizeBytes: 3 });
+    transfers.update(b.id, { state: 'cancelled' }); // no job to add
+    q.fixture.detectChanges();
+    expect(q.ids()).toEqual(['01NEW', '01ABC']);
+    transfers.update(a.id, { job: job({ id: '01NEW', state: 'registered', version: 2 }) });
+    q.fixture.detectChanges();
+    expect(q.ids()).toEqual(['01NEW', '01ABC']);
+    expect(q.root.querySelector('tbody tr[data-row="01NEW"]')?.textContent).toContain(
+      'ingest.state.registered',
     );
-    expect(link?.textContent?.trim()).toBe('ingest.openAsset');
-    link!.click();
-    const tabs = TestBed.inject(EditorStore)
-      .groups()
-      .flatMap((g) => g.tabs);
-    expect(tabs.map((t) => [t.type, t.resourceId, t.title])).toEqual([
-      ['asset', '01ASSETREGISTERED000000001', 'news.mov'],
-    ]);
+    expect(q.fake.listCalls).toHaveLength(1);
   });
 
-  it('rejecting carries the operator reason through to the service', () => {
-    const { component, fake } = setup();
-    fake.lists[0]?.next({ items: [job()] });
-
-    component.reject(job(), 'wrong aspect ratio');
-    expect(fake.rejectCalls).toEqual([{ id: '01ABC', reason: 'wrong aspect ratio' }]);
-
-    fake.rejects[0]?.next(job({ state: 'rejected', reason: 'wrong aspect ratio' }));
-    expect(component.jobs()[0]?.state).toBe('rejected');
-  });
-
-  it('a failed load reports without leaving the panel stuck on "loading"', () => {
-    const { component, fake } = setup();
-    fake.lists[0]?.error(new Error('502 upstream "rim" unreachable'));
-
-    expect(component.error()).toBe('ingest.loadError');
-    expect(component.loading()).toBe(false);
-  });
-
-  it('picking files hands each to the uploader; a transfer that settles with a job leads the queue, once', async () => {
-    const { component, fake, uploads } = setup();
-    fake.lists[0]?.next({ items: [job()] });
-
-    const a = new File([new Uint8Array(3)], 'a.mxf');
-    const b = new File([new Uint8Array(3)], 'b.mxf');
-    component.onFilesPicked(picked([a, b]));
-    expect(uploads.started.map((s) => s.file.name)).toEqual(['a.mxf', 'b.mxf']);
-
-    const settled = job({ id: '01NEW', state: 'accepted', filename: 'b.mxf' });
-    uploads.started[1]?.settle({
-      id: 't2',
-      name: 'b.mxf',
-      sizeBytes: 3,
-      sentBytes: 3,
-      state: 'done',
-      job: settled,
-      startedAt: 0,
-    });
-    await Promise.resolve();
-    expect(component.jobs().map((j) => j.id)).toEqual(['01NEW', '01ABC']);
-
-    // A cancelled or failed transfer has no job to add.
-    uploads.started[0]?.settle({
-      id: 't1',
-      name: 'a.mxf',
-      sizeBytes: 3,
-      sentBytes: 0,
-      state: 'cancelled',
-      startedAt: 0,
-    });
-    await Promise.resolve();
-    expect(component.jobs()).toHaveLength(2);
-    expect(fake.listCalls).toHaveLength(1);
-  });
-
-  // EP-15.2: the Watchers view, and a watched job's source in words.
-  it('an administrator gets Watchers, Recorders and Rules tabs; an operator without ingest:admin gets the queue only', () => {
-    const admin = setup();
-    admin.fixture.detectChanges();
-    const root = admin.fixture.nativeElement as HTMLElement;
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role=tab]'));
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
-      'ingest.view.queue',
-      'ingest.view.watchers',
-      'ingest.view.recorders',
-      'ingest.view.rules',
-    ]);
+  it('names sources only when it may list them: an operator without ingest:admin does not ask', () => {
+    const admin = queue();
     expect(admin.watchers.lists).toHaveLength(1);
-    tabs[1]!.click();
-    admin.fixture.detectChanges();
-    expect(root.querySelector('atlas-watchers-view')).not.toBeNull();
-    // The upload button belongs to the queue.
-    expect(root.textContent).not.toContain('ingest.upload');
-
+    expect(admin.recorders.lists).toHaveLength(1);
     TestBed.resetTestingModule();
-    const operator = setup({ withoutAdmin: true });
-    operator.fixture.detectChanges();
-    const plain = operator.fixture.nativeElement as HTMLElement;
-    expect(plain.querySelector('[role=tablist]')).toBeNull();
+    const operator = queue({ withoutAdmin: true });
     expect(operator.watchers.lists).toHaveLength(0);
-  });
-
-  it("names a job's source: the web upload, a watcher by name — or by kind when it cannot be listed", () => {
-    const { component, watchers } = setup();
-    const w = watcher();
-    watchers.lists[0]?.next([w]);
-    expect(component.sourceLabel(job({ sourceKind: 'upload', source: 'upload' }))).toBe(
-      'ingest.source.upload',
-    );
-    expect(component.sourceLabel(job({ sourceKind: 'watch', source: w.id }))).toBe('Playout drops');
-    expect(component.sourceLabel(job({ sourceKind: 'watch', source: '01GONE' }))).toBe(
-      'ingest.source.watch',
-    );
-    // A recorder's file (EP-39): by the recorder's name, or by kind when it is not listed.
-    const recorders = TestBed.inject(RecordersService) as unknown as FakeRecorders;
-    recorders.lists[0]?.next([{ id: '01REC', name: 'Channel 1 air' } as Recorder]);
-    expect(component.sourceLabel(job({ sourceKind: 'recorder', source: '01REC' }))).toBe(
-      'Channel 1 air',
-    );
-    expect(component.sourceLabel(job({ sourceKind: 'recorder', source: '01OTHER' }))).toBe(
-      'ingest.source.recorder',
-    );
-
-    TestBed.resetTestingModule();
-    const operator = setup({ withoutAdmin: true });
-    expect(operator.component.sourceLabel(job({ sourceKind: 'watch', source: w.id }))).toBe(
-      'ingest.source.watch',
-    );
   });
 });
