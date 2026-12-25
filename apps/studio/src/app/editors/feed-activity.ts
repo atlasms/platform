@@ -120,11 +120,11 @@ const PAGE = 50;
           {{ locale.t('feeds.ofRun') }} {{ when(runOf(runFilter()!)?.createdAt) }}
           <button
             type="button"
-            class="link"
+            class="action"
             [attr.aria-label]="locale.t('feeds.allRuns')"
             (click)="filterRun(null)"
           >
-            ✕
+            <span class="codicon codicon-close" aria-hidden="true"></span>
           </button>
         </span>
       }
@@ -181,60 +181,63 @@ const PAGE = 50;
     .runs {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .runs th {
       text-align: start;
       font-weight: normal;
       color: var(--color-fg-muted);
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .runs td {
-      padding-block: var(--space-1);
-      padding-inline-end: var(--space-2);
+      padding-block: var(--spacing-size40);
+      padding-inline-end: var(--spacing-size80);
       vertical-align: top;
       border-block-start: 1px solid var(--color-border);
     }
     .runs tr[aria-selected='true'] td {
-      background: var(--color-accent-bg);
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
     }
+    /* A state: the kit's tag, outlined in its colour. */
     .chip {
       display: inline-block;
-      font-size: 0.75rem;
-      padding: 0 var(--space-1);
-      border-radius: var(--radius-md);
-      background: var(--color-bg-raised);
-      border: 1px solid var(--color-border);
+      padding: 0 var(--spacing-size40);
+      border: var(--size-stroke) solid currentColor;
+      border-radius: var(--radius-xsmall);
+      font-size: var(--font-size-label3);
+      line-height: 14px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      color: var(--color-fg-muted);
     }
     .chip[data-state='failed'],
     .chip[data-status='rejected'] {
-      color: var(--color-danger);
-      background: var(--color-danger-bg);
+      color: var(--color-danger-text);
     }
     .chip[data-state='succeeded'],
     .chip[data-status='created'] {
-      color: var(--color-success);
-      background: var(--color-success-bg);
+      color: var(--color-success-text);
     }
     .filters label {
       display: grid;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .counts {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       flex-wrap: wrap;
     }
     .log {
       list-style: none;
       margin: 0;
       padding: 0;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .log li {
-      padding-block: var(--space-1);
+      padding-block: var(--spacing-size40);
       border-block-start: 1px solid var(--color-border);
     }
     .log .key {
@@ -244,7 +247,7 @@ const PAGE = 50;
       text-overflow: ellipsis;
       white-space: nowrap;
       vertical-align: bottom;
-      margin-inline: var(--space-1);
+      margin-inline: var(--spacing-size40);
     }
   `,
 })
@@ -332,7 +335,12 @@ export class FeedActivity {
   }
 
   protected openAsset(item: FeedDelivery): void {
-    this.editors.open({ type: 'asset', resourceId: item.assetId, title: item.itemKey, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: item.assetId,
+      title: item.itemKey,
+      icon: 'codicon-file-media',
+    });
   }
 
   private load(feedId: string): void {

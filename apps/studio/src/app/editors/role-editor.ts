@@ -64,7 +64,7 @@ import { parsePermissions } from './user-editor.ts';
                 (ngModelChange)="setDescription($event)"
               />
             </label>
-            <button type="submit" [disabled]="busy() || !dirty()">
+            <button class="primary" type="submit" [disabled]="busy() || !dirty()">
               {{ locale.t('admin.save') }}
             </button>
           </form>

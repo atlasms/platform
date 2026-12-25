@@ -54,17 +54,17 @@ import { WorkflowsService } from '../core/workflows.service.ts';
       margin: 0;
       padding: 0;
       display: grid;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .runs li {
       border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-small);
+      padding: var(--spacing-size80) var(--spacing-size120);
     }
     .head {
       display: flex;
       align-items: center;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .head button {
       margin-inline-start: auto;
@@ -80,7 +80,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
       font-weight: 600;
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       margin: 0.25rem 0 0;
     }
   `,
@@ -128,7 +128,7 @@ export class AssetWorkflows {
       type: 'workflow',
       resourceId: run.workflowId,
       title: this.workflowName(run),
-      icon: '⇄',
+      icon: 'codicon-type-hierarchy',
     });
   }
 }

@@ -165,7 +165,12 @@ export function openOutboundFeed(
   editors: EditorStore,
   feed: Pick<OutboundFeed, 'id' | 'name'>,
 ): void {
-  editors.open({ type: 'outbound-feed', resourceId: feed.id, title: feed.name, icon: '⇡' });
+  editors.open({
+    type: 'outbound-feed',
+    resourceId: feed.id,
+    title: feed.name,
+    icon: 'codicon-radio-tower',
+  });
 }
 
 /**
@@ -428,7 +433,7 @@ export function openOutboundFeed(
           }
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -650,35 +655,35 @@ export function openOutboundFeed(
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--space-2);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .fields label {
       display: grid;
       gap: 2px;
       align-content: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .fields label.check {
       display: flex;
       align-items: center;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .keys {
-      margin-block-start: var(--space-4);
+      margin-block-start: var(--spacing-size160);
     }
     .part {
-      margin-block: var(--space-3);
+      margin-block: var(--spacing-size120);
     }
     .part h3 {
-      margin-block: 0 var(--space-1);
-      font-size: 0.875rem;
+      margin-block: 0 var(--spacing-size40);
+      font-size: var(--font-size-body1);
     }
     .part label.wide {
       display: grid;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
       max-inline-size: 40rem;
     }
@@ -688,36 +693,36 @@ export function openOutboundFeed(
     }
     .secret {
       border: 1px solid var(--color-border);
-      padding: var(--space-2);
-      margin-block-end: var(--space-2);
+      padding: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .secret .value {
       display: block;
       word-break: break-all;
-      margin-block: var(--space-1);
+      margin-block: var(--spacing-size40);
     }
     table {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     th,
     td {
       text-align: start;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
     }
     tr.revoked td {
       color: var(--color-fg-muted);
     }
     .pushing,
     .deliveries {
-      margin-block-start: var(--space-4);
+      margin-block-start: var(--spacing-size160);
     }
     .facts {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: 2px var(--space-2);
-      font-size: 0.8125rem;
+      gap: 2px var(--spacing-size80);
+      font-size: var(--font-size-label1);
     }
     .facts dt {
       color: var(--color-fg-muted);
@@ -726,7 +731,7 @@ export function openOutboundFeed(
       margin: 0;
     }
     tr.failed td {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

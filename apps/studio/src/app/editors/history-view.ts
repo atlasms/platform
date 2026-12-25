@@ -127,42 +127,42 @@ function shown(value: unknown): string {
       margin: 0;
       padding: 0;
       display: grid;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .revision {
       border: 1px solid var(--color-border);
       border-radius: 4px;
-      padding: var(--space-2);
+      padding: var(--spacing-size80);
     }
     .head {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
       align-items: baseline;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .corr {
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
     }
     .delta {
       inline-size: 100%;
-      margin-block-start: var(--space-1);
+      margin-block-start: var(--spacing-size40);
       border-collapse: collapse;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .delta th,
     .delta td {
       text-align: start;
       vertical-align: top;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
       border-block-start: 1px solid var(--color-border);
       overflow-wrap: anywhere;
     }
     del {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     ins {
-      color: var(--color-success);
+      color: var(--color-success-text);
       text-decoration: none;
     }
   `,

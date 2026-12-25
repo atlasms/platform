@@ -89,7 +89,11 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
   ],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.admin') }}</h2>
-    <nav class="views" role="tablist" [attr.aria-label]="locale.t('workbench.panels.admin')">
+    <nav
+      class="views section-tabs"
+      role="tablist"
+      [attr.aria-label]="locale.t('workbench.panels.admin')"
+    >
       @for (v of views(); track v) {
         <button
           type="button"
@@ -147,39 +151,6 @@ const VIEWS: readonly { id: AdminView; permissions: readonly string[] }[] = [
   styles: `
     :host {
       display: block;
-      padding: var(--space-3);
-    }
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
-    .views {
-      display: flex;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .views button {
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: none;
-      border-block-end: 2px solid transparent;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.8125rem;
-    }
-    .views button.active {
-      color: var(--color-fg);
-      border-block-end-color: var(--color-accent);
-    }
-    .views button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: -2px;
     }
   `,
 })

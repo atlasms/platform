@@ -30,10 +30,10 @@
     },
     "statusBar": {
       "channel": "القناة",
-      "unsavedChanges": "● تغييرات غير محفوظة",
+      "unsavedChanges": "تغييرات غير محفوظة",
       "panelsVisible": "من اللوحات مرئية",
-      "live": "● مباشر",
-      "polling": "○ استطلاع دوري",
+      "live": "مباشر",
+      "polling": "استطلاع دوري",
       "errorRef": "مرجع الخطأ",
       "refCopied": "تم النسخ",
       "copyRef": "انسخ هذا المرجع إلى بلاغ الخطأ — فهو يحدد الطلب في السجلات",
@@ -49,7 +49,8 @@
       "system": "مظهر النظام",
       "light": "فاتح",
       "dark": "داكن",
-      "high-contrast": "تباين عالٍ"
+      "high-contrast": "تباين عالٍ داكن",
+      "high-contrast-light": "تباين عالٍ فاتح"
     }
   },
   "mediaPanel": {

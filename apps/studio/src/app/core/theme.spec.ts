@@ -35,12 +35,12 @@ describe('brand tokens', () => {
     expect(light).toContain('--color-fg-on-accent: #ffffff;');
     expect(light).not.toContain("data-theme='dark'");
     const both = brandCss({ accentLight: '#7a1fa2', accentDark: '#ffd400' });
-    expect(both).toContain(
-      "@media (prefers-color-scheme: dark) { :root:not([data-theme='light']):not([data-theme='high-contrast'])",
-    );
-    expect(both, 'high contrast is never branded').not.toContain("[data-theme='high-contrast'] {");
+    // Following the OS is no `data-theme` at all; both high-contrast palettes carry one.
+    expect(both).toContain('@media (prefers-color-scheme: dark) { :root:not([data-theme]) {');
+    expect(both, 'high contrast is never branded').not.toContain('high-contrast');
     expect(both).toContain(":root[data-theme='dark'] { --color-accent: #ffd400;");
-    expect(both).toContain('color-mix(in srgb, #ffd400 25%, #1f1f1f)');
+    // What VS Code derives from the accent: the primary button's hover, a step darker.
+    expect(both).toContain('--color-button-bg-hover: color-mix(in srgb, #ffd400 92%, black);');
   });
 });
 
@@ -166,6 +166,19 @@ describe('ThemeStore', () => {
     t.session.signOut();
     TestBed.tick();
     expect(theme(), 'the next person starts from the system').toBeNull();
+  });
+
+  it('#763: Light High Contrast is a palette of its own; an option Studio does not know is the system', () => {
+    const t = setup();
+    t.signIn('ch12');
+    TestBed.tick();
+    t.settings.lists[0]!.next({ ...view(null), settings: [modeSetting('high-contrast-light', 3)] });
+    expect(theme()).toBe('high-contrast-light');
+
+    t.store.load();
+    t.settings.lists[1]!.next({ ...view(null), settings: [modeSetting('sepia', 4)] });
+    expect(t.store.mode()).toBe('system');
+    expect(theme()).toBeNull();
   });
 
   it('EP-30.6: a choice shows at once, is saved against its version, and a refusal puts it back', async () => {

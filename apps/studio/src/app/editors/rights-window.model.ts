@@ -95,6 +95,6 @@ export function openRightsWindow(
     type: 'rights-window',
     resourceId: window.id,
     title: window.assetId ?? window.categoryId ?? window.id,
-    icon: '⚖',
+    icon: 'codicon-law',
   });
 }

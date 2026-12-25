@@ -64,6 +64,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
             <p class="error" role="alert">{{ createError() }}</p>
           }
           <button
+            class="primary"
             type="submit"
             [disabled]="busy() || !draft.subjectId.trim() || !draft.from || !draft.to"
           >

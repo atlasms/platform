@@ -48,7 +48,7 @@ let feelCount = 0;
             {{ locale.t('feel.undeclared') }} {{ undeclaredText() }}
           }
           @case ('ok') {
-            <span aria-hidden="true">✓</span> {{ locale.t('feel.ok') }}
+            <span class="codicon codicon-check" aria-hidden="true"></span> {{ locale.t('feel.ok') }}
           }
         }
       </span>
@@ -81,58 +81,35 @@ let feelCount = 0;
     }
     input {
       min-inline-size: 0;
-      padding: var(--space-1);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font-family: ui-monospace, monospace;
-      font-size: 0.75rem;
-    }
-    [data-state='error'] input {
-      border-color: var(--color-danger);
-    }
-    [data-state='warning'] input {
-      border-color: var(--color-warning);
     }
     .verdict {
       min-block-size: 1em;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     [data-state='error'] .verdict {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     [data-state='warning'] .verdict {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     [data-state='ok'] .verdict {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     button.link {
       align-self: flex-start;
       padding: 0;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
       background: none;
       border: none;
       font: inherit;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
       cursor: pointer;
     }
     .snippets {
       display: flex;
       flex-wrap: wrap;
       gap: 2px;
-    }
-    .snippets button {
-      padding: 0 var(--space-1);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      font-family: ui-monospace, monospace;
-      font-size: 0.6875rem;
-      cursor: pointer;
     }
     .snippets [data-kind='var'] {
       border-color: var(--color-accent);

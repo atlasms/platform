@@ -177,7 +177,8 @@ listed after them.
 - **Log every 5xx where it is raised**, with the correlation id. A client-settable header is input:
   validate it at the edge. _(services)_
 - **In Studio, lenient `can()` is correct** (it decides what to show); a new string goes into
-  `en-US`, `ar-AE` and `fa-IR` together; a CSS token is declared in BOTH palettes. _(studio)_
+  `en-US`, `ar-AE` and `fa-IR` together; a CSS token comes from `styles/tokens.json` (the design
+  kit, all four palettes — `npm run kit -w @atlas/studio`), and an icon is a Codicon. _(studio)_
 
 The full entries, by area — open the one your task touches:
 

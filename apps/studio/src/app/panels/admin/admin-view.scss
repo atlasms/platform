@@ -1,49 +1,35 @@
 /* The Admin panel's views share one look: a collapsible "new" form, a list of items that open as
- * editor tabs, a state chip. Tokens only (studio-frontend.md §5). */
+ * editor tabs (22px list rows, list.css), a state. Layout only: the title, the controls and the
+ * disclosure are the design kit's (styles/_controls.scss). Tokens only (studio-frontend.md §5). */
 
-.panel-title {
-  margin: 0 0 var(--space-2);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-fg-muted);
+.new {
+  margin-inline: var(--spacing-size80);
 }
 .new summary {
-  cursor: pointer;
-  color: var(--color-accent);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-label1);
 }
 .new form {
   display: grid;
-  gap: var(--space-1);
-  margin-block: var(--space-2);
+  gap: var(--spacing-size80);
+  margin-block: var(--spacing-size80);
+  padding-inline-start: var(--spacing-size200);
 }
 .new label {
   display: grid;
-  gap: 2px;
-  font-size: 0.75rem;
-  color: var(--color-fg-muted);
+  gap: var(--spacing-size40);
+  font-size: var(--font-size-label1);
 }
-.new input,
-.new select {
-  padding: var(--space-1) var(--space-2);
-  color: inherit;
-  background: var(--color-bg-hover);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+.new form > button {
+  justify-self: start;
 }
-.new input:focus-visible,
-.new select:focus-visible {
-  border-color: var(--color-accent);
-  outline: none;
-}
+/* A section header (paneview.css): 22px, 11px bold uppercase. */
 .mode {
-  margin: var(--space-3) 0 var(--space-1);
-  font-size: 0.6875rem;
+  margin: var(--spacing-size80) 0 0;
+  padding-inline: var(--spacing-size80);
+  font-size: var(--font-size-body2);
+  font-weight: 700;
+  line-height: var(--size-pane-header);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-fg-muted);
 }
 .items {
   list-style: none;
@@ -52,44 +38,44 @@
 }
 .items button {
   display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
+  gap: var(--spacing-size80);
+  align-items: center;
+  justify-content: flex-start;
   inline-size: 100%;
-  padding: var(--space-1) var(--space-2);
+  block-size: var(--size-row);
+  padding: 0 var(--spacing-size80) 0 var(--spacing-size200);
+  border: 0;
+  border-radius: 0;
+  font-size: var(--font-size-body1);
+  line-height: var(--size-row);
   text-align: start;
   color: inherit;
   background: none;
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.items button:hover {
-  background: var(--color-bg-hover);
+
+  &:hover:not(:disabled) {
+    background: var(--color-bg-hover);
+  }
+
+  &:focus-visible {
+    outline-offset: -1px;
+  }
 }
 .title {
   flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .state {
-  font-size: 0.6875rem;
+  font-size: var(--font-size-body2);
   color: var(--color-fg-muted);
 }
 .state[data-state='disabled'],
 .state[data-state='locked'] {
-  color: var(--color-danger);
-}
-.link {
-  padding: var(--space-1) var(--space-2);
-  color: var(--color-accent);
-  background: none;
-  border: none;
-  cursor: pointer;
-  font: inherit;
+  color: var(--color-danger-text);
 }
 .muted,
 .error {
-  color: var(--color-fg-muted);
-  font-size: 0.8125rem;
-}
-.error {
-  color: var(--color-danger);
+  margin-inline: var(--spacing-size200) var(--spacing-size80);
+  font-size: var(--font-size-label1);
 }

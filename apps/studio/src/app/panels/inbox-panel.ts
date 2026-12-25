@@ -52,7 +52,11 @@ export const INBOX_REFRESH_MS = 30_000;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.inbox') }}</h2>
-    <nav class="views" role="tablist" [attr.aria-label]="locale.t('workbench.panels.inbox')">
+    <nav
+      class="views section-tabs"
+      role="tablist"
+      [attr.aria-label]="locale.t('workbench.panels.inbox')"
+    >
       @for (v of views; track v) {
         <button
           type="button"
@@ -326,7 +330,12 @@ export const INBOX_REFRESH_MS = 30_000;
               </li>
             }
           </ul>
-          <button type="button" [disabled]="busy() || !dirty()" (click)="savePreferences()">
+          <button
+            class="primary"
+            type="button"
+            [disabled]="busy() || !dirty()"
+            (click)="savePreferences()"
+          >
             {{ locale.t('inboxPanel.save') }}
           </button>
         }
@@ -338,53 +347,12 @@ export const INBOX_REFRESH_MS = 30_000;
       border-inline-start: 3px solid var(--color-danger);
     }
     .overdue-badge {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .only-overdue {
       display: flex;
       align-items: center;
-      gap: var(--space-1);
-    }
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
-    .views {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .views button {
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: none;
-      border-block-end: 2px solid transparent;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.8125rem;
-    }
-    .views button.active {
-      color: var(--color-fg);
-      border-block-end-color: var(--color-accent);
-    }
-    .views button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: -2px;
-    }
-    .badge {
-      margin-inline-start: var(--space-1);
-      padding: 0 var(--space-1);
-      font-size: 0.6875rem;
-      color: var(--color-accent);
-      background: var(--color-accent-bg);
-      border-radius: var(--radius-md);
+      gap: var(--spacing-size40);
     }
     .items {
       margin: 0;
@@ -394,10 +362,10 @@ export const INBOX_REFRESH_MS = 30_000;
     .items li {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
-      padding: var(--space-1) 0;
+      gap: var(--spacing-size40);
+      padding: var(--spacing-size40) 0;
       border-block-end: 1px solid var(--color-border);
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .items li.unread .title {
       font-weight: 600;
@@ -405,7 +373,7 @@ export const INBOX_REFRESH_MS = 30_000;
     .row {
       display: flex;
       align-items: baseline;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       inline-size: 100%;
       padding: 0;
       color: inherit;
@@ -419,10 +387,10 @@ export const INBOX_REFRESH_MS = 30_000;
       flex: 1;
     }
     .severity[data-severity='warning'] {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .severity[data-severity='critical'] {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .severity[data-severity='info'] {
       color: var(--color-fg-muted);
@@ -430,35 +398,26 @@ export const INBOX_REFRESH_MS = 30_000;
     .meta,
     .muted {
       color: var(--color-fg-muted);
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .compose {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
     }
     .compose input,
     .compose textarea {
       inline-size: 100%;
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
     }
     .body {
       white-space: pre-wrap;
-    }
-    .error {
-      color: var(--color-danger);
     }
     .visually-hidden {
       position: absolute;
@@ -652,7 +611,12 @@ export class InboxPanel implements OnInit {
   }
 
   protected openSubject(assetId: string): void {
-    this.editors.open({ type: 'asset', resourceId: assetId, title: assetId, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: assetId,
+      title: assetId,
+      icon: 'codicon-file-media',
+    });
   }
 
   protected titleOf(n: Notification): string {

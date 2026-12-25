@@ -133,7 +133,7 @@ export function unknownSlots(title: string, vars: readonly string[]): string[] {
               <div class="row">
                 <button
                   type="button"
-                  class="save"
+                  class="primary save"
                   [disabled]="busy() || invalid(t)"
                   (click)="save(t)"
                 >
@@ -158,13 +158,13 @@ export function unknownSlots(title: string, vars: readonly string[]): string[] {
     .type .row {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .fields {
       display: grid;
-      gap: var(--space-1);
-      font-size: 0.75rem;
+      gap: var(--spacing-size40);
+      font-size: var(--font-size-body2);
     }
     .fields label {
       display: grid;
@@ -172,7 +172,7 @@ export function unknownSlots(title: string, vars: readonly string[]): string[] {
     }
     .fields .check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
   `,

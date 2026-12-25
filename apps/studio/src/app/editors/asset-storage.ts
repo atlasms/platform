@@ -66,17 +66,17 @@ import { AssetLocationService } from '../core/storage-targets.service.ts';
   `,
   styles: `
     .storage {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
     table {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     th,
     td {
       text-align: start;
-      padding: 2px var(--space-1);
+      padding: 2px var(--spacing-size40);
       border-block-start: 1px solid var(--color-border);
       overflow-wrap: anywhere;
     }

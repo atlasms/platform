@@ -113,47 +113,49 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
   `,
   styles: `
     .jobs {
-      margin-block-start: var(--space-4);
+      margin-block-start: var(--spacing-size160);
     }
     h4 {
-      margin: 0 0 var(--space-2);
+      margin: 0 0 var(--spacing-size80);
     }
     ul {
       list-style: none;
       margin: 0;
       padding: 0;
       display: grid;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     li {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-2);
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) var(--spacing-size120);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-medium);
+      background: var(--color-bg-raised);
     }
     .presets {
       font-weight: 600;
     }
+    /* A state: the kit's tag, outlined in its colour. */
     .state {
-      padding: 0 var(--space-2);
-      border-radius: var(--radius-md);
-      background: var(--color-info-bg);
+      padding: 0 var(--spacing-size40);
+      border: var(--size-stroke) solid currentColor;
+      border-radius: var(--radius-xsmall);
+      font-size: var(--font-size-label3);
+      line-height: 14px;
+      text-transform: uppercase;
       color: var(--color-info);
     }
     [data-state='completed'] .state {
-      background: var(--color-success-bg);
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     [data-state='failed'] .state {
-      background: var(--color-warning-bg);
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     [data-state='dead-letter'] .state {
-      background: var(--color-danger-bg);
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     progress {
       inline-size: 10rem;
@@ -169,7 +171,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
       color: var(--color-fg-muted);
     }
     [data-state='dead-letter'] .reason {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

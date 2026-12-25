@@ -53,7 +53,11 @@ describe('FeelInput — the FEEL editor', () => {
     expect(t.state()).toBe('empty');
     t.type('= vars.verdict = "approved"');
     expect(t.state()).toBe('ok');
-    expect(t.verdict()).toBe('✓ feel.ok');
+    expect(t.verdict()).toBe('feel.ok');
+    expect(
+      t.root.querySelector('.verdict .codicon-check'),
+      'the kit’s check, not a glyph',
+    ).not.toBeNull();
     t.type('= for x in vars.xs return x');
     expect(t.state()).toBe('error');
     expect(t.verdict()).toContain('outside the workflow expression subset');

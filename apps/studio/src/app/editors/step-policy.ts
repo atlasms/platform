@@ -18,11 +18,11 @@ const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?!$)(\d+H)?(\d+M)?(\d+S)
   styles: `
     :host {
       display: block;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     h3 {
-      margin: var(--space-2) 0 var(--space-1);
-      font-size: 0.75rem;
+      margin: var(--spacing-size80) 0 var(--spacing-size40);
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
@@ -30,12 +30,12 @@ const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?!$)(\d+H)?(\d+M)?(\d+S)
       display: flex;
       flex-direction: column;
       gap: 2px;
-      margin-block-end: var(--space-1);
+      margin-block-end: var(--spacing-size40);
       color: var(--color-fg-muted);
     }
     fieldset {
-      margin: 0 0 var(--space-1);
-      padding: 0 0 0 var(--space-2);
+      margin: 0 0 var(--spacing-size40);
+      padding: 0 0 0 var(--spacing-size80);
       border: none;
       border-inline-start: 2px solid var(--color-border);
     }
@@ -47,15 +47,9 @@ const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?!$)(\d+H)?(\d+M)?(\d+S)
     input,
     select {
       min-inline-size: 0;
-      padding: var(--space-1);
-      color: var(--color-fg);
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       margin: 0;
     }
   `,

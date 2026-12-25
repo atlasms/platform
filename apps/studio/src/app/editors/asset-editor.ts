@@ -495,7 +495,14 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 <li>
                   <span>{{ termName('cast', e.roleId) }} · {{ personName(e.personId) }}</span>
                   @if (canEdit('cast')) {
-                    <button type="button" class="inherit" (click)="removeCast($index)">✕</button>
+                    <button
+                      type="button"
+                      class="action"
+                      [attr.aria-label]="locale.t('admin.remove')"
+                      (click)="removeCast($index)"
+                    >
+                      <span class="codicon codicon-close" aria-hidden="true"></span>
+                    </button>
                   }
                 </li>
               }
@@ -715,12 +722,12 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           @if (saveError()) {
             <p class="message error" role="alert">{{ saveError() }}</p>
           } @else if (saved()) {
-            <p class="message" role="status">{{ locale.t('assetEditor.saved') }}</p>
+            <p class="message success" role="status">{{ locale.t('assetEditor.saved') }}</p>
           }
 
           @if (mayEditAnything()) {
             <div class="actions">
-              <button type="submit" [disabled]="saving() || dirtyCount() === 0">
+              <button class="primary" type="submit" [disabled]="saving() || dirtyCount() === 0">
                 {{
                   saving() ? locale.t('assetEditor.saving') : locale.t('assetEditor.saveChanges')
                 }}
@@ -761,7 +768,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       } @else if (section() === 'files') {
         <section class="files">
           <div class="file-summary">
-            <span class="file-icon" aria-hidden="true">▤</span>
+            <span class="codicon codicon-file-media file-icon" aria-hidden="true"></span>
             <div>
               <h3>{{ current.fileType }}</h3>
               <p>

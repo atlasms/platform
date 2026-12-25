@@ -35,7 +35,11 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.taxonomy') }}</h2>
-    <nav class="views" role="tablist" [attr.aria-label]="locale.t('workbench.panels.taxonomy')">
+    <nav
+      class="views section-tabs"
+      role="tablist"
+      [attr.aria-label]="locale.t('workbench.panels.taxonomy')"
+    >
       @for (v of views(); track v) {
         <button
           type="button"
@@ -64,13 +68,21 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
               role="treeitem"
               [attr.aria-expanded]="row.hasChildren ? row.expanded : null"
               [attr.aria-selected]="shown()?.id === row.category.id"
-              [style.padding-inline-start.rem]="row.level * 0.75"
+              [style.--depth]="row.level"
             >
               <div class="row">
                 @if (row.hasChildren) {
                   <button type="button" class="twist" (click)="toggle(row.category.id)">
-                    {{ row.expanded ? '▾' : '▸' }}
+                    <span
+                      class="codicon"
+                      [class.codicon-chevron-down]="row.expanded"
+                      [class.codicon-chevron-right]="!row.expanded"
+                      [class.flip]="!row.expanded"
+                      aria-hidden="true"
+                    ></span>
                   </button>
+                } @else {
+                  <span class="twist"></span>
                 }
                 <button type="button" class="name" (click)="show(row.category)">
                   {{ label(row.category) }}
@@ -145,63 +157,66 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
   styles: `
     :host {
       display: block;
-      padding: var(--space-3);
-    }
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
-    .views {
-      display: flex;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .views button {
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: none;
-      border-block-end: 2px solid transparent;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.8125rem;
-    }
-    .views button.active {
-      color: var(--color-fg);
-      border-block-end-color: var(--color-accent);
     }
     .tree,
     .items {
       list-style: none;
       margin: 0;
       padding: 0;
-      font-size: 0.8125rem;
     }
+    .tree {
+      margin-inline: calc(-1 * var(--spacing-size120));
+    }
+    .tree > li {
+      padding-inline-start: calc(var(--depth, 0) * 8px + var(--spacing-size120));
+    }
+    /* A tree row (list.css): 22px, the hover tint, the selection in VS Code's colours. */
     .row {
       display: flex;
-      gap: var(--space-1);
-      align-items: baseline;
+      gap: var(--spacing-size60);
+      align-items: center;
+      block-size: var(--size-row);
+      margin-inline-start: calc(-1 * (var(--depth, 0) * 8px + var(--spacing-size120)));
+      padding-inline-start: calc(var(--depth, 0) * 8px + var(--spacing-size120));
+      white-space: nowrap;
+    }
+    .row:hover {
+      background: var(--color-bg-hover);
+    }
+    li[aria-selected='true'] > .row {
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
+    }
+    .twist {
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      inline-size: 16px;
     }
     .twist,
     .name {
-      background: none;
-      border: none;
       padding: 0;
-      font: inherit;
+      border: 0;
+      border-radius: 0;
+      font-size: var(--font-size-body1);
       color: inherit;
-      cursor: pointer;
+      background: none;
+    }
+    .twist:hover:not(:disabled),
+    .name:hover:not(:disabled) {
+      background: none;
+    }
+    .row code {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      background: none;
     }
     .details {
       display: grid;
       grid-template-columns: auto 1fr;
-      gap: 2px var(--space-2);
-      margin: var(--space-1) 0 var(--space-2);
-      font-size: 0.75rem;
+      gap: 2px var(--spacing-size80);
+      margin: var(--spacing-size40) var(--spacing-size120) var(--spacing-size80) 22px;
+      font-size: var(--font-size-body2);
     }
     .details dt {
       color: var(--color-fg-muted);
@@ -212,14 +227,14 @@ export const TAXONOMY_PERMISSIONS: readonly string[] = ['taxonomy:read', 'people
     .items li {
       padding-block: 2px;
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .pick {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      font-size: 0.75rem;
-      margin-block-end: var(--space-1);
+      font-size: var(--font-size-body2);
+      margin-block-end: var(--spacing-size40);
     }
   `,
 })

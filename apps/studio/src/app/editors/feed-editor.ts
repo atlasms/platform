@@ -308,11 +308,11 @@ const SAMPLE_MAX = 524_288;
                       @if (!readOnly()) {
                         <button
                           type="button"
-                          class="link"
+                          class="action"
                           [attr.aria-label]="locale.t('feeds.removeRow')"
                           (click)="removeRow(i)"
                         >
-                          ✕
+                          <span class="codicon codicon-close" aria-hidden="true"></span>
                         </button>
                       }
                     </td>
@@ -345,7 +345,7 @@ const SAMPLE_MAX = 524_288;
 
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -423,41 +423,41 @@ const SAMPLE_MAX = 524_288;
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--space-2);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .fields label {
       display: grid;
       gap: 2px;
       align-content: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .fields label.wide {
       grid-column: 1 / -1;
     }
     .fields small {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     label.check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .rows {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .rows th {
       text-align: start;
       font-weight: normal;
       color: var(--color-fg-muted);
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .rows td {
       padding-block: 2px;
-      padding-inline-end: var(--space-1);
+      padding-inline-end: var(--spacing-size40);
       vertical-align: top;
     }
     .rows input,
@@ -466,40 +466,40 @@ const SAMPLE_MAX = 524_288;
     }
     .rows .transform {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .rows input.short {
       inline-size: 4rem;
     }
     .problems {
-      margin: 0 0 var(--space-2);
-      padding-inline-start: var(--space-4);
+      margin: 0 0 var(--spacing-size80);
+      padding-inline-start: var(--spacing-size160);
     }
     .hint {
-      color: var(--color-warning);
-      font-size: 0.8125rem;
+      color: var(--color-warning-text);
+      font-size: var(--font-size-label1);
     }
     .actions {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
     .sample {
       inline-size: 100%;
       font-family: monospace;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .preview {
-      padding-inline-start: var(--space-4);
-      font-size: 0.8125rem;
+      padding-inline-start: var(--spacing-size160);
+      font-size: var(--font-size-label1);
     }
     .preview li[data-problems] {
       border-inline-start: 2px solid var(--color-danger);
-      padding-inline-start: var(--space-2);
+      padding-inline-start: var(--spacing-size80);
     }
     .preview dl {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: 0 var(--space-2);
-      margin: 0 0 var(--space-1);
+      gap: 0 var(--spacing-size80);
+      margin: 0 0 var(--spacing-size40);
     }
     .preview dt {
       color: var(--color-fg-muted);
@@ -691,5 +691,5 @@ export class FeedEditor implements OnInit {
  * import of an editor module would pull it back into the initial bundle.
  */
 export function openFeed(editors: EditorStore, feed: Pick<InboundFeed, 'id' | 'name'>): void {
-  editors.open({ type: 'feed', resourceId: feed.id, title: feed.name, icon: '⇅' });
+  editors.open({ type: 'feed', resourceId: feed.id, title: feed.name, icon: 'codicon-rss' });
 }

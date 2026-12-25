@@ -169,11 +169,12 @@ const graphOf = (d: WorkflowDefinition) =>
           [title]="locale.t('workflowEditor.fit')"
           (click)="fit()"
         >
-          ⤢ {{ locale.t('workflowEditor.fit') }}
+          <span class="codicon codicon-screen-full" aria-hidden="true"></span>
+          {{ locale.t('workflowEditor.fit') }}
         </button>
         <span class="actions">
           @if (canEdit()) {
-            <button type="button" [disabled]="busy() || !dirty()" (click)="save()">
+            <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
               {{ locale.t('workflowEditor.save') }}
             </button>
             <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -220,7 +221,8 @@ const graphOf = (d: WorkflowDefinition) =>
         <nav class="palette" [attr.aria-label]="locale.t('workflowEditor.palette')">
           @for (p of palette(); track p.kind) {
             <button type="button" [attr.data-kind]="p.kind" (click)="add(p.kind)">
-              <span aria-hidden="true">{{ glyph(p.kind) }}</span> {{ kindLabel(p) }}
+              <span class="codicon {{ glyph(p.kind) }}" aria-hidden="true"></span>
+              {{ kindLabel(p) }}
             </button>
           }
           <button
@@ -293,7 +295,7 @@ const graphOf = (d: WorkflowDefinition) =>
                       [fConnectorId]="n.target"
                     ></div>
                   }
-                  <span class="glyph" aria-hidden="true">{{ glyph(n.kind) }}</span>
+                  <span class="codicon glyph {{ glyph(n.kind) }}" aria-hidden="true"></span>
                   <span class="label">{{ n.label }}</span>
                   @if (n.source) {
                     <div
@@ -407,7 +409,8 @@ const graphOf = (d: WorkflowDefinition) =>
                       @for (f of cmd.input.fields; track f) {
                         <li [class.missing]="!hasInput(s, f) && cmd.input.required.includes(f)">
                           @if (hasInput(s, f)) {
-                            <span aria-hidden="true">✓</span> <code>{{ f }}</code>
+                            <span class="codicon codicon-check" aria-hidden="true"></span>
+                            <code>{{ f }}</code>
                           } @else {
                             <button
                               type="button"
@@ -647,14 +650,14 @@ const graphOf = (d: WorkflowDefinition) =>
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
       align-items: baseline;
-      padding: var(--space-2);
+      padding: var(--spacing-size80);
       border-block-end: 1px solid var(--color-border);
     }
     .toolbar h2 {
       margin: 0;
-      font-size: 1rem;
+      font-size: var(--font-size-heading3);
     }
     .versions,
     .instances {
@@ -663,33 +666,20 @@ const graphOf = (d: WorkflowDefinition) =>
     .actions {
       margin-inline-start: auto;
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .palette {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
-      padding: var(--space-1) var(--space-2);
+      gap: var(--spacing-size40);
+      padding: var(--spacing-size40) var(--spacing-size80);
       border-block-end: 1px solid var(--color-border);
-    }
-    button {
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
-      cursor: pointer;
-    }
-    button:disabled {
-      opacity: 0.5;
-      cursor: default;
     }
     button.link {
       background: none;
     }
     button.danger {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       margin-inline-start: auto;
     }
     .actions button.danger {
@@ -701,27 +691,27 @@ const graphOf = (d: WorkflowDefinition) =>
     }
     .history {
       margin: 0;
-      padding-inline-start: var(--space-3);
-      font-size: 0.75rem;
+      padding-inline-start: var(--spacing-size120);
+      font-size: var(--font-size-body2);
     }
     .history [data-event='failed'] {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .history .at {
       color: var(--color-fg-muted);
       font-family: ui-monospace, monospace;
     }
     .run p {
-      margin: 0 0 var(--space-1);
-      font-size: 0.75rem;
+      margin: 0 0 var(--spacing-size40);
+      font-size: var(--font-size-body2);
     }
     .instances,
     .versions {
-      padding: var(--space-1);
+      padding: var(--spacing-size40);
       color: inherit;
       background: var(--color-bg-hover);
       border: 1px solid transparent;
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-small);
       font: inherit;
     }
     /* One row the height of the tab: the property panel scrolls within it. Sized by content, a long
@@ -741,16 +731,16 @@ const graphOf = (d: WorkflowDefinition) =>
     .step {
       display: flex;
       align-items: center;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       block-size: 36px;
       min-inline-size: 7.5rem;
       max-inline-size: 10rem;
-      padding: 0 var(--space-2);
+      padding: 0 var(--spacing-size80);
       color: var(--color-fg);
       background: var(--color-bg-raised);
       border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
-      font-size: 0.8125rem;
+      border-radius: var(--radius-small);
+      font-size: var(--font-size-label1);
       user-select: none;
     }
     .step[data-kind='start'],
@@ -763,13 +753,13 @@ const graphOf = (d: WorkflowDefinition) =>
     }
     .step[data-status='done'] {
       border-color: var(--color-success);
-      background: var(--color-success-bg);
     }
     .step[data-status='active'],
     .step[data-status='waiting'] {
-      border-color: var(--color-accent);
-      background: var(--color-accent-bg);
-      box-shadow: 0 0 0 2px var(--color-accent);
+      color: var(--color-fg-selected);
+      border-color: var(--color-focus);
+      background: var(--color-bg-selected);
+      box-shadow: 0 0 0 1px var(--color-focus);
     }
     .step[data-marker='warning'],
     .step[data-status='compensated'] {
@@ -781,7 +771,7 @@ const graphOf = (d: WorkflowDefinition) =>
       background: var(--color-danger-bg);
     }
     :host ::ng-deep .f-selected.step {
-      outline: 2px solid var(--color-accent);
+      outline: var(--size-stroke) solid var(--color-focus);
     }
     .label {
       overflow: hidden;
@@ -797,41 +787,41 @@ const graphOf = (d: WorkflowDefinition) =>
       border-radius: 50%;
     }
     .port.in {
-      margin-inline-start: calc(-1 * var(--space-2) - 6px);
+      margin-inline-start: calc(-1 * var(--spacing-size80) - 6px);
     }
     .port.out {
       margin-inline-start: auto;
-      margin-inline-end: calc(-1 * var(--space-2) - 6px);
+      margin-inline-end: calc(-1 * var(--spacing-size80) - 6px);
     }
     .edge-label {
-      padding: 0 var(--space-1);
+      padding: 0 var(--spacing-size40);
       color: var(--color-fg-muted);
       background: var(--color-bg);
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
     }
     .side {
-      padding: var(--space-2);
+      padding: var(--spacing-size80);
       min-block-size: 0;
       overflow: auto;
       border-inline-start: 1px solid var(--color-border);
     }
     .side h3 {
-      margin: var(--space-2) 0 var(--space-1);
-      font-size: 0.75rem;
+      margin: var(--spacing-size80) 0 var(--spacing-size40);
+      font-size: var(--font-size-body2);
       text-transform: uppercase;
       color: var(--color-fg-muted);
     }
     .side label {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
-      margin-block-end: var(--space-1);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size40);
     }
     .side .when {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
-      margin-block-end: var(--space-1);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size40);
     }
     .side label.check {
       flex-direction: row;
@@ -841,19 +831,13 @@ const graphOf = (d: WorkflowDefinition) =>
     .workflow input,
     .workflow select {
       min-inline-size: 0;
-      padding: var(--space-1);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
     }
     .var {
       display: grid;
       grid-template-columns: 1fr 6rem;
-      gap: var(--space-1);
-      margin-block-end: var(--space-1);
-      padding-block-end: var(--space-1);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size40);
+      padding-block-end: var(--spacing-size40);
       border-block-end: 1px dashed var(--color-border);
     }
     .var .var-initial {
@@ -865,21 +849,21 @@ const graphOf = (d: WorkflowDefinition) =>
     .var .problem,
     .workflow .problem {
       grid-column: 1 / -1;
-      color: var(--color-danger);
-      font-size: 0.75rem;
+      color: var(--color-danger-text);
+      font-size: var(--font-size-body2);
     }
     .workflow button.link {
       padding: 0;
       background: none;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
     }
     .workflow button.link.danger {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .issues button.goto {
       padding: 0;
-      margin-inline-end: var(--space-1);
-      color: var(--color-accent);
+      margin-inline-end: var(--spacing-size40);
+      color: var(--color-fg-link);
       background: none;
       font: inherit;
       text-decoration: underline;
@@ -888,71 +872,63 @@ const graphOf = (d: WorkflowDefinition) =>
       color: var(--color-fg-muted);
     }
     .command-help {
-      margin-block-end: var(--space-2);
-      font-size: 0.75rem;
+      margin-block-end: var(--spacing-size80);
+      font-size: var(--font-size-body2);
     }
     .command-help p {
       margin: 0 0 2px;
     }
     .command-help .fields {
       list-style: none;
-      margin: 0 0 var(--space-1);
+      margin: 0 0 var(--spacing-size40);
       padding: 0;
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1) var(--space-2);
+      gap: var(--spacing-size40) var(--spacing-size80);
     }
     .command-help .missing {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .command-help .req {
       color: var(--color-fg-muted);
-      font-size: 0.6875rem;
+      font-size: var(--font-size-body2);
     }
     .command-help button.link {
       padding: 0;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
       background: none;
     }
     .json {
       margin: 0;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .side .feel {
       font-family: ui-monospace, monospace;
     }
-    .side input {
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
-    }
     .issues {
       margin: 0;
-      padding-inline-start: var(--space-3);
-      font-size: 0.75rem;
+      padding-inline-start: var(--spacing-size120);
+      font-size: var(--font-size-body2);
     }
     .issues [data-severity='error'] {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .issues [data-severity='warning'] {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .muted,
     .meta {
       color: var(--color-fg-muted);
     }
     .error {
-      margin: var(--space-1) var(--space-2);
-      color: var(--color-danger);
+      margin: var(--spacing-size40) var(--spacing-size80);
+      color: var(--color-danger-text);
     }
     .notice {
-      margin: var(--space-1) var(--space-2);
-      color: var(--color-success);
+      margin: var(--spacing-size40) var(--spacing-size80);
+      color: var(--color-success-text);
     }
   `,
 })
@@ -1817,16 +1793,17 @@ interface CommandChoice {
   input?: { fields: string[]; required: string[] };
 }
 
+/** Each step kind's Codicon (the design kit, #763) — whole classes, so scripts/kit.mjs finds them. */
 const GLYPHS: Record<StepKind, string> = {
-  start: '▶',
-  end: '■',
-  command: '⚙',
-  'human-task': '☺',
-  'wait-event': '✉',
-  timer: '⏱',
-  branch: '◇',
-  parallel: '⧉',
-  'sub-flow': '↳',
+  start: 'codicon-debug-start',
+  end: 'codicon-primitive-square',
+  command: 'codicon-gear',
+  'human-task': 'codicon-person',
+  'wait-event': 'codicon-mail',
+  timer: 'codicon-watch',
+  branch: 'codicon-repo-forked',
+  parallel: 'codicon-layers',
+  'sub-flow': 'codicon-type-hierarchy-sub',
 };
 
 /** The service's own words for a refusal, when it gave any. */

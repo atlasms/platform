@@ -247,7 +247,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
     type: 'category',
     resourceId: category.id,
     title: categoryLabel(category, locale),
-    icon: '▦',
+    icon: 'codicon-list-tree',
   });
 }
 
@@ -477,7 +477,14 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               @for (e of d().cast; track $index) {
                 <span>
                   {{ termName('cast', e.roleId) }} · {{ personName(e.personId) }}
-                  <button type="button" class="link" (click)="removeCast($index)">✕</button>
+                  <button
+                    type="button"
+                    class="action"
+                    [attr.aria-label]="locale.t('admin.remove')"
+                    (click)="removeCast($index)"
+                  >
+                    <span class="codicon codicon-close" aria-hidden="true"></span>
+                  </button>
                 </span>
               }
               @for (e of inheritedCastEntries(); track $index) {
@@ -767,7 +774,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
           </fieldset>
           @if (!readOnly()) {
             <div class="row actions">
-              <button type="submit" [disabled]="busy() || !dirty()">
+              <button class="primary" type="submit" [disabled]="busy() || !dirty()">
                 {{ locale.t('admin.save') }}
               </button>
               <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
@@ -838,19 +845,19 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
     .fields {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-      gap: var(--space-2);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size80);
     }
     .fields label {
       display: grid;
       gap: 2px;
       align-content: start;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .fields label.check {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     /* A select is as wide as its longest option; the site picker's (a name and a key) pushed its
@@ -863,15 +870,15 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
       min-inline-size: 0;
     }
     .path {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .warning {
-      color: var(--color-warning);
-      font-size: 0.8125rem;
+      color: var(--color-warning-text);
+      font-size: var(--font-size-label1);
     }
     .actions {
-      margin-block-start: var(--space-3);
+      margin-block-start: var(--spacing-size120);
     }
   `,
 })

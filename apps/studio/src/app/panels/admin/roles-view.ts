@@ -31,7 +31,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !name.trim() || !idOk()">
+        <button class="primary" type="submit" [disabled]="busy() || !name.trim() || !idOk()">
           {{ locale.t('admin.create') }}
         </button>
       </form>
@@ -130,7 +130,7 @@ export class RolesView {
       type: 'role',
       resourceId: role.id,
       title: role.name ?? role.id,
-      icon: '⚙',
+      icon: 'codicon-shield',
     });
   }
 }

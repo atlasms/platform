@@ -107,7 +107,7 @@ export function parseTags(text: string): string[] {
               <option [value]="t.label"></option>
             }
           </datalist>
-          <button type="submit" class="save-tags" [disabled]="busy() || !tagsChanged()">
+          <button type="submit" class="primary save-tags" [disabled]="busy() || !tagsChanged()">
             {{ locale.t('admin.save') }}
           </button>
         </form>
@@ -209,7 +209,7 @@ export function parseTags(text: string): string[] {
               }
             </div>
           }
-          <button type="submit" class="save-fields" [disabled]="busy()">
+          <button type="submit" class="primary save-fields" [disabled]="busy()">
             {{ locale.t('admin.save') }}
           </button>
         </form>
@@ -233,29 +233,29 @@ export function parseTags(text: string): string[] {
   `,
   styles: `
     section {
-      margin-block-end: var(--space-3);
+      margin-block-end: var(--spacing-size120);
     }
     h4 {
-      margin: 0 0 var(--space-1);
+      margin: 0 0 var(--spacing-size40);
     }
     .row {
       display: flex;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .row input {
       flex: 1;
     }
     .fields {
       display: grid;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
     .fields .field {
       display: grid;
       gap: 2px;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .req {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

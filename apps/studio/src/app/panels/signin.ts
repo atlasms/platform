@@ -49,7 +49,7 @@ import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
         <p class="error" role="alert">{{ error() }}</p>
       }
 
-      <button type="submit" [disabled]="auth.busy()">
+      <button type="submit" class="primary" [disabled]="auth.busy()">
         {{ auth.busy() ? locale.t('auth.signingIn') : locale.t('auth.signIn') }}
       </button>
 
@@ -69,6 +69,8 @@ import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
     </form>
   `,
   styles: `
+    /* Full screen, before the workbench exists: a dialog-like surface (dialog.css) on the editor
+       ground, the controls the kit's own. */
     :host {
       display: grid;
       place-items: center;
@@ -78,26 +80,27 @@ import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
     }
     .signin {
       display: grid;
-      gap: 0.5rem;
+      gap: var(--spacing-size80);
       inline-size: min(22rem, calc(100vw - 2rem));
-      padding: 2rem;
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-md);
+      padding: var(--spacing-size240);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-xlarge);
       background: var(--color-bg-raised);
+      box-shadow: var(--shadow-xl);
     }
     h1 {
-      margin: 0 0 0.5rem;
-      font-size: 1.25rem;
+      margin: 0 0 var(--spacing-size80);
     }
     .error {
       margin: 0;
-      color: var(--color-danger);
     }
     button {
-      margin-top: 0.5rem;
+      justify-content: center;
+      margin-block-start: var(--spacing-size80);
+      padding-block: var(--spacing-size60);
     }
     .language {
-      margin-top: 1rem;
+      margin-block-start: var(--spacing-size160);
       justify-self: end;
     }
   `,

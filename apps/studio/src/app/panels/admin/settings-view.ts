@@ -136,7 +136,11 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                     />
                   }
                 }
-                <button type="submit" [disabled]="busy() || problem(r, level) !== null">
+                <button
+                  class="primary"
+                  type="submit"
+                  [disabled]="busy() || problem(r, level) !== null"
+                >
                   {{ locale.t('admin.save') }}
                 </button>
                 @if (r.view.levels[level]?.set) {
@@ -159,25 +163,25 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
     .setting .row {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
     }
     .resolved {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: baseline;
-      margin: var(--space-1) 0;
-      font-size: 0.8125rem;
+      margin: var(--spacing-size40) 0;
+      font-size: var(--font-size-label1);
     }
     .level-name {
       min-inline-size: 6rem;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .field {
-      margin: 0 0 var(--space-1);
-      font-size: 0.75rem;
+      margin: 0 0 var(--spacing-size40);
+      font-size: var(--font-size-body2);
     }
   `,
 })

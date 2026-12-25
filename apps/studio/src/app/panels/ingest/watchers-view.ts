@@ -36,7 +36,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !name.trim() || !path.trim()">
+        <button class="primary" type="submit" [disabled]="busy() || !name.trim() || !path.trim()">
           {{ locale.t('admin.create') }}
         </button>
       </form>

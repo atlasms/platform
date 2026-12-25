@@ -1,5 +1,6 @@
 import { CdkDrag, CdkDropList, CdkDropListGroup, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { codiconOf } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { ScheduleEditor } from '../editors/schedule-editor.ts';
 import { GroupEditor } from '../editors/group-editor.ts';
@@ -108,23 +109,30 @@ import { EditorStore } from './editor.store.ts';
                   [cdkDragData]="tab.id"
                   [class.active]="tab.id === group.activeTabId"
                   [class.pinned]="tab.pinned"
+                  [class.dirty]="tab.dirty"
                   (click)="store.focus(group.id, tab.id)"
                   (keydown.enter)="onTabKey($event, group.id, tab.id)"
                   (keydown.space)="onTabKey($event, group.id, tab.id)"
                   (dblclick)="store.togglePin(tab.id)"
                   [title]="tab.title + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')"
                 >
-                  <span class="icon" aria-hidden="true">{{ tab.icon }}</span>
+                  <span class="codicon icon {{ codiconOf(tab) }}" aria-hidden="true"></span>
                   <span class="label">{{ tab.title }}</span>
+                  @if (tab.pinned) {
+                    <span class="codicon codicon-pinned pin" aria-hidden="true"></span>
+                  }
+                  <!-- A dirty tab shows a dot instead of the close icon until hovered, so unsaved
+                       work is visible without hunting for it (VS Code's dirty tab). -->
                   <button
                     type="button"
-                    class="close"
+                    class="action close"
                     [attr.aria-label]="locale.t('editor.close') + ' ' + tab.title"
                     (click)="onClose($event, group.id, tab.id)"
                   >
-                    <!-- A dirty tab shows a dot instead of the ✕ until hovered, so unsaved work is
-                         visible without hunting for it. -->
-                    {{ tab.dirty ? '●' : '✕' }}
+                    <span class="codicon codicon-close" aria-hidden="true"></span>
+                    @if (tab.dirty) {
+                      <span class="codicon codicon-circle-filled dot" aria-hidden="true"></span>
+                    }
                   </button>
                 </div>
               }
@@ -132,11 +140,12 @@ import { EditorStore } from './editor.store.ts';
               @if (group.tabs.length > 1 && group.activeTabId) {
                 <button
                   type="button"
-                  class="split"
+                  class="action split"
                   [title]="locale.t('editor.split')"
+                  [attr.aria-label]="locale.t('editor.split')"
                   (click)="store.splitTo(group.id, group.activeTabId)"
                 >
-                  ⫲
+                  <span class="codicon codicon-split-horizontal" aria-hidden="true"></span>
                 </button>
               }
             </div>
@@ -361,6 +370,7 @@ import { EditorStore } from './editor.store.ts';
   styleUrl: './editor-area.scss',
 })
 export class EditorArea {
+  protected readonly codiconOf = codiconOf;
   protected readonly store = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
 

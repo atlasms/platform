@@ -238,7 +238,8 @@ the row, its `audit.recorded` (entity `setting`, `studio.<key>@<level>[:<scopeId
 - A session with no channel (a platform principal) reads the platform's values alone and cannot
   write a channel value.
 - **`theme.mode`** (EP-30.6, `user` scope): `system` (the default — the OS's light or dark),
-  `light`, `dark` or `high-contrast`. A person's own value needs no grant; the platform or a channel
+  `light`, `dark`, `high-contrast` or `high-contrast-light` (the design kit's fourth palette, #763,
+  a one-option change the product owner allowed during the backend freeze). A person's own value needs no grant; the platform or a channel
   may set the default a person has not overridden. A person's row follows them into every channel
   — the shared table's `user` rows are no longer filtered by the channel they were written in
   (configuration §11).

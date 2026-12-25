@@ -1,6 +1,11 @@
-// EP-30.5 — a channel's brand, as tokens (studio-frontend §5). The channel's `studio` settings name
-// an accent per palette; this turns them into the three accent tokens the palettes declare, laid
-// over styles.scss by a stylesheet of its own. Pure: the store applies it.
+// EP-30.5 — a channel's brand, as tokens (studio-frontend §5.1). The channel's `studio` settings
+// name an accent per palette; this turns them into the accent tokens the palettes declare, laid over
+// styles/_tokens.scss by a stylesheet of its own. Pure: the store applies it.
+//
+// Every colour the design kit gives the accent's value — the primary button, the active tab's
+// line, the focus ring, the accent badges and status item — is written in the palettes as
+// `var(--color-accent)` (scripts/kit.mjs), so setting the accent moves them all. Only what VS Code
+// derives from it is written here: the primary button's hover.
 
 /** What `/settings/studio` says about the brand: a `#rrggbb` per palette, or nothing. */
 export interface Brand {
@@ -8,8 +13,6 @@ export interface Brand {
   accentDark?: string;
 }
 
-/** The palettes' backgrounds (styles.scss) — what an accent's tint is mixed toward. */
-const BACKGROUND = { light: '#ffffff', dark: '#1f1f1f' } as const;
 /** The two foregrounds Studio writes on an accent with: whichever reads better. */
 const ON_ACCENT = { light: '#ffffff', dark: '#1f1f1f' } as const;
 
@@ -47,16 +50,17 @@ export function foregroundOn(accent: string): string {
     : ON_ACCENT.dark;
 }
 
-function tokens(accent: string, background: string, tint: number): string {
+function tokens(accent: string): string {
   return [
     `--color-accent: ${accent};`,
-    `--color-accent-bg: color-mix(in srgb, ${accent} ${tint}%, ${background});`,
+    // VS Code's Modern hovers sit a step darker than the button: #0078d4 → #026ec1.
+    `--color-button-bg-hover: color-mix(in srgb, ${accent} 92%, black);`,
     `--color-fg-on-accent: ${foregroundOn(accent)};`,
   ].join(' ');
 }
 
 /**
- * The brand's stylesheet. Its selectors are the palettes' own (styles.scss) so each wins exactly
+ * The brand's stylesheet. Its selectors are the palettes' own (_tokens.scss) so each wins exactly
  * where its palette applies — appended after the app's styles, at equal specificity — and a
  * palette the brand says nothing about keeps Studio's accent. High contrast (EP-30.6) is never
  * branded: its selector is more specific than the light rule and excluded from the dark ones.
@@ -65,12 +69,12 @@ function tokens(accent: string, background: string, tint: number): string {
 export function brandCss(brand: Brand): string {
   const out: string[] = [];
   if (brand.accentLight && HEX.test(brand.accentLight)) {
-    out.push(`:root { ${tokens(brand.accentLight, BACKGROUND.light, 12)} }`);
+    out.push(`:root { ${tokens(brand.accentLight)} }`);
   }
   if (brand.accentDark && HEX.test(brand.accentDark)) {
-    const dark = tokens(brand.accentDark, BACKGROUND.dark, 25);
+    const dark = tokens(brand.accentDark);
     out.push(
-      `@media (prefers-color-scheme: dark) { :root:not([data-theme='light']):not([data-theme='high-contrast']) { ${dark} } }`,
+      `@media (prefers-color-scheme: dark) { :root:not([data-theme]) { ${dark} } }`,
       `:root[data-theme='dark'] { ${dark} }`,
     );
   }

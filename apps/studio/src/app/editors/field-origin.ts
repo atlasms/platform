@@ -39,7 +39,7 @@ import { LocaleService } from '../core/locale.service.ts';
     :host {
       display: block;
       grid-column: 1 / -1;
-      margin-block-start: calc(-1 * var(--space-2));
+      margin-block-start: calc(-1 * var(--spacing-size80));
     }
     :host:empty {
       display: none;
@@ -53,9 +53,9 @@ import { LocaleService } from '../core/locale.service.ts';
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-2);
-      padding: var(--space-1) var(--space-2);
-      border-radius: var(--radius-md);
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size40) var(--spacing-size80);
+      border-radius: var(--radius-small);
       background: var(--color-info-bg);
       color: var(--color-fg);
     }

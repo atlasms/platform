@@ -66,19 +66,19 @@ const EDITABLE = new Set(['video', 'audio']);
       display: flex;
       flex-direction: column;
       align-items: start;
-      gap: var(--space-2);
-      padding: var(--space-2) 0;
+      gap: var(--spacing-size80);
+      padding: var(--spacing-size80) 0;
     }
     ul {
       margin: 0;
-      padding-inline-start: var(--space-4);
+      padding-inline-start: var(--spacing-size160);
     }
     .muted {
       color: var(--color-fg-muted);
     }
     .error {
       margin: 0;
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })
@@ -112,7 +112,7 @@ export class AssetEdits {
       type: 'edit-project',
       resourceId: project.id,
       title: `${this.locale.t('edits.tab')} · ${this.asset().title}`,
-      icon: '✂',
+      icon: 'codicon-edit',
     });
   }
 

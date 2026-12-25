@@ -8,7 +8,8 @@
     "build": "ng build",
     "test": "ng test",
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src && node scripts/kit.mjs --check",
+    "kit": "node scripts/kit.mjs"
   },
   "dependencies": {
     "@angular/cdk": "^22.3.4",
@@ -26,8 +27,10 @@
     "@foblex/mediator": "^1.1.3",
     "@foblex/platform": "^1.0.4",
     "@foblex/utils": "^1.1.1",
+    "@vscode/codicons": "^0.0.46-24",
     "rxjs": "~7.8.0",
-    "tslib": "^2.9.1"
+    "tslib": "^2.9.1",
+    "vazirmatn": "^33.0.3"
   },
   "devDependencies": {
     "@angular/build": "^22.3.2",

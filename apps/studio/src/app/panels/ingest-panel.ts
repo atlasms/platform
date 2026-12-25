@@ -48,7 +48,7 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
   template: `
     <h2 class="panel-title">{{ locale.t('ingest.title') }}</h2>
     @if (views().length > 1) {
-      <nav class="views" role="tablist" [attr.aria-label]="locale.t('ingest.title')">
+      <nav class="views section-tabs" role="tablist" [attr.aria-label]="locale.t('ingest.title')">
         @for (v of views(); track v) {
           <button
             type="button"
@@ -95,7 +95,7 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
                    the previous code rendered a raw undefined and "NaN GB". -->
               <span class="job-source" [title]="job.source ?? ''">{{ sourceLabel(job) }}</span>
               <span class="job-size">{{ formatSize(job.sizeBytes) }}</span>
-              <span class="job-state" [attr.data-state]="job.state">{{
+              <span class="tag job-state" [attr.data-state]="job.state">{{
                 locale.t('ingest.state.' + job.state)
               }}</span>
               @if (job.assetId) {
@@ -117,7 +117,7 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
               @if (job.state === 'quarantined') {
                 <button
                   type="button"
-                  class="accept"
+                  class="primary accept"
                   (click)="accept(job)"
                   *atlasIfCan="'ingest:approve'"
                 >
@@ -125,7 +125,7 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
                 </button>
                 <button
                   type="button"
-                  class="reject"
+                  class="danger reject"
                   (click)="promptReject(job)"
                   *atlasIfCan="'ingest:approve'"
                 >
@@ -170,47 +170,11 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
   styles: `
     :host {
       display: grid;
-      gap: 0.75rem;
-      height: 100%;
-      padding: 1rem;
-      overflow-y: auto;
+      align-content: start;
+      gap: var(--spacing-size80);
     }
-    .panel-title {
-      margin: 0;
-      font-size: 1rem;
-      font-weight: 600;
-    }
-    .views {
-      display: flex;
-      gap: var(--space-1);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .views button {
-      padding: var(--space-1) var(--space-2);
-      color: var(--color-fg-muted);
-      background: none;
-      border: none;
-      border-block-end: 2px solid transparent;
-      cursor: pointer;
-      font: inherit;
-      font-size: 0.8125rem;
-    }
-    .views button.active {
-      color: var(--color-fg);
-      border-block-end-color: var(--color-accent);
-    }
-    .views button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: -2px;
-    }
-    .muted {
-      color: var(--color-fg-muted);
-      font-size: 0.875rem;
-      margin: 0;
-    }
+    .muted,
     .error {
-      color: var(--color-danger);
-      font-size: 0.875rem;
       margin: 0;
     }
     .items {
@@ -218,130 +182,74 @@ type IngestView = 'queue' | 'watchers' | 'recorders' | 'rules';
       padding: 0;
       margin: 0;
       display: grid;
-      gap: 0.5rem;
+      gap: var(--spacing-size80);
     }
+    /* A job: a contained surface (editorWidget), its outline drawn in high contrast. */
     .job-row {
-      background: var(--color-bg-raised);
-      border: 1px solid var(--color-border);
-      border-radius: 6px;
-      padding: 0.75rem;
       display: grid;
       grid-template-columns: 1fr auto;
-      gap: 1rem;
+      gap: var(--spacing-size80);
       align-items: start;
+      padding: var(--spacing-size80);
+      border: var(--size-stroke) solid var(--color-border-widget);
+      border-radius: var(--radius-medium);
+      background: var(--color-bg-raised);
     }
     .job-main {
       display: grid;
       grid-template-columns: auto 1fr auto auto auto;
-      gap: 0.75rem;
+      gap: var(--spacing-size80);
       align-items: center;
-      min-width: 0;
+      min-inline-size: 0;
     }
     .job-id {
-      font-family: monospace;
-      font-size: 0.75rem;
+      font-family: var(--font-mono);
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .job-source {
-      font-weight: 500;
+      font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .job-size {
-      font-size: 0.875rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
       white-space: nowrap;
     }
-    .job-state {
-      font-size: 0.75rem;
-      padding: 0.125rem 0.5rem;
-      border-radius: 9999px;
-      font-weight: 500;
-      white-space: nowrap;
-    }
     .job-state[data-state='detected'] {
-      background: var(--color-info-bg);
       color: var(--color-info);
     }
-    .job-state[data-state='validating'] {
-      background: var(--color-warning-bg);
-      color: var(--color-warning);
-    }
+    .job-state[data-state='validating'],
     .job-state[data-state='quarantined'] {
-      background: var(--color-warning-bg);
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .job-state[data-state='rejected'] {
-      background: var(--color-danger-bg);
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
-    .job-state[data-state='accepted'] {
-      background: var(--color-success-bg);
-      color: var(--color-success);
-    }
+    .job-state[data-state='accepted'],
     .job-state[data-state='registered'] {
-      background: var(--color-success-bg);
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .job-asset {
-      font-size: 0.75rem;
-      color: var(--color-accent);
-      padding: 0;
-      background: none;
-      border: none;
-      cursor: pointer;
-      font: inherit;
-    }
-    .job-asset:hover {
-      text-decoration: underline;
+      font-size: var(--font-size-body2);
     }
     .job-tech {
-      font-size: 0.8rem;
-      color: var(--atlas-text-muted, #666);
+      font-size: var(--font-size-label1);
+      color: var(--color-fg-muted);
     }
     .job-reason {
       grid-column: 1 / -1;
-      font-size: 0.875rem;
-      color: var(--color-danger);
-      padding-top: 0.25rem;
+      color: var(--color-danger-text);
     }
     .job-actions {
       display: flex;
-      gap: 0.5rem;
-    }
-    /* Outlined, not filled. A filled status button needs a foreground that contrasts with the
-       status colour, and the status tokens invert between themes — the light palette's danger is
-       dark, the dark palette's is bright — so one hard-coded white cannot be right in both.
-       Drawing the border from currentColor keeps the whole control on one token. */
-    .job-actions button {
-      padding: 0.375rem 0.75rem;
-      border-radius: 4px;
-      font-size: 0.875rem;
-      font-weight: 500;
-      cursor: pointer;
-      background: transparent;
-      border: 1px solid currentColor;
-      transition: opacity 0.1s;
-    }
-    .job-actions button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    .job-actions button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: 2px;
-    }
-    .job-actions .accept {
-      color: var(--color-success);
-    }
-    .job-actions .reject {
-      color: var(--color-danger);
+      gap: var(--spacing-size80);
     }
     .actions {
-      margin-top: 0.5rem;
       display: flex;
-      gap: 0.5rem;
+      gap: var(--spacing-size80);
     }
     .actions button {
       flex: 1;
@@ -553,7 +461,7 @@ export class IngestPanel {
       type: 'asset',
       resourceId: job.assetId,
       title: job.filename ?? job.assetId,
-      icon: '▤',
+      icon: 'codicon-file-media',
     });
   }
 

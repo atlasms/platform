@@ -49,7 +49,7 @@ import { EditorStore } from '../../workbench/editor.store.ts';
         @if (createError()) {
           <p class="error" role="alert">{{ createError() }}</p>
         }
-        <button type="submit" [disabled]="busy() || !username.trim()">
+        <button class="primary" type="submit" [disabled]="busy() || !username.trim()">
           {{ locale.t('admin.create') }}
         </button>
       </form>
@@ -168,6 +168,11 @@ export class UsersView {
   }
 
   protected open(user: User): void {
-    this.editors.open({ type: 'user', resourceId: user.id, title: user.username, icon: '⚙' });
+    this.editors.open({
+      type: 'user',
+      resourceId: user.id,
+      title: user.username,
+      icon: 'codicon-person',
+    });
   }
 }

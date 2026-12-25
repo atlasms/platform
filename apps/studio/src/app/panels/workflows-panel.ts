@@ -74,7 +74,7 @@ export function fileNameOf(name: string): string {
           [value]="newName()"
           (input)="newName.set($any($event.target).value)"
         />
-        <button type="submit" [disabled]="busy() || newName().trim() === ''">
+        <button class="primary" type="submit" [disabled]="busy() || newName().trim() === ''">
           {{ locale.t('workflowsPanel.create') }}
         </button>
       </form>
@@ -164,31 +164,13 @@ export function fileNameOf(name: string): string {
     }
   `,
   styles: `
-    .panel-title {
-      margin: 0 0 var(--space-2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--color-fg-muted);
-    }
     .import {
       display: inline-block;
-      margin-block-end: var(--space-2);
-      cursor: pointer;
-    }
-    .button,
-    button {
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
+      margin-block-end: var(--spacing-size80);
       cursor: pointer;
     }
     .import:focus-within .button {
-      outline: 2px solid var(--color-accent);
+      outline: var(--size-stroke) solid var(--color-focus);
     }
     .items {
       list-style: none;
@@ -202,37 +184,24 @@ export function fileNameOf(name: string): string {
       flex-direction: column;
       align-items: stretch;
       gap: 2px;
-      padding: var(--space-1) 0;
+      padding: var(--spacing-size40) 0;
       border-block-end: 1px solid var(--color-border);
     }
     .row-actions {
       display: flex;
-      gap: var(--space-2);
+      gap: var(--spacing-size80);
     }
-    .row-actions button.link {
-      padding: 0;
-      background: none;
-      color: var(--color-accent);
-      font-size: 0.75rem;
-    }
-    .row-actions button.link:disabled {
-      opacity: 0.5;
-      cursor: default;
+    .row-actions .link {
+      font-size: var(--font-size-body2);
     }
     .create {
       display: flex;
-      gap: var(--space-1);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
     }
     .create input {
       flex: 1;
       min-inline-size: 0;
-      padding: var(--space-1) var(--space-2);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
     }
     .items .title {
       padding: 0;
@@ -248,23 +217,23 @@ export function fileNameOf(name: string): string {
     }
     .meta {
       color: var(--color-fg-muted);
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .more {
-      margin-block-start: var(--space-2);
+      margin-block-start: var(--spacing-size80);
     }
     .muted {
       color: var(--color-fg-muted);
     }
     .notice {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .refused {
       margin: 0;
-      padding-inline-start: var(--space-3);
+      padding-inline-start: var(--spacing-size120);
     }
     .visually-hidden {
       position: absolute;
@@ -394,7 +363,12 @@ export class WorkflowsPanel implements OnInit {
 
   /** The workflow in the designer (EP-23.4) — one tab per workflow. */
   protected open(w: { id: string; name: string }): void {
-    this.editors.open({ type: 'workflow', resourceId: w.id, title: w.name, icon: '⇄' });
+    this.editors.open({
+      type: 'workflow',
+      resourceId: w.id,
+      title: w.name,
+      icon: 'codicon-type-hierarchy',
+    });
   }
 
   /** A new workflow: a draft holding a start and nothing else, opened in the designer. */

@@ -25,3 +25,7 @@ infra/helm/
 
 # Local git worktrees (a working copy of another branch, git-ignored via info/exclude) — not this tree.
 .worktrees/
+
+# GENERATED from the design kit (apps/studio/scripts/tokens.mjs) — byte-exact with its source.
+apps/studio/src/styles/tokens.json
+apps/studio/src/styles/_tokens.scss

@@ -73,7 +73,12 @@ export function formatDuration(seconds: number | undefined): string {
                   <button type="button" class="sort" (click)="sortBy(c)">
                     {{ locale.t('mediaBrowser.column.' + c) }}
                     @if (sort().column === c) {
-                      <span aria-hidden="true">{{ sort().dir === 1 ? '▲' : '▼' }}</span>
+                      <span
+                        class="codicon"
+                        [class.codicon-arrow-up]="sort().dir === 1"
+                        [class.codicon-arrow-down]="sort().dir !== 1"
+                        aria-hidden="true"
+                      ></span>
                     }
                   </button>
                 </th>
@@ -131,22 +136,22 @@ export function formatDuration(seconds: number | undefined): string {
       display: flex;
       flex-direction: column;
       block-size: 100%;
-      padding: var(--space-3);
+      padding: var(--spacing-size120);
       box-sizing: border-box;
     }
     .bar {
       display: flex;
       align-items: baseline;
-      gap: var(--space-3);
-      margin-block-end: var(--space-2);
+      gap: var(--spacing-size120);
+      margin-block-end: var(--spacing-size80);
     }
     .bar h2 {
       margin: 0;
-      font-size: 1rem;
+      font-size: var(--font-size-heading3);
     }
     .summary {
       margin: 0;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
       color: var(--color-fg-muted);
     }
     .scroll {
@@ -156,7 +161,7 @@ export function formatDuration(seconds: number | undefined): string {
     table {
       inline-size: 100%;
       border-collapse: collapse;
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     th {
       position: sticky;
@@ -166,7 +171,7 @@ export function formatDuration(seconds: number | undefined): string {
       border-block-end: 1px solid var(--color-border);
     }
     .sort {
-      padding: var(--space-1) var(--space-2);
+      padding: var(--spacing-size40) var(--spacing-size80);
       color: var(--color-fg-muted);
       background: none;
       border: none;
@@ -176,7 +181,7 @@ export function formatDuration(seconds: number | undefined): string {
       cursor: pointer;
     }
     td {
-      padding: var(--space-1) var(--space-2);
+      padding: var(--spacing-size40) var(--spacing-size80);
       border-block-end: 1px solid var(--color-border);
       white-space: nowrap;
     }
@@ -197,36 +202,36 @@ export function formatDuration(seconds: number | undefined): string {
       outline: none;
     }
     .state {
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     .state[data-tone='ok'] {
-      color: var(--color-success);
+      color: var(--color-success-text);
     }
     .state[data-tone='warning'] {
-      color: var(--color-warning);
+      color: var(--color-warning-text);
     }
     .state[data-tone='danger'] {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
     .more {
       align-self: start;
-      margin-block-start: var(--space-2);
-      padding: var(--space-1) var(--space-3);
+      margin-block-start: var(--spacing-size80);
+      padding: var(--spacing-size40) var(--spacing-size120);
       color: var(--color-fg-muted);
       background: none;
       border: 1px dashed var(--color-border);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-small);
       font: inherit;
       cursor: pointer;
     }
     .muted,
     .error {
       color: var(--color-fg-muted);
-      font-size: 0.8125rem;
+      font-size: var(--font-size-label1);
     }
     .error {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })
@@ -325,6 +330,11 @@ export class MediaResults {
   }
 
   protected open(a: Asset): void {
-    this.editors.open({ type: 'asset', resourceId: a.id, title: a.title, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: a.id,
+      title: a.title,
+      icon: 'codicon-file-media',
+    });
   }
 }

@@ -243,4 +243,13 @@ test("EP-30.6 — a person's theme is their own: no grant to set it, nobody else
   await studio.put(ada, 'theme.mode', { level: 'channel', value: 'dark' }, undefined);
   assert.equal((await mode(ada))?.resolved.value, 'dark');
   assert.equal((await mode(bo))?.resolved.value, 'high-contrast');
+
+  // #763: the design kit's fourth palette, VS Code's Light High Contrast.
+  const light = await studio.put(
+    bo,
+    'theme.mode',
+    { level: 'user', value: 'high-contrast-light' },
+    (await mode(bo))?.levels.user?.version,
+  );
+  assert.equal(light.resolved.value, 'high-contrast-light');
 });

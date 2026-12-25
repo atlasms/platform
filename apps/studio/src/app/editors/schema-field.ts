@@ -206,16 +206,16 @@ let fieldCount = 0;
       border: none;
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     fieldset.nested {
-      padding-inline-start: var(--space-2);
+      padding-inline-start: var(--spacing-size80);
       border-inline-start: 2px solid var(--color-border);
     }
     legend {
       padding: 0;
-      margin-block-end: var(--space-1);
-      font-size: 0.75rem;
+      margin-block-end: var(--spacing-size40);
+      font-size: var(--font-size-body2);
       font-weight: 600;
       color: var(--color-fg-muted);
     }
@@ -223,25 +223,19 @@ let fieldCount = 0;
       display: flex;
       flex-direction: column;
       gap: 2px;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .name {
       color: var(--color-fg-muted);
     }
     .req {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
       margin-inline-start: 2px;
     }
     input,
     select,
     textarea {
       min-inline-size: 0;
-      padding: var(--space-1);
-      color: inherit;
-      background: var(--color-bg-hover);
-      border: 1px solid transparent;
-      border-radius: var(--radius-md);
-      font: inherit;
     }
     input[type='checkbox'] {
       align-self: flex-start;
@@ -254,9 +248,9 @@ let fieldCount = 0;
     .row {
       display: grid;
       grid-template-columns: 1fr auto;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      padding-block-end: var(--space-1);
+      padding-block-end: var(--spacing-size40);
       border-block-end: 1px dashed var(--color-border);
     }
     .row atlas-feel-input {
@@ -267,21 +261,21 @@ let fieldCount = 0;
     }
     .hint {
       margin: 0;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
     button.link {
       align-self: flex-start;
       padding: 0;
-      color: var(--color-accent);
+      color: var(--color-fg-link);
       background: none;
       border: none;
       font: inherit;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
       cursor: pointer;
     }
     .problem {
-      color: var(--color-danger);
+      color: var(--color-danger-text);
     }
   `,
 })

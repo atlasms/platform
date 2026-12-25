@@ -49,14 +49,17 @@ import { WorkspaceStore } from './workspace.store.ts';
             [class.active]="panel.id === activePanelId()"
             [routerLink]="panel.available ? panel.route : null"
             [attr.aria-disabled]="!panel.available"
+            [attr.aria-current]="panel.id === activePanelId() ? 'page' : null"
             [title]="panelTitle(panel)"
             (click)="panel.available && activePanelId.set(panel.id)"
           >
-            <span aria-hidden="true">{{ panel.icon }}</span>
+            <span class="codicon {{ panel.icon }}" aria-hidden="true"></span>
             <span class="sr-only">{{ locale.t(panel.titleKey) }}</span>
           </a>
         } @empty {
-          <p class="empty" title="No panel matches your permissions">∅</p>
+          <p class="empty" title="No panel matches your permissions">
+            <span class="codicon codicon-circle-slash" aria-hidden="true"></span>
+          </p>
         }
       </nav>
 
@@ -92,14 +95,15 @@ import { WorkspaceStore } from './workspace.store.ts';
       <atlas-transfer-tray />
 
       <!-- The workbench is only routed with a session (app.routes.ts), so the status bar has a
-           user to name; the signals stay optional only because the spec builds the frame bare. -->
+           user to name; the signals stay optional only because the spec builds the frame bare.
+           VS Code's status bar (statusbarpart.css): the surface's own colours, and the one item
+           that says where you are — here the channel, as VS Code's remote indicator — in the accent. -->
       <footer class="status-bar">
-        <span>{{ session.userId() ?? '—' }}</span>
-        <span class="sep">·</span>
         <!-- The current channel (EP-30.4; studio-frontend §3a): a picker where IAM would grant
              another, else the channel as text. -->
         @if (channels(); as options) {
-          <label class="channel">
+          <label class="status-item accent channel">
+            <span class="codicon codicon-broadcast" aria-hidden="true"></span>
             <span>{{ locale.t('workbench.statusBar.channel') }}</span>
             <select
               [value]="session.channelId() ?? ''"
@@ -112,17 +116,34 @@ import { WorkspaceStore } from './workspace.store.ts';
             </select>
           </label>
         } @else {
-          <span
-            >{{ locale.t('workbench.statusBar.channel') }} {{ session.channelId() ?? '—' }}</span
-          >
+          <span class="status-item accent channel">
+            <span class="codicon codicon-broadcast" aria-hidden="true"></span>
+            <span
+              >{{ locale.t('workbench.statusBar.channel') }} {{ session.channelId() ?? '—' }}</span
+            >
+          </span>
         }
+        <span class="status-item">
+          <span class="codicon codicon-account" aria-hidden="true"></span>
+          <span>{{ session.userId() ?? '—' }}</span>
+        </span>
         @if (channelError(); as message) {
-          <span class="channel-error" role="alert">{{ message }}</span>
+          <span class="status-item error channel-error" role="alert">{{ message }}</span>
         }
         @if (session.isAuthenticated()) {
-          <span class="sep">·</span>
           <!-- Live updates, or the polling fallback while the socket is down (NFR-AVAIL-7). -->
-          <span class="live" [class.degraded]="ws.degraded()" [title]="ws.lastError() ?? ''">
+          <span
+            class="status-item live"
+            [class.warning]="ws.degraded()"
+            [class.degraded]="ws.degraded()"
+            [title]="ws.lastError() ?? ''"
+          >
+            <span
+              class="codicon"
+              [class.codicon-pulse]="!ws.degraded()"
+              [class.codicon-sync]="ws.degraded()"
+              aria-hidden="true"
+            ></span>
             {{
               locale.t(ws.degraded() ? 'workbench.statusBar.polling' : 'workbench.statusBar.live')
             }}
@@ -131,13 +152,13 @@ import { WorkspaceStore } from './workspace.store.ts';
         <!-- The last refused or failed request's reference (EP-21.5): the string a bug report
              needs, the one that finds the request in every service's logs. Click copies it. -->
         @if (errors.last(); as ref) {
-          <span class="sep">·</span>
           <button
             type="button"
-            class="link ref"
+            class="status-item error link ref"
             [title]="locale.t('workbench.statusBar.copyRef')"
             (click)="copyRef(ref.correlationId)"
           >
+            <span class="codicon codicon-error" aria-hidden="true"></span>
             {{
               locale.t(copied() ? 'workbench.statusBar.refCopied' : 'workbench.statusBar.errorRef')
             }}
@@ -145,54 +166,60 @@ import { WorkspaceStore } from './workspace.store.ts';
           </button>
           <button
             type="button"
-            class="link"
+            class="status-item error link"
             [attr.aria-label]="locale.t('workbench.statusBar.dismissRef')"
             (click)="errors.clear()"
           >
-            ×
+            <span class="codicon codicon-close" aria-hidden="true"></span>
           </button>
         }
         @if (editors.hasUnsavedChanges()) {
-          <span class="sep">·</span>
-          <span>{{ locale.t('workbench.statusBar.unsavedChanges') }}</span>
+          <span class="status-item">
+            <span class="codicon codicon-circle-filled" aria-hidden="true"></span>
+            {{ locale.t('workbench.statusBar.unsavedChanges') }}
+          </span>
         }
         <span class="spacer"></span>
-        <span
+        <span class="status-item"
           >{{ visiblePanels().length }} {{ locale.t('workbench.statusBar.panelsVisible') }}</span
         >
         @if (session.isAuthenticated()) {
-          <span class="sep">·</span>
-          <button type="button" class="link" (click)="signOut()">
-            {{ locale.t('auth.signOut') }}
-          </button>
+          <label class="status-item">
+            <span class="codicon codicon-color-mode" aria-hidden="true"></span>
+            <select
+              [value]="theme.mode()"
+              (change)="onThemeChange($event)"
+              [attr.aria-label]="locale.t('workbench.theme.label')"
+            >
+              @for (m of themeModes; track m) {
+                <option [value]="m" [selected]="theme.mode() === m">
+                  {{ locale.t('workbench.theme.' + m) }}
+                </option>
+              }
+            </select>
+          </label>
         }
-        @if (session.isAuthenticated()) {
-          <span class="sep">·</span>
+        <label class="status-item">
+          <span class="codicon codicon-globe" aria-hidden="true"></span>
           <select
-            [value]="theme.mode()"
-            (change)="onThemeChange($event)"
-            [attr.aria-label]="locale.t('workbench.theme.label')"
+            [value]="locale.locale()"
+            (change)="onLocaleChange($event)"
+            [disabled]="locale.loading()"
+            aria-label="Language"
           >
-            @for (m of themeModes; track m) {
-              <option [value]="m" [selected]="theme.mode() === m">
-                {{ locale.t('workbench.theme.' + m) }}
+            @for (l of locales; track l.code) {
+              <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">
+                {{ l.name }}
               </option>
             }
           </select>
+        </label>
+        @if (session.isAuthenticated()) {
+          <button type="button" class="status-item link" (click)="signOut()">
+            <span class="codicon codicon-sign-out" aria-hidden="true"></span>
+            {{ locale.t('auth.signOut') }}
+          </button>
         }
-        <span class="sep">·</span>
-        <select
-          [value]="locale.locale()"
-          (change)="onLocaleChange($event)"
-          [disabled]="locale.loading()"
-          aria-label="Language"
-        >
-          @for (l of locales; track l.code) {
-            <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">
-              {{ l.name }}
-            </option>
-          }
-        </select>
       </footer>
     </div>
   `,
@@ -337,7 +364,7 @@ export class Workbench {
         type: 'dashboard',
         resourceId: 'dashboard',
         title: this.locale.t('dashboard.title'),
-        icon: '▣',
+        icon: 'codicon-dashboard',
         preserveFocus: false,
       });
     }

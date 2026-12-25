@@ -92,7 +92,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
             <button type="button" (click)="open(asset)">
               <span class="title">{{ asset.title }}</span>
               @if (asset.state) {
-                <span class="state">{{ asset.state }}</span>
+                <span class="tag state">{{ asset.state }}</span>
               }
             </button>
           </li>
@@ -103,123 +103,84 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
     }
   `,
   styles: `
+    :host {
+      display: grid;
+      align-content: start;
+      gap: var(--spacing-size80);
+    }
     .facets {
       display: grid;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
     }
     .facet {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--space-1);
+      gap: var(--spacing-size40);
       align-items: center;
-      font-size: 0.75rem;
+      font-size: var(--font-size-body2);
     }
     .facet-name {
       color: var(--color-fg-muted);
     }
     .chip {
-      border: 1px solid var(--color-border);
-      border-radius: 999px;
-      padding: 0 var(--space-2);
-      background: none;
-      color: inherit;
-      font: inherit;
+      padding: 1px var(--spacing-size60);
+      font-size: var(--font-size-body2);
     }
+    /* A toggle that is on (toggle.css): the input option's colours. */
     .chip.on {
-      border-color: var(--color-accent);
-      color: var(--color-accent);
+      color: var(--color-input-option-fg);
+      background: var(--color-input-option-bg);
+      border-color: var(--color-input-option-border);
     }
     .count {
       color: var(--color-fg-muted);
     }
-    :host {
-      display: grid;
-      gap: 0.75rem;
-      height: 100%;
-      padding: 1rem;
-      overflow-y: auto;
-    }
-    .panel-title {
-      margin: 0;
-      font-size: 1rem;
-      font-weight: 600;
-    }
-    .search {
-      position: relative;
-    }
     .search input {
-      width: 100%;
-      box-sizing: border-box;
+      inline-size: 100%;
     }
     .visually-hidden {
       position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
+      inline-size: 1px;
+      block-size: 1px;
       overflow: hidden;
-      clip: rect(0, 0, 0, 0);
+      clip-path: inset(50%);
       white-space: nowrap;
-      border: 0;
     }
-    .muted {
-      color: var(--color-fg-muted);
-      font-size: 0.875rem;
-      margin: 0;
-    }
+    .muted,
     .error {
-      color: var(--color-danger);
-      font-size: 0.875rem;
       margin: 0;
     }
+    /* Results as list rows (list.css): 22px, the hover tint, reaching the side bar's edges. */
     .items {
       list-style: none;
+      margin: 0 calc(-1 * var(--spacing-size120));
       padding: 0;
-      margin: 0;
-      display: grid;
-      gap: 0.25rem;
     }
     .items li button {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
-      width: 100%;
-      text-align: left;
-      background: transparent;
-      border: 1px solid var(--color-border);
-      border-radius: 4px;
-      padding: 0.5rem 0.75rem;
-      cursor: pointer;
-      transition:
-        background 0.1s,
-        border-color 0.1s;
+      gap: var(--spacing-size80);
+      inline-size: 100%;
+      block-size: var(--size-row);
+      padding: 0 var(--spacing-size120) 0 var(--spacing-size200);
+      border: 0;
+      border-radius: 0;
+      font-size: var(--font-size-body1);
+      text-align: start;
+      color: inherit;
+      background: none;
     }
-    .items li button:hover {
+    .items li button:hover:not(:disabled) {
       background: var(--color-bg-hover);
-      border-color: var(--color-border-hover);
     }
     .items li button:focus-visible {
-      outline: 2px solid var(--color-focus);
-      outline-offset: 2px;
+      outline-offset: -1px;
     }
     .title {
       flex: 1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-    .state {
-      font-size: 0.75rem;
-      padding: 0.125rem 0.375rem;
-      border-radius: 9999px;
-      background: var(--color-bg-raised);
-      color: var(--color-fg-muted);
-      white-space: nowrap;
-    }
-    .actions {
-      margin-top: 0.5rem;
-      display: flex;
-      gap: 0.5rem;
     }
     .actions button {
       flex: 1;
@@ -338,7 +299,12 @@ export class SearchPanel {
   }
 
   protected open(asset: Asset): void {
-    this.editors.open({ type: 'asset', resourceId: asset.id, title: asset.title, icon: '▤' });
+    this.editors.open({
+      type: 'asset',
+      resourceId: asset.id,
+      title: asset.title,
+      icon: 'codicon-file-media',
+    });
   }
 
   private run(id: number, q: string): void {

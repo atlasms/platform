@@ -437,11 +437,15 @@ the few that have no logical form — `box-shadow`, notably — add a `[dir='rtl
 ## Every colour is a token, and every token is declared
 
 Components read design tokens and never a literal colour, so a theme is a token set rather than a
-restyle ([studio-frontend.md §5](../../docs/architecture/studio-frontend.md#5-theming)). The set
-lives in [`src/styles.scss`](src/styles.scss), declared twice: `:root` for light and a `dark-tokens`
-mixin applied under both `prefers-color-scheme: dark` and an explicit `[data-theme='dark']`.
+restyle ([studio-frontend.md §5](../../docs/architecture/studio-frontend.md#5-theming)). The set is the
+design kit's (§5.3): [`src/styles/tokens.json`](src/styles/tokens.json), VS Code's four themes with
+each token's source key, from which [`scripts/kit.mjs`](scripts/kit.mjs) generates
+`src/styles/_tokens.scss` — `:root` for Light Modern, a `dark` mixin under both
+`prefers-color-scheme: dark` (no `data-theme`) and `[data-theme='dark']`, and the two high-contrast
+palettes — plus `_codicons.scss`, the icons `src` names. Run `npm run kit -w @atlas/studio` after
+changing either; `npm run lint` runs it with `--check`.
 
-**A token a component reads must exist in both palettes.** An undefined custom property is invalid
+**A token a component reads must exist in every palette** — and now the lint says so. An undefined custom property is invalid
 at computed-value time, so `var(--nope)` does not fail — it quietly falls back to the inherited
 value. Three panels shipped reading fourteen tokens that were never declared (`--color-text-muted`,
 `--color-surface`, `--color-primary`, the whole status set), which made the ingest accept/reject
