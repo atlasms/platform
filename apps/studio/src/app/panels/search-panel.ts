@@ -46,7 +46,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
     <h2 class="panel-title">{{ locale.t('search.title') }}</h2>
 
     <label class="search">
-      <span class="visually-hidden">{{ locale.t('search.placeholder') }}</span>
+      <span class="sr-only">{{ locale.t('search.placeholder') }}</span>
       <input
         type="search"
         [placeholder]="locale.t('search.placeholder')"
@@ -137,14 +137,6 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
     }
     .search input {
       inline-size: 100%;
-    }
-    .visually-hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
     .muted,
     .error {

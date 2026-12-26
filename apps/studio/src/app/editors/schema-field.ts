@@ -20,6 +20,7 @@ import {
   withProperty,
   type Schema,
 } from './schema-form.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * One field of a property panel, rendered from its JSON Schema (EP-23.5; DSL doc §12.3) — and,
@@ -34,13 +35,14 @@ let fieldCount = 0;
 @Component({
   selector: 'atlas-schema-field',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FeelInput],
+  imports: [Problem, FeelInput],
   template: `
     @switch (kind()) {
       @case ('object') {
         <fieldset [class.nested]="depth() > 0">
           @if (label()) {
-            <legend>
+            <!-- At the top, the label names the form; the panel's own heading already shows it. -->
+            <legend [class.sr-only]="depth() === 0">
               {{ label() }}
               @if (required()) {
                 <span class="req" aria-hidden="true">*</span>
@@ -108,7 +110,7 @@ let fieldCount = 0;
       }
       @default {
         <div class="field" [title]="description() ?? ''">
-          <label class="name" [for]="id">
+          <label class="name" [for]="id" [class.sr-only]="depth() === 0">
             {{ label() }}
             @if (required()) {
               <span class="req" aria-hidden="true">*</span>
@@ -190,7 +192,7 @@ let fieldCount = 0;
             }
           }
           @if (problem()) {
-            <span class="problem" role="alert">{{ locale.t(problem()!) }}</span>
+            <span class="problem" role="alert" atlasProblem>{{ locale.t(problem()!) }}</span>
           }
         </div>
       }

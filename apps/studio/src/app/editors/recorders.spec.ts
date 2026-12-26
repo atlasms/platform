@@ -13,6 +13,7 @@ import type {
   RecorderStatus,
 } from '../core/generated/rim.types.ts';
 import { CategoriesService } from '../core/categories.service.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RecordersService } from '../core/recorders.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -318,6 +319,14 @@ describe('RecorderEditor', () => {
     fixture.detectChanges();
     const urlLabel = root.querySelector('input[name=url]')!.closest('label')!;
     expect(urlLabel.textContent).toContain('must carry no credential');
+    // EP-45.4: the reason is tied to its control, not only written beside it.
+    const url = root.querySelector('input[name=url]')!;
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    const said = url
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => root.querySelector(`#${id}`)?.textContent);
+    expect(said.join(' ')).toContain('must carry no credential');
     const windows = root.querySelector('section')!;
     expect(windows.textContent).toContain('windows[1].to must be after from');
 
@@ -326,6 +335,8 @@ describe('RecorderEditor', () => {
     fixture.detectChanges();
     expect(root.textContent).toContain('v2');
     expect(t.api.captureReads.length).toBe(2); // re-read: RIM planned again
+    expect(url.hasAttribute('aria-invalid')).toBe(false);
+    expect(TestBed.inject(Announcer).message()).toBe('editor.saved'); // spoken: nothing moved focus
   });
 
   it('is read-only without ingest:admin', () => {

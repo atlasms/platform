@@ -392,13 +392,11 @@ describe('AssetEditor', () => {
     expect(component.loadError()).toBeNull();
   });
 
-  it("breaks no WCAG rule axe can check — but the cast add's unnamed selects (EP-45.4)", async () => {
+  it('breaks no WCAG rule axe can check, the cast add included (EP-45.4)', async () => {
     const { fake, fixture } = setup(['core', 'taxonomy', 'cast', 'rights']);
     fake.gets[0]?.result.next(record());
     fixture.detectChanges();
-    await expectAccessible(fixture.nativeElement as HTMLElement, [
-      { rule: 'select-name', story: 'EP-45.4 #777' },
-    ]);
+    await expectAccessible(fixture.nativeElement as HTMLElement);
   });
 
   it('gates each field group independently using the shared policy', () => {

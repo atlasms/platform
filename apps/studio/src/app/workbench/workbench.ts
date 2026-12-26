@@ -15,6 +15,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { THEME_MODES, ThemeStore, type ThemeMode } from '../core/theme.store.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
+import { Announcer } from '../core/announcer.ts';
 import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
@@ -89,6 +90,10 @@ import { WorkspaceStore } from './workspace.store.ts';
       <main class="editor-area">
         <atlas-editor-area />
       </main>
+
+      <!-- What finished without moving focus — a save, a publish (EP-45.4, core/announcer.ts). It is
+           always in the page: a live region speaks a change to its text, not its arrival. -->
+      <div class="sr-only" role="status" aria-atomic="true">{{ announcer.message() }}</div>
 
       <!-- Bottom corner, over the frame (studio-frontend.md §1.1): uploads outlive the panel that
            started them, so their progress lives here, not in Ingest. -->
@@ -229,6 +234,7 @@ export class Workbench {
   protected readonly session = inject(SessionStore);
   protected readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  protected readonly announcer = inject(Announcer);
   protected readonly locales = LOCALES;
   private readonly permissions = inject(PermissionService);
   private readonly auth = inject(AuthService);

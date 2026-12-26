@@ -17,8 +17,10 @@ import type {
   VocabularyName,
   VocabularyTerm,
 } from '../core/generated/mam.types.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { termLabel, VocabulariesService } from '../core/vocabularies.service.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /** A field's draft as text — what an input holds — for every type. */
 export type Drafts = Record<string, string>;
@@ -89,6 +91,7 @@ export function parseTags(text: string): string[] {
 @Component({
   selector: 'atlas-asset-metadata',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Problem],
   template: `
     <section class="tags">
       <h4>{{ locale.t('assetEditor.tags') }}</h4>
@@ -96,6 +99,7 @@ export function parseTags(text: string): string[] {
         <form class="row" (submit)="$event.preventDefault(); saveTags()">
           <input
             name="tags"
+            [attr.aria-label]="locale.t('assetEditor.tags')"
             autocomplete="off"
             [value]="tagsDraft()"
             (input)="tagsDraft.set(text($event))"
@@ -205,7 +209,7 @@ export function parseTags(text: string): string[] {
                 <small class="note">{{ f.helpText }}</small>
               }
               @if (problems()[f.name]; as p) {
-                <small class="error">{{ p }}</small>
+                <small class="error" atlasProblem>{{ p }}</small>
               }
             </div>
           }
@@ -228,7 +232,7 @@ export function parseTags(text: string): string[] {
       <p class="error" role="alert">{{ error() }}</p>
     }
     @if (saved()) {
-      <p class="note" role="status">{{ locale.t('assetEditor.saved') }}</p>
+      <p class="note">{{ locale.t('assetEditor.saved') }}</p>
     }
   `,
   styles: `
@@ -279,6 +283,10 @@ export class AssetMetadata {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly saved = signal(false);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() =>
+    this.saved() ? this.locale.t('assetEditor.saved') : null,
+  );
 
   constructor() {
     effect(() => {

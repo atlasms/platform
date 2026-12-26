@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Watcher, WatcherInput } from '../core/generated/rim.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
@@ -18,6 +19,7 @@ import type { Category } from '../core/generated/mam.types.ts';
 import { WatchersService } from '../core/watchers.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /** The form's state: flat, one control per field; extensions as the text the operator types. */
 interface WatcherDraft {
@@ -84,7 +86,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
 @Component({
   selector: 'atlas-watcher-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -131,7 +133,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               <span>{{ locale.t('watchers.name') }}</span>
               <input name="name" [ngModel]="d().name" (ngModelChange)="set('name', $event)" />
               @for (m of problemsFor('name'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -139,7 +141,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               <input name="path" [ngModel]="d().path" (ngModelChange)="set('path', $event)" />
               <small class="muted">{{ locale.t('watchers.pathHint') }}</small>
               @for (m of problemsFor('path'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -154,7 +156,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               />
               <small class="muted">{{ locale.t('watchers.settleHint') }}</small>
               @for (m of problemsFor('settleSeconds'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -167,7 +169,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
               />
               <small class="muted">{{ locale.t('watchers.extensionsHint') }}</small>
               @for (m of problemsFor('extensions'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -197,7 +199,7 @@ export function inputOf(d: WatcherDraft): WatcherInput {
                 }
               </select>
               @for (m of problemsFor('categoryId'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="check">
@@ -227,6 +229,7 @@ export class WatcherEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
   /** EP-39.8: the category picker's choices; a failed read leaves "none" only. */
   private readonly categoriesApi = inject(CategoriesService);
   private readonly categories = signal<Category[]>([]);
@@ -286,6 +289,7 @@ export class WatcherEditor implements OnInit {
     this.problems.set(NO_PROBLEMS);
     this.api.replace(w.id, inputOf(d)).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

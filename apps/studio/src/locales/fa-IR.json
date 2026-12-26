@@ -237,6 +237,8 @@
     "inheritedTags": "برچسب‌های دسته:",
     "cast": "بازیگران و عوامل",
     "addCast": "افزودن",
+    "castRole": "نقش",
+    "castPerson": "شخص",
     "review": "بازبینی",
     "shotlist": "فهرست نماها",
     "versions": "نسخه‌ها",
@@ -276,6 +278,7 @@
     }
   },
   "editor": {
+    "saved": "ذخیره شد.",
     "close": "بستن",
     "closeOthers": "بستن بقیه",
     "closeAll": "بستن همه",

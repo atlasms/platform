@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { RetentionPolicy } from '../../core/generated/logging.types.ts';
+import { announce } from '../../core/announcer.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 import { LogsService } from '../../core/logs.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
@@ -56,7 +57,7 @@ import { openHistory } from './log.model.ts';
             </button>
           }
           @if (saved()) {
-            <span class="muted" role="status">{{ locale.t('retention.saved') }}</span>
+            <span class="muted">{{ locale.t('retention.saved') }}</span>
           }
         </div>
       </form>
@@ -95,6 +96,10 @@ export class RetentionView {
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly saved = signal(false);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() =>
+    this.saved() ? this.locale.t('retention.saved') : null,
+  );
 
   protected hotDays = 0;
   protected coldDays = 0;

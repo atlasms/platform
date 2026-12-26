@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { RightsWindow } from '../core/generated/scheduling.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
@@ -16,6 +17,7 @@ import { RightsService } from '../core/rights.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-window.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * A rights window, as an editor tab (EP-31). What the licence covers — one asset or one category —
@@ -27,7 +29,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
 @Component({
   selector: 'atlas-rights-window-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -95,7 +97,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
                 (ngModelChange)="set('subjectId', $event)"
               />
               @for (m of problemsFor('subjectId'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -107,7 +109,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
                 (ngModelChange)="set('from', $event)"
               />
               @for (m of problemsFor('from'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -119,7 +121,7 @@ import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-wind
                 (ngModelChange)="set('to', $event)"
               />
               @for (m of problemsFor('to'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -168,6 +170,7 @@ export class RightsWindowEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly window = signal<RightsWindow | null>(null);
   private readonly draft = signal<RightsDraft | null>(null);
@@ -227,6 +230,7 @@ export class RightsWindowEditor implements OnInit {
     this.begin();
     this.api.replace(w.id, w.version, inputOf(d)).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

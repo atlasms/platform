@@ -61,7 +61,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
         @for (r of shownRows(); track r.area + '.' + r.view.key) {
           <li class="setting" [attr.data-key]="r.area + '.' + r.view.key">
             <div class="list-row">
-              <span class="label">{{ r.view.descriptor.label ?? r.view.key }}</span>
+              <span class="label" [id]="idOf(r)">{{ r.view.descriptor.label ?? r.view.key }}</span>
               <code class="description">{{ r.area }}.{{ r.view.key }}</code>
               @if (r.view.descriptor.restart) {
                 <span class="decoration" data-tone="danger">{{
@@ -84,12 +84,15 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                 [attr.data-level]="level"
                 (submit)="$event.preventDefault(); save(r, level)"
               >
-                <span class="level-name">{{ locale.t('settings.level.' + level) }}</span>
+                <span class="level-name" [id]="idOf(r, level)">{{
+                  locale.t('settings.level.' + level)
+                }}</span>
                 @switch (control(r.view.descriptor)) {
                   @case ('checkbox') {
                     <input
                       type="checkbox"
                       [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
                       [checked]="r.drafts[level] === 'true'"
                       (change)="draft(r, level, checked($event) ? 'true' : 'false')"
                     />
@@ -98,6 +101,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                     <input
                       type="number"
                       [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
                       [attr.min]="r.view.descriptor.min ?? null"
                       [attr.max]="r.view.descriptor.max ?? null"
                       [value]="r.drafts[level] ?? ''"
@@ -105,7 +109,11 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                     />
                   }
                   @case ('select') {
-                    <select [name]="level" (change)="draft(r, level, text($event))">
+                    <select
+                      [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
+                      (change)="draft(r, level, text($event))"
+                    >
                       <option value="" [selected]="!r.drafts[level]">—</option>
                       @for (o of r.view.descriptor.options ?? []; track $index) {
                         <option
@@ -120,6 +128,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                   @case ('json') {
                     <textarea
                       [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
                       rows="3"
                       [value]="r.drafts[level] ?? ''"
                       (input)="draft(r, level, text($event))"
@@ -130,6 +139,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                       type="password"
                       autocomplete="off"
                       [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
                       [placeholder]="locale.t('settings.secret')"
                       [value]="r.drafts[level] ?? ''"
                       (input)="draft(r, level, text($event))"
@@ -140,6 +150,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                       type="text"
                       autocomplete="off"
                       [name]="level"
+                      [attr.aria-labelledby]="idOf(r) + ' ' + idOf(r, level)"
                       [placeholder]="placeholder(r.view.descriptor)"
                       [value]="r.drafts[level] ?? ''"
                       (input)="draft(r, level, text($event))"
@@ -258,6 +269,15 @@ export class SettingsView {
 
   protected checked(event: Event): boolean {
     return (event.target as HTMLInputElement).checked;
+  }
+
+  /**
+   * The id of a setting's name, or of one of its levels: a level's control is named by both
+   * ("Density, Just me"), and the page shows several settings, each with several levels.
+   */
+  protected idOf(r: Row, level?: SettingLevel): string {
+    const id = `setting-${r.area}-${r.view.key}${level !== undefined ? `-${level}` : ''}`;
+    return id.replace(/[^\w-]/g, '-'); // a key is dotted (sweep.batch): no dot, so CSS can find it too
   }
 
   protected control(d: SettingView['descriptor']): Control {

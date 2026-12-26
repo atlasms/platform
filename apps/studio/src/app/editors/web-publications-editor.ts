@@ -43,6 +43,7 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
       <form class="row" data-part="publish" (ngSubmit)="publish()">
         <input
           name="assetId"
+          [attr.aria-label]="locale.t('webPublications.asset')"
           dir="ltr"
           [(ngModel)]="assetId"
           maxlength="26"
@@ -56,7 +57,12 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
     }
 
     <div class="row">
-      <select name="state" [ngModel]="state()" (ngModelChange)="filter($event)">
+      <select
+        name="state"
+        [attr.aria-label]="locale.t('webPublications.state')"
+        [ngModel]="state()"
+        (ngModelChange)="filter($event)"
+      >
         <option value="">{{ locale.t('webPublications.allStates') }}</option>
         @for (s of states; track s) {
           <option [value]="s">{{ locale.t('webPublications.states.' + s) }}</option>

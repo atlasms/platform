@@ -17,6 +17,7 @@ import type {
 import { CategoriesService } from '../core/categories.service.ts';
 import type { Category } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -325,7 +326,7 @@ describe('the outbound feed editor', () => {
     });
   });
 
-  it('a launcher feed shows its apps and no push; another kind shows the push address', () => {
+  it('a launcher feed shows its apps and no push; another kind shows the push address', async () => {
     const launcher = mount();
     launcher.api.gets[0]!.next(
       feed({
@@ -337,6 +338,7 @@ describe('the outbound feed editor', () => {
     launcher.render();
     expect(launcher.el.querySelector('[data-part="launcher"]')).not.toBeNull();
     expect(launcher.el.querySelector('[data-part="push"]')).toBeNull();
+    await expectAccessible(launcher.el); // EP-45.4: each app's cells are named by their column
     TestBed.resetTestingModule();
 
     const epg = mount();

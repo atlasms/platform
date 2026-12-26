@@ -21,6 +21,7 @@ import type {
   VocabularyTerm,
 } from '../core/generated/mam.types.ts';
 import { PeopleService } from '../core/people.service.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -510,12 +511,16 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
                 </small>
               }
               <span>
-                <select name="castRole" #role>
+                <select name="castRole" #role [attr.aria-label]="locale.t('assetEditor.castRole')">
                   @for (t of liveTerms('cast'); track t.id) {
                     <option [value]="t.id">{{ termName('cast', t.id) }}</option>
                   }
                 </select>
-                <select name="castPerson" #person>
+                <select
+                  name="castPerson"
+                  #person
+                  [attr.aria-label]="locale.t('assetEditor.castPerson')"
+                >
                   @for (p of people(); track p.id) {
                     @if (!p.deprecatedAt) {
                       <option [value]="p.id">{{ p.name }}</option>
@@ -797,6 +802,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
           <div class="row">
             <select
               name="target"
+              [attr.aria-label]="locale.t('categories.move')"
               [disabled]="busy()"
               [ngModel]="target()"
               (ngModelChange)="target.set($event)"
@@ -869,6 +875,7 @@ export class CategoryEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly category = signal<Category | null>(null);
   /** What this node inherits from its ancestors (EP-28.2) — the placeholders and their origin. */
@@ -1117,6 +1124,7 @@ export class CategoryEditor implements OnInit {
     this.conflict.set(false);
     request.subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
         then?.();

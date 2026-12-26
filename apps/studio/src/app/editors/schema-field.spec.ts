@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LocaleService } from '../core/locale.service.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 import { SchemaField } from './schema-field.ts';
 
 class FakeLocale {
@@ -72,6 +73,15 @@ const labelled = (root: HTMLElement, text: string) => {
   );
   return label ? root.querySelector(`#${label.getAttribute('for')}`) : null;
 };
+
+/** The designer's use: the whole configuration, named by the panel it sits in. */
+@Component({
+  imports: [SchemaField],
+  template: `<atlas-schema-field label="Configuration" [schema]="schema" [value]="{}" />`,
+})
+class NamedHost {
+  schema = {};
+}
 
 describe('SchemaField — a property panel from a config schema', () => {
   beforeEach(() => TestBed.resetTestingModule());
@@ -144,5 +154,23 @@ describe('SchemaField — a property panel from a config schema', () => {
     expect(controls.length).toBeGreaterThan(0);
     expect(controls.every((c) => c.disabled)).toBe(true);
     expect(t.root.querySelector('button')).toBeNull();
+  });
+
+  it('names the whole configuration, a free-form one included, without showing the name twice (EP-45.4)', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: LocaleService, useClass: FakeLocale }],
+    });
+    const fixture = TestBed.createComponent(NamedHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const textarea = root.querySelector('textarea')!;
+    const label = root.querySelector(`label[for="${textarea.id}"]`)!;
+    expect(label.textContent?.trim()).toBe('Configuration');
+    expect(label.classList.contains('sr-only')).toBe(true); // the panel's heading shows it
+    await expectAccessible(root);
+
+    TestBed.resetTestingModule();
+    const t = setup();
+    await expectAccessible(t.root);
   });
 });

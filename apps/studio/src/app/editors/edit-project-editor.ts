@@ -40,6 +40,7 @@ import {
   type ClipRow,
 } from './edit-project.model.ts';
 import { formatTimecode, parseTimecode } from './shotlist.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * The media editor, as an editor tab (EP-26.3 / 26.8's editor half; media-editor.md §3–5.1): an
@@ -63,7 +64,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
 @Component({
   selector: 'atlas-edit-project-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditPlayer, EditorHeader],
+  imports: [Problem, EditPlayer, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -198,7 +199,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                       }
                     </select>
                     @if (problem(i, 'renditionRef'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td>
@@ -210,7 +211,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                       (input)="edit(i, 'in', $any($event.target).value)"
                     />
                     @if (problem(i, 'inSec'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td>
@@ -222,7 +223,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                       (input)="edit(i, 'out', $any($event.target).value)"
                     />
                     @if (problem(i, 'outSec'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td class="transition">
@@ -254,10 +255,10 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                       <span class="muted">s</span>
                     }
                     @if (problem(i, 'transitionIn'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                     @if (problem(i, 'transitionSec'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td class="filters">
@@ -279,7 +280,7 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
                       }
                     </details>
                     @if (problem(i, 'filters'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td class="arrange">
@@ -428,13 +429,6 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
       margin: 0;
       color: var(--color-danger-text);
       font-size: var(--font-size-label1);
-    }
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
     }
   `,
 })

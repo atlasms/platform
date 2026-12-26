@@ -79,3 +79,7 @@ An element with no box cannot take the focus. The data grid laid its rows out as
 ## A backtick inside a component's `styles` ends the string
 
 The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
+
+## A live region that arrives with its text says nothing
+
+A screen reader speaks a change to a live region's text, once the region is already in the page. `@if (saved()) { <p role="status">Saved.</p> }` inserts the region and its text together, and most screen readers treat that as a new element, not a change: the save is silent. Every spec passes, because the text is in the DOM. Hand the words to `Announcer` (`core/announcer.ts`), whose region the workbench always renders, or use `announce(() => …)` for a visible notice. `role="alert"` is the exception: screen readers do announce an alert when it is inserted, so errors keep it (EP-45.4).

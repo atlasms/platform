@@ -8,6 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
@@ -19,6 +20,7 @@ import {
 } from '../core/registries.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /** The interface's languages — a label is written per language (as notification titles are). */
 export const LABEL_LANGUAGES = ['en', 'ar', 'fa'] as const;
@@ -90,7 +92,7 @@ const FIELDS = new Set([
 @Component({
   selector: 'atlas-registry-entry-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -142,7 +144,7 @@ const FIELDS = new Set([
                   (ngModelChange)="setLabel(l, $event)"
                 />
                 @for (m of problemsFor('labels.' + l); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
             }
@@ -155,7 +157,7 @@ const FIELDS = new Set([
                 (ngModelChange)="set('icon', $event)"
               />
               @for (m of problemsFor('icon'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -178,7 +180,7 @@ const FIELDS = new Set([
             </label>
           </div>
           @for (m of problemsFor('labels'); track m) {
-            <small class="error">{{ m }}</small>
+            <small class="error" atlasProblem>{{ m }}</small>
           }
           <p class="muted">{{ locale.t('registries.enabledHint') }}</p>
         </fieldset>
@@ -198,6 +200,7 @@ export class RegistryEntryEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly languages = LABEL_LANGUAGES;
   protected readonly entry = signal<RegistryEntry | null>(null);
@@ -273,6 +276,7 @@ export class RegistryEntryEditor implements OnInit {
     this.problems.set(NO_PROBLEMS);
     this.client.replace(e.key, replaceOf(d, e.version)).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

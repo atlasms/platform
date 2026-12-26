@@ -6,6 +6,7 @@ import { Subject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebPublication } from '../core/generated/integration.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
 import { WebPublicationsEditor } from './web-publications-editor.ts';
@@ -98,6 +99,7 @@ describe('the web publications tab', () => {
     state.value = 'failed';
     state.dispatchEvent(new Event('change'));
     expect(api.lists[1]!.query).toEqual({ state: 'failed' });
+    await expectAccessible(el); // EP-45.4: the asset box and the state filter are named
   });
 
   it('publishes an asset by id, and withdraws a published record after a confirm', async () => {

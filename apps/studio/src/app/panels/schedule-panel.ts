@@ -35,7 +35,7 @@ import { openCollection } from './collection-leaf.ts';
     <h2 class="panel-title">{{ locale.t('workbench.panels.schedule') }}</h2>
     <form class="day" (submit)="openDay($event)">
       <label>
-        <span class="visually-hidden">{{ locale.t('schedulePanel.broadcastDay') }}</span>
+        <span class="sr-only">{{ locale.t('schedulePanel.broadcastDay') }}</span>
         <input type="date" required [value]="day()" (input)="day.set($any($event.target).value)" />
       </label>
       <button type="submit" [disabled]="busy()">{{ locale.t('schedulePanel.open') }}</button>
@@ -82,13 +82,6 @@ import { openCollection } from './collection-leaf.ts';
     .muted,
     .error {
       font-size: var(--font-size-label1);
-    }
-    .visually-hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
   `,
 })

@@ -237,6 +237,8 @@
     "inheritedTags": "وسوم من الفئة:",
     "cast": "طاقم العمل",
     "addCast": "إضافة",
+    "castRole": "الدور",
+    "castPerson": "الشخص",
     "review": "المراجعة",
     "shotlist": "قائمة اللقطات",
     "versions": "الإصدارات",
@@ -276,6 +278,7 @@
     }
   },
   "editor": {
+    "saved": "تم الحفظ.",
     "close": "إغلاق",
     "closeOthers": "إغلاق الباقي",
     "closeAll": "إغلاق الكل",

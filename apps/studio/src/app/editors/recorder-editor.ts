@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Capture, Recorder } from '../core/generated/rim.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
@@ -29,6 +30,7 @@ import {
   type RecorderDraft,
   type WindowDraft,
 } from './recorder.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 const FIELDS = new Set([
   'name',
@@ -54,7 +56,7 @@ const FIELDS = new Set([
 @Component({
   selector: 'atlas-recorder-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -93,7 +95,7 @@ const FIELDS = new Set([
               <span>{{ locale.t('recorders.name') }}</span>
               <input name="name" [ngModel]="d().name" (ngModelChange)="set('name', $event)" />
               @for (m of problemsFor('name'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="wide">
@@ -106,7 +108,7 @@ const FIELDS = new Set([
               />
               <small class="muted">{{ locale.t('recorders.urlHint') }}</small>
               @for (m of problemsFor('input.url'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -118,7 +120,7 @@ const FIELDS = new Set([
                 (ngModelChange)="set('passphraseSecret', $event)"
               />
               @for (m of problemsFor('input.passphraseSecret'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -135,7 +137,7 @@ const FIELDS = new Set([
                 }
               </datalist>
               @for (m of problemsFor('timezone'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -150,7 +152,7 @@ const FIELDS = new Set([
                 }
               </select>
               @for (m of problemsFor('fileMinutes'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -164,7 +166,7 @@ const FIELDS = new Set([
                 (ngModelChange)="set('padSeconds', $event)"
               />
               @for (m of problemsFor('padSeconds'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="check">
@@ -201,7 +203,7 @@ const FIELDS = new Set([
                 }
               </select>
               @for (m of problemsFor('categoryId'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
           </div>
@@ -362,6 +364,7 @@ export class RecorderEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
   /** EP-39.8: the category picker's choices; a failed read leaves "none" only. */
   private readonly categoriesApi = inject(CategoriesService);
   private readonly categories = signal<Category[]>([]);
@@ -476,6 +479,7 @@ export class RecorderEditor implements OnInit {
     this.problems.set(NO_PROBLEMS);
     this.api.replace(r.id, inputOf(d)).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
         this.loadCaptures(); // RIM planned again
