@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { EditorHeader, formId } from './editor-header.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -12,7 +13,7 @@ import { EditorHeader, formId } from './editor-header.ts';
       <button class="primary" type="submit" [attr.form]="id">Save</button>
     </atlas-editor-header>
     <form [id]="id" (submit)="$event.preventDefault(); saved = saved + 1">
-      <input name="label" />
+      <input name="label" aria-label="Label" />
     </form>
   `,
 })
@@ -39,6 +40,11 @@ describe('EditorHeader (issue 768)', () => {
     expect(header.querySelector('.name .tag')?.textContent).toBe('Deprecated');
     expect(header.querySelector('.version')?.textContent).toBe('v4');
     expect(header.querySelector('.actions button')?.textContent).toBe('Save');
+  });
+
+  it('breaks no WCAG rule axe can check', async () => {
+    const { root } = mount();
+    await expectAccessible(root);
   });
 
   it('leaves out a path and a version the item does not have', () => {

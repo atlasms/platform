@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 function setup() {
   TestBed.configureTestingModule({
@@ -42,6 +43,14 @@ describe('EditorArea tabs', () => {
     expect(tab('A').tabIndex).toBe(0);
     expect(tab('B').getAttribute('aria-selected')).toBe('true');
     expect(tab('A').getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('breaks no WCAG rule axe can check — but the close button nested in its tab (EP-45.2)', async () => {
+    const { root } = setup();
+    await expectAccessible(root, [
+      { rule: 'nested-interactive', story: 'EP-45.2 #775' },
+      { rule: 'aria-required-children', story: 'EP-45.2 #775' },
+    ]);
   });
 
   it('select on Enter and on Space, which does not scroll', () => {
