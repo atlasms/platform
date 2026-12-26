@@ -14,7 +14,9 @@ import {
   open as openTab,
   setDirty as setTabDirty,
   setTitle as setTabTitle,
+  shiftTab,
   splitTo as splitTabTo,
+  tabToGroup,
   togglePin as togglePinTab,
   type EditorLayout,
   type OpenDescriptor,
@@ -88,6 +90,16 @@ export class EditorStore {
 
   moveTab(fromGroupId: string, tabId: string, toGroupId: string, toIndex: number): void {
     this.update(moveEditorTab(this._layout(), fromGroupId, tabId, toGroupId, toIndex));
+  }
+
+  /** The keyboard's reorder: `by` places along its group. */
+  shift(tabId: string, by: number): void {
+    this.update(shiftTab(this._layout(), tabId, by));
+  }
+
+  /** The keyboard's move between groups: into the previous or the next one. */
+  toGroup(tabId: string, by: -1 | 1): void {
+    this.update(tabToGroup(this._layout(), tabId, by));
   }
 
   reset(): void {

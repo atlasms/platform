@@ -457,7 +457,7 @@ const EMPTY_FORM: NewItemForm = {
           <summary>{{ locale.t('scheduleEditor.copy.title') }}</summary>
           <form class="add-item" (submit)="copy($event)">
             <label>
-              {{ locale.t('scheduleEditor.copy.from') }}
+              <span>{{ locale.t('scheduleEditor.copy.from') }}</span>
               <input
                 name="copyFrom"
                 type="time"
@@ -466,7 +466,7 @@ const EMPTY_FORM: NewItemForm = {
               />
             </label>
             <label>
-              {{ locale.t('scheduleEditor.copy.to') }}
+              <span>{{ locale.t('scheduleEditor.copy.to') }}</span>
               <input
                 name="copyTo"
                 type="time"
@@ -475,7 +475,7 @@ const EMPTY_FORM: NewItemForm = {
               />
             </label>
             <label>
-              {{ locale.t('scheduleEditor.copy.date') }}
+              <span>{{ locale.t('scheduleEditor.copy.date') }}</span>
               <input
                 name="copyDate"
                 type="date"
@@ -485,7 +485,7 @@ const EMPTY_FORM: NewItemForm = {
               />
             </label>
             <label>
-              {{ locale.t('scheduleEditor.copy.at') }}
+              <span>{{ locale.t('scheduleEditor.copy.at') }}</span>
               <input
                 name="copyAt"
                 type="time"

@@ -281,6 +281,16 @@ meter {
   }
 }
 
+// A required field says so on screen (WCAG 3.3.2), as a schema form's does: an asterisk after the
+// label of a control that is `required`. The control's own `required` already says it to assistive
+// technology, so the mark has no words of its own (the empty alternative after the slash; a browser
+// without that syntax keeps the first declaration).
+label:has(> :is(input, select, textarea):required) > span:first-child::after {
+  content: ' *';
+  content: ' *' / '';
+  color: var(--color-danger-text);
+}
+
 // A segmented control (radio.css): one choice of a few, in place of round radio buttons.
 .segmented {
   display: inline-flex;

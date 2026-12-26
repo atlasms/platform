@@ -302,7 +302,9 @@
     "loading": "Opening…",
     "loadFailed": "This editor could not be loaded. Studio may have been updated since this page opened — reload to fetch the current version.",
     "tabs": "Open editors",
-    "notYet": "This kind of tab has no editor yet."
+    "notYet": "This kind of tab has no editor yet.",
+    "movedTo": "Position {n} of {count}.",
+    "movedToGroup": "Group {n} of {count}."
   },
   "common": {
     "retry": "Retry",

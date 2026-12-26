@@ -3,7 +3,7 @@
 // it (`/users/me/workspace`), so this file is its only definition: what is written, and what is
 // accepted back. Pure.
 
-import type { EditorLayout } from './editor.model.ts';
+import { freshGroupId, type EditorGroup, type EditorLayout } from './editor.model.ts';
 
 export const MIN_SIDE_BAR = 160;
 export const MAX_SIDE_BAR = 640;
@@ -52,11 +52,34 @@ export function fromDoc(value: unknown): WorkspaceDoc | null {
     typeof side['width'] === 'number' && Number.isFinite(side['width'])
       ? Math.max(MIN_SIDE_BAR, Math.min(MAX_SIDE_BAR, Math.round(side['width'])))
       : DEFAULT_SIDE_BAR;
-  const editors = value['editors'];
+  return { v: 1, editors: repaired(value['editors']), sideBar: { panelId, width } };
+}
+
+/**
+ * A layout with every group id and every tab once. A workspace saved before group ids were made
+ * from the layout (EP-45.8) can hold two groups with one id, both showing the same tabs: a tab
+ * already shown in an earlier group is dropped, a group left empty goes, and a group whose id an
+ * earlier one has gets a fresh one.
+ */
+function repaired(editors: EditorLayout): EditorLayout {
+  const seenTabs = new Set<string>();
+  const kept: EditorGroup[] = [];
+  for (const group of editors.groups) {
+    const tabs = group.tabs.filter((t) => !seenTabs.has(t.id));
+    tabs.forEach((t) => seenTabs.add(t.id));
+    if (tabs.length === 0) continue;
+    const id = kept.some((g) => g.id === group.id)
+      ? freshGroupId({ groups: [...kept, ...editors.groups], activeGroupId: null })
+      : group.id;
+    const activeTabId = tabs.some((t) => t.id === group.activeTabId)
+      ? group.activeTabId
+      : (tabs[0]?.id ?? null);
+    kept.push({ ...group, id, tabs, activeTabId });
+  }
+  const active = editors.activeGroupId ?? null;
   return {
-    v: 1,
-    editors: { groups: editors.groups, activeGroupId: editors.activeGroupId ?? null },
-    sideBar: { panelId, width },
+    groups: kept,
+    activeGroupId: kept.some((g) => g.id === active) ? active : (kept[0]?.id ?? null),
   };
 }
 

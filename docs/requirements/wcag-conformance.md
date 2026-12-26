@@ -6,7 +6,7 @@
 | **Standard** | [WCAG 2.1](https://www.w3.org/TR/WCAG21/), Level A and AA — the target set by [NFR-USE-3](06-non-functional-requirements.md#usability) |
 | **Scope** | The core flows (§1), in English (en-US), Arabic (ar-AE) and Persian (fa-IR), in all four palettes |
 | **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781) |
-| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 37 are supported, 6 partially supported, 1 not supported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
+| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 39 are supported, 4 partially supported, 1 not supported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
 | **Screen-reader pass** | **Not yet done.** It needs people, and §6 is its script. Until it is run, no claim here covers what a screen reader actually says |
 
 This report is the EP-45 deliverable ([doc 21](../roadmap/21-epic-breakdown.md#ep-45--accessibility--i18nrtl-qa-refined-2026-12-26)). Its WCAG table follows the usual layout of an accessibility conformance report: each criterion, how far it is met, and why. Update this report whenever a criterion's status moves (§7).
@@ -60,14 +60,17 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 - **Grid columns under text spacing:** a fixed-width grid column (dates, states) was exactly as wide as its text at normal spacing, so WCAG's text spacing cut every date off. Such a column now grows to fit its widest cell, and the grid scrolls sideways instead.
 - **Language of parts:** fields that hold a name in a given language now carry that language (`lang`): categories, vocabularies, registry labels and notification titles.
 
+**Fixed after the report (EP-45.8, 2026-12-26):**
+- **2.1.1 Keyboard:** an editor tab moves by keyboard, and so does the collection pane's divider (§5.4).
+- **3.3.2 Labels or instructions:** every required field shows an asterisk (§5.7).
+- **Found on the way:** after a reload, Split could give a new editor group the id of a restored one. From then on the two groups showed the same tabs and every move went to both. Group ids now come from the layout, and a workspace saved that way is repaired when it loads.
+
 **Known not to conform** (details in §5):
 - **1.4.10 Reflow** — at 320px, the collection pane is cut off.
 - **1.4.11 Non-text contrast** — in the two Modern palettes, input edges and selection fills are under 3:1.
 - **1.4.12 Text spacing** — some truncated text remains.
-- **2.1.1 Keyboard** — two pointer-only actions: moving a tab between groups, and resizing the collection pane.
 - **2.2.2 Pause, stop, hide** — live counts update with no pause.
 - **3.1.2 Language of parts** — the customer's own text carries no language.
-- **3.3.2 Labels or instructions** — the quick-add forms do not mark a required field visibly.
 
 ## 4. Criterion by criterion
 
@@ -106,7 +109,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 
 | Criterion | Level | Conformance | Remarks |
 |---|:---:|---|---|
-| 2.1.1 Keyboard | A | Partially supports | Every core flow works from the keyboard: tab lists, trees, the grid and its pane, forms, the reel and the workflow designer (EP-45.2, 45.3, 45.5). Two actions are pointer-only: moving a tab into another existing group, or reordering tabs (Split moves a tab into a new group by keyboard), and resizing the collection pane (the side bar's divider has arrow keys; the pane's does not). The filmstrip is pointer-only, but the scrub slider and frame steps do the same by keyboard. §5.4 |
+| 2.1.1 Keyboard | A | Supports | Every core flow works from the keyboard: tab lists, trees, the grid and its pane, forms, the reel and the workflow designer (EP-45.2, 45.3, 45.5). What a drag does, keys do too: on a focused editor tab, Ctrl+Shift with an arrow moves it along its group and Ctrl+Alt with an arrow into the previous or next group; the side bar's and the collection pane's dividers move with the arrows (EP-45.8, §5.4). The filmstrip is pointer-only, but the scrub slider and frame steps do the same by keyboard. |
 | 2.1.2 No Keyboard Trap | A | Supports | Tab leaves every widget, the designer canvas included. Escape closes the collection pane and gives focus back to its row. |
 | 2.1.4 Character Key Shortcuts | A | Supports | The only single-key shortcuts are the designer canvas's C (connect) and Space (grab and drop). They act only while the canvas has focus. |
 | 2.2.1 Timing Adjustable | A | Supports | Studio sets no time limits. A session renews itself while used, and its refresh credential lasts 30 days, far past the 20-hour exception. |
@@ -135,7 +138,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | 3.2.3 Consistent Navigation | AA | Supports | The workbench's regions and order never change. |
 | 3.2.4 Consistent Identification | AA | Supports | The same function has the same name and icon everywhere: every editor header puts Save first, then Revert. |
 | 3.3.1 Error Identification | A | Supports | A field's problem is shown under it in words, marks it `aria-invalid` and is tied to it (EP-45.4). An error from the server is a `role="alert"`, in the server's words. |
-| 3.3.2 Labels or Instructions | A | Partially supports | Every control has a label, and hints sit under their controls. A required custom field shows an asterisk. The quick-add forms (a new group, person or user) mark their required fields to assistive technology only (`required`), with nothing visible. §5.7 |
+| 3.3.2 Labels or Instructions | A | Supports | Every control has a label, and hints sit under their controls. Every required field shows an asterisk after its label; the control's own `required` tells assistive technology, so the asterisk itself is silent (EP-45.8, §5.7). |
 | 3.3.3 Error Suggestion | AA | Supports | Messages say what is wrong and what is accepted, such as a date in the past or a missing reason. The server's validation is shown in its own words. |
 | 3.3.4 Error Prevention (Legal, Financial, Data) | AA | Supports | Studio makes no legal or financial commitments. Data changes are explicit: Save and Revert, and every version is kept in the history and diff. A schedule day is validated before it is sent. A destructive action sits under its explanation and asks first. |
 
@@ -180,17 +183,13 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 
 **What would fix it:** let a tab title wrap or widen under increased spacing, and show the pane's full values (already done). A flexible column could be given a content-based minimum, but at the cost of more sideways scrolling.
 
-### 5.4 Two pointer-only actions (2.1.1)
+### 5.4 Two pointer-only actions (2.1.1) — fixed
 
-**What fails:**
-- moving a tab into another existing group, or reordering tabs;
-- resizing the collection pane.
+**What failed:** moving a tab into another group or along its strip, and resizing the collection pane, needed a pointer.
 
-**What would fix it:**
-- keyboard commands to move a tab (VS Code uses Ctrl+Shift+PageUp and PageDown to reorder, and a "move to group" command);
-- arrow keys on the pane's divider, as the side bar's divider already has.
-
-Both are small.
+**Fixed (EP-45.8):**
+- On a focused editor tab, **Ctrl+Shift+←/→** moves it along its group and **Ctrl+Alt+←/→** moves it into the previous or next group (VS Code's keys for the second). Past the last group it opens a new one, as Split does. The arrows follow the reading direction, and the tab says where it went ("Position 2 of 5.", "Group 2 of 2."). The tab carries the keys in `aria-keyshortcuts`.
+- The collection pane's divider takes the focus. The arrows move it 10px, or 50px with Shift, as the side bar's divider does, and it carries its value and range.
 
 ### 5.5 Live counts without a pause (2.2.2) — decision
 
@@ -204,11 +203,11 @@ Both are small.
 
 **What would fix it:** recording a language per text field, or per asset. That is a change to the data model and so to the frozen backend, which makes it a question for the product owner first.
 
-### 5.7 Required fields in the quick-add forms (3.3.2)
+### 5.7 Required fields in the quick-add forms (3.3.2) — fixed
 
-**What fails:** a required field in a quick-add form shows nothing on screen to say it is required.
+**What failed:** a required field in a quick-add form showed nothing on screen to say it was required.
 
-**What would fix it:** show the custom fields' asterisk, with its words for assistive technology, on every required field. This is small.
+**Fixed (EP-45.8):** a label that holds a `required` control shows an asterisk after its words, in the error colour, as a schema form's required field does (`_controls.scss`). The asterisk has an empty alternative, because the control's `required` already says it to assistive technology.
 
 ### 5.8 Not WCAG, noted for reviewers
 
@@ -243,7 +242,7 @@ Nothing in §4 has been heard through a screen reader. The specs and axe check t
 | 7 | Inbox: claim a task, complete it | "Task claimed." / "Task completed."; where focus goes when the row leaves |
 | 8 | Admin: create a user, add them to a group, grant a role | The quick-add forms; the grant's result |
 | 9 | Workflow designer: add a step, connect it, delete a connection | The canvas's spoken moves (EP-45.5); the *Steps* list read in flow order |
-| 10 | Move around the workbench: the activity bar, a panel, the tab strip, closing a tab, the status bar's pickers | The landmark names; the tab strip as one stop; the window title read when switching tabs |
+| 10 | Move around the workbench: the activity bar, a panel, the tab strip, closing a tab, moving a tab (Ctrl+Shift and Ctrl+Alt with an arrow), the status bar's pickers | The landmark names; the tab strip as one stop; the window title read when switching tabs |
 
 **Results** — fill in one row per setup and flow:
 

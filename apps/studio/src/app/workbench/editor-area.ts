@@ -1,5 +1,7 @@
 import { CdkDrag, CdkDropList, CdkDropListGroup, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { Announcer } from '../core/announcer.ts';
+import { fill } from '../core/format.ts';
 import { codiconOf, tabTitle, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { ScheduleEditor } from '../editors/schedule-editor.ts';
@@ -113,7 +115,7 @@ import { TabList } from './tab-list.ts';
                     [id]="'tab-' + tab.id"
                     [attr.aria-controls]="'panel-' + tab.id"
                     [attr.tabindex]="tab.id === group.activeTabId ? 0 : -1"
-                    aria-keyshortcuts="Delete"
+                    aria-keyshortcuts="Delete Control+F4 Control+Shift+ArrowLeft Control+Shift+ArrowRight Control+Alt+ArrowLeft Control+Alt+ArrowRight"
                     [attr.aria-selected]="tab.id === group.activeTabId"
                     cdkDrag
                     [cdkDragData]="tab.id"
@@ -125,6 +127,7 @@ import { TabList } from './tab-list.ts';
                     (keydown.space)="onTabKey($event, group.id, tab.id)"
                     (keydown.delete)="onCloseKey($event, group.id, tab.id)"
                     (keydown.control.f4)="onCloseKey($event, group.id, tab.id)"
+                    (keydown)="onMoveKey($event, tab.id)"
                     (dblclick)="store.togglePin(tab.id)"
                     [title]="
                       titleOf(tab) + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')
@@ -406,6 +409,7 @@ export class EditorArea {
   protected readonly codiconOf = codiconOf;
   protected readonly store = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   /** A tab of Studio's own reads in the language chosen now; any other keeps its title (EP-45.6). */
   protected titleOf(tab: EditorTab): string {
@@ -440,6 +444,39 @@ export class EditorArea {
     const list = (event.currentTarget as HTMLElement).closest('[role=tablist]');
     this.store.close(groupId, tabId);
     setTimeout(() => list?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')?.focus());
+  }
+
+  /**
+   * The keyboard's drag (EP-45.8, WCAG 2.1.1). On a focused tab, Ctrl+Shift with an arrow moves it
+   * along its group, and Ctrl+Alt with an arrow into the previous or next group (VS Code's keys;
+   * past the last group it opens a new one, as Split does). The arrows follow the reading
+   * direction, as the tab list's do. The tab keeps the focus, and where it went is spoken: its
+   * name is all a screen reader would say again.
+   */
+  protected onMoveKey(event: KeyboardEvent, tabId: string): void {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (!event.ctrlKey || event.metaKey || event.shiftKey === event.altKey) return;
+    event.preventDefault();
+    const rtl = getComputedStyle(event.currentTarget as HTMLElement).direction === 'rtl';
+    const by = (event.key === 'ArrowRight') !== rtl ? 1 : -1;
+    if (event.shiftKey) this.store.shift(tabId, by);
+    else this.store.toGroup(tabId, by);
+    this.sayWhere(tabId, event.altKey);
+    // A tab moved into another group is a new element there: give it the focus once it is drawn.
+    setTimeout(() => document.getElementById('tab-' + tabId)?.focus());
+  }
+
+  private sayWhere(tabId: string, inGroups: boolean): void {
+    const groups = this.store.groups();
+    const g = groups.findIndex((x) => x.tabs.some((t) => t.id === tabId));
+    const tabs = groups[g]?.tabs;
+    if (!tabs) return;
+    const values = inGroups
+      ? { n: g + 1, count: groups.length }
+      : { n: tabs.findIndex((t) => t.id === tabId) + 1, count: tabs.length };
+    const key = inGroups ? 'editor.movedToGroup' : 'editor.movedTo';
+    this.announcer.say(fill(this.locale.t(key), values, this.locale.locale()));
   }
 
   protected onClose(event: Event, groupId: string, tabId: string): void {
