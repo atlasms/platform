@@ -1205,6 +1205,7 @@
     "rendered": "Rendered as an asset of its own.",
     "openRendered": "Open the rendered asset",
     "openSource": "Open the source",
+    "notCounted": "not counted: its out is not after its in",
     "versionRefused": "It could not be made the next version:",
     "conflict": "Someone changed this edit since you opened it.",
     "reload": "Reload",

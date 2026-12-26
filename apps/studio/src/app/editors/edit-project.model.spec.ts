@@ -3,6 +3,7 @@ import type { EditProject, FileRef } from '../core/generated/mam.types.ts';
 import {
   changed,
   filtersFor,
+  countedClips,
   lengthMs,
   moved,
   newRow,
@@ -131,6 +132,10 @@ describe('edit-project.model', () => {
     expect(changed(rows, undefined, p)).toBe(false);
     expect(lengthMs(rows)).toBe(7_000);
     expect(lengthMs([rows[0]!, { ...rows[1]!, transitionSec: '' }])).toBe(7_500);
+    // A backwards clip is not counted, and the clip after it has nothing to overlap.
+    const backwards = { ...rows[0]!, in: '00:00:09.000', out: '00:00:02.000' };
+    expect(countedClips([backwards, rows[1]!])).toBe(1);
+    expect(lengthMs([backwards, rows[1]!])).toBe(4_000);
     expect(changed([{ ...rows[0]!, filters: [] }, rows[1]!], undefined, p)).toBe(true);
     expect(changed([rows[0]!, { ...rows[1]!, transitionSec: '0.5' }], undefined, p)).toBe(true);
     expect(timelineOf([rows[0]!, { ...rows[1]!, transitionSec: 'soon' }])).toEqual({
