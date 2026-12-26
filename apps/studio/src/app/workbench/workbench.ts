@@ -41,7 +41,7 @@ import { WorkspaceStore } from './workspace.store.ts';
   imports: [RouterLink, RouterOutlet, EditorArea, TransferTray],
   template: `
     <div class="workbench" [style.--side-bar-width.px]="sideBarWidth()">
-      <nav class="activity-bar" aria-label="Panels">
+      <nav class="activity-bar" [attr.aria-label]="locale.t('workbench.activityBar.panels')">
         @for (panel of visiblePanels(); track panel.id) {
           <a
             class="activity-item"
@@ -63,7 +63,7 @@ import { WorkspaceStore } from './workspace.store.ts';
         }
       </nav>
 
-      <aside class="side-bar" aria-label="Primary side bar">
+      <aside class="side-bar" [attr.aria-label]="locale.t('workbench.sideBar.label')">
         <!-- Keyed by the channel (EP-30.4): a switch re-creates the panel, so every list and tree
              it loaded is read again in the new channel rather than shown from the old one. -->
         @for (channel of [session.channelId()]; track channel) {
@@ -205,7 +205,7 @@ import { WorkspaceStore } from './workspace.store.ts';
             [value]="locale.locale()"
             (change)="onLocaleChange($event)"
             [disabled]="locale.loading()"
-            aria-label="Language"
+            [attr.aria-label]="locale.t('workbench.language')"
           >
             @for (l of locales; track l.code) {
               <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">

@@ -1,9 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   inject,
   Injectable,
+  Injector,
   input,
   model,
   output,
@@ -29,6 +32,7 @@ const PANE_MIN = 320;
  */
 @Component({
   selector: 'atlas-collection-layout',
+  host: { '(keydown.enter)': 'openRow($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="bar">
@@ -58,7 +62,7 @@ const PANE_MIN = 320;
           (click)="refresh.emit()"
         ></button>
         @if (canCreate()) {
-          <button type="button" class="primary new" (click)="create.emit()">
+          <button type="button" class="primary new" (click)="startCreate()">
             <span class="codicon codicon-add" aria-hidden="true"></span>
             {{ createLabel() }}
           </button>
@@ -86,7 +90,12 @@ const PANE_MIN = 320;
           [attr.aria-label]="locale.t('grid.resizePane')"
           (pointerdown)="startDrag($event)"
         ></div>
-        <aside class="pane" [attr.aria-label]="paneTitle()">
+        <aside
+          class="pane"
+          tabindex="-1"
+          [attr.aria-label]="paneTitle()"
+          (keydown.escape)="close($event)"
+        >
           <header class="pane-bar">
             <span class="pane-title">{{ paneTitle() }}</span>
             <button
@@ -94,7 +103,7 @@ const PANE_MIN = 320;
               class="action codicon codicon-close"
               [title]="locale.t('grid.closePane')"
               [attr.aria-label]="locale.t('grid.closePane')"
-              (click)="closePane.emit()"
+              (click)="close($event)"
             ></button>
           </header>
           <div class="pane-body">
@@ -228,6 +237,60 @@ export class CollectionLayout {
 
   protected readonly paneWidth = signal(readWidth());
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /*
+   * Master-detail by keyboard (EP-45.3). The arrows choose rows and keep the focus in the grid
+   * (the pane follows, as a preview); Enter on a row opens it, so the focus moves into the pane.
+   * New puts the focus on the create form's first field. Escape in the pane, or its close button,
+   * closes it (the view asks first when it holds edits) and gives the focus back to the row it
+   * came from, or to New. Focus is never left on something that has gone.
+   */
+
+  /** Enter on a grid row: the row is chosen (the grid did it), and the pane takes the focus. */
+  protected openRow(event: Event): void {
+    if (!(event.target as HTMLElement).closest('tr[data-row]')) return;
+    this.afterRender(() => this.pane()?.focus());
+  }
+
+  protected startCreate(): void {
+    this.create.emit();
+    this.afterRender(() => {
+      const pane = this.pane();
+      const first = pane?.querySelector<HTMLElement>(
+        '.pane-body input:not([type=hidden]):not(:disabled), .pane-body select:not(:disabled), .pane-body textarea:not(:disabled)',
+      );
+      (first ?? pane)?.focus();
+    });
+  }
+
+  protected close(event: Event): void {
+    event.stopPropagation();
+    const host = this.host.nativeElement;
+    const row = host.querySelector<HTMLElement>('tr[data-row][aria-selected="true"]')?.dataset[
+      'row'
+    ];
+    this.closePane.emit();
+    this.afterRender(() => {
+      if (this.pane()) return; // the view kept it open (unsaved edits, and the person said stay)
+      const back =
+        (row !== undefined
+          ? host.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(row)}"]`)
+          : null) ??
+        host.querySelector<HTMLElement>('tr[data-row][tabindex="0"]') ??
+        host.querySelector<HTMLElement>('button.new');
+      back?.focus();
+    });
+  }
+
+  private pane(): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>('aside.pane');
+  }
+
+  private afterRender(then: () => void): void {
+    afterNextRender({ read: then }, { injector: this.injector });
+  }
 
   protected startDrag(event: PointerEvent): void {
     const sash = event.currentTarget as HTMLElement;

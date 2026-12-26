@@ -688,6 +688,36 @@ Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architectur
 
 **Decided 2026-12-06:** 34.1 → the most specific flow wins; ingest carries a category.
 
+### EP-45 — Accessibility & i18n/RTL QA (refined 2026-12-26)
+
+Source: [NFR-USE-1…3](../requirements/06-non-functional-requirements.md#usability), [studio-frontend.md](../architecture/studio-frontend.md) §5.3 and §7. The high-contrast theme the headline names is built (EP-30.6, and VS Code's two HC palettes in the kit, #763).
+
+**Core flows** (what "WCAG 2.1 AA on core flows" covers): sign in; find media and open it; edit an asset's fields; review and approve; upload and the ingest queue; build and validate a schedule day; work the inbox's tasks; administer users, groups and roles.
+
+**Audit, 2026-12-26** (axe-core 4.14 in a real browser against the dev cluster, the four palettes, en-US and fa-IR, plus a reading of the code). Automated checks found:
+- the editor tab strip: a tab holds its close button, which axe reports as nested interactive controls and as a list without the tab children it requires (on every screen);
+- selects with no name: the cast add on the asset and the category, the category's move target;
+- one contrast failure: a decoration on a selected tree row (the schedule's days).
+
+Reading the code found:
+- the tab strip has no arrow-key movement;
+- the collection pane takes no focus when it opens, does not close on Escape and gives no focus back to its row;
+- some landmarks' names are English literals ("Panels", "Primary side bar", "Language", "Asset sections");
+- the workflow designer connects steps by dragging only.
+
+Already sound: the navigation tree and the data grid move by arrow keys (one tab stop each); landmarks exist; reduced motion is honoured; every palette passes contrast elsewhere.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 45.1 | ✅ An accessibility check that fails the build — axe-core over rendered components in Studio's specs (structure, names, roles; colour contrast is not measurable in jsdom and stays with the browser walk), and the audit above as its baseline (`expectAccessible`, [traps-studio](../engineering/traps-studio.md)) | 3 |
+| 45.2 | ✅ The editor tab strip as a real tab list — the close button beside the tab, not inside it; arrow keys, Home and End move between tabs; Delete or Ctrl+F4 closes; every landmark and control name from the locales (`TabList`, also on the asset's sections) | 3 |
+| 45.3 | ✅ Master-detail by keyboard — the pane takes focus when it opens, Escape closes it (asking first when it holds edits), focus returns to the row; a dialog or confirm traps and restores focus (Studio's only confirm is the browser's own); found on the way: the grid's rows could not take focus at all in a browser | 3 |
+| 45.4 | A name for every control — no unlabelled select or icon-only button; a field's problems tied to it (`aria-invalid`, `aria-describedby`); a save's result or error announced (a live region) | 3 |
+| 45.5 | The workflow designer without a mouse — add, select, move and connect steps from the keyboard (a "connect to…" choice in the step's panel), the canvas order readable as a list | 5 |
+| 45.6 | Full RTL QA — every core flow in Arabic and Persian: directional icons mirrored, codes, timecodes and ids kept left-to-right (`dir="ltr"`, `<bdi>`), dates and numbers localised; findings fixed | 5 |
+| 45.7 | Contrast, zoom and reflow — every core flow passes contrast in all four palettes; usable at 200% zoom and at 1024px (NFR-USE-1); Windows' forced colours respected | 3 |
+| 45.8 | Conformance report — WCAG 2.1 AA for the core flows, criterion by criterion, with what is known not to conform; a screen-reader pass (NVDA, JAWS or VoiceOver) **by people** | 3 |
+
 ---
 
 # GA — Hardening (S29–S31)

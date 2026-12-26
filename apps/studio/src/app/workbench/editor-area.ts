@@ -26,6 +26,7 @@ import { Dashboard } from '../panels/dashboard.ts';
 import { CollectionEditor } from '../editors/collection/collection-editor.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from './editor.store.ts';
+import { TabList } from './tab-list.ts';
 
 /**
  * The editor area: tabbed groups side by side, with tabs draggable between them
@@ -45,6 +46,7 @@ import { EditorStore } from './editor.store.ts';
   selector: 'atlas-editor-area',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    TabList,
     CdkDrag,
     CdkDropList,
     CdkDropListGroup,
@@ -93,52 +95,63 @@ import { EditorStore } from './editor.store.ts';
             (click)="store.focusGroup(group.id)"
             (focusin)="store.focusGroup(group.id)"
           >
-            <div
-              class="tab-bar"
-              role="tablist"
-              cdkDropList
-              cdkDropListOrientation="horizontal"
-              [cdkDropListData]="group.id"
-              (cdkDropListDropped)="onDrop($event)"
-            >
-              @for (tab of group.tabs; track tab.id) {
-                <div
-                  class="tab"
-                  role="tab"
-                  tabindex="0"
-                  [attr.aria-selected]="tab.id === group.activeTabId"
-                  cdkDrag
-                  [cdkDragData]="tab.id"
-                  [class.active]="tab.id === group.activeTabId"
-                  [class.pinned]="tab.pinned"
-                  [class.dirty]="tab.dirty"
-                  (click)="store.focus(group.id, tab.id)"
-                  (keydown.enter)="onTabKey($event, group.id, tab.id)"
-                  (keydown.space)="onTabKey($event, group.id, tab.id)"
-                  (dblclick)="store.togglePin(tab.id)"
-                  [title]="tab.title + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')"
-                >
-                  <span class="codicon icon {{ codiconOf(tab) }}" aria-hidden="true"></span>
-                  <span class="label">{{ tab.title }}</span>
-                  @if (tab.pinned) {
-                    <span class="codicon codicon-pinned pin" aria-hidden="true"></span>
-                  }
-                  <!-- A dirty tab shows a dot instead of the close icon until hovered, so unsaved
-                       work is visible without hunting for it (VS Code's dirty tab). -->
-                  <button
-                    type="button"
-                    class="action close"
-                    [attr.aria-label]="locale.t('editor.close') + ' ' + tab.title"
-                    (click)="onClose($event, group.id, tab.id)"
+            <div class="tab-bar">
+              <div
+                class="tabs"
+                role="tablist"
+                atlasTabList
+                [attr.aria-label]="locale.t('editor.tabs')"
+                cdkDropList
+                cdkDropListOrientation="horizontal"
+                [cdkDropListData]="group.id"
+                (cdkDropListDropped)="onDrop($event)"
+              >
+                @for (tab of group.tabs; track tab.id) {
+                  <div
+                    class="tab"
+                    role="tab"
+                    [id]="'tab-' + tab.id"
+                    [attr.aria-controls]="'panel-' + tab.id"
+                    [attr.tabindex]="tab.id === group.activeTabId ? 0 : -1"
+                    aria-keyshortcuts="Delete"
+                    [attr.aria-selected]="tab.id === group.activeTabId"
+                    cdkDrag
+                    [cdkDragData]="tab.id"
+                    [class.active]="tab.id === group.activeTabId"
+                    [class.pinned]="tab.pinned"
+                    [class.dirty]="tab.dirty"
+                    (click)="store.focus(group.id, tab.id)"
+                    (keydown.enter)="onTabKey($event, group.id, tab.id)"
+                    (keydown.space)="onTabKey($event, group.id, tab.id)"
+                    (keydown.delete)="onCloseKey($event, group.id, tab.id)"
+                    (keydown.control.f4)="onCloseKey($event, group.id, tab.id)"
+                    (dblclick)="store.togglePin(tab.id)"
+                    [title]="tab.title + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')"
                   >
-                    <span class="codicon codicon-close" aria-hidden="true"></span>
-                    @if (tab.dirty) {
-                      <span class="codicon codicon-circle-filled dot" aria-hidden="true"></span>
+                    <span class="codicon icon {{ codiconOf(tab) }}" aria-hidden="true"></span>
+                    <span class="label">{{ tab.title }}</span>
+                    @if (tab.pinned) {
+                      <span class="codicon codicon-pinned pin" aria-hidden="true"></span>
                     }
-                  </button>
-                </div>
-              }
-              <span class="tab-bar-spacer"></span>
+                    <!-- A dirty tab shows a dot instead of the close icon until hovered, so unsaved
+                       work is visible without hunting for it (VS Code's dirty tab). -->
+                    <!-- The pointer's way to close. A control inside a tab is a control inside a control
+                       (WCAG 4.1.2), so this is no control at all: not focusable, not in the accessibility tree.
+                       The keyboard closes the focused tab with Delete or Ctrl+F4 (EP-45.2). -->
+                    <span
+                      class="button action close"
+                      aria-hidden="true"
+                      [title]="locale.t('editor.close')"
+                      (click)="onClose($event, group.id, tab.id)"
+                    >
+                      <span class="codicon codicon-close" aria-hidden="true"></span>
+                      @if (tab.dirty) {
+                        <span class="codicon codicon-circle-filled dot" aria-hidden="true"></span>
+                      }
+                    </span>
+                  </div>
+                }
+              </div>
               @if (group.tabs.length > 1 && group.activeTabId) {
                 <button
                   type="button"
@@ -156,6 +169,9 @@ import { EditorStore } from './editor.store.ts';
               @for (tab of group.tabs; track tab.id) {
                 <div
                   class="editor-pane"
+                  role="tabpanel"
+                  [id]="'panel-' + tab.id"
+                  [attr.aria-labelledby]="'tab-' + tab.id"
                   [class.full]="tab.type === 'collection'"
                   [hidden]="tab.id !== group.activeTabId"
                 >
@@ -405,6 +421,18 @@ export class EditorArea {
     if (event.target !== event.currentTarget) return;
     event.preventDefault(); // Space would otherwise scroll the editor area
     this.store.focus(groupId, tabId);
+  }
+
+  /**
+   * Delete or Ctrl+F4 on a tab closes it — the keyboard's close button — and focus goes to the
+   * tab shown in its place, so it is not lost to the page (EP-45.2).
+   */
+  protected onCloseKey(event: Event, groupId: string, tabId: string): void {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    const list = (event.currentTarget as HTMLElement).closest('[role=tablist]');
+    this.store.close(groupId, tabId);
+    setTimeout(() => list?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')?.focus());
   }
 
   protected onClose(event: Event, groupId: string, tabId: string): void {

@@ -29,6 +29,14 @@
   block-size: var(--size-tab-height);
   background: var(--color-bg-tabs);
   box-shadow: inset 0 -1px 0 var(--color-border);
+}
+
+/* The tab list holds the tabs and nothing else (EP-45.2); it scrolls, the split button stays put. */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-inline-size: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -122,10 +130,6 @@
       display: inline-block;
     }
   }
-}
-
-.tab-bar-spacer {
-  flex: 1 1 auto;
 }
 
 .split {

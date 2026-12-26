@@ -19,6 +19,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { AssetEditor } from './asset-editor.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 const record = (overrides: Partial<Asset> = {}): Asset => ({
   id: '01K00000000000000000000000',
@@ -389,6 +390,15 @@ describe('AssetEditor', () => {
     fake.gets[0]?.result.next(record());
     expect(component.asset()?.title).toBe('Morning bulletin');
     expect(component.loadError()).toBeNull();
+  });
+
+  it("breaks no WCAG rule axe can check — but the cast add's unnamed selects (EP-45.4)", async () => {
+    const { fake, fixture } = setup(['core', 'taxonomy', 'cast', 'rights']);
+    fake.gets[0]?.result.next(record());
+    fixture.detectChanges();
+    await expectAccessible(fixture.nativeElement as HTMLElement, [
+      { rule: 'select-name', story: 'EP-45.4 #777' },
+    ]);
   });
 
   it('gates each field group independently using the shared policy', () => {

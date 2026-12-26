@@ -20,6 +20,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import type { ReelRow } from './reel.model.ts';
 import { ScheduleEditor } from './schedule-editor.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 const SID = '01K0000000000000000000SCHD';
 const T0 = '2026-09-12T06:00:00.000Z';
@@ -206,6 +207,11 @@ describe('ScheduleEditor', () => {
     );
     expect(cells.slice(0, 2)).toEqual(['06:00:00', '06:30:00']);
     expect(t.component.dirty()).toBe(false);
+  });
+
+  it('breaks no WCAG rule axe can check', async () => {
+    const t = loaded(setup());
+    await expectAccessible(t.fixture.nativeElement as HTMLElement);
   });
 
   it('adds an item at the end of the reel, re-timed, and marks the tab dirty', () => {

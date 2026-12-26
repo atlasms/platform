@@ -63,3 +63,19 @@ waits for it to become visible forever. Scope every selector to `:visible`.
 ---
 
 _Back to [AGENTS.md](../../AGENTS.md)._
+
+## A screen's spec runs `expectAccessible` — and its baseline only shrinks
+
+`expectAccessible(root, known)` (`src/app/testing/accessible.ts`, EP-45.1) runs axe-core's WCAG 2.0/2.1 A and AA rules over what a spec rendered. Two rules hold it honest. A violation not in `known` fails. A `known` one that no longer occurs fails too, so the story that fixes it must also delete its baseline entry, which names that story. Colour contrast is not judged here: jsdom has no layout or paint, so contrast stays with the browser walk in all four palettes.
+
+## Studio's rem is 13px
+
+The root font size is VS Code's 13px, so `22rem` is 286px, not 352px. A container-query breakpoint written in rem fired at the wrong width and never stacked the narrow pane's form (#771). Write breakpoints in px.
+
+## `display: contents` takes an element out of the focus order
+
+An element with no box cannot take the focus. The data grid laid its rows out as `display: contents` inside a CSS grid, so every row's `tabindex` and `focus()` did nothing in a browser: the grid could not be reached by Tab or walked by the arrows. jsdom lays nothing out, so every spec passed. A row is now a subgrid row (EP-45.3). Anything focusable needs a real box, and the proof is a real browser.
+
+## A backtick inside a component's `styles` ends the string
+
+The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
