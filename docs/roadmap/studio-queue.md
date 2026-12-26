@@ -52,8 +52,9 @@ a scripted `click()` is no user gesture, and the browser refuses to play sound w
 frame per step either way, the scrub bar, a click on the filmstrip, Set in at the start of the frame
 shown and Set out at the start of the next, and a forced media error re-signed with the position
 kept. No console error; no failed call but the one injected. A clip whose out is before its in is
-refused at the save (`order`, under the row), but the clip count's total shown before it counts the
-backwards clip.
+refused at the save (`order`, under the row). The running total under the timeline then counted
+that clip in its "N clips" and let the next clip's transition overlap it; it now counts only the
+clips that will render, says how many it left out, and overlaps only a clip it counted (2026-12-26).
 
 ---
 

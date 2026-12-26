@@ -26,6 +26,7 @@ import {
   changed,
   DEFAULT_TRANSITION_SEC,
   filtersFor,
+  countedClips,
   lengthMs,
   moved,
   newRow,
@@ -315,7 +316,10 @@ import { formatTimecode, parseTimecode } from './shotlist.model.ts';
           </table>
         }
         <p class="muted total">
-          {{ rows()!.length }} {{ locale.t('editProject.clips') }} · {{ total() }}
+          {{ counted() }} {{ locale.t('editProject.clips') }} · {{ total() }}
+          @if (rows()!.length > counted()) {
+            · {{ rows()!.length - counted() }} {{ locale.t('editProject.notCounted') }}
+          }
         </p>
 
         <div class="row">
@@ -478,6 +482,8 @@ export class EditProjectEditor {
     profilesFor(this.project()?.mediaKind ?? 'video', this.project()?.outputProfile),
   );
   protected readonly total = computed(() => formatTimecode(lengthMs(this.rows() ?? [])));
+  /** The clips the total counts: not one whose out is not after its in. */
+  protected readonly counted = computed(() => countedClips(this.rows() ?? []));
   protected readonly dirty = computed(() => {
     const p = this.project();
     const rows = this.rows();

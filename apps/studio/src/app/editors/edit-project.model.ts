@@ -155,24 +155,43 @@ export function timelineOf(
   return Object.keys(problems).length > 0 ? { problems } : { timeline: { clips } };
 }
 
+/** Whether a row's in and out both parse and its out is after its in: a clip the timeline counts. */
+function counts(r: ClipRow): boolean {
+  const a = parseTimecode(r.in);
+  const b = parseTimecode(r.out);
+  return a !== undefined && b !== undefined && b > a;
+}
+
+/**
+ * How many of the rows the running total counts — not a row whose timecodes do not parse or whose
+ * out is not after its in (the save refuses it, under the row).
+ */
+export function countedClips(rows: readonly ClipRow[]): number {
+  return rows.filter(counts).length;
+}
+
 /**
  * The timeline's length in milliseconds, from what parses — the running total the form shows. A
- * transition overlaps two clips, so it shortens the timeline by its overlap, as the render will.
+ * transition overlaps two clips, so it shortens the timeline by its overlap, as the render will;
+ * only after a clip that counts, since a clip the total leaves out has nothing to overlap.
  */
 export function lengthMs(rows: readonly ClipRow[]): number {
-  return rows.reduce((sum, r, i) => {
-    const a = parseTimecode(r.in);
-    const b = parseTimecode(r.out);
-    if (a === undefined || b === undefined || b <= a) return sum;
+  let sum = 0;
+  let before = false;
+  for (const r of rows) {
+    if (!counts(r)) continue;
+    const length = parseTimecode(r.out)! - parseTimecode(r.in)!;
     const typed = Number(r.transitionSec);
     const overlap =
-      i > 0 && r.transitionIn !== undefined
+      before && r.transitionIn !== undefined
         ? (r.transitionSec.trim() !== '' && Number.isFinite(typed)
             ? typed
             : DEFAULT_TRANSITION_SEC) * 1000
         : 0;
-    return sum + (b - a) - overlap;
-  }, 0);
+    sum += length - overlap;
+    before = true;
+  }
+  return sum;
 }
 
 /** Whether the rows (or the profile) differ from what MAM holds — the tab's dirty dot. */
