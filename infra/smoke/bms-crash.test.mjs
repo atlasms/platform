@@ -136,14 +136,22 @@ test('ADR-0010 check 4: an instance survives the Temporal server and its worker 
   await until('the wait, reached by the timer after the crash', (i) =>
     i.currentSteps.includes('s_wait'),
   );
-  const signalled = await through('signal', () =>
-    call(`/api/v1/instances/${id}/signal`, {
+  // The signal is not idempotent, and `through` retries it while BMS may still be coming back. If
+  // an earlier attempt landed but its answer was lost, the instance has completed and the retry is
+  // answered 409 "has ended (completed)": that attempt WAS delivered (#786). The end and the
+  // gapless history below are still checked, so a lost or doubled step event still fails.
+  let attempts = 0;
+  const signalled = await through('signal', () => {
+    attempts += 1;
+    return call(`/api/v1/instances/${id}/signal`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ stepId: 's_wait', payload: { verdict: 'approved' } }),
-    }),
-  );
-  assert.equal(signalled.status, 202, signalled.text);
+    });
+  });
+  const deliveredEarlier =
+    attempts > 1 && signalled.status === 409 && /has ended \(completed\)/.test(signalled.text);
+  assert.ok(signalled.status === 202 || deliveredEarlier, signalled.text);
   const done = await until('the end', (i) => i.state === 'completed');
   assert.equal(done.endStepId, 's_end');
   assert.equal(done.vars.verdict, 'approved');
