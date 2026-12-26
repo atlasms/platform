@@ -490,3 +490,46 @@ export function newDraft(name: string, startName: string): DraftInput {
   };
   return { name, steps: [start as unknown as Record<string, unknown>], transitions: [] };
 }
+
+/** One row of the designer's step list: a step and where it goes. */
+export interface OutlineRow {
+  step: Step;
+  exits: { transition: Transition; to: Step | undefined }[];
+}
+
+/**
+ * The canvas read as a list (EP-45.5): every step once, in the order the flow runs — from each
+ * start, along its transitions in the order they were made, breadth first — then any step nothing
+ * reaches, as the definition holds them. A screen-reader user hears the flow, not the layout: two
+ * steps side by side on the canvas say nothing about which comes first.
+ */
+export function outline(def: WorkflowDefinition): OutlineRow[] {
+  const byId = new Map(def.steps.map((s) => [s.id, s]));
+  const seen = new Set<string>();
+  const order: Step[] = [];
+  const queue = def.steps.filter((s) => s.kind === 'start');
+  for (const s of queue) seen.add(s.id);
+  while (queue.length > 0) {
+    const s = queue.shift()!;
+    order.push(s);
+    for (const t of def.transitions) {
+      const next = t.from === s.id ? byId.get(t.to) : undefined;
+      if (next && !seen.has(next.id)) {
+        seen.add(next.id);
+        queue.push(next);
+      }
+    }
+  }
+  for (const s of def.steps) if (!seen.has(s.id)) order.push(s);
+  return order.map((step) => ({
+    step,
+    exits: def.transitions
+      .filter((t) => t.from === step.id)
+      .map((transition) => ({ transition, to: byId.get(transition.to) })),
+  }));
+}
+
+/** The steps an edge from `from` may go to — every step {@link connect} would not refuse. */
+export function connectTargets(def: WorkflowDefinition, from: string): Step[] {
+  return def.steps.filter((s) => !('refused' in connect(def, from, s.id)));
+}

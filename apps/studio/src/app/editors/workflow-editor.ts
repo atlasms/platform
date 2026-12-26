@@ -37,7 +37,7 @@ import type {
   WorkflowDefinition,
   WorkflowInstance,
 } from '../core/generated/bms.types.ts';
-import { announce } from '../core/announcer.ts';
+import { Announcer, announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { pickerOptions } from '../core/category-tree.ts';
@@ -50,9 +50,12 @@ import { WorkflowsService } from '../core/workflows.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader } from './editor-header.ts';
 import { FlowTheme } from './flow-theme.ts';
+import { provideFlowA11y } from './flow-a11y.ts';
 import {
   addStep,
   connect,
+  connectTargets,
+  outline,
   moveSteps,
   nextFreePoint,
   removeSelection,
@@ -72,7 +75,7 @@ import {
   stepOfConnector,
   toGraph,
 } from './workflow-graph.ts';
-import type { StepPolicy } from './workflow-graph.ts';
+import type { OutlineRow, StepPolicy } from './workflow-graph.ts';
 import { StepPolicyPanel } from './step-policy.ts';
 import { FeelInput } from './feel-input.ts';
 import { OVERLAY_REFRESH_MS, isLive, stepStatuses } from './instance-overlay.model.ts';
@@ -120,6 +123,8 @@ const graphOf = (d: WorkflowDefinition) =>
   // Focusable, so Delete reaches THIS designer — every tab stays mounted, so a document-wide
   // listener would delete in every open workflow at once.
   host: { tabindex: '-1', '(keydown)': 'onKey($event)' },
+  // EP-45.5: Foblex's keyboard layer, its messages from the locales.
+  providers: [provideFlowA11y()],
   imports: [Problem, FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel, EditorHeader],
   template: `
     <atlas-flow-theme />
@@ -243,7 +248,7 @@ const graphOf = (d: WorkflowDefinition) =>
 
       <div class="body">
         <f-flow
-          (pointerdown)="focusCanvas($event)"
+          [attr.aria-label]="def()?.name || w.name"
           fDraggable
           [fDraggableDisabled]="!canEdit()"
           (fCreateConnection)="onConnect($event)"
@@ -261,6 +266,7 @@ const graphOf = (d: WorkflowDefinition) =>
                   [fTargetId]="e.target"
                   fType="segment"
                   fBehavior="fixed"
+                  [attr.aria-label]="edgeName(e.id)"
                   [class.marker-error]="e.marker === 'error'"
                   [class.marker-warning]="e.marker === 'warning'"
                   [class.default]="e.isDefault"
@@ -284,12 +290,14 @@ const graphOf = (d: WorkflowDefinition) =>
                   [attr.data-marker]="n.marker ?? null"
                   [attr.data-status]="n.status ?? null"
                   [attr.title]="issuesOf(n.id)"
+                  [attr.aria-label]="nodeName(n)"
                 >
                   @if (n.target) {
                     <div
                       fConnector
                       class="port in"
                       fConnectorType="target"
+                      [fConnectorDisabled]="!canEdit()"
                       [fConnectorId]="n.target"
                     ></div>
                   }
@@ -300,6 +308,7 @@ const graphOf = (d: WorkflowDefinition) =>
                       fConnector
                       class="port out"
                       fConnectorType="source"
+                      [fConnectorDisabled]="!canEdit()"
                       [fConnectorId]="n.source"
                     ></div>
                   }
@@ -310,6 +319,58 @@ const graphOf = (d: WorkflowDefinition) =>
         </f-flow>
 
         <aside class="side">
+          <!-- EP-45.5: the canvas as a list, in the order the flow runs — one stop in the tab order. -->
+          <section class="outline">
+            <h3 id="{{ tabId() }}-steps">{{ locale.t('workflowEditor.steps') }}</h3>
+            <p class="muted hint" id="{{ tabId() }}-steps-hint">
+              {{ locale.t('workflowEditor.stepsHint') }}
+            </p>
+            <ul
+              role="listbox"
+              class="steps"
+              aria-multiselectable="true"
+              [attr.aria-labelledby]="tabId() + '-steps'"
+              [attr.aria-describedby]="tabId() + '-steps-hint'"
+            >
+              @for (row of outlineRows(); track row.step.id) {
+                <li
+                  role="option"
+                  [attr.data-step]="row.step.id"
+                  [attr.data-marker]="markerOf(row.step.id)"
+                  [attr.aria-selected]="selectedSteps().includes(row.step.id)"
+                  [attr.tabindex]="row.step.id === outlineActive() ? 0 : -1"
+                  [attr.aria-label]="rowName(row)"
+                  (click)="pickStep(row.step.id)"
+                  (keydown)="onOutlineKey($event)"
+                >
+                  <span class="codicon {{ glyph(row.step.kind) }}" aria-hidden="true"></span>
+                  <span class="name">{{ row.step.name || row.step.id }}</span>
+                  <span class="kind">{{ locale.t('workflowEditor.kind.' + row.step.kind) }}</span>
+                  @if (markerOf(row.step.id); as m) {
+                    <span class="marker">{{
+                      locale.t(
+                        m === 'error' ? 'workflowEditor.hasError' : 'workflowEditor.hasWarning'
+                      )
+                    }}</span>
+                  }
+                  @if (statusOf(row.step.id); as st) {
+                    <span class="status">{{ locale.t('workflowEditor.status.' + st) }}</span>
+                  }
+                  @if (row.step.kind !== 'end') {
+                    <span class="exits">
+                      @if (row.exits.length > 0) {
+                        <span class="codicon codicon-arrow-right flip" aria-hidden="true"></span>
+                        <span class="sr-only">{{ locale.t('workflowEditor.goesTo') }}</span>
+                        {{ exitNames(row) }}
+                      } @else {
+                        {{ locale.t('workflowEditor.noExits') }}
+                      }
+                    </span>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
           @if (!overlay() && canStart()) {
             <details class="start" [open]="starting()">
               <summary (click)="starting.set(!starting()); $event.preventDefault()">
@@ -390,12 +451,41 @@ const graphOf = (d: WorkflowDefinition) =>
             <label>
               {{ locale.t('workflowEditor.stepName') }}
               <input
+                class="step-name"
                 [value]="s.name ?? ''"
                 [disabled]="!canEdit()"
                 (input)="rename(s.id, $any($event.target).value)"
               />
             </label>
             <p class="muted">{{ locale.t('workflowEditor.kind.' + s.kind) }} · {{ s.id }}</p>
+            @if (s.kind !== 'end') {
+              <section class="leads">
+                <h3>{{ locale.t('workflowEditor.goesTo') }}</h3>
+                @for (x of exitsOf(s.id); track x.transition.id) {
+                  <button type="button" class="link exit" (click)="pickEdge(x.transition.id)">
+                    <span class="codicon codicon-arrow-right flip" aria-hidden="true"></span>
+                    {{ x.to?.name || x.transition.to }}
+                    @if (x.transition.name || x.transition.when) {
+                      <span class="muted">({{ x.transition.name || x.transition.when }})</span>
+                    }
+                  </button>
+                } @empty {
+                  <p class="muted">{{ locale.t('workflowEditor.noExits') }}</p>
+                }
+                @if (canEdit() && targetsOf(s.id).length > 0) {
+                  <select
+                    class="connect-to"
+                    [attr.aria-label]="locale.t('workflowEditor.connectTo')"
+                    (change)="connectTo(s.id, $any($event.target))"
+                  >
+                    <option value="" selected>{{ locale.t('workflowEditor.connectTo') }}</option>
+                    @for (target of targetsOf(s.id); track target.id) {
+                      <option [value]="target.id">{{ target.name || target.id }}</option>
+                    }
+                  </select>
+                }
+              </section>
+            }
             @if (entryOf(s.kind); as entry) {
               <h3>{{ locale.t('workflowEditor.config') }}</h3>
               <!-- The chosen command's payload fields and answers, offered — not guessed (EP-23). -->
@@ -493,7 +583,17 @@ const graphOf = (d: WorkflowDefinition) =>
                 {{ locale.t('workflowEditor.isDefault') }}
               </label>
             }
-            <p class="muted">{{ e.from }} → {{ e.to }} · {{ e.id }}</p>
+            <p class="ends">
+              {{ locale.t('workflowEditor.edgeFrom') }}
+              <button type="button" class="link from" (click)="pickStep(e.from)">
+                {{ stepName(e.from) }}
+              </button>
+              {{ locale.t('workflowEditor.edgeTo') }}
+              <button type="button" class="link to" (click)="pickStep(e.to)">
+                {{ stepName(e.to) }}
+              </button>
+            </p>
+            <p class="muted">{{ e.id }}</p>
           } @else if (def(); as d) {
             <!-- The workflow itself: its name, what it is for, and the vars its steps share. -->
             <section class="workflow">
@@ -705,10 +805,98 @@ const graphOf = (d: WorkflowDefinition) =>
       grid-template-rows: minmax(0, 1fr);
       min-block-size: 0;
     }
+    /* A diagram's coordinates are physical: it lays out left to right in every language. Inherited,
+       right-to-left put each step's ports on the wrong sides and drew its connections off them. */
     f-flow {
+      direction: ltr;
       display: block;
       block-size: 100%;
       min-block-size: 24rem;
+    }
+    /* The canvas is one stop in the tab order (Foblex's keyboard layer): it shows when it has it. */
+    f-flow:focus-visible {
+      outline: var(--size-stroke) solid var(--color-focus);
+      outline-offset: calc(-1 * var(--size-stroke));
+    }
+    .outline .hint {
+      margin: 0 0 var(--spacing-size40);
+      font-size: var(--font-size-body2);
+    }
+    .steps {
+      list-style: none;
+      margin: 0 0 var(--spacing-size80);
+      padding: 0;
+      max-block-size: 14rem;
+      overflow: auto;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-small);
+    }
+    .steps [role='option'] {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 var(--spacing-size40);
+      padding: 2px var(--spacing-size80);
+      cursor: default;
+    }
+    .steps [role='option']:hover {
+      background: var(--color-bg-hover);
+    }
+    .steps [role='option'][aria-selected='true'] {
+      color: var(--color-fg-selected);
+      background: var(--color-bg-selected);
+    }
+    .steps [role='option']:focus-visible {
+      outline: var(--size-stroke) solid var(--color-focus);
+      outline-offset: calc(-1 * var(--size-stroke));
+    }
+    .steps .kind,
+    .steps .exits,
+    .steps .status {
+      font-size: var(--font-size-body2);
+      color: var(--color-fg-muted);
+    }
+    .steps [aria-selected='true'] .kind,
+    .steps [aria-selected='true'] .exits,
+    .steps [aria-selected='true'] .status {
+      color: inherit;
+    }
+    .steps .exits {
+      flex-basis: 100%;
+      padding-inline-start: calc(16px + var(--spacing-size40));
+    }
+    .steps .marker {
+      font-size: var(--font-size-body2);
+      color: var(--color-danger-text);
+    }
+    .steps [data-marker='warning'] .marker {
+      color: var(--color-warning-text);
+    }
+    .steps [aria-selected='true'] .marker {
+      color: inherit;
+    }
+    .leads {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--spacing-size40);
+      margin-block-end: var(--spacing-size80);
+    }
+    .leads p {
+      margin: 0;
+    }
+    .leads button.link,
+    .ends button.link {
+      padding: 0;
+      color: var(--color-fg-link);
+      background: none;
+      font: inherit;
+    }
+    .leads .connect-to {
+      align-self: stretch;
+    }
+    .ends {
+      margin: 0 0 var(--spacing-size40);
     }
     .step {
       display: flex;
@@ -756,6 +944,7 @@ const graphOf = (d: WorkflowDefinition) =>
       outline: var(--size-stroke) solid var(--color-focus);
     }
     .label {
+      unicode-bidi: plaintext;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -924,6 +1113,7 @@ export class WorkflowEditor implements OnInit {
   private readonly ws = inject(WebSocketService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
   /** EP-34.8: the scope's choices — the channel's categories and media types. */
   private readonly categoriesApi = inject(CategoriesService);
   protected readonly mediaTypes = inject(MediaTypesStore);
@@ -1285,19 +1475,41 @@ export class WorkflowEditor implements OnInit {
     const { def, stepId } = addStep(d, kind, name, nextFreePoint(d, near));
     this.edit(def);
     this.select([stepId], []);
+    this.announcer.say(this.locale.t('workflowEditor.added').replace('{name}', name));
   }
 
   onConnect(event: FCreateConnectionEvent): void {
     const d = this.def();
     if (!d || !this.canEdit() || event.targetId === undefined) return;
-    const result = connect(d, stepOfConnector(event.sourceId), stepOfConnector(event.targetId));
+    this.join(d, stepOfConnector(event.sourceId), stepOfConnector(event.targetId));
+  }
+
+  /** An edge made — by a drag, the canvas's C, or the panel's *Connect to…* — and said. */
+  private join(d: WorkflowDefinition, from: string, to: string): boolean {
+    const result = connect(d, from, to);
     if ('refused' in result) {
       this.notice.set(null);
       this.error.set(this.locale.t('workflowEditor.refused.' + result.refused));
-      return;
+      return false;
     }
     this.error.set(null);
     this.edit(result.def);
+    this.announcer.say(
+      this.locale
+        .t('workflowEditor.connected')
+        .replace('{from}', this.stepName(from))
+        .replace('{to}', this.stepName(to)),
+    );
+    return true;
+  }
+
+  /** The panel's *Connect to…*: the edge made, the choice back to its prompt for the next. */
+  protected connectTo(from: string, choice: HTMLSelectElement): void {
+    const to = choice.value;
+    choice.value = '';
+    const d = this.def();
+    if (!d || !this.canEdit() || to === '') return;
+    this.join(d, from, to);
   }
 
   onMove(event: FMoveNodesEvent): void {
@@ -1317,8 +1529,152 @@ export class WorkflowEditor implements OnInit {
     const steps = this.selectedSteps();
     const edges = this.selectedEdges();
     if (steps.length + edges.length === 0) return;
+    const names = [
+      ...steps.map((id) => this.stepName(id)),
+      ...edges.map((id) => this.edgeName(id)),
+    ].join(this.locale.t('workflowEditor.comma'));
     this.edit(removeSelection(d, steps, edges));
     this.select([], []);
+    this.announcer.say(this.locale.t('workflowEditor.removed').replace('{names}', names));
+  }
+
+  // --- the canvas as a list, and by keyboard (EP-45.5) -------------------------------------------
+
+  protected readonly outlineRows = computed(() => {
+    const d = this.def();
+    return d ? outline(d) : [];
+  });
+  /** The row that takes the tab stop: the first selected step, else the first. */
+  protected readonly outlineActive = computed(() => {
+    const rows = this.outlineRows();
+    const chosen = this.selectedSteps().find((id) => rows.some((r) => r.step.id === id));
+    return chosen ?? rows[0]?.step.id;
+  });
+  private readonly nodes = computed(() => new Map(this.graph().nodes.map((n) => [n.id, n])));
+
+  protected markerOf(stepId: string): string | null {
+    return this.nodes().get(stepId)?.marker ?? null;
+  }
+
+  protected statusOf(stepId: string): string | null {
+    return this.nodes().get(stepId)?.status ?? null;
+  }
+
+  protected exitsOf(stepId: string) {
+    return this.outlineRows().find((r) => r.step.id === stepId)?.exits ?? [];
+  }
+
+  /**
+   * A row as it is spoken — one name, since the spans it is drawn with would run together
+   * ("ReviewHuman task"): the step as the canvas names it, then where it leads.
+   */
+  protected rowName(row: OutlineRow): string {
+    const node = this.nodes().get(row.step.id);
+    const step = node ? this.nodeName(node) : (row.step.name ?? row.step.id);
+    if (row.step.kind === 'end') return step;
+    const leads =
+      row.exits.length > 0
+        ? `${this.locale.t('workflowEditor.goesTo')} ${this.exitNames(row)}`
+        : this.locale.t('workflowEditor.noExits');
+    return step + this.locale.t('workflowEditor.semicolon') + leads;
+  }
+
+  protected exitNames(row: OutlineRow): string {
+    return row.exits
+      .map((x) => x.to?.name || x.transition.to)
+      .join(this.locale.t('workflowEditor.comma'));
+  }
+
+  /** The steps the panel's *Connect to…* offers: every one an edge from here may reach. */
+  protected targetsOf(stepId: string) {
+    const d = this.def();
+    return d ? connectTargets(d, stepId) : [];
+  }
+
+  /** A step's name as the canvas speaks it: its name, its kind, and whether it has a problem. */
+  protected nodeName(n: {
+    id: string;
+    label: string;
+    kind: StepKind;
+    marker?: string;
+    status?: string;
+  }): string {
+    const parts = [n.label, this.locale.t('workflowEditor.kind.' + n.kind)];
+    if (n.marker) {
+      parts.push(
+        this.locale.t(
+          n.marker === 'error' ? 'workflowEditor.hasError' : 'workflowEditor.hasWarning',
+        ),
+      );
+    }
+    if (n.status) parts.push(this.locale.t('workflowEditor.status.' + n.status));
+    return parts.join(this.locale.t('workflowEditor.comma'));
+  }
+
+  /** An edge as the canvas speaks it: from, to, and its name or condition. */
+  protected edgeName(id: string): string {
+    const t = this.def()?.transitions.find((x) => x.id === id);
+    if (!t) return id;
+    const ends = this.locale
+      .t('workflowEditor.edgeOf')
+      .replace('{from}', this.stepName(t.from))
+      .replace('{to}', this.stepName(t.to));
+    const label = t.name ?? t.when?.replace(/^=\s*/, '');
+    return label ? `${ends} (${label})` : ends;
+  }
+
+  protected pickStep(stepId: string): void {
+    this.select([stepId], []);
+  }
+
+  protected pickEdge(transitionId: string): void {
+    this.select([], [transitionId]);
+  }
+
+  /**
+   * The step list's keys (the listbox pattern): the arrows, Home and End choose a step — selected
+   * as it is reached, so its panel follows; Enter or Space edits it (the focus to its name); Delete
+   * removes it and keeps the focus in the list.
+   */
+  protected onOutlineKey(event: KeyboardEvent): void {
+    const rows = this.outlineRows();
+    if (rows.length === 0) return;
+    const at = Math.max(
+      0,
+      rows.findIndex((r) => r.step.id === this.outlineActive()),
+    );
+    let next: number | undefined;
+    if (event.key === 'ArrowDown') next = Math.min(rows.length - 1, at + 1);
+    else if (event.key === 'ArrowUp') next = Math.max(0, at - 1);
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = rows.length - 1;
+    if (next !== undefined) {
+      event.preventDefault();
+      const id = rows[next]!.step.id;
+      this.select([id], []);
+      this.focusAfterRender(`.steps [data-step="${CSS.escape(id)}"]`);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      const id = rows[at]!.step.id;
+      if (!this.selectedSteps().includes(id)) this.select([id], []);
+      this.focusAfterRender('.side .step-name');
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && this.canEdit()) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.selectedSteps().length + this.selectedEdges().length === 0) return;
+      this.removeSelected();
+      this.focusAfterRender('.steps [role=option][tabindex="0"]');
+    }
+  }
+
+  private focusAfterRender(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
+    });
   }
 
   /**
@@ -1344,18 +1700,15 @@ export class WorkflowEditor implements OnInit {
     );
   }
 
-  /** The canvas takes the keyboard when it is pressed — Delete is this designer's, then. */
-  protected focusCanvas(event: PointerEvent): void {
-    const t = event.target as HTMLElement | null;
-    if (t?.closest('input, textarea, select, [contenteditable]')) return;
-    this.host.nativeElement.focus({ preventScroll: true });
-  }
-
-  /** Delete or Backspace removes the selection — never while typing in a field. */
+  /**
+   * Delete or Backspace removes the selection — never while typing in a field, and not on the
+   * canvas, whose keyboard layer asks for it itself (`fDeleteSelected`). A press on the canvas
+   * focuses it (Foblex), so Delete reaches only the designer in use: every tab stays mounted.
+   */
   protected onKey(event: KeyboardEvent): void {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
     const t = event.target as HTMLElement | null;
-    if (t?.closest('input, textarea, select, [contenteditable]')) return;
+    if (t?.closest('input, textarea, select, [contenteditable], f-flow')) return;
     if (this.selectedSteps().length + this.selectedEdges().length === 0) return;
     event.preventDefault();
     this.removeSelected();

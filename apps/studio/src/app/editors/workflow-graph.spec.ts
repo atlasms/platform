@@ -3,7 +3,9 @@ import type { WorkflowDefinition } from '@atlas/contracts/workflow-types';
 import {
   addStep,
   connect,
+  connectTargets,
   inOf,
+  outline,
   moveSteps,
   newDraft,
   nextFreePoint,
@@ -235,5 +237,48 @@ describe('EP-34.8: setScope', () => {
     ]);
     // Beside a step whose right-hand neighbour is taken: one row down.
     expect(nextFreePoint(d, d.steps[0]!.id)).toEqual({ x: 180, y: 72 });
+  });
+});
+
+describe('EP-45.5: the canvas as a list', () => {
+  const flow = (): WorkflowDefinition => ({
+    id: '01J9ZKQ2M8XABCDEFGHJKMNPQR',
+    channelId: 'ch12',
+    name: 'Order',
+    version: 1,
+    status: 'draft',
+    // Laid out right to left and stored out of order: the list follows the flow, not either.
+    steps: [
+      { id: 'end', kind: 'end', name: 'Done', position: { x: 0, y: 0 }, config: {} },
+      { id: 'b', kind: 'timer', name: 'B', position: { x: 180, y: 72 }, config: {} },
+      { id: 'a', kind: 'branch', name: 'A', position: { x: 360, y: 0 }, config: {} },
+      { id: 'lost', kind: 'timer', name: 'Lost', position: { x: 0, y: 144 }, config: {} },
+      { id: 'start', kind: 'start', name: 'Start', position: { x: 540, y: 0 }, config: {} },
+    ],
+    transitions: [
+      { id: 't1', from: 'start', to: 'a' },
+      { id: 't2', from: 'a', to: 'end', when: '= vars.skip' },
+      { id: 't3', from: 'a', to: 'b' },
+      { id: 't4', from: 'b', to: 'end' },
+      { id: 't5', from: 'b', to: 'a' }, // a loop back: A is listed once
+    ],
+  });
+
+  it('lists every step once, in the order the flow runs, then what nothing reaches', () => {
+    const rows = outline(flow());
+    expect(rows.map((r) => r.step.id)).toEqual(['start', 'a', 'end', 'b', 'lost']);
+    expect(rows[1]!.exits.map((x) => [x.transition.id, x.to?.name])).toEqual([
+      ['t2', 'Done'],
+      ['t3', 'B'],
+    ]);
+    expect(rows.find((r) => r.step.id === 'end')!.exits).toEqual([]);
+  });
+
+  it('offers as targets exactly the steps a connection would not be refused to', () => {
+    const d = flow();
+    // Not itself, not a start, not where it already leads.
+    expect(connectTargets(d, 'b').map((s) => s.id)).toEqual(['lost']);
+    expect(connectTargets(d, 'lost').map((s) => s.id)).toEqual(['end', 'b', 'a']);
+    expect(connectTargets(d, 'end')).toEqual([]); // nothing leaves an end
   });
 });
