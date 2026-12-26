@@ -144,6 +144,7 @@ export interface FacetValue {
             type="button"
             class="node all"
             [class.on]="!selectedCategory()"
+            [attr.aria-pressed]="!selectedCategory()"
             (click)="browser.selectCategory(undefined)"
           >
             {{ locale.t('mediaPanel.allMedia') }}

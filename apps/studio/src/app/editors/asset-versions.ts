@@ -63,7 +63,10 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
       } @else {
         <ol class="chain">
           @for (v of chain(); track v.id; let i = $index) {
-            <li [class.current]="v.id === asset().id">
+            <li
+              [class.current]="v.id === asset().id"
+              [attr.aria-current]="v.id === asset().id ? 'true' : null"
+            >
               <span class="n">v{{ i + 1 }}</span>
               @if (v.id === asset().id) {
                 <strong>{{ v.title }}</strong>
