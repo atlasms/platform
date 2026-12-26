@@ -80,6 +80,10 @@ An element with no box cannot take the focus. The data grid laid its rows out as
 
 The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
 
+## Foblex's keyboard layer: provide `F_A11Y_CONFIG`, not `withA11y()`
+
+`withA11y({ messages })` spreads the messages into its config once, so a catalog of getters reading the locale is frozen in the language the designer opened in. `editors/flow-a11y.ts` provides the token itself, defaults from `mergeA11yConfig({})`, and sets `messages` after, so each message is read when it is spoken. Two of Foblex's messages are blank on purpose (`connected`, `deleteRequested`): the designer may still refuse the connection, so it alone announces the outcome. The canvas is `direction: ltr` in every language. Inherited, right to left moved each step's ports to the wrong sides and drew connections away from the steps, and no spec could see it (EP-45.5).
+
 ## A live region that arrives with its text says nothing
 
 A screen reader speaks a change to a live region's text, once the region is already in the page. `@if (saved()) { <p role="status">Saved.</p> }` inserts the region and its text together, and most screen readers treat that as a new element, not a change: the save is silent. Every spec passes, because the text is in the DOM. Hand the words to `Announcer` (`core/announcer.ts`), whose region the workbench always renders, or use `announce(() => …)` for a visible notice. `role="alert"` is the exception: screen readers do announce an alert when it is inserted, so errors keep it (EP-45.4).

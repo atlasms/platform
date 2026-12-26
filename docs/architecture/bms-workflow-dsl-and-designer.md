@@ -670,8 +670,8 @@ the browser found what jsdom could not:
   selection now goes through one `select()`, which sets the canvas's as well. A save keeps what is
   still there selected.
 - **Delete / Backspace** removes the selection, never while typing in a field, and only in the
-  designer that has focus. Every tab stays mounted, so the editor takes focus when its canvas is
-  pressed rather than listening document-wide.
+  designer that has focus. Every tab stays mounted, so the canvas takes focus when it is pressed
+  (Foblex's keyboard layer, below) rather than the designer listening document-wide.
 - **Dirty is the whole definition**: name, description, scope, vars, steps and transitions. It was
   the graph alone, so a scope change could not be saved on its own.
 - **Placement**: a new step goes beside the selected one (a row down if that place is taken), else
@@ -695,6 +695,24 @@ the browser found what jsdom could not:
   blurs the field just typed in. Its change started a judgement, which disabled the button before
   the click landed, and the click was lost. A click while BMS is judging is now kept and made on a
   clean verdict; an error answers it instead.
+- **Without a mouse (EP-45.5).** Every gesture has a keyboard path, and each reaches the definition
+  as the same event the pointer's does (`fMoveNodes`, `fCreateConnection`, `fDeleteSelected`):
+  - **The canvas** is one stop in the tab order, Foblex Flow's own keyboard layer (`F_A11Y_CONFIG`,
+    `editors/flow-a11y.ts`): the arrows move over steps and connections, selecting as they go;
+    Control and an arrow follow a connection; Space picks a step up, the arrows move it, Space or
+    Enter puts it down; C connects the selected step, the arrows choosing where to; Delete removes.
+    Its role is `application`, so a screen reader hands it the arrows; its instructions and every
+    message come from the locales, read when spoken. Each step is named by its name, kind and
+    problem; each connection by its two ends and its condition.
+  - **The *Steps* list**, at the top of the side panel, is the canvas as text: every step once, in
+    the order the flow runs (breadth first from the start, then anything nothing reaches), each with
+    where it leads. It is a listbox, one stop: the arrows, Home and End choose a step (its panel
+    follows), Enter puts the focus on its name, Delete removes it.
+  - **A step's panel** lists where it leads (each a way to that connection's panel, whose *From* and
+    *To* lead back) and offers **Connect to…**: the steps a connection from it would not be refused
+    to. A palette button adds a step; adding, connecting and removing are each announced.
+  - **Right to left**, the canvas keeps `direction: ltr`: a diagram's coordinates are physical, and
+    inherited right to left put each step's ports on the wrong sides and drew connections off them.
 - **The Workflows panel** lists newest first (`GET /workflows?order=desc`), so a workflow just made
   is on its first page rather than behind *More*. Each item is its name, what it is, then Export and
   Duplicate; one grid cell had held all three, hiding the names. It refreshes on a save made here,

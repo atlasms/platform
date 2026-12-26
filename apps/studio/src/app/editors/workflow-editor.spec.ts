@@ -16,6 +16,8 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
+import { Announcer } from '../core/announcer.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { OVERLAY_REFRESH_MS } from './instance-overlay.model.ts';
 import { parseObject, VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
@@ -194,7 +196,8 @@ class FakeLocale {
   locale = () => 'en';
   loading = () => false;
   t(key: string): string {
-    return key;
+    // The separators a spoken name is joined with, as English has them.
+    return SEPARATORS[key] ?? key;
   }
   setLocale(_locale: 'en' | 'ar'): Promise<void> {
     return Promise.resolve();
@@ -294,6 +297,11 @@ const tabOf = (t: ReturnType<typeof setup>) =>
     .layout()
     .groups.flatMap((g) => g.tabs)
     .find((x) => x.id === t.tabId);
+
+const SEPARATORS: Record<string, string> = {
+  'workflowEditor.comma': ', ',
+  'workflowEditor.semicolon': '; ',
+};
 
 describe('WorkflowEditor', () => {
   beforeEach(() => {
@@ -882,5 +890,155 @@ describe('parseObject', () => {
     expect(parseObject('  ')).toBeUndefined();
     expect(parseObject('{"a":1}')).toEqual({ a: 1 });
     for (const bad of ['[]', '1', '"x"', 'null', '{oops']) expect(parseObject(bad)).toBeNull();
+  });
+});
+
+describe('WorkflowEditor — without a mouse (EP-45.5)', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const key = (el: Element, k: string, init: KeyboardEventInit = {}) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
+  const said = () => TestBed.inject(Announcer).message().trim();
+
+  it('the canvas reads as a list in the order the flow runs, each step with where it leads', () => {
+    const t = setup();
+    t.load();
+    const rows = [...t.root.querySelectorAll('.steps [role=option]')];
+    expect(rows.map((r) => r.querySelector('.name')?.textContent)).toEqual([
+      'Start',
+      'Review',
+      'Done',
+    ]);
+    expect(rows[1]!.querySelector('.exits')?.textContent).toContain('Done');
+    // One name each, as it is spoken: the step, then where it leads.
+    expect(rows[1]!.getAttribute('aria-label')).toBe(
+      'Review, workflowEditor.kind.human-task; workflowEditor.goesTo Done',
+    );
+    expect(rows[2]!.getAttribute('aria-label')).toBe('Done, workflowEditor.kind.end');
+    expect(rows[2]!.querySelector('.exits')).toBeNull(); // an end leads nowhere, and says nothing
+    // One stop in the tab order.
+    expect(rows.map((r) => r.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+  });
+
+  it('the arrows choose a step, Enter edits it, Delete removes it and keeps the focus in the list', () => {
+    const t = setup();
+    t.load();
+    const list = t.root.querySelector('.steps')!;
+    const first = list.querySelector<HTMLElement>('[role=option]')!;
+    first.focus();
+    key(first, 'ArrowDown');
+    t.fixture.detectChanges();
+    expect(t.component.selectedSteps()).toEqual(['s_review']);
+    const review = list.querySelector<HTMLElement>('[data-step=s_review]')!;
+    expect(review.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(review);
+    expect(t.root.querySelector<HTMLInputElement>('.side .step-name')?.value).toBe('Review');
+
+    key(review, 'End');
+    t.fixture.detectChanges();
+    expect(t.component.selectedSteps()).toEqual(['s_end']);
+    key(list.querySelector('[data-step=s_end]')!, 'Home');
+    key(list.querySelector('[data-step=s_start]')!, 'ArrowDown');
+    t.fixture.detectChanges();
+
+    key(document.activeElement!, 'Enter');
+    t.fixture.detectChanges();
+    expect(document.activeElement).toBe(t.root.querySelector('.side .step-name'));
+
+    const row = list.querySelector<HTMLElement>('[data-step=s_review]')!;
+    row.focus();
+    key(row, 'Delete');
+    t.fixture.detectChanges();
+    expect(t.component.def()!.steps.map((s) => s.id)).toEqual(['s_start', 's_end']);
+    expect(said()).toBe('workflowEditor.removed');
+    expect(document.activeElement?.closest('.steps')).toBe(list);
+  });
+
+  it('a step connects from its panel — offered only what would not be refused — and it is said', () => {
+    const t = setup();
+    t.load();
+    t.component.add('timer');
+    t.fixture.detectChanges();
+    expect(said()).toBe('workflowEditor.added');
+    const choice = t.root.querySelector<HTMLSelectElement>('.side .connect-to')!;
+    // From the new timer: the review and the end; never the start, never itself.
+    expect([...choice.options].map((o) => o.value)).toEqual(['', 's_review', 's_end']);
+    choice.value = 's_end';
+    choice.dispatchEvent(new Event('change'));
+    t.fixture.detectChanges();
+    expect(t.component.def()!.transitions.at(-1)).toMatchObject({ from: 's_timer_1', to: 's_end' });
+    expect(said()).toBe('workflowEditor.connected');
+    expect(t.component.dirty()).toBe(true);
+    const again = t.root.querySelector<HTMLSelectElement>('.side .connect-to')!;
+    expect(again.value).toBe(''); // back to its prompt, for the next
+    expect([...again.options].map((o) => o.value)).toEqual(['', 's_review']);
+  });
+
+  it('a step’s panel leads to its edges, and an edge’s to its ends', () => {
+    const t = setup();
+    t.load();
+    t.component.onSelect({ nodeIds: ['s_review'], groupIds: [], connectionIds: [] });
+    t.fixture.detectChanges();
+    const exit = t.root.querySelector<HTMLButtonElement>('.side .leads button.exit')!;
+    expect(exit.textContent).toContain('Done');
+    exit.click();
+    t.fixture.detectChanges();
+    expect(t.component.selectedEdges()).toEqual(['t2']);
+    t.root.querySelector<HTMLButtonElement>('.side .ends button.from')!.click();
+    t.fixture.detectChanges();
+    expect(t.component.selectedSteps()).toEqual(['s_review']);
+  });
+
+  it('a reader is offered no connecting, and the canvas’s connectors are closed to them', () => {
+    const t = setup(['workflow:read']);
+    t.load();
+    t.component.onSelect({ nodeIds: ['s_review'], groupIds: [], connectionIds: [] });
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('.side .connect-to')).toBeNull();
+    expect(t.root.querySelector('.side .leads button.exit')).not.toBeNull(); // still readable
+  });
+
+  it('the canvas is a keyboard widget: named, its steps and connections spoken by name', () => {
+    const t = setup();
+    t.load();
+    vi.advanceTimersByTime(50); // Foblex applies its semantics on the next animation frame
+    t.fixture.detectChanges();
+    const flow = t.root.querySelector('f-flow')!;
+    expect(flow.getAttribute('aria-label')).toBe('Review gate');
+    expect(flow.getAttribute('role')).toBe('application');
+    expect(flow.getAttribute('tabindex')).toBe('0');
+    expect(t.root.querySelector('.step[data-kind=human-task]')?.getAttribute('aria-label')).toBe(
+      'Review, workflowEditor.kind.human-task',
+    );
+    expect(t.root.querySelector('f-connection')?.getAttribute('aria-label')).toBe(
+      'workflowEditor.edgeOf',
+    );
+  });
+
+  it('Delete on the canvas is the canvas’s own — the designer does not remove twice', () => {
+    const t = setup();
+    t.load();
+    t.component.onSelect({ nodeIds: [], groupIds: [], connectionIds: ['t1'] });
+    const onCanvas = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true });
+    Object.defineProperty(onCanvas, 'target', { value: t.root.querySelector('f-flow') });
+    t.component.onKey(onCanvas);
+    expect(t.component.def()!.transitions.length).toBe(2);
+  });
+
+  it('breaks no WCAG rule axe can check — the list, a step’s panel, an edge’s', async () => {
+    vi.useRealTimers();
+    const t = setup();
+    t.load();
+    await expectAccessible(t.root);
+    t.component.onSelect({ nodeIds: ['s_review'], groupIds: [], connectionIds: [] });
+    t.fixture.detectChanges();
+    await expectAccessible(t.root);
+    t.component.onSelect({ nodeIds: [], groupIds: [], connectionIds: ['t2'] });
+    t.fixture.detectChanges();
+    await expectAccessible(t.root);
   });
 });
