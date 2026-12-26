@@ -358,6 +358,11 @@ legend {
     min-inline-size: 0;
   }
 
+  // A section saved on its own keeps its button at its foot, under the controls, at their start.
+  > button {
+    justify-self: start;
+  }
+
   > label:not(.check),
   > .field {
     display: grid;
@@ -383,6 +388,13 @@ legend {
     > input:not([type='checkbox'], [type='radio']),
     > textarea {
       inline-size: 100%;
+    }
+
+    // A date or a time is a few characters: it never stretches across a wide form.
+    > input[type='date'],
+    > input[type='datetime-local'],
+    > input[type='time'] {
+      max-inline-size: 16rem;
     }
   }
 

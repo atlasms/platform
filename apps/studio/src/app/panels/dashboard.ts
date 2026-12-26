@@ -11,6 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { EditorHeader } from '../editors/editor-header.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -32,11 +33,10 @@ const COUNT_MAX_PAGES = 5;
 @Component({
   selector: 'atlas-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EditorHeader],
   template: `
     <div class="dashboard">
-      <header>
-        <h1>{{ locale.t('dashboard.title') }}</h1>
-      </header>
+      <atlas-editor-header [heading]="locale.t('dashboard.title')" />
 
       <!-- System State Widget -->
       <section class="widget" aria-labelledby="system-state-heading">
@@ -113,12 +113,6 @@ const COUNT_MAX_PAGES = 5;
       gap: var(--spacing-size160);
       max-inline-size: 72rem;
       overflow-y: auto;
-    }
-
-    header h1 {
-      margin: 0;
-      font-size: var(--font-size-heading1);
-      font-weight: 400;
     }
 
     .widget {

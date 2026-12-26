@@ -465,7 +465,7 @@ describe('ScheduleEditor', () => {
     });
     t.fixture.detectChanges();
     expect(t.component.schedule()?.state).toBe('validated');
-    expect(root.querySelector('.eyebrow')?.textContent).toContain('validated');
+    expect(root.querySelector('atlas-editor-header .tag')?.textContent).toContain('validated');
     expect(root.querySelector('section.report.valid')).not.toBeNull();
 
     // A newer version on screen (someone saved): the report is stale, and is not shown.

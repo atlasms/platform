@@ -25,6 +25,7 @@ import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader } from './editor-header.ts';
 import {
   append,
   childrenOf,
@@ -112,6 +113,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EditorHeader],
   template: `
     @if (loading()) {
       <div class="state">
@@ -123,13 +125,43 @@ const EMPTY_FORM: NewItemForm = {
         <button type="button" (click)="reload()">{{ locale.t('common.retry') }}</button>
       </div>
     } @else if (schedule(); as current) {
-      <header class="editor-header">
-        <div>
-          <p class="eyebrow">{{ current.timezone }} · {{ current.state }}</p>
-          <h2>{{ current.broadcastDate }}</h2>
-        </div>
-        <span class="version">v{{ current.version }} · {{ runtime() }}</span>
-      </header>
+      <atlas-editor-header
+        [heading]="current.broadcastDate"
+        [path]="current.timezone"
+        [version]="current.version"
+      >
+        <span class="tag" [class.success]="current.state === 'validated'">{{ current.state }}</span>
+        <span class="muted count"
+          >{{ top().length }} {{ locale.t('scheduleEditor.items') }} · {{ runtime() }}</span
+        >
+        @if (mayEdit()) {
+          <button
+            class="primary"
+            type="button"
+            (click)="save()"
+            [disabled]="saving() || !dirty() || overlapCount() > 0"
+          >
+            {{ saving() ? locale.t('scheduleEditor.saving') : locale.t('scheduleEditor.saveReel') }}
+          </button>
+          @if (dirty()) {
+            <button type="button" (click)="reload()">
+              {{ locale.t('scheduleEditor.discard') }}
+            </button>
+          }
+          <button
+            type="button"
+            (click)="validate()"
+            [disabled]="validating() || dirty()"
+            [title]="dirty() ? locale.t('scheduleEditor.validateSaveFirst') : ''"
+          >
+            {{
+              validating()
+                ? locale.t('scheduleEditor.validating')
+                : locale.t('scheduleEditor.validate')
+            }}
+          </button>
+        }
+      </atlas-editor-header>
 
       @if (overlapCount() > 0) {
         <p class="message error" role="alert">
@@ -414,36 +446,6 @@ const EMPTY_FORM: NewItemForm = {
             <span class="error" role="alert">{{ formError() }}</span>
           }
         </form>
-
-        <div class="actions">
-          <button
-            class="primary"
-            type="button"
-            (click)="save()"
-            [disabled]="saving() || !dirty() || overlapCount() > 0"
-          >
-            {{ saving() ? locale.t('scheduleEditor.saving') : locale.t('scheduleEditor.saveReel') }}
-          </button>
-          @if (dirty()) {
-            <button type="button" class="secondary" (click)="reload()">
-              {{ locale.t('scheduleEditor.discard') }}
-            </button>
-          }
-          <button
-            type="button"
-            class="secondary"
-            (click)="validate()"
-            [disabled]="validating() || dirty()"
-            [title]="dirty() ? locale.t('scheduleEditor.validateSaveFirst') : ''"
-          >
-            {{
-              validating()
-                ? locale.t('scheduleEditor.validating')
-                : locale.t('scheduleEditor.validate')
-            }}
-          </button>
-          <span>{{ top().length }} {{ locale.t('scheduleEditor.items') }}</span>
-        </div>
 
         <details class="copy">
           <summary>{{ locale.t('scheduleEditor.copy.title') }}</summary>

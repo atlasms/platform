@@ -47,6 +47,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { EditorHeader } from './editor-header.ts';
 import { FlowTheme } from './flow-theme.ts';
 import {
   addStep,
@@ -117,20 +118,17 @@ const graphOf = (d: WorkflowDefinition) =>
   // Focusable, so Delete reaches THIS designer — every tab stays mounted, so a document-wide
   // listener would delete in every open workflow at once.
   host: { tabindex: '-1', '(keydown)': 'onKey($event)' },
-  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel],
+  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel, EditorHeader],
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
-      <header class="toolbar">
-        <h2>{{ def()?.name || w.name }}</h2>
-        <span class="meta">
-          {{ locale.t('workflowsPanel.state.' + w.state) }}
-          @if (w.draftVersion !== undefined) {
-            · {{ locale.t('workflowsPanel.draft') }} v{{ w.draftVersion }}
-          } @else if (w.latestVersion > 0) {
-            · v{{ w.latestVersion }}
-          }
-        </span>
+      <atlas-editor-header [heading]="def()?.name || w.name" [version]="headVersion(w)">
+        <span class="tag" [class.success]="w.state === 'active'">{{
+          locale.t('workflowsPanel.state.' + w.state)
+        }}</span>
+        @if (w.draftVersion !== undefined && w.state !== 'draft') {
+          <span class="tag warning">{{ locale.t('workflowsPanel.draft') }}</span>
+        }
         @if (instances().length > 0) {
           <select
             class="instances"
@@ -165,57 +163,55 @@ const graphOf = (d: WorkflowDefinition) =>
         }
         <button
           type="button"
-          class="link fit"
+          class="action fit"
           [title]="locale.t('workflowEditor.fit')"
+          [attr.aria-label]="locale.t('workflowEditor.fit')"
           (click)="fit()"
         >
           <span class="codicon codicon-screen-full" aria-hidden="true"></span>
-          {{ locale.t('workflowEditor.fit') }}
         </button>
-        <span class="actions">
-          @if (canEdit()) {
-            <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
-              {{ locale.t('workflowEditor.save') }}
+        @if (canEdit()) {
+          <button class="primary" type="button" [disabled]="busy() || !dirty()" (click)="save()">
+            {{ locale.t('workflowEditor.save') }}
+          </button>
+          <button type="button" [disabled]="busy() || !dirty()" (click)="revert()">
+            {{ locale.t('workflowEditor.revert') }}
+          </button>
+          @if (w.draftVersion !== undefined || dirty()) {
+            <button
+              type="button"
+              class="publish"
+              [disabled]="!canPublish()"
+              [attr.title]="publishBlocked() ? locale.t('workflowEditor.publishBlocked') : null"
+              (click)="publish()"
+            >
+              {{ locale.t(dirty() ? 'workflowEditor.saveAndPublish' : 'workflowEditor.publish') }}
             </button>
-            <button type="button" class="link" [disabled]="busy() || !dirty()" (click)="revert()">
-              {{ locale.t('workflowEditor.revert') }}
+          }
+        } @else {
+          <span class="tag">{{ locale.t('workflowEditor.readOnly') }}</span>
+        }
+        @if (isAdmin() && viewing() === null) {
+          @if (w.state === 'active') {
+            <button type="button" [disabled]="busy()" (click)="move('deactivate')">
+              {{ locale.t('workflowEditor.deactivate') }}
             </button>
-            @if (w.draftVersion !== undefined || dirty()) {
-              <button
-                type="button"
-                class="primary"
-                [disabled]="!canPublish()"
-                [attr.title]="publishBlocked() ? locale.t('workflowEditor.publishBlocked') : null"
-                (click)="publish()"
-              >
-                {{ locale.t(dirty() ? 'workflowEditor.saveAndPublish' : 'workflowEditor.publish') }}
-              </button>
-            }
-          } @else {
-            <span class="muted">{{ locale.t('workflowEditor.readOnly') }}</span>
+          } @else if (w.state === 'inactive') {
+            <button type="button" [disabled]="busy()" (click)="move('activate')">
+              {{ locale.t('workflowEditor.activate') }}
+            </button>
           }
-          @if (isAdmin() && viewing() === null) {
-            @if (w.state === 'active') {
-              <button type="button" class="link" [disabled]="busy()" (click)="move('deactivate')">
-                {{ locale.t('workflowEditor.deactivate') }}
-              </button>
-            } @else if (w.state === 'inactive') {
-              <button type="button" class="link" [disabled]="busy()" (click)="move('activate')">
-                {{ locale.t('workflowEditor.activate') }}
-              </button>
-            }
-            @if (w.state === 'active' || w.state === 'inactive') {
-              <button type="button" class="link danger" [disabled]="busy()" (click)="archive()">
-                {{
-                  locale.t(
-                    confirmArchive() ? 'workflowEditor.confirmArchive' : 'workflowEditor.archive'
-                  )
-                }}
-              </button>
-            }
+          @if (w.state === 'active' || w.state === 'inactive') {
+            <button type="button" class="danger" [disabled]="busy()" (click)="archive()">
+              {{
+                locale.t(
+                  confirmArchive() ? 'workflowEditor.confirmArchive' : 'workflowEditor.archive'
+                )
+              }}
+            </button>
           }
-        </span>
-      </header>
+        }
+      </atlas-editor-header>
 
       @if (canEdit()) {
         <nav class="palette" [attr.aria-label]="locale.t('workflowEditor.palette')">
@@ -642,32 +638,19 @@ const graphOf = (d: WorkflowDefinition) =>
       outline: none;
     }
     :host {
+      --editor-head-inset: var(--spacing-size120);
+      --editor-head-gap: 0;
       display: flex;
       flex-direction: column;
       block-size: 100%;
       min-block-size: 0;
     }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--spacing-size80);
-      align-items: baseline;
-      padding: var(--spacing-size80);
-      border-block-end: 1px solid var(--color-border);
-    }
-    .toolbar h2 {
-      margin: 0;
-      font-size: var(--font-size-heading3);
-    }
+
     .versions,
     .instances {
       max-inline-size: 14rem;
     }
-    .actions {
-      margin-inline-start: auto;
-      display: flex;
-      gap: var(--spacing-size40);
-    }
+
     .palette {
       display: flex;
       flex-wrap: wrap;
@@ -682,13 +665,7 @@ const graphOf = (d: WorkflowDefinition) =>
       color: var(--color-danger-text);
       margin-inline-start: auto;
     }
-    .actions button.danger {
-      margin-inline-start: 0;
-    }
-    button.primary {
-      color: var(--color-fg-on-accent);
-      background: var(--color-accent);
-    }
+
     .history {
       margin: 0;
       padding-inline-start: var(--spacing-size120);
@@ -918,8 +895,7 @@ const graphOf = (d: WorkflowDefinition) =>
     .issues [data-severity='warning'] {
       color: var(--color-warning-text);
     }
-    .muted,
-    .meta {
+    .muted {
       color: var(--color-fg-muted);
     }
     .error {
@@ -952,6 +928,12 @@ export class WorkflowEditor implements OnInit {
   );
 
   protected readonly workflow = signal<Workflow | null>(null);
+
+  /** The version the header names: the draft being edited, else the latest published; none for a new one. */
+  protected headVersion(w: Workflow): number | null {
+    if (w.draftVersion !== undefined) return w.draftVersion;
+    return w.latestVersion > 0 ? w.latestVersion : null;
+  }
   /** The definition being edited — the one source of truth the canvas projects. */
   protected readonly def = signal<WorkflowDefinition | null>(null);
   /** What was last read or saved: "dirty" is the graph differing from it. */

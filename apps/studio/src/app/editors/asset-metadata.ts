@@ -235,8 +235,13 @@ export function parseTags(text: string): string[] {
     section {
       margin-block-end: var(--spacing-size120);
     }
+    /* A section header, as the asset editor's groups (paneview.css). */
     h4 {
-      margin: 0 0 var(--spacing-size40);
+      margin: var(--spacing-size120) 0 var(--spacing-size80);
+      font-size: var(--font-size-body2);
+      font-weight: 700;
+      line-height: var(--size-pane-header);
+      text-transform: uppercase;
     }
     .row {
       display: flex;
@@ -245,15 +250,7 @@ export function parseTags(text: string): string[] {
     .row input {
       flex: 1;
     }
-    .fields {
-      display: grid;
-      gap: var(--spacing-size80);
-    }
-    .fields .field {
-      display: grid;
-      gap: 2px;
-      font-size: var(--font-size-label1);
-    }
+
     .req {
       color: var(--color-danger-text);
     }
