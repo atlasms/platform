@@ -319,11 +319,23 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
             </label>
             <label>
               <span>{{ locale.t('categories.labelAr') }}</span>
-              <input name="ar" dir="rtl" [ngModel]="d().ar" (ngModelChange)="set('ar', $event)" />
+              <input
+                name="ar"
+                lang="ar"
+                dir="rtl"
+                [ngModel]="d().ar"
+                (ngModelChange)="set('ar', $event)"
+              />
             </label>
             <label>
               <span>{{ locale.t('categories.labelFa') }}</span>
-              <input name="fa" dir="rtl" [ngModel]="d().fa" (ngModelChange)="set('fa', $event)" />
+              <input
+                name="fa"
+                lang="fa"
+                dir="rtl"
+                [ngModel]="d().fa"
+                (ngModelChange)="set('fa', $event)"
+              />
             </label>
             <label>
               <span>{{ locale.t('categories.kind') }}</span>

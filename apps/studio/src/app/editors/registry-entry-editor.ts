@@ -139,6 +139,7 @@ const FIELDS = new Set([
                 <span>{{ locale.t('registries.labelIn.' + l) }}</span>
                 <input
                   [name]="'label-' + l"
+                  [attr.lang]="l"
                   [attr.dir]="l === 'en' ? 'ltr' : 'rtl'"
                   [ngModel]="d().labels[l]"
                   (ngModelChange)="setLabel(l, $event)"

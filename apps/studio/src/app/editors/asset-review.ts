@@ -9,6 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { Announcer } from '../core/announcer.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, Verdict } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -269,6 +270,7 @@ export class AssetReview {
 
   private readonly api = inject(AssetsService);
   private readonly reviews = inject(ReviewContextStore);
+  private readonly announcer = inject(Announcer);
   protected readonly locale = inject(LocaleService);
   /** Injectable for tests: the badge counts days from now. */
   now: () => Date = () => new Date();
@@ -305,6 +307,7 @@ export class AssetReview {
     if (point && !point.approving) {
       this.give(
         this.api.approve(this.asset().id, { reviewPointId: point.reviewPointId, final: false }),
+        'passed',
       );
       return;
     }
@@ -318,6 +321,7 @@ export class AssetReview {
         ...body,
         ...(point ? { reviewPointId: point.reviewPointId } : {}),
       }),
+      'approved',
     );
   }
 
@@ -335,16 +339,22 @@ export class AssetReview {
         ...(retainUntil !== undefined ? { retainUntil } : {}),
         ...(this.point() ? { reviewPointId: this.point()!.reviewPointId } : {}),
       }),
+      'rejected',
     );
   }
 
-  private give(request: ReturnType<AssetsService['approve']>): void {
+  /** A verdict, spoken once MAM takes it (WCAG 4.1.3): the form it was given in goes away. */
+  private give(
+    request: ReturnType<AssetsService['approve']>,
+    done: 'approved' | 'passed' | 'rejected',
+  ): void {
     this.busy.set(true);
     this.error.set(null);
     request.subscribe({
       next: (asset) => {
         this.busy.set(false);
         this.reason.set('');
+        this.announcer.say(this.locale.t('review.done.' + done));
         // The task in hand is answered: the verdict closes it through BMS.
         this.reviews.done(asset.id);
         this.changed.emit(asset);

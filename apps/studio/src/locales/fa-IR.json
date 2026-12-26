@@ -125,7 +125,11 @@
       "watch": "پوشه‌پا",
       "recorder": "ضبط‌کننده"
     },
-    "openAsset": "باز کردن رسانه"
+    "openAsset": "باز کردن رسانه",
+    "done": {
+      "accepted": "فایل پذیرفته شد.",
+      "rejected": "فایل رد شد."
+    }
   },
   "dashboard": {
     "title": "پیشخوان",
@@ -931,7 +935,14 @@
     "assignSubmit": "واگذار کن",
     "forward": "ارجاع",
     "cancelTask": "لغو کار",
-    "newMessage": "پیام جدید"
+    "newMessage": "پیام جدید",
+    "done": {
+      "claimed": "کار برداشته شد.",
+      "completed": "کار انجام شد.",
+      "forwarded": "کار ارجاع شد.",
+      "cancelled": "کار لغو شد.",
+      "assigned": "کار واگذار شد."
+    }
   },
   "workflowsPanel": {
     "import": "درون‌بُرد BPMN…",
@@ -1186,7 +1197,12 @@
     "atPoint": "بازبینی در",
     "pointApproves": "تأیید شما رسانه را برای پخش تأیید می‌کند.",
     "pointPasses": "تأیید شما آن را به بازبینی بعدی می‌سپارد؛ نقطهٔ بعدی تأییدش می‌کند.",
-    "pass": "سپردن به بازبینی بعدی"
+    "pass": "سپردن به بازبینی بعدی",
+    "done": {
+      "approved": "تأیید شد.",
+      "rejected": "رد شد.",
+      "passed": "به بازبینی بعدی سپرده شد."
+    }
   },
   "provenance": {
     "technical": "از فایل رسانه",

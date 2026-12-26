@@ -6,6 +6,7 @@ import { ReviewContextStore } from '../core/review-context.store.ts';
 import { HttpErrorResponse } from '@angular/common/http';
 import { type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { Announcer } from '../core/announcer.ts';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -318,8 +319,9 @@ describe('TasksCollection', () => {
     ([...t.root.querySelectorAll('button.outcome')][1] as HTMLButtonElement).click();
     expect(t.fake.completes[0]).toMatchObject({ id: approve.id, outcome: 'rejected' });
     t.fake.completes[0]?.result.next({ ...approve, state: 'done' });
-    // Read again after the action.
+    // Read again after the action, and said: the row leaves the list (WCAG 4.1.3).
     expect(t.fake.inboxes.length).toBe(reads + 1);
+    expect(TestBed.inject(Announcer).message()).toBe('inboxPanel.done.completed');
   });
 
   it('a review task is never completed here: it points at MAM and opens the asset for that review', () => {

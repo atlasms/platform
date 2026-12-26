@@ -78,7 +78,7 @@ the first customer can grow without re-architecting.
 |----|-------------|--------|
 | NFR-USE-1 | Responsive desktop/tablet-first UI | usable at ≥ 1024px; graceful below |
 | NFR-USE-2 | Internationalization | multilingual + RTL; externalized strings |
-| NFR-USE-3 | Accessibility | WCAG 2.1 AA for core workflows (target) |
+| NFR-USE-3 | Accessibility | WCAG 2.1 AA for core workflows (target) — status, criterion by criterion: [the conformance report](wcag-conformance.md) |
 | NFR-USE-4 | Workspace personalization persisted | per [FR-UI-3](05-functional-requirements.md#studio) |
 
 ## Interoperability & portability {#interop}

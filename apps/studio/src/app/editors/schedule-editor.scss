@@ -93,7 +93,12 @@
 .minutes:focus-visible {
   border-color: var(--color-border);
   background: var(--color-bg);
-  outline: none;
+}
+
+// Focused, it is an input like any other: the focus ring, not only its faint edge.
+.minutes:focus-visible {
+  outline: var(--size-stroke) solid var(--color-focus);
+  outline-offset: -1px;
 }
 
 .row-actions {

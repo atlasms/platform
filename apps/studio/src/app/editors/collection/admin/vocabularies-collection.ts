@@ -82,11 +82,11 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
           </label>
           <label>
             <span>{{ locale.t('categories.labelAr') }}</span>
-            <input name="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
+            <input name="ar" lang="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
           </label>
           <label>
             <span>{{ locale.t('categories.labelFa') }}</span>
-            <input name="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
+            <input name="fa" lang="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
           </label>
           @if (vocabulary() === 'cast-role') {
             <!-- EP-28.5: the class belongs to the role — a director is crew wherever it appears. -->
@@ -123,11 +123,23 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
           </label>
           <label>
             <span>{{ locale.t('categories.labelAr') }}</span>
-            <input name="editAr" dir="rtl" [(ngModel)]="editAr" [disabled]="!canWrite()" />
+            <input
+              name="editAr"
+              lang="ar"
+              dir="rtl"
+              [(ngModel)]="editAr"
+              [disabled]="!canWrite()"
+            />
           </label>
           <label>
             <span>{{ locale.t('categories.labelFa') }}</span>
-            <input name="editFa" dir="rtl" [(ngModel)]="editFa" [disabled]="!canWrite()" />
+            <input
+              name="editFa"
+              lang="fa"
+              dir="rtl"
+              [(ngModel)]="editFa"
+              [disabled]="!canWrite()"
+            />
           </label>
           @if (writeError()) {
             <p class="error" role="alert">{{ writeError() }}</p>

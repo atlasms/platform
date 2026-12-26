@@ -202,7 +202,15 @@ export function formatDuration(seconds: number | undefined): string {
     tbody tr:hover,
     tbody tr:focus-visible {
       background: var(--color-bg-hover);
+    }
+    /* The hover tint alone is about 1.2:1: the focus colour draws the row, as the data grid does. */
+    tbody tr:focus-visible {
       outline: none;
+    }
+    tbody tr:focus-visible > td {
+      box-shadow:
+        inset 0 1px var(--color-focus),
+        inset 0 -1px var(--color-focus);
     }
     .state {
       font-size: var(--font-size-body2);

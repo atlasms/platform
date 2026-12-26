@@ -77,6 +77,16 @@ export function titleKeyOf(tab: Pick<EditorTab, 'type' | 'resourceId'>): string 
   return match ? match[1] + tab.resourceId.slice(match[0].length) : null;
 }
 
+/** A tab's title as shown: its key in the language chosen now, else the title it was opened with. */
+export function tabTitle(
+  tab: Pick<EditorTab, 'type' | 'resourceId' | 'title'>,
+  t: (key: string) => string,
+): string {
+  const key = titleKeyOf(tab);
+  const translated = key ? t(key) : key;
+  return translated && translated !== key ? translated : tab.title;
+}
+
 /**
  * Each editor type's Codicon (the design kit, #763): what a tab shows when it names none.
  * Whole classes, so scripts/kit.mjs finds them and emits their rules.

@@ -11,6 +11,7 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
+import { Announcer } from '../../../core/announcer.ts';
 import type { InboxTask } from '../../../core/generated/notifications.types.ts';
 import { InboxService, type AssigneeKind } from '../../../core/inbox.service.ts';
 import { InboxStore } from '../../../core/inbox.store.ts';
@@ -236,6 +237,7 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
   private readonly session = inject(SessionStore);
   private readonly permissions = inject(PermissionService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly announcer = inject(Announcer);
   readonly rowId = (t: InboxTask): string => t.id;
 
   protected readonly assigneeKinds: readonly AssigneeKind[] = ['user', 'group', 'role'];
@@ -357,6 +359,7 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
           this.newAsset = '';
           this.busy.set(false);
           this.creating.set(false);
+          this.announcer.say(this.locale.t('inboxPanel.done.assigned'));
           // Handed out — usually to someone else, so not a row here: the inbox is read again.
           this.load();
         },
@@ -368,19 +371,23 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
   protected forward(task: InboxTask): void {
     const to = this.forwardTo.trim();
     if (!to || this.busy()) return;
-    this.act(this.api.forward(task.id, to, this.forwardKind), 'inboxPanel.completeRefused');
+    this.act(
+      this.api.forward(task.id, to, this.forwardKind),
+      'inboxPanel.completeRefused',
+      'forwarded',
+    );
   }
 
   protected cancel(task: InboxTask): void {
-    this.act(this.api.cancel(task.id), 'inboxPanel.completeRefused');
+    this.act(this.api.cancel(task.id), 'inboxPanel.completeRefused', 'cancelled');
   }
 
   protected claim(task: InboxTask): void {
-    this.act(this.api.claim(task.id), 'inboxPanel.claimTaken');
+    this.act(this.api.claim(task.id), 'inboxPanel.claimTaken', 'claimed');
   }
 
   protected complete(task: InboxTask, outcome: string): void {
-    this.act(this.api.complete(task.id, outcome), 'inboxPanel.completeRefused');
+    this.act(this.api.complete(task.id, outcome), 'inboxPanel.completeRefused', 'completed');
   }
 
   /** A review task opens its asset FOR that review (EP-24.7): the point, and whether it approves. */
@@ -402,14 +409,22 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
     });
   }
 
-  /** A task action, then the inbox again; a 409 is the server's word on why not. */
-  private act(request: ReturnType<InboxService['claim']>, conflictKey: string): void {
+  /**
+   * A task action, then the inbox again; a 409 is the server's word on why not. What was done is
+   * spoken (WCAG 4.1.3): the row it acted on may leave the list, and nothing else says so.
+   */
+  private act(
+    request: ReturnType<InboxService['claim']>,
+    conflictKey: string,
+    done: 'claimed' | 'completed' | 'forwarded' | 'cancelled',
+  ): void {
     this.busy.set(true);
     this.actionError.set(null);
     request.subscribe({
       next: () => {
         this.busy.set(false);
         this.forwardTo = '';
+        this.announcer.say(this.locale.t('inboxPanel.done.' + done));
         this.load();
       },
       error: (err: unknown) => {

@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
+import { Announcer } from '../../../core/announcer.ts';
 import type { IngestJob } from '../../../core/generated/rim.types.ts';
 import { IfCanDirective } from '../../../core/if-can.directive.ts';
 import { IngestService } from '../../../core/ingest.service.ts';
@@ -189,6 +190,7 @@ export class QueueCollection extends CollectionBase<IngestJob> {
   private readonly recordersApi = inject(RecordersService);
   private readonly permissions = inject(PermissionService);
   private readonly transfers = inject(TransferStore);
+  private readonly announcer = inject(Announcer);
   readonly rowId = (j: IngestJob): string => j.id;
 
   protected readonly names = signal<SourceNames>(NO_SOURCE_NAMES);
@@ -299,23 +301,28 @@ export class QueueCollection extends CollectionBase<IngestJob> {
   }
 
   protected accept(job: IngestJob): void {
-    this.decide(this.api.accept(job.id), 'ingest.acceptError');
+    this.decide(this.api.accept(job.id), 'ingest.acceptError', 'accepted');
   }
 
   protected reject(job: IngestJob): void {
     const reason = this.reason.trim();
     if (!reason) return;
-    this.decide(this.api.reject(job.id, reason), 'ingest.rejectError');
+    this.decide(this.api.reject(job.id, reason), 'ingest.rejectError', 'rejected');
   }
 
-  /** The job RIM returns replaces its row: no refetch of the whole queue. */
-  private decide(request: ReturnType<IngestService['accept']>, failure: string): void {
+  /** The job RIM returns replaces its row: no refetch of the whole queue. The decision is spoken. */
+  private decide(
+    request: ReturnType<IngestService['accept']>,
+    failure: string,
+    done: 'accepted' | 'rejected',
+  ): void {
     this.busy.set(true);
     this.actionError.set(null);
     request.subscribe({
       next: (updated) => {
         this.busy.set(false);
         this.reason = '';
+        this.announcer.say(this.locale.t('ingest.done.' + done));
         this.rows.update((rows) => rows.map((r) => (r.id === updated.id ? updated : r)));
       },
       error: () => {
