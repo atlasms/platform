@@ -58,7 +58,7 @@ import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
         [value]="locale.locale()"
         (change)="onLocaleChange($event)"
         [disabled]="locale.loading()"
-        aria-label="Language"
+        [attr.aria-label]="locale.t('workbench.language')"
       >
         @for (l of locales; track l.code) {
           <option [value]="l.code" [attr.lang]="l.code" [selected]="locale.locale() === l.code">

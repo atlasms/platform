@@ -34,6 +34,7 @@ import type { Job } from '../core/generated/mts.types.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { TabList } from '../workbench/tab-list.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -106,6 +107,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     EditorHeader,
+    TabList,
     TranscodeJobs,
     AssetReview,
     AssetShotList,
@@ -153,11 +155,17 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         }
       </atlas-editor-header>
 
-      <nav class="section-tabs" aria-label="Asset sections" role="tablist">
+      <div
+        class="section-tabs"
+        role="tablist"
+        atlasTabList
+        [attr.aria-label]="locale.t('assetEditor.sections')"
+      >
         <button
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'basic'"
+          [attr.tabindex]="section() === 'basic' ? 0 : -1"
           [class.active]="section() === 'basic'"
           (click)="section.set('basic')"
         >
@@ -167,6 +175,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'metadata'"
+          [attr.tabindex]="section() === 'metadata' ? 0 : -1"
           [class.active]="section() === 'metadata'"
           (click)="section.set('metadata')"
         >
@@ -176,6 +185,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'files'"
+          [attr.tabindex]="section() === 'files' ? 0 : -1"
           [class.active]="section() === 'files'"
           (click)="section.set('files')"
         >
@@ -185,6 +195,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'review'"
+          [attr.tabindex]="section() === 'review' ? 0 : -1"
           [class.active]="section() === 'review'"
           (click)="section.set('review')"
         >
@@ -194,6 +205,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'shotlist'"
+          [attr.tabindex]="section() === 'shotlist' ? 0 : -1"
           [class.active]="section() === 'shotlist'"
           (click)="section.set('shotlist')"
         >
@@ -203,6 +215,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'versions'"
+          [attr.tabindex]="section() === 'versions' ? 0 : -1"
           [class.active]="section() === 'versions'"
           (click)="section.set('versions')"
         >
@@ -212,6 +225,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           type="button"
           role="tab"
           [attr.aria-selected]="section() === 'edits'"
+          [attr.tabindex]="section() === 'edits' ? 0 : -1"
           [class.active]="section() === 'edits'"
           (click)="section.set('edits')"
         >
@@ -222,6 +236,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             type="button"
             role="tab"
             [attr.aria-selected]="section() === 'workflows'"
+            [attr.tabindex]="section() === 'workflows' ? 0 : -1"
             [class.active]="section() === 'workflows'"
             (click)="section.set('workflows')"
           >
@@ -233,13 +248,14 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             type="button"
             role="tab"
             [attr.aria-selected]="section() === 'history'"
+            [attr.tabindex]="section() === 'history' ? 0 : -1"
             [class.active]="section() === 'history'"
             (click)="section.set('history')"
           >
             {{ locale.t('assetEditor.history') }}
           </button>
         }
-      </nav>
+      </div>
 
       @if (section() === 'basic' && draft(); as form) {
         <form class="basic" [id]="formId" (submit)="save($event)">
@@ -723,7 +739,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             </div>
           </section>
 
-          <section class="record-meta" aria-label="Record details">
+          <section class="record-meta" [attr.aria-label]="locale.t('assetEditor.recordMeta')">
             <span>{{ locale.t('assetEditor.createdBy') }} {{ current.createdBy }}</span>
             <span>{{ locale.t('assetEditor.createdAt') }} {{ current.createdAt }}</span>
             <span>{{ locale.t('assetEditor.updatedAt') }} {{ current.updatedAt }}</span>

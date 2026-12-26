@@ -1,6 +1,6 @@
-// The editor area's tabs are keyboard-operable (angular-eslint's template accessibility rules
-// found them clickable only): each is a focusable `role="tab"` that Enter and Space select, and
-// the same keys on its close button close it without re-selecting it on the way.
+// The editor area's tabs are a WAI-ARIA tab list (EP-45.2): one stop in the tab order, the arrows,
+// Home and End to move, Enter and Space to select, Delete or Ctrl+F4 to close. The close mark is
+// the pointer's alone — a control inside a tab would be a control inside a control.
 
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
@@ -37,20 +37,67 @@ const key = (target: HTMLElement, name: string) =>
 describe('EditorArea tabs', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  it('are focusable tabs in a tablist, the active one marked selected', () => {
+  it('are tabs in a tablist that holds nothing else, the selected one its only stop, each tied to its panel', () => {
     const { root, tab } = setup();
-    expect(root.querySelector('[role=tablist]')).not.toBeNull();
-    expect(tab('A').tabIndex).toBe(0);
+    const list = root.querySelector('[role=tablist]')!;
+    expect([...list.children].every((c) => c.getAttribute('role') === 'tab')).toBe(true);
     expect(tab('B').getAttribute('aria-selected')).toBe('true');
     expect(tab('A').getAttribute('aria-selected')).toBe('false');
+    expect(tab('B').tabIndex).toBe(0);
+    expect(tab('A').tabIndex).toBe(-1);
+    const panel = root.querySelector('#' + CSS.escape(tab('B').getAttribute('aria-controls')!));
+    expect(panel?.getAttribute('role')).toBe('tabpanel');
+    expect(panel?.getAttribute('aria-labelledby')).toBe(tab('B').id);
+    // The pointer's close is no control: not a button, not focusable, not in the accessibility tree.
+    const close = tab('A').querySelector<HTMLElement>('.close')!;
+    expect(close.tagName).not.toBe('BUTTON');
+    expect(close.tabIndex).toBe(-1);
+    expect(close.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('breaks no WCAG rule axe can check — but the close button nested in its tab (EP-45.2)', async () => {
+  it('move with the arrows, Home and End — selecting as they go, mirrored right to left', () => {
+    const { store, fixture, root, tab } = setup();
+    store.open({ type: 'note', resourceId: 'c', title: 'C', icon: '·' });
+    fixture.detectChanges();
+    key(tab('C'), 'ArrowRight'); // wraps to the first
+    fixture.detectChanges();
+    expect(store.activeTab()?.resourceId).toBe('a');
+    expect(document.activeElement).toBe(tab('A'));
+    key(tab('A'), 'End');
+    fixture.detectChanges();
+    expect(store.activeTab()?.resourceId).toBe('c');
+    key(tab('C'), 'ArrowLeft');
+    fixture.detectChanges();
+    expect(store.activeTab()?.resourceId).toBe('b');
+    key(tab('B'), 'Home');
+    fixture.detectChanges();
+    expect(store.activeTab()?.resourceId).toBe('a');
+
+    const list = root.querySelector<HTMLElement>('[role=tablist]')!;
+    list.style.direction = 'rtl';
+    key(tab('A'), 'ArrowLeft'); // in Arabic and Persian ← reads forward
+    fixture.detectChanges();
+    expect(store.activeTab()?.resourceId).toBe('b');
+  });
+
+  it('close on Delete and on Ctrl+F4, focus moving to the tab shown in its place', async () => {
+    const { store, fixture, tab } = setup();
+    tab('B').focus();
+    key(tab('B'), 'Delete');
+    fixture.detectChanges();
+    await new Promise((r) => setTimeout(r));
+    expect(store.activeTab()?.resourceId).toBe('a');
+    expect(document.activeElement).toBe(tab('A'));
+    tab('A').dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F4', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(store.activeTab()).toBeFalsy();
+  });
+
+  it('breaks no WCAG rule axe can check', async () => {
     const { root } = setup();
-    await expectAccessible(root, [
-      { rule: 'nested-interactive', story: 'EP-45.2 #775' },
-      { rule: 'aria-required-children', story: 'EP-45.2 #775' },
-    ]);
+    await expectAccessible(root);
   });
 
   it('select on Enter and on Space, which does not scroll', () => {
@@ -65,12 +112,12 @@ describe('EditorArea tabs', () => {
     expect(notCancelled).toBe(false); // preventDefault'ed
   });
 
-  it('leave keys on the close button to the button: Enter there does not select the tab', () => {
+  it('close on a click of the close mark, without selecting the tab on the way', () => {
     const { store, fixture, tab } = setup();
-    const close = tab('A').querySelector<HTMLElement>('button.close')!;
-    key(close, 'Enter');
+    tab('A').querySelector<HTMLElement>('.close')!.click();
     fixture.detectChanges();
     expect(store.activeTab()?.resourceId).toBe('b');
+    expect(tab('A')).toBeUndefined();
   });
 });
 

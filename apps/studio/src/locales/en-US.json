@@ -42,7 +42,8 @@
       "channelRefused": "Could not switch to that channel."
     },
     "sideBar": {
-      "resize": "Resize side bar"
+      "resize": "Resize side bar",
+      "label": "Primary side bar"
     },
     "theme": {
       "label": "Theme",
@@ -51,7 +52,8 @@
       "dark": "Dark",
       "high-contrast": "Dark high contrast",
       "high-contrast-light": "Light high contrast"
-    }
+    },
+    "language": "Language"
   },
   "mediaPanel": {
     "search": "Search",
@@ -257,7 +259,8 @@
     "replicas": "Replicas",
     "storageForbidden": "Where the files are is not yours to see.",
     "storageError": "HSM could not be asked.",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "sections": "Asset sections"
   },
   "assetWorkflows": {
     "loading": "Loading…",
@@ -283,7 +286,8 @@
     "empty": "No editors open.",
     "emptyHint": "Open something from a panel — tabs, splits and layout are restored next time.",
     "loading": "Opening…",
-    "loadFailed": "This editor could not be loaded. Studio may have been updated since this page opened — reload to fetch the current version."
+    "loadFailed": "This editor could not be loaded. Studio may have been updated since this page opened — reload to fetch the current version.",
+    "tabs": "Open editors"
   },
   "common": {
     "retry": "Retry",

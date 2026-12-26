@@ -710,7 +710,7 @@ Already sound: the navigation tree and the data grid move by arrow keys (one tab
 | ID | Story | Est |
 |----|-------|:---:|
 | 45.1 | ✅ An accessibility check that fails the build — axe-core over rendered components in Studio's specs (structure, names, roles; colour contrast is not measurable in jsdom and stays with the browser walk), and the audit above as its baseline (`expectAccessible`, [traps-studio](../engineering/traps-studio.md)) | 3 |
-| 45.2 | The editor tab strip as a real tab list — the close button beside the tab, not inside it; arrow keys, Home and End move between tabs; Delete or Ctrl+F4 closes; every landmark and control name from the locales | 3 |
+| 45.2 | ✅ The editor tab strip as a real tab list — the close button beside the tab, not inside it; arrow keys, Home and End move between tabs; Delete or Ctrl+F4 closes; every landmark and control name from the locales (`TabList`, also on the asset's sections) | 3 |
 | 45.3 | Master-detail by keyboard — the pane takes focus when it opens, Escape closes it (asking first when it holds edits), focus returns to the row; a dialog or confirm traps and restores focus | 3 |
 | 45.4 | A name for every control — no unlabelled select or icon-only button; a field's problems tied to it (`aria-invalid`, `aria-describedby`); a save's result or error announced (a live region) | 3 |
 | 45.5 | The workflow designer without a mouse — add, select, move and connect steps from the keyboard (a "connect to…" choice in the step's panel), the canvas order readable as a list | 5 |
