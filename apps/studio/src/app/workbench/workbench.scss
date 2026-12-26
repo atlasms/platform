@@ -4,7 +4,13 @@
 
 .workbench {
   display: grid;
-  grid-template-columns: var(--size-activity-bar) var(--side-bar-width) 4px 1fr;
+  /* The side bar never takes more than 40% of the window: at 200% zoom (a 700px viewport) its stored
+     width left the editor less than half. The stored width is kept, and returns as the window widens
+     (EP-45.7). */
+  grid-template-columns: var(--size-activity-bar) min(var(--side-bar-width), 40vw) 4px minmax(
+      0,
+      1fr
+    );
   grid-template-rows: 1fr var(--size-status-bar);
   grid-template-areas:
     'activity side resizer editor'

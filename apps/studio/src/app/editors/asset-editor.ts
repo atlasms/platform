@@ -49,7 +49,7 @@ import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
 import { AssetWorkflows } from './asset-workflows.ts';
 import { FieldOrigin } from './field-origin.ts';
-import { Num } from '../core/format.pipes.ts';
+import { Num, MediaTypeName, When } from '../core/format.pipes.ts';
 
 type EditorSection =
   | 'basic'
@@ -108,6 +108,8 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   selector: 'atlas-asset-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    When,
+    MediaTypeName,
     Num,
     EditorHeader,
     TabList,
@@ -136,7 +138,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       </div>
     } @else if (asset(); as current) {
       <atlas-editor-header [heading]="current.title" [version]="current.version">
-        <span class="tag">{{ locale.t('mediaBrowser.mediaType.' + current.mediaType) }}</span>
+        <span class="tag">{{ current.mediaType | mediaType }}</span>
         <span
           class="tag"
           [class.success]="current.state === 'approved'"
@@ -294,7 +296,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
               />
               <label>
                 <span>{{ locale.t('assetEditor.mediaType') }}</span>
-                <input [value]="locale.t('mediaBrowser.mediaType.' + current.mediaType)" disabled />
+                <input [value]="current.mediaType | mediaType" disabled />
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.state') }}</span>
@@ -748,8 +750,8 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
 
           <section class="record-meta" [attr.aria-label]="locale.t('assetEditor.recordMeta')">
             <span>{{ locale.t('assetEditor.createdBy') }} {{ current.createdBy }}</span>
-            <span>{{ locale.t('assetEditor.createdAt') }} {{ current.createdAt }}</span>
-            <span>{{ locale.t('assetEditor.updatedAt') }} {{ current.updatedAt }}</span>
+            <span>{{ locale.t('assetEditor.createdAt') }} {{ current.createdAt | when }}</span>
+            <span>{{ locale.t('assetEditor.updatedAt') }} {{ current.updatedAt | when }}</span>
           </section>
         </form>
       } @else if (section() === 'review') {

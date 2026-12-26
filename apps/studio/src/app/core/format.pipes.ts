@@ -1,5 +1,6 @@
 import { Pipe, inject, type PipeTransform } from '@angular/core';
-import { LocaleService } from './locale.service.ts';
+import { LocaleService, contentLanguage } from './locale.service.ts';
+import { MediaTypesStore } from './media-types.store.ts';
 import { formatNumber, formatWhen, type WhenStyle } from './format.ts';
 
 /**
@@ -31,5 +32,31 @@ export class When implements PipeTransform {
 
   transform(iso: string | null | undefined, style: WhenStyle = 'dateTime'): string {
     return formatWhen(this.locale.locale(), iso, style);
+  }
+}
+
+/**
+ * `{{ asset.mediaType | mediaType }}` — a media type by its name in the person's language: the
+ * channel's registry label (configuration §12) in their content language, else Studio's own label
+ * for a built-in kind, else the key itself. Never a raw locale key: a channel's own type (`promo`)
+ * had shown as `mediaBrowser.mediaType.promo` (EP-45.7).
+ */
+@Pipe({ name: 'mediaType', pure: false })
+export class MediaTypeName implements PipeTransform {
+  private readonly locale = inject(LocaleService);
+  private readonly types = inject(MediaTypesStore);
+
+  constructor() {
+    this.types.ensure();
+  }
+
+  transform(key: string | null | undefined): string {
+    if (!key) return '';
+    const labels = this.types.entries().find((e) => e.key === key)?.labels;
+    const own = labels?.[contentLanguage(this.locale.locale())] ?? labels?.['en'];
+    if (own) return own;
+    const lookup = 'mediaBrowser.mediaType.' + key;
+    const t = this.locale.t(lookup);
+    return t === lookup ? key : t;
   }
 }

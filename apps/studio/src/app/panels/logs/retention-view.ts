@@ -6,6 +6,7 @@ import { LocaleService } from '../../core/locale.service.ts';
 import { LogsService } from '../../core/logs.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 import { openHistory } from './log.model.ts';
+import { When } from '../../core/format.pipes.ts';
 
 /**
  * The channel's audit-log retention (EP-19.4; `compliance:admin`): how long a record stays in the
@@ -16,7 +17,7 @@ import { openHistory } from './log.model.ts';
 @Component({
   selector: 'atlas-retention-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [When, FormsModule],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -26,9 +27,8 @@ import { openHistory } from './log.model.ts';
         @if (p.defaults) {
           {{ locale.t('retention.defaults') }}
         } @else {
-          {{ locale.t('retention.setBy') }} <code>{{ p.updatedBy }}</code> · {{ p.updatedAt }} · v{{
-            p.version
-          }}
+          {{ locale.t('retention.setBy') }} <code>{{ p.updatedBy }}</code> ·
+          {{ p.updatedAt | when }} · v{{ p.version }}
         }
       </p>
       <form class="policy" (ngSubmit)="save()">

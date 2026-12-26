@@ -83,9 +83,9 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
         </form>
         <dl class="facts">
           <dt>{{ locale.t('admin.lastLogin') }}</dt>
-          <dd>{{ user()!.lastLogin ?? '—' }}</dd>
+          <dd>{{ (user()!.lastLogin | when) || '—' }}</dd>
           <dt>{{ locale.t('admin.lastPasswordChange') }}</dt>
-          <dd>{{ user()!.lastPasswordChange ?? '—' }}</dd>
+          <dd>{{ (user()!.lastPasswordChange | when) || '—' }}</dd>
           <dt>permVersion</dt>
           <dd>{{ user()!.permVersion }}</dd>
         </dl>
@@ -182,7 +182,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
                   <span class="what">{{ c.label ?? '' }} · {{ c.createdAt | when }}</span>
                   @if (c.revokedAt) {
                     <span class="state" data-state="disabled"
-                      >{{ locale.t('outbound.revoked') }} {{ c.revokedAt }}</span
+                      >{{ locale.t('outbound.revoked') }} {{ c.revokedAt | when }}</span
                     >
                   } @else {
                     <button
@@ -258,7 +258,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
                   [checked]="ruleStates().includes(s)"
                   (change)="toggleState(s, $any($event.target).checked)"
                 />
-                <span>{{ s }}</span>
+                <span>{{ locale.t('dashboard.state.' + s) }}</span>
               </label>
             }
           </fieldset>

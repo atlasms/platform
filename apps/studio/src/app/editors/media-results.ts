@@ -5,6 +5,7 @@ import { MediaBrowserStore, SEARCH_LIMIT } from '../core/media-browser.store.ts'
 import { EditorStore } from '../workbench/editor.store.ts';
 import { badgeOf } from './review.model.ts';
 import { fill, formatWhen } from '../core/format.ts';
+import { MediaTypeName } from '../core/format.pipes.ts';
 
 /** The table's columns, in order. Every one sorts. */
 export const COLUMNS = [
@@ -40,6 +41,7 @@ export function formatDuration(seconds: number | undefined): string {
 @Component({
   selector: 'atlas-media-results',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MediaTypeName],
   template: `
     <header class="bar">
       <h2>{{ locale.t('workbench.panels.media') }}</h2>
@@ -95,7 +97,7 @@ export function formatDuration(seconds: number | undefined): string {
                 [attr.aria-label]="a.title"
               >
                 <td class="title">{{ a.title }}</td>
-                <td>{{ locale.t('mediaBrowser.mediaType.' + a.mediaType) }}</td>
+                <td>{{ a.mediaType | mediaType }}</td>
                 <td>
                   @if (badge(a); as b) {
                     <span class="state" [attr.data-tone]="b.tone">

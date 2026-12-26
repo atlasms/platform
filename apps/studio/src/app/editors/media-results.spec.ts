@@ -54,7 +54,8 @@ describe('MediaResults', () => {
     });
     fixture.detectChanges();
     const [row] = cells();
-    expect(row!.slice(0, 2)).toEqual(['Final', 'mediaBrowser.mediaType.video']);
+    // A type with no label anywhere reads as its key — never as a raw locale key (EP-45.7).
+    expect(row!.slice(0, 2)).toEqual(['Final', 'video']);
     expect(row![3]).toBe('Sports');
     expect(row![4]).toBe('Drama');
     expect(row![5]).toBe('1:30:00');
