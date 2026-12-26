@@ -41,6 +41,30 @@ const saved = (title: string) =>
   );
 
 describe('the workspace document', () => {
+  it('repairs a layout saved with two groups of one id: each tab once, each group id once (EP-45.8)', () => {
+    const doc = saved('A');
+    const twin = doc.editors.groups[0]!;
+    const other = { ...twin.tabs[0]!, id: 't2', resourceId: 'a2' };
+    const broken = {
+      ...doc,
+      editors: {
+        groups: [twin, { ...twin, tabs: [...twin.tabs, other], activeTabId: 't1' }],
+        activeGroupId: 'g1',
+      },
+    };
+    const back = fromDoc(JSON.parse(JSON.stringify(broken)))!;
+    expect(back.editors.groups.map((g) => g.tabs.map((t) => t.id))).toEqual([['t1'], ['t2']]);
+    const [first, second] = back.editors.groups;
+    expect(first!.id).toBe('g1');
+    expect(second!.id).not.toBe('g1');
+    // The second group's active tab was the one dropped: its remaining tab is active instead.
+    expect(second!.activeTabId).toBe('t2');
+    expect(back.editors.activeGroupId).toBe('g1');
+    // A group whose every tab an earlier group holds goes altogether.
+    const doubled = { ...doc, editors: { groups: [twin, twin], activeGroupId: 'g1' } };
+    expect(fromDoc(doubled)!.editors.groups).toHaveLength(1);
+  });
+
   it('never keeps `dirty`, and accepts back only a well-formed version-1 document', () => {
     const doc = saved('A');
     const dirty = toDoc(

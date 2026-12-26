@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { ProfilesService } from '../core/profiles.service.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
@@ -13,7 +14,10 @@ import { expectAccessible } from '../testing/accessible.ts';
 
 function setup() {
   TestBed.configureTestingModule({
-    providers: [EditorStore, { provide: LocaleService, useValue: { t: (k: string) => k } }],
+    providers: [
+      EditorStore,
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
+    ],
   });
   const store = TestBed.inject(EditorStore);
   // Tab types with no editor render the placeholder pane, so nothing else needs providing.
@@ -95,6 +99,45 @@ describe('EditorArea tabs', () => {
     expect(store.activeTab()).toBeFalsy();
   });
 
+  it('move by keyboard as a drag would (EP-45.8): Ctrl+Shift along the strip, Ctrl+Alt between groups', async () => {
+    const { store, fixture, root, tab } = setup();
+    const press = (el: HTMLElement, k: string, mods: KeyboardEventInit) =>
+      el.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, ...mods, bubbles: true, cancelable: true }),
+      );
+    const order = () => store.groups().map((g) => g.tabs.map((t) => t.resourceId));
+    const said = () => TestBed.inject(Announcer).message().trim();
+
+    // Along the strip: B to the front. The arrow alone would only have selected A.
+    press(tab('B'), 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    fixture.detectChanges();
+    expect(order()).toEqual([['b', 'a']]);
+    expect(said()).toBe('editor.movedTo');
+    expect(store.activeTab()?.resourceId).toBe('b');
+    // At the end it stops rather than wrapping.
+    press(tab('B'), 'ArrowLeft', { ctrlKey: true, shiftKey: true });
+    expect(order()).toEqual([['b', 'a']]);
+
+    // Into the next group: there is none, so B opens one, as Split does; the focus follows it.
+    press(tab('B'), 'ArrowRight', { ctrlKey: true, altKey: true });
+    fixture.detectChanges();
+    expect(order()).toEqual([['a'], ['b']]);
+    expect(said()).toBe('editor.movedToGroup');
+    await new Promise((r) => setTimeout(r));
+    expect(document.activeElement).toBe(tab('B'));
+
+    // And back: the group it leaves empty goes away.
+    press(tab('B'), 'ArrowLeft', { ctrlKey: true, altKey: true });
+    fixture.detectChanges();
+    expect(order()).toEqual([['a', 'b']]);
+
+    // Right to left, → reads backwards: Ctrl+Shift+→ moves B towards the front.
+    root.querySelector<HTMLElement>('[role=tablist]')!.style.direction = 'rtl';
+    press(tab('B'), 'ArrowRight', { ctrlKey: true, shiftKey: true });
+    fixture.detectChanges();
+    expect(order()).toEqual([['b', 'a']]);
+  });
+
   it('breaks no WCAG rule axe can check', async () => {
     const { root } = setup();
     await expectAccessible(root);
@@ -130,7 +173,7 @@ describe('EditorArea editors', () => {
     TestBed.configureTestingModule({
       providers: [
         EditorStore,
-        { provide: LocaleService, useValue: { t: (k: string) => k } },
+        { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
         { provide: ProfilesService, useValue: { get: () => new Subject() } },
       ],
     });

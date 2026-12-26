@@ -164,8 +164,18 @@ export const isDirty = (layout: EditorLayout): boolean =>
 // Group ids only have to be unique, never predictable. Nothing reads meaning from them, and
 // nothing may assert on their value — a test that hardcodes `g1` couples itself to every other
 // file that creates a group, which is how this suite briefly went flaky under parallel specs.
-let groupCounter = 0;
-const nextGroupId = (): string => `g${++groupCounter}`;
+/**
+ * A group id no group of `layout` has. It was a counter, which restarts with the page while a
+ * restored workspace (EP-30.7) keeps the ids it was saved with: after a reload, Split made a
+ * second group with the first one's id, and from then on every move between the two moved within
+ * both, so they showed the same tabs.
+ */
+export function freshGroupId(layout: EditorLayout): string {
+  const taken = new Set(layout.groups.map((g) => g.id));
+  let n = layout.groups.length + 1;
+  while (taken.has(`g${n}`)) n++;
+  return `g${n}`;
+}
 
 /**
  * Open an item.
@@ -194,7 +204,7 @@ export function open(layout: EditorLayout, descriptor: OpenDescriptor): EditorLa
 
   const target = activeGroup(layout);
   if (!target) {
-    const group: EditorGroup = { id: nextGroupId(), tabs: [tab], activeTabId: tab.id };
+    const group: EditorGroup = { id: freshGroupId(layout), tabs: [tab], activeTabId: tab.id };
     return { groups: [group], activeGroupId: group.id };
   }
 
@@ -309,12 +319,38 @@ export function splitTo(layout: EditorLayout, groupId: string, id: string): Edit
   // Confirm the tab exists BEFORE creating the group. Creating it first and relying on moveTab to
   // fill it leaves a stranded empty pane whenever the move cannot happen.
   if (!group.tabs.some((t) => t.id === id)) return layout;
-  const newGroupId = nextGroupId();
+  const newGroupId = freshGroupId(layout);
   const withGroup: EditorLayout = {
     ...layout,
     groups: [...layout.groups, { id: newGroupId, tabs: [], activeTabId: null }],
   };
   return moveTab(withGroup, groupId, id, newGroupId, 0);
+}
+
+/**
+ * Move a tab `by` places within its group — the keyboard's reorder (EP-45.8), what a drag along
+ * the strip does. It stops at the ends rather than wrapping, as a drag does.
+ */
+export function shiftTab(layout: EditorLayout, id: string, by: number): EditorLayout {
+  const group = layout.groups.find((g) => g.tabs.some((t) => t.id === id));
+  if (!group) return layout;
+  const at = group.tabs.findIndex((t) => t.id === id);
+  const to = Math.max(0, Math.min(group.tabs.length - 1, at + by));
+  return to === at ? layout : moveTab(layout, group.id, id, group.id, to);
+}
+
+/**
+ * Move a tab into the group before (-1) or after (+1) its own, at that group's end — the
+ * keyboard's drag between groups (EP-45.8). Past the last group, a tab its group can spare opens
+ * a new one, as Split does; before the first there is nowhere to go.
+ */
+export function tabToGroup(layout: EditorLayout, id: string, by: -1 | 1): EditorLayout {
+  const at = layout.groups.findIndex((g) => g.tabs.some((t) => t.id === id));
+  const from = layout.groups[at];
+  if (!from) return layout;
+  const target = layout.groups[at + by];
+  if (target) return moveTab(layout, from.id, id, target.id, target.tabs.length);
+  return by === 1 ? splitTo(layout, from.id, id) : layout;
 }
 
 /**

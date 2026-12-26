@@ -8,7 +8,8 @@ import { Directive, ElementRef, inject } from '@angular/core';
  * do the same.
  *
  * The tabs keep their own roving tabindex (the selected tab 0, the others -1), so the whole list
- * is one stop in the tab order. A tab list nested inside this one keeps its own keys.
+ * is one stop in the tab order. A tab list nested inside this one keeps its own keys, and an arrow
+ * with a modifier is left alone: Ctrl+Shift and Ctrl+Alt with an arrow move an editor tab (EP-45.8).
  */
 @Directive({
   selector: '[atlasTabList]',
@@ -18,6 +19,7 @@ export class TabList {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected onKey(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     const list = this.host.nativeElement;
     const current = (event.target as HTMLElement).closest<HTMLElement>('[role=tab]');
     if (!current || current.closest('[role=tablist]') !== list) return;

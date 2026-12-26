@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   codiconOf,
+  freshGroupId,
+  shiftTab,
   tabTitle,
+  tabToGroup,
   titleKeyOf,
   activeGroup,
   activeTab,
@@ -242,6 +245,92 @@ describe('a tab’s icon (#763)', () => {
   it('a tab opened without one gets its type’s', () => {
     const layout = open(emptyLayout(), { type: 'rules', resourceId: 'r1', title: 'R' });
     expect(activeTab(layout)?.icon).toBe('codicon-checklist');
+  });
+});
+
+describe('group ids (EP-45.8)', () => {
+  it('a new group never takes an id the layout already has — a restored workspace keeps its own', () => {
+    // As restored after a reload: ids from an earlier page, which a counter would hand out again.
+    const restored = {
+      groups: [
+        {
+          id: 'g1',
+          tabs: [
+            {
+              id: 'x',
+              type: 'note',
+              resourceId: 'x',
+              title: 'x',
+              icon: '',
+              pinned: false,
+              dirty: false,
+            },
+          ],
+          activeTabId: 'x',
+        },
+        {
+          id: 'g2',
+          tabs: [
+            {
+              id: 'y',
+              type: 'note',
+              resourceId: 'y',
+              title: 'y',
+              icon: '',
+              pinned: false,
+              dirty: false,
+            },
+            {
+              id: 'z',
+              type: 'note',
+              resourceId: 'z',
+              title: 'z',
+              icon: '',
+              pinned: false,
+              dirty: false,
+            },
+          ],
+          activeTabId: 'y',
+        },
+      ],
+      activeGroupId: 'g2',
+    };
+    expect(freshGroupId(restored)).toBe('g3');
+    const split = splitTo(restored, 'g2', 'z');
+    expect(new Set(split.groups.map((g) => g.id)).size).toBe(3);
+    expect(split.groups.map((g) => g.tabs.map((t) => t.id))).toEqual([['x'], ['y'], ['z']]);
+  });
+});
+
+describe('moving a tab by keyboard (EP-45.8)', () => {
+  const three = () => {
+    let l = emptyLayout();
+    for (const id of ['a', 'b', 'c']) l = open(l, { type: 'note', resourceId: id, title: id });
+    return l;
+  };
+  const ids = (l: ReturnType<typeof emptyLayout>) =>
+    l.groups.map((g) => g.tabs.map((t) => t.resourceId));
+  const idOf = (l: ReturnType<typeof emptyLayout>, r: string) =>
+    l.groups.flatMap((g) => g.tabs).find((t) => t.resourceId === r)!.id;
+
+  it('shiftTab moves it along its group, stopping at the ends', () => {
+    const l = three();
+    expect(ids(shiftTab(l, idOf(l, 'a'), 1))).toEqual([['b', 'a', 'c']]);
+    expect(ids(shiftTab(l, idOf(l, 'c'), -2))).toEqual([['c', 'a', 'b']]);
+    expect(shiftTab(l, idOf(l, 'c'), 1)).toBe(l);
+    expect(shiftTab(l, 'nope', 1)).toBe(l);
+  });
+
+  it('tabToGroup moves it to the end of the next or previous group; past the last it opens one', () => {
+    const l = three();
+    const split = tabToGroup(l, idOf(l, 'b'), 1);
+    expect(ids(split)).toEqual([['a', 'c'], ['b']]);
+    expect(split.activeGroupId).toBe(split.groups[1]!.id);
+    expect(ids(tabToGroup(split, idOf(split, 'a'), 1))).toEqual([['c'], ['b', 'a']]);
+    // Back into the first group; the one it leaves empty is removed.
+    expect(ids(tabToGroup(split, idOf(split, 'b'), -1))).toEqual([['a', 'c', 'b']]);
+    // Before the first group there is nowhere to go.
+    expect(tabToGroup(l, idOf(l, 'a'), -1)).toBe(l);
   });
 });
 

@@ -419,6 +419,47 @@ describe('UsersCollection', () => {
     expect(document.activeElement).toBe(rowOf('01H0000000000000000000000B'));
   });
 
+  it('by keyboard: the pane’s divider takes the focus and the arrows resize it (EP-45.8)', () => {
+    localStorage.removeItem('atlas.collectionPane'); // the pane's own default, 460px
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [user()] });
+    t.fake.lists[0]?.result.complete();
+    t.fixture.detectChanges();
+    (t.root.querySelector('tbody tr') as HTMLElement).click();
+    t.fixture.detectChanges();
+    const sash = t.root.querySelector<HTMLElement>('.sash')!;
+    expect(sash.tabIndex).toBe(0);
+    // jsdom lays nothing out: give the body a width, so the pane may take up to 70% of it.
+    Object.defineProperty(sash.parentElement!, 'clientWidth', { value: 1000, configurable: true });
+    const width = () => Number(sash.getAttribute('aria-valuenow'));
+    const press = (k: string, shiftKey = false) => {
+      sash.dispatchEvent(
+        new KeyboardEvent('keydown', { key: k, shiftKey, bubbles: true, cancelable: true }),
+      );
+      t.fixture.detectChanges();
+    };
+    // The pane is at the inline end: in LTR, moving the divider left widens it.
+    press('ArrowLeft');
+    expect(width()).toBe(470);
+    press('ArrowRight', true);
+    expect(width()).toBe(420);
+    // Never past 70% of the body, never under its least.
+    for (let i = 0; i < 20; i++) press('ArrowLeft', true);
+    expect(width()).toBe(700);
+    for (let i = 0; i < 20; i++) press('ArrowRight', true);
+    expect(width()).toBe(320);
+    expect(sash.getAttribute('aria-valuemin')).toBe('320');
+
+    // Chosen wide, then the body narrows (a smaller window): the first press to widen starts from
+    // the width the pane is drawn at, so it does not narrow the pane, and stops at the room there is.
+    for (let i = 0; i < 20; i++) press('ArrowLeft', true);
+    Object.defineProperty(sash.parentElement!, 'clientWidth', { value: 600, configurable: true });
+    press('ArrowRight'); // 420 drawn (70% of 600) → 410
+    expect(width()).toBe(410);
+    press('ArrowLeft', true);
+    expect(width()).toBe(420);
+  });
+
   it('by keyboard: New puts the focus on the create form, and closing it gives New the focus back', () => {
     const t = usersGrid();
     t.fake.lists[0]?.result.next({ items: [] });

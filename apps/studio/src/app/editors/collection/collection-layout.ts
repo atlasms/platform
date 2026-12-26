@@ -2,7 +2,9 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injectable,
@@ -12,6 +14,7 @@ import {
   output,
   signal,
   SkipSelf,
+  viewChild,
 } from '@angular/core';
 import { LocaleService } from '../../core/locale.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
@@ -75,7 +78,7 @@ const PANE_MIN = 320;
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
     }
-    <div class="body" [class.with-pane]="paneOpen()" [style.--pane-width.px]="paneWidth()">
+    <div #body class="body" [class.with-pane]="paneOpen()" [style.--pane-width.px]="paneWidth()">
       <div class="grid-area">
         @if (busy() && !loaded()) {
           <p class="muted">{{ locale.t('admin.loading') }}</p>
@@ -90,7 +93,12 @@ const PANE_MIN = 320;
           role="separator"
           aria-orientation="vertical"
           [attr.aria-label]="locale.t('grid.resizePane')"
+          tabindex="0"
+          [attr.aria-valuenow]="shownWidth()"
+          [attr.aria-valuemin]="paneMin"
+          [attr.aria-valuemax]="paneMax()"
           (pointerdown)="startDrag($event)"
+          (keydown)="onSashKey($event)"
         ></div>
         <aside
           class="pane"
@@ -172,7 +180,7 @@ const PANE_MIN = 320;
       min-block-size: 0;
     }
     .body.with-pane {
-      grid-template-columns: minmax(0, 1fr) 4px minmax(${PANE_MIN}px, var(--pane-width));
+      grid-template-columns: minmax(0, 1fr) 4px minmax(${PANE_MIN}px, min(var(--pane-width), 70%));
     }
     .grid-area {
       display: grid;
@@ -187,8 +195,10 @@ const PANE_MIN = 320;
       touch-action: none;
     }
     .sash:hover,
-    .sash:active {
+    .sash:active,
+    .sash:focus-visible {
       background: var(--color-focus);
+      outline: none;
     }
     .pane {
       display: grid;
@@ -294,34 +304,81 @@ export class CollectionLayout {
     afterNextRender({ read: then }, { injector: this.injector });
   }
 
+  protected readonly paneMin = PANE_MIN;
+  /** The widest the pane may be, for the divider's `aria-valuemax`: it follows the body's width. */
+  protected readonly paneMax = signal(PANE_MIN);
+  /**
+   * The width the pane is drawn at: the one the person chose, unless the body has less room (a
+   * narrower window than it was chosen in). Keys and drags start from this, not from the stored
+   * width, or the first press to widen a pane drawn narrower than its width would narrow it.
+   */
+  protected readonly shownWidth = computed(() => Math.min(this.paneWidth(), this.paneMax()));
+  private readonly bodyRef = viewChild<ElementRef<HTMLElement>>('body');
+  private readonly watchBody = effect((onCleanup) => {
+    const body = this.bodyRef()?.nativeElement;
+    if (!body || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => this.paneMax.set(widestPane(body)));
+    observer.observe(body);
+    onCleanup(() => observer.disconnect());
+  });
+
+  /**
+   * The divider by keyboard (EP-45.8, WCAG 2.1.1), as the side bar's: the arrows move it on screen
+   * (ArrowLeft moves it left in either direction, which is what a separator's arrows mean), 10px
+   * a press, 50px with Shift. The pane is at the inline end, so in LTR left widens it and in RTL
+   * left narrows it.
+   */
+  protected onSashKey(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const body = (event.currentTarget as HTMLElement).parentElement as HTMLElement;
+    const max = widestPane(body);
+    this.paneMax.set(max);
+    const sign = document.documentElement.dir === 'rtl' ? 1 : -1;
+    const dx = (event.shiftKey ? 50 : 10) * (event.key === 'ArrowLeft' ? -1 : 1);
+    const from = Math.min(this.paneWidth(), max);
+    this.paneWidth.set(Math.round(Math.min(max, Math.max(PANE_MIN, from + sign * dx))));
+    this.saveWidth();
+  }
+
+  private saveWidth(): void {
+    try {
+      localStorage.setItem(PANE_WIDTH_KEY, String(this.paneWidth()));
+    } catch {
+      /* storage refused: the width lasts this session */
+    }
+  }
+
   protected startDrag(event: PointerEvent): void {
     const sash = event.currentTarget as HTMLElement;
     sash.setPointerCapture(event.pointerId);
     const start = event.clientX;
-    const from = this.paneWidth();
     const body = sash.parentElement as HTMLElement;
+    const from = Math.min(this.paneWidth(), widestPane(body));
     // The pane sits at the inline END: dragging toward the start widens it — leftwards in LTR,
     // rightwards in RTL (studio-frontend.md §5: a physical delta flips with the direction).
     const sign = document.documentElement.dir === 'rtl' ? 1 : -1;
     const move = (e: PointerEvent): void => {
-      const max = Math.max(PANE_MIN, body.clientWidth * 0.7);
       this.paneWidth.set(
-        Math.round(Math.min(max, Math.max(PANE_MIN, from + sign * (e.clientX - start)))),
+        Math.round(
+          Math.min(widestPane(body), Math.max(PANE_MIN, from + sign * (e.clientX - start))),
+        ),
       );
     };
     const up = (): void => {
       sash.removeEventListener('pointermove', move);
       sash.removeEventListener('pointerup', up);
-      try {
-        localStorage.setItem(PANE_WIDTH_KEY, String(this.paneWidth()));
-      } catch {
-        /* storage refused: the width lasts this session */
-      }
+      this.saveWidth();
     };
     sash.addEventListener('pointermove', move);
     sash.addEventListener('pointerup', up);
     this.destroyRef.onDestroy(up);
   }
+}
+
+/** The pane may take at most 70% of the collection's body, and never less than its least. */
+function widestPane(body: HTMLElement): number {
+  return Math.round(Math.max(PANE_MIN, body.clientWidth * 0.7));
 }
 
 function readWidth(): number {
