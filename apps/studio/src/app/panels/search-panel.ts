@@ -16,6 +16,7 @@ import { PeopleService } from '../core/people.service.ts';
 import { termLabel, VocabulariesService } from '../core/vocabularies.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /** The facets the panel offers chips for, in order (MAM's FACETS, less the bookkeeping ones). */
 const SHOWN_FACETS = [
@@ -42,6 +43,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
 @Component({
   selector: 'atlas-search-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     <h2 class="panel-title">{{ locale.t('search.title') }}</h2>
 
@@ -71,7 +73,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
                 [attr.aria-pressed]="v.selected"
                 (click)="toggle(g.facet, v.value)"
               >
-                {{ label(g.facet, v.value) }} <span class="count">{{ v.count }}</span>
+                {{ label(g.facet, v.value) }} <span class="count">{{ v.count | num }}</span>
               </button>
             }
           </div>
@@ -92,7 +94,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
             <button type="button" class="list-row" (click)="open(asset)">
               <span class="label">{{ asset.title }}</span>
               @if (asset.state) {
-                <span class="tag state">{{ asset.state }}</span>
+                <span class="tag state">{{ locale.t('dashboard.state.' + asset.state) }}</span>
               }
             </button>
           </li>

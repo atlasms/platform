@@ -95,7 +95,7 @@ function configure(
       EditorStore,
       { provide: RightsService, useValue: new FakeRights() },
       { provide: SchedulesService, useValue: new FakeSchedules() },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
   TestBed.inject(SessionStore).signIn({

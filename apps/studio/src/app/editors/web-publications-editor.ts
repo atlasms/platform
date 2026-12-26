@@ -13,6 +13,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { EditorHeader } from './editor-header.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
+import { formatWhen } from '../core/format.ts';
 
 export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
   'queued',
@@ -221,7 +222,7 @@ export class WebPublicationsEditor implements OnInit {
   }
 
   protected when(iso: string): string {
-    return new Date(iso).toLocaleString(this.locale.locale());
+    return formatWhen(this.locale.locale(), iso);
   }
 
   private fail(err: { error?: { message?: string } }): void {

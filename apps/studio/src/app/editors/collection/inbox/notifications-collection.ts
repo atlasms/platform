@@ -141,6 +141,7 @@ export class NotificationsCollection extends CollectionBase<Notification> implem
       key: 'received',
       label: this.locale.t('grid.received'),
       value: (n) => this.when(n.createdAt),
+      sortValue: (n) => n.createdAt,
       width: '12rem',
     },
   ];

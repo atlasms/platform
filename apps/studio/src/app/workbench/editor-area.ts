@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDropList, CdkDropListGroup, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { codiconOf } from './editor.model.ts';
+import { codiconOf, titleKeyOf, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { ScheduleEditor } from '../editors/schedule-editor.ts';
 import { GroupEditor } from '../editors/group-editor.ts';
@@ -126,10 +126,12 @@ import { TabList } from './tab-list.ts';
                     (keydown.delete)="onCloseKey($event, group.id, tab.id)"
                     (keydown.control.f4)="onCloseKey($event, group.id, tab.id)"
                     (dblclick)="store.togglePin(tab.id)"
-                    [title]="tab.title + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')"
+                    [title]="
+                      titleOf(tab) + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')
+                    "
                   >
                     <span class="codicon icon {{ codiconOf(tab) }}" aria-hidden="true"></span>
-                    <span class="label">{{ tab.title }}</span>
+                    <span class="label">{{ titleOf(tab) }}</span>
                     @if (tab.pinned) {
                       <span class="codicon codicon-pinned pin" aria-hidden="true"></span>
                     }
@@ -362,7 +364,7 @@ import { TabList } from './tab-list.ts';
                     @case ('history') {
                       @defer (on immediate) {
                         <section class="history-tab">
-                          <h2>{{ tab.title }}</h2>
+                          <h2>{{ titleOf(tab) }}</h2>
                           <atlas-history
                             [entityType]="historyOf(tab.resourceId).type"
                             [entityId]="historyOf(tab.resourceId).id"
@@ -384,9 +386,9 @@ import { TabList } from './tab-list.ts';
                       }
                     }
                     @default {
-                      <h2>{{ tab.title }}</h2>
+                      <h2>{{ titleOf(tab) }}</h2>
                       <p class="muted">
-                        A {{ tab.type }} editor renders here once that service exists.
+                        {{ locale.t('editor.notYet') }}
                       </p>
                     }
                   }
@@ -404,6 +406,13 @@ export class EditorArea {
   protected readonly codiconOf = codiconOf;
   protected readonly store = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+
+  /** A tab of Studio's own reads in the language chosen now; any other keeps its title (EP-45.6). */
+  protected titleOf(tab: EditorTab): string {
+    const key = titleKeyOf(tab);
+    const translated = key ? this.locale.t(key) : key;
+    return translated && translated !== key ? translated : tab.title;
+  }
 
   /** A history tab names `<entityType>/<entityId>`; an id may itself hold a slash. */
   protected historyOf(resourceId: string): { type: string; id: string } {

@@ -44,6 +44,8 @@ import {
   type ReelRow,
   type WebOverride,
 } from './reel.model.ts';
+import { Num, When } from '../core/format.pipes.ts';
+import { fill, formatWhen } from '../core/format.ts';
 
 /**
  * Every item type, with its label key. A `Record<ItemType, …>` rather than a list: add a type to
@@ -114,7 +116,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditorHeader],
+  imports: [Num, When, EditorHeader],
   template: `
     @if (loading()) {
       <div class="state">
@@ -127,13 +129,16 @@ const EMPTY_FORM: NewItemForm = {
       </div>
     } @else if (schedule(); as current) {
       <atlas-editor-header
-        [heading]="current.broadcastDate"
+        [heading]="current.broadcastDate | when: 'date'"
         [path]="current.timezone"
         [version]="current.version"
       >
-        <span class="tag" [class.success]="current.state === 'validated'">{{ current.state }}</span>
+        <span class="tag" [class.success]="current.state === 'validated'">{{
+          locale.t('schedulePanel.state.' + current.state)
+        }}</span>
         <span class="muted count"
-          >{{ top().length }} {{ locale.t('scheduleEditor.items') }} · {{ runtime() }}</span
+          >{{ top().length | num }} {{ locale.t('scheduleEditor.items') }} ·
+          <span class="ltr">{{ runtime() }}</span></span
         >
         @if (mayEdit()) {
           <button
@@ -166,7 +171,7 @@ const EMPTY_FORM: NewItemForm = {
 
       @if (overlapCount() > 0) {
         <p class="message error" role="alert">
-          {{ overlapCount() }} {{ locale.t('scheduleEditor.overlapsBlockSave') }}
+          {{ overlapCount() | num }} {{ locale.t('scheduleEditor.overlapsBlockSave') }}
         </p>
       } @else if (saveError()) {
         <p class="message error" role="alert">{{ saveError() }}</p>
@@ -189,7 +194,7 @@ const EMPTY_FORM: NewItemForm = {
               <span class="codicon codicon-pass" aria-hidden="true"></span>
               {{ locale.t('scheduleEditor.reportValid') }}
             } @else {
-              {{ criticalCount() }} {{ locale.t('scheduleEditor.reportInvalid') }}
+              {{ criticalCount() | num }} {{ locale.t('scheduleEditor.reportInvalid') }}
             }
             @if (r.unchecked.length > 0) {
               <span class="muted">
@@ -819,11 +824,15 @@ export class ScheduleEditor implements OnInit {
         next: (result) => {
           this.copying.set(false);
           this.copyDone.set(
-            this.locale
-              .t('scheduleEditor.copy.done')
-              .replace('{copied}', String(result.copied))
-              .replace('{removed}', String(result.removed))
-              .replace('{date}', result.schedule.broadcastDate),
+            fill(
+              this.locale.t('scheduleEditor.copy.done'),
+              {
+                copied: result.copied,
+                removed: result.removed,
+                date: formatWhen(this.locale.locale(), result.schedule.broadcastDate, 'date'),
+              },
+              this.locale.locale(),
+            ),
           );
           if (result.schedule.id === schedule.id) this.reload();
         },

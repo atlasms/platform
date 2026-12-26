@@ -81,6 +81,8 @@ import { FeelInput } from './feel-input.ts';
 import { OVERLAY_REFRESH_MS, isLive, stepStatuses } from './instance-overlay.model.ts';
 import { SchemaField } from './schema-field.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { When } from '../core/format.pipes.ts';
+import { formatWhen } from '../core/format.ts';
 
 /** How long the designer waits after an edit before asking BMS to judge the graph (DSL §12.2). */
 export const VALIDATE_DEBOUNCE_MS = 400;
@@ -125,7 +127,16 @@ const graphOf = (d: WorkflowDefinition) =>
   host: { tabindex: '-1', '(keydown)': 'onKey($event)' },
   // EP-45.5: Foblex's keyboard layer, its messages from the locales.
   providers: [provideFlowA11y()],
-  imports: [Problem, FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel, EditorHeader],
+  imports: [
+    When,
+    Problem,
+    FFlowModule,
+    FlowTheme,
+    SchemaField,
+    FeelInput,
+    StepPolicyPanel,
+    EditorHeader,
+  ],
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
@@ -148,7 +159,7 @@ const graphOf = (d: WorkflowDefinition) =>
             </option>
             @for (i of instances(); track i.id) {
               <option [value]="i.id" [selected]="overlay()?.id === i.id">
-                {{ i.startedAt.slice(0, 16).replace('T', ' ') }} ·
+                {{ i.startedAt | when }} ·
                 {{ locale.t('workflowEditor.instanceState.' + i.state) }} · v{{ i.version }}
               </option>
             }
@@ -404,9 +415,9 @@ const graphOf = (d: WorkflowDefinition) =>
               </p>
               <p class="muted">
                 {{ locale.t('workflowEditor.startedBy') }} {{ run.startedBy }} ·
-                {{ run.startedAt.slice(0, 16).replace('T', ' ') }}
+                {{ run.startedAt | when }}
                 @if (run.endedAt) {
-                  → {{ run.endedAt.slice(0, 16).replace('T', ' ') }}
+                  → {{ run.endedAt | when }}
                 }
               </p>
               @if (run.error) {
@@ -440,7 +451,7 @@ const graphOf = (d: WorkflowDefinition) =>
               <ol class="history">
                 @for (h of run.history ?? []; track h.seq) {
                   <li [attr.data-event]="h.event">
-                    <span class="at">{{ h.at.slice(11, 19) }}</span>
+                    <span class="at">{{ h.at | when: 'timeSeconds' }}</span>
                     {{ stepName(h.stepId) }} — {{ locale.t('workflowEditor.event.' + h.event) }}
                   </li>
                 }
@@ -1198,7 +1209,7 @@ export class WorkflowEditor implements OnInit {
       .filter((v) => w.draftVersion !== undefined || v.version !== w.latestVersion)
       .map((v) => ({
         value: String(v.version),
-        label: `v${v.version} · ${v.publishedAt.slice(0, 10)} · ${v.publishedBy}`,
+        label: `v${v.version} · ${formatWhen(this.locale.locale(), v.publishedAt, 'date')} · ${v.publishedBy}`,
       }));
     return [{ value: 'current', label: current }, ...published];
   });

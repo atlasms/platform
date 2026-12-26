@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { LocaleService } from '../core/locale.service.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /** A node of a panel's navigation tree: a group (it has children) or a leaf (it opens a tab). */
 export interface NavNode {
@@ -40,6 +41,7 @@ interface Row {
 @Component({
   selector: 'atlas-nav-tree',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     <ul class="tree nav-tree" role="tree" [attr.aria-label]="label()">
       @for (row of rows(); track row.node.id) {
@@ -78,7 +80,7 @@ interface Row {
             <span
               class="badge"
               [attr.aria-label]="row.node.badge + ' ' + (row.node.badgeLabel ?? '')"
-              >{{ row.node.badge }}</span
+              >{{ row.node.badge | num }}</span
             >
           }
         </li>

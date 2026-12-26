@@ -142,7 +142,7 @@ export function fileNameOf(name: string): string {
           <span class="row-actions">
             <button
               type="button"
-              class="action codicon codicon-export export"
+              class="action codicon codicon-export flip export"
               [disabled]="busy()"
               [title]="locale.t('workflowsPanel.export')"
               [attr.aria-label]="locale.t('workflowsPanel.export') + ' ' + w.name"

@@ -180,7 +180,7 @@ function configure(permissions: string[] = ['ingest:admin']) {
       { provide: RulesService, useValue: new FakeRules() },
       { provide: WatchersService, useValue: new FakeWatchers() },
       { provide: RecordersService, useValue: { list: () => new Subject() } },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
   TestBed.inject(SessionStore).signIn({

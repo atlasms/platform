@@ -13,6 +13,8 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { Num } from '../core/format.pipes.ts';
+import { fill } from '../core/format.ts';
 
 /** How many values a facet shows before "Show all". */
 export const FACET_PREVIEW = 8;
@@ -45,6 +47,7 @@ export interface FacetValue {
 @Component({
   selector: 'atlas-media-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.media') }}</h2>
 
@@ -215,7 +218,7 @@ export interface FacetValue {
                 />
                 <span class="value">{{ v.label }}</span>
                 @if (v.count !== undefined) {
-                  <span class="count">{{ v.count }}</span>
+                  <span class="count">{{ v.count | num }}</span>
                 }
               </label>
             </li>
@@ -226,7 +229,7 @@ export interface FacetValue {
             {{
               expandedFacets().has(g.facet)
                 ? locale.t('mediaBrowser.showFewer')
-                : locale.t('mediaBrowser.showAll').replace('{n}', '' + g.values.length)
+                : showAll(g.values.length)
             }}
           </button>
         }
@@ -549,5 +552,10 @@ export class MediaPanel {
       title: asset.title,
       icon: 'codicon-file-media',
     });
+  }
+
+  /** "Show all (۱۲)": the count in the person's digits. */
+  protected showAll(n: number): string {
+    return fill(this.locale.t('mediaBrowser.showAll'), { n }, this.locale.locale());
   }
 }

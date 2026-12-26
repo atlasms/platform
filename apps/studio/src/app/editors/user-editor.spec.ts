@@ -121,7 +121,7 @@ function setup(sessionUserId = 'u-admin', loaded: User = user()) {
       EditorStore,
       { provide: UsersService, useValue: fake },
       { provide: CategoriesService, useValue: { list: () => of([]) } },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
   TestBed.inject(SessionStore).signIn({

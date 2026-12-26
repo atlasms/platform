@@ -20,6 +20,7 @@ import { UserEditor } from '../user-editor.ts';
 import { SchemasCollection } from './admin/schemas-collection.ts';
 import { UsersCollection } from './admin/users-collection.ts';
 import { CollectionPane } from './collection-layout.ts';
+import { formatWhen } from '../../core/format.ts';
 import { DataGrid, type GridColumn } from './data-grid.ts';
 import { expectAccessible } from '../../testing/accessible.ts';
 
@@ -71,6 +72,30 @@ describe('DataGrid', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
+  });
+
+  it('a date column sorts by its moment, not by the words a calendar writes it in (EP-45.6)', () => {
+    const fixture = TestBed.createComponent(GridHost);
+    const at: Record<string, string> = {
+      a: '2027-04-03T09:00:00Z',
+      b: '2026-12-26T09:00:00Z',
+      c: '2026-01-05T09:00:00Z',
+    };
+    fixture.componentInstance.columns = [
+      { key: 'name', label: 'Name', value: (r) => r.name },
+      {
+        key: 'at',
+        label: 'When',
+        value: (r) => formatWhen('en-US', at[r.id], 'date'),
+        sortValue: (r) => at[r.id]!,
+      },
+    ];
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelectorAll<HTMLButtonElement>('th button')[1]!.click();
+    fixture.detectChanges();
+    // Alphabetically, "Apr 3, 2027" would come first and "Jan 5, 2026" after "Dec 26, 2026".
+    expect(names(root)).toEqual(['Gamma', 'alpha', 'Beta']);
   });
 
   it('filters over every column, sorts by a header (numbers as numbers), and says when nothing matches', () => {

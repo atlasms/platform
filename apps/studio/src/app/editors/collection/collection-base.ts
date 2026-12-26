@@ -2,6 +2,7 @@ import { Directive, computed, inject, input, signal, type OnInit } from '@angula
 import type { Observable } from 'rxjs';
 import { LocaleService } from '../../core/locale.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
+import { formatWhen } from '../../core/format.ts';
 
 /**
  * What every collection tab does (#768): read its items, keep the chosen one, open the pane on it
@@ -42,10 +43,7 @@ export abstract class CollectionBase<T> implements OnInit {
 
   /** A moment as the person's locale writes it (its calendar and digits, studio-frontend.md §5). */
   protected when(iso: string): string {
-    return new Intl.DateTimeFormat(this.locale.locale(), {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(iso));
+    return formatWhen(this.locale.locale(), iso);
   }
 
   /** The pane's tab id for the item: what its editor is given, and what the bridge listens for. */

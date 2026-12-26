@@ -131,7 +131,7 @@ function configure() {
       { provide: GroupsService, useValue: new FakeGroups() },
       { provide: RolesService, useValue: new FakeRoles() },
       { provide: UsersService, useValue: new FakeUsers() },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
       { provide: CategoriesService, useValue: { list: () => of([]) } },
     ],
   });

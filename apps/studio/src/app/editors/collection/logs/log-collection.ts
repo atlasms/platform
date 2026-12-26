@@ -14,6 +14,7 @@ import {
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn } from '../data-grid.ts';
+import { formatWhen } from '../../../core/format.ts';
 
 /**
  * Logs › Log (FR-LOG-2; logging's `POST /logs/query`): the channel's log newest first, filtered by
@@ -194,6 +195,7 @@ export class LogCollection extends CollectionBase<AuditEvent> {
       key: 'when',
       label: this.locale.t('grid.when'),
       value: (e) => this.whenOf(e.occurredAt),
+      sortValue: (e) => e.occurredAt,
       width: '12rem',
     },
     { key: 'type', label: this.locale.t('logs.type'), value: (e) => e.type, mono: true },
@@ -267,12 +269,7 @@ export class LogCollection extends CollectionBase<AuditEvent> {
   }
 
   protected whenOf(at: string): string {
-    const date = new Date(at);
-    if (Number.isNaN(date.getTime())) return at;
-    return new Intl.DateTimeFormat(this.locale.locale(), {
-      dateStyle: 'short',
-      timeStyle: 'medium',
-    }).format(date);
+    return formatWhen(this.locale.locale(), at, 'dateTimeSeconds');
   }
 
   /** A 503 is the search index saying "not yet" (EP-07.4): worth saying so, not an outage. */

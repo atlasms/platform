@@ -134,7 +134,7 @@ describe('AssetReview — the verdict, and the history', () => {
       li.textContent?.replace(/\s+/g, ' ').trim(),
     );
     expect(rows[0]).toContain('review.verdict.approved · review.automatic');
-    expect(rows[0]).toContain('review.expiresAt 2027-10-21 (review.fromCategory)');
+    expect(rows[0]).toContain('review.expiresAt Oct 21, 2027 (review.fromCategory)'); // the person's calendar (EP-45.6)
     expect(rows[1]).toContain('ben');
     expect(rows[1]).toContain('review.at qc');
     expect(rows[1]).toContain('audio drops');

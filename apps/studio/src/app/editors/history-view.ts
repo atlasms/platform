@@ -10,6 +10,7 @@ import {
 import type { HistoryEntry } from '../core/generated/logging.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { LogsService } from '../core/logs.service.ts';
+import { formatWhen } from '../core/format.ts';
 
 /** One field's change in a revision, as shown: the values already rendered as text. */
 export interface FieldChange {
@@ -209,11 +210,6 @@ export class HistoryView {
   }
 
   protected when(at: string): string {
-    const date = new Date(at);
-    if (Number.isNaN(date.getTime())) return at;
-    return new Intl.DateTimeFormat(this.locale.locale(), {
-      dateStyle: 'medium',
-      timeStyle: 'medium',
-    }).format(date);
+    return formatWhen(this.locale.locale(), at, 'dateTimeSeconds');
   }
 }

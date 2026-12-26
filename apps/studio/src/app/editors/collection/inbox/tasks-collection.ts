@@ -279,6 +279,7 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
       key: 'due',
       label: this.locale.t('grid.due'),
       value: (t) => (t.dueAt ? this.when(t.dueAt) : ''),
+      sortValue: (t) => t.dueAt ?? '',
       tone: (t) => (t.overdue ? 'danger' : null),
       width: '12rem',
     },

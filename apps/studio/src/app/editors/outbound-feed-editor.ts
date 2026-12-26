@@ -23,6 +23,7 @@ import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { formatWhen } from '../core/format.ts';
 
 export type OutboundKind = OutboundFeedInput['kind'];
 export const OUTBOUND_KINDS: readonly OutboundKind[] = [
@@ -1001,7 +1002,7 @@ export class OutboundFeedEditor implements OnInit {
   }
 
   protected when(iso: string): string {
-    return new Date(iso).toLocaleString(this.locale.locale());
+    return formatWhen(this.locale.locale(), iso);
   }
 
   private loadKeys(): void {

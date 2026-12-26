@@ -156,7 +156,7 @@ function configure(permissions: string[] = ['config:admin'], platform = false) {
     providers: [
       EditorStore,
       { provide: ProfilesService, useValue: new FakeProfiles() },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
   TestBed.inject(SessionStore).signIn({

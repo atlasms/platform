@@ -13,6 +13,7 @@ import type { Asset, EditProject } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { MediaTypesStore } from '../core/media-types.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { Num, When } from '../core/format.pipes.ts';
 
 /**
  * The HANDLERS the editor renders in v1 (media-editor.md §5.1) — an image is not one. An asset's
@@ -28,6 +29,7 @@ const EDITABLE = new Set(['video', 'audio']);
 @Component({
   selector: 'atlas-asset-edits',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num, When],
   template: `
     <section class="edits">
       @if (projects() === null) {
@@ -39,10 +41,11 @@ const EDITABLE = new Set(['video', 'audio']);
           @for (p of projects(); track p.id) {
             <li>
               <button type="button" class="link" (click)="open(p)">
-                {{ locale.t('edits.project') }} {{ p.createdAt.slice(0, 16).replace('T', ' ') }}
+                {{ locale.t('edits.project') }} {{ p.createdAt | when }}
               </button>
               <span class="muted">
-                · {{ locale.t('editProject.state.' + p.state) }} · {{ p.timeline.clips.length }}
+                · {{ locale.t('editProject.state.' + p.state) }} ·
+                {{ p.timeline.clips.length | num }}
                 {{ locale.t('editProject.clips') }}
               </span>
             </li>

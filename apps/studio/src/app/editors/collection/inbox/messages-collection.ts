@@ -127,6 +127,7 @@ export class MessagesCollection extends CollectionBase<Message> implements OnIni
       key: 'sent',
       label: this.locale.t('grid.sent'),
       value: (m) => this.when(m.sentAt),
+      sortValue: (m) => m.sentAt,
       width: '12rem',
     },
   ];

@@ -41,6 +41,7 @@ import {
 } from './edit-project.model.ts';
 import { formatTimecode, parseTimecode } from './shotlist.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /**
  * The media editor, as an editor tab (EP-26.3 / 26.8's editor half; media-editor.md §3–5.1): an
@@ -64,7 +65,7 @@ import { Problem } from '../core/problem.directive.ts';
 @Component({
   selector: 'atlas-edit-project-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem, EditPlayer, EditorHeader],
+  imports: [Num, Problem, EditPlayer, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -114,7 +115,7 @@ import { Problem } from '../core/problem.directive.ts';
         <div class="status" role="status">
           <span>{{ locale.t('editProject.rendering') }}</span>
           <progress max="100" [value]="percent()"></progress>
-          <span class="muted">{{ percent() }}%</span>
+          <span class="muted">{{ percent() | num: 'percent' }}</span>
         </div>
       } @else if (project()!.state === 'failed' && project()!.failure; as failure) {
         <p class="error" role="alert">
@@ -317,9 +318,9 @@ import { Problem } from '../core/problem.directive.ts';
           </table>
         }
         <p class="muted total">
-          {{ counted() }} {{ locale.t('editProject.clips') }} · {{ total() }}
+          {{ counted() | num }} {{ locale.t('editProject.clips') }} · {{ total() }}
           @if (rows()!.length > counted()) {
-            · {{ rows()!.length - counted() }} {{ locale.t('editProject.notCounted') }}
+            · {{ rows()!.length - counted() | num }} {{ locale.t('editProject.notCounted') }}
           }
         </p>
 

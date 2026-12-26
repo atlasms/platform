@@ -20,6 +20,7 @@ import {
   retentionOf,
   type ExpiryChoice,
 } from './review.model.ts';
+import { When } from '../core/format.pipes.ts';
 
 /**
  * The asset editor's Review section (EP-24.9; review plan WS-H): where the asset stands for air,
@@ -35,6 +36,7 @@ import {
 @Component({
   selector: 'atlas-asset-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [When],
   template: `
     <section class="review">
       @if (badge(); as b) {
@@ -155,7 +157,7 @@ import {
               locale.t(v.final === false ? 'review.verdict.passed' : 'review.verdict.' + v.verdict)
             }}</strong>
             · {{ v.automatic ? locale.t('review.automatic') : v.decidedBy }} ·
-            {{ v.decidedAt.slice(0, 16).replace('T', ' ') }}
+            {{ v.decidedAt | when }}
             @if (v.reviewPointId) {
               · {{ locale.t('review.at') }} {{ v.reviewPointId }}
             }
@@ -164,7 +166,7 @@ import {
             }
             @if (v.expiresAt) {
               <p class="muted">
-                {{ locale.t('review.expiresAt') }} {{ v.expiresAt.slice(0, 10) }}
+                {{ locale.t('review.expiresAt') }} {{ v.expiresAt | when: 'date' }}
                 @if (v.expirySource === 'category') {
                   ({{ locale.t('review.fromCategory') }})
                 }
@@ -172,7 +174,7 @@ import {
             }
             @if (v.retainUntil) {
               <p class="muted">
-                {{ locale.t('review.keptUntil') }} {{ v.retainUntil.slice(0, 10) }}
+                {{ locale.t('review.keptUntil') }} {{ v.retainUntil | when: 'date' }}
               </p>
             }
           </li>
