@@ -71,3 +71,11 @@ _Back to [AGENTS.md](../../AGENTS.md)._
 ## Studio's rem is 13px
 
 The root font size is VS Code's 13px, so `22rem` is 286px, not 352px. A container-query breakpoint written in rem fired at the wrong width and never stacked the narrow pane's form (#771). Write breakpoints in px.
+
+## `display: contents` takes an element out of the focus order
+
+An element with no box cannot take the focus. The data grid laid its rows out as `display: contents` inside a CSS grid, so every row's `tabindex` and `focus()` did nothing in a browser: the grid could not be reached by Tab or walked by the arrows. jsdom lays nothing out, so every spec passed. A row is now a subgrid row (EP-45.3). Anything focusable needs a real box, and the proof is a real browser.
+
+## A backtick inside a component's `styles` ends the string
+
+The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
