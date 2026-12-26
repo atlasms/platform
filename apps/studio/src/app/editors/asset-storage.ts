@@ -38,7 +38,10 @@ import { AssetLocationService } from '../core/storage-targets.service.ts';
             <tbody>
               @for (f of list; track f.id) {
                 <tr [attr.data-status]="f.storage.status">
-                  <td>{{ f.kind }}{{ f.variant ? ' / ' + f.variant : '' }}</td>
+                  <td>
+                    {{ locale.t('assetEditor.fileKind.' + f.kind)
+                    }}{{ f.variant ? ' / ' + f.variant : '' }}
+                  </td>
                   <td>
                     <code>{{ f.storage.targetId }}</code>
                   </td>

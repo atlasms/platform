@@ -77,7 +77,8 @@ const STRIP_SCALE = 0.5;
           (seeked)="onSeeked()"
           (error)="onMediaError()"
         ></video>
-        <div class="controls">
+        <!-- Media time runs left to right in every language: the frame steps and the scrubber too. -->
+        <div class="controls" dir="ltr">
           <button
             type="button"
             class="action play"

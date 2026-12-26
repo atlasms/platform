@@ -18,8 +18,13 @@ export interface GridColumn<T> {
   readonly key: string;
   /** Already translated. */
   readonly label: string;
-  /** What the cell shows, as text — also what the filter and the sort read. */
+  /** What the cell shows, as text — also what the filter reads, and the sort unless {@link sortValue}. */
   readonly value: (row: T) => string;
+  /**
+   * What the sort compares, when the text would sort wrong: a moment written in the person's
+   * calendar (`Dec 26, 2026`, `۵ دی ۱۴۰۵`) sorts by its ISO form, not alphabetically.
+   */
+  readonly sortValue?: (row: T) => string;
   readonly tone?: (row: T) => Tone;
   /** Ids, keys, paths: the monospace face. */
   readonly mono?: boolean;
@@ -236,7 +241,8 @@ export class DataGrid<T> {
     const column = columns.find((c) => c.key === this.sortKey());
     if (column) {
       const collator = new Intl.Collator(this.locale.locale(), { numeric: true });
-      rows = rows.sort((a, b) => collator.compare(column.value(a), column.value(b)));
+      const key = column.sortValue ?? column.value;
+      rows = rows.sort((a, b) => collator.compare(key(a), key(b)));
       if (this.descending()) rows.reverse();
     }
     return rows;

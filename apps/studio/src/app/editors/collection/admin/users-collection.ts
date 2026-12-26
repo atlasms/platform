@@ -128,6 +128,7 @@ export class UsersCollection extends CollectionBase<User> {
       key: 'lastLogin',
       label: this.locale.t('grid.lastLogin'),
       value: (u) => (u.lastLogin ? this.when(u.lastLogin) : '—'),
+      sortValue: (u) => u.lastLogin ?? '',
       width: '12rem',
     },
   ];

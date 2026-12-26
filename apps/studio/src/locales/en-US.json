@@ -188,7 +188,14 @@
     "filesLoading": "Loading files…",
     "noFiles": "No files yet — HSM has not placed the original, and MTS has not produced renditions.",
     "filesError": "Could not load the files.",
-    "fileKind": "Kind",
+    "fileKind": {
+      "original": "Original",
+      "proxy": "Proxy",
+      "broadcast": "Broadcast",
+      "thumbnail": "Thumbnail",
+      "vtt-filmstrip": "Filmstrip (VTT)",
+      "hover-preview": "Hover preview"
+    },
     "fileTier": "Tier",
     "fileStatus": "Status",
     "fileSize": "Size",
@@ -290,7 +297,8 @@
     "emptyHint": "Open something from a panel — tabs, splits and layout are restored next time.",
     "loading": "Opening…",
     "loadFailed": "This editor could not be loaded. Studio may have been updated since this page opened — reload to fetch the current version.",
-    "tabs": "Open editors"
+    "tabs": "Open editors",
+    "notYet": "This kind of tab has no editor yet."
   },
   "common": {
     "retry": "Retry",
@@ -394,6 +402,13 @@
     "tabPrefix": "Schedule",
     "view": {
       "rights": "Rights"
+    },
+    "state": {
+      "draft": "Draft",
+      "validated": "Validated",
+      "sending": "Sending",
+      "sent": "Sent",
+      "failed": "Failed"
     }
   },
   "transfers": {

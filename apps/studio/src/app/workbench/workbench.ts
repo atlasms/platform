@@ -23,6 +23,7 @@ import { PANELS, type PanelDefinition } from './panels.ts';
 import { TransferTray } from './transfer-tray.ts';
 import { MAX_SIDE_BAR, MIN_SIDE_BAR } from './workspace.ts';
 import { WorkspaceStore } from './workspace.store.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /**
  * The workbench frame — Activity Bar, Primary Side Bar, Editor Area, Status Bar
@@ -39,7 +40,7 @@ import { WorkspaceStore } from './workspace.store.ts';
 @Component({
   selector: 'atlas-workbench',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RouterOutlet, EditorArea, TransferTray],
+  imports: [Num, RouterLink, RouterOutlet, EditorArea, TransferTray],
   template: `
     <div class="workbench" [style.--side-bar-width.px]="sideBarWidth()">
       <nav class="activity-bar" [attr.aria-label]="locale.t('workbench.activityBar.panels')">
@@ -167,7 +168,7 @@ import { WorkspaceStore } from './workspace.store.ts';
             {{
               locale.t(copied() ? 'workbench.statusBar.refCopied' : 'workbench.statusBar.errorRef')
             }}
-            {{ ref.status }} · {{ ref.correlationId }}
+            <span class="ltr">{{ ref.status }} · {{ ref.correlationId }}</span>
           </button>
           <button
             type="button"
@@ -186,7 +187,8 @@ import { WorkspaceStore } from './workspace.store.ts';
         }
         <span class="spacer"></span>
         <span class="status-item"
-          >{{ visiblePanels().length }} {{ locale.t('workbench.statusBar.panelsVisible') }}</span
+          >{{ visiblePanels().length | num }}
+          {{ locale.t('workbench.statusBar.panelsVisible') }}</span
         >
         @if (session.isAuthenticated()) {
           <label class="status-item">
@@ -221,7 +223,7 @@ import { WorkspaceStore } from './workspace.store.ts';
         </label>
         @if (session.isAuthenticated()) {
           <button type="button" class="status-item link" (click)="signOut()">
-            <span class="codicon codicon-sign-out" aria-hidden="true"></span>
+            <span class="codicon codicon-sign-out flip" aria-hidden="true"></span>
             {{ locale.t('auth.signOut') }}
           </button>
         }

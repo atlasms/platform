@@ -80,6 +80,10 @@ An element with no box cannot take the focus. The data grid laid its rows out as
 
 The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
 
+## A date or a count goes through `when` / `num` — never printed raw
+
+`{{ x.createdAt.slice(0, 16).replace('T', ' ') }}`, `{{ items.length }}` and `String(n)` in a `.replace('{n}', …)` all pass every spec and print Latin digits and a Gregorian ISO date in a Persian Studio. Use the `when` and `num` pipes in a template and `formatWhen` / `formatNumber` / `fill` (`core/format.ts`) in code. A date shown in a grid column also needs `sortValue` (its ISO moment): the grid sorts by the column's text, and `Dec 26, 2026` sorts after `Apr 3, 2027` in every language. A spec that checks a TIME computes its expectation with `formatWhen`: CI runs in UTC, a laptop does not. A tab title stored at open time keeps the language it was opened in — a tab of Studio's own takes its name from `titleKeyOf` instead (EP-45.6).
+
 ## Foblex's keyboard layer: provide `F_A11Y_CONFIG`, not `withA11y()`
 
 `withA11y({ messages })` spreads the messages into its config once, so a catalog of getters reading the locale is frozen in the language the designer opened in. `editors/flow-a11y.ts` provides the token itself, defaults from `mergeA11yConfig({})`, and sets `messages` after, so each message is read when it is spoken. Two of Foblex's messages are blank on purpose (`connected`, `deleteRequested`): the designer may still refuse the connection, so it alone announces the outcome. The canvas is `direction: ltr` in every language. Inherited, right to left moved each step's ports to the wrong sides and drew connections away from the steps, and no spec could see it (EP-45.5).

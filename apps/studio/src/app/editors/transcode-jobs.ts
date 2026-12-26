@@ -17,6 +17,8 @@ import { SessionStore } from '../core/session.store.ts';
 import { ProfilesService } from '../core/profiles.service.ts';
 import { TranscodeJobsService } from '../core/transcode-jobs.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { Num } from '../core/format.pipes.ts';
+import { formatWhen } from '../core/format.ts';
 
 /** MTS's built-in presets (EP-16.3, EP-26.3) — offered before the channel's own profiles. */
 export const BUILT_IN_PRESETS = ['proxy', 'thumbnail', 'audio-proxy', 'broadcast', 'edit-proxy'];
@@ -43,6 +45,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
 @Component({
   selector: 'atlas-transcode-jobs',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     @if (!hidden()) {
       <section class="jobs" [attr.aria-label]="locale.t('assetEditor.jobs')">
@@ -81,7 +84,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
                     [value]="job.percent ?? 0"
                     [attr.aria-label]="locale.t('assetEditor.jobProgress')"
                   ></progress>
-                  <span class="figure">{{ percent(job) }}%</span>
+                  <span class="figure">{{ percent(job) | num: 'percent' }}</span>
                   @if (speeds()[job.id]; as speed) {
                     <span class="figure">{{ speed }}×</span>
                   }
@@ -93,7 +96,8 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
                 }
                 @if (job.state === 'completed') {
                   <span class="figure">
-                    {{ job.renditions?.length ?? 0 }} {{ locale.t('assetEditor.jobRenditions') }}
+                    {{ job.renditions?.length ?? 0 | num }}
+                    {{ locale.t('assetEditor.jobRenditions') }}
                   </span>
                 }
                 @if (job.state === 'failed' || job.state === 'dead-letter') {
@@ -356,8 +360,6 @@ export class TranscodeJobs {
   }
 
   protected time(iso: string): string {
-    return new Intl.DateTimeFormat(this.locale.locale(), { timeStyle: 'medium' }).format(
-      new Date(iso),
-    );
+    return formatWhen(this.locale.locale(), iso, 'timeSeconds');
   }
 }

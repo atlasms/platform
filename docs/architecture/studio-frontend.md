@@ -266,6 +266,24 @@ build version; shown once per user per version (a per-user "last-seen version" f
   spec holds `ar-AE`/`fa-IR` to every English key and placeholder. Content labels (categories,
   terms, notification titles) are data keyed by LANGUAGE — `en`, `ar`, `fa` — and a locale reads
   its language's.
+- **Right to left, as built (EP-45.6, decided 2026-12-26).** The product owner confirmed each
+  locale's own convention for dates and numbers: Persian in the Solar Hijri calendar and Persian
+  digits, Arabic (UAE) in the Gregorian calendar and Western digits. Every moment and count goes
+  through one place, `core/format.ts` (`formatWhen`, `formatNumber`, `fill` for a translated
+  text's `{n}`), or the `when` and `num` pipes in a template; nothing prints an ISO string, a
+  bare count or a `toLocaleString`. A date column in a grid sorts by its moment (`sortValue`),
+  not by the words a calendar writes it in. **Left to right in every language**: timecodes,
+  durations, ids, keys, paths, URLs, FEEL and JSON — `<code>`, `.ltr`, a grid's `mono` cells and
+  the fields that take one (`input.tc`, `.feel`, `.timeout`, `url`, `email`) are isolated
+  left-to-right runs, so `/pub/news` no longer reads `pub/news/`; the player's frame steps and
+  scrubber stay left to right, as media time does; the designer's canvas is a diagram and keeps
+  `ltr` (EP-45.5). An icon pointing along the reading direction turns (`.codicon.flip`: a
+  collapsed chevron, sign out, export). A tab of Studio's own — a collection, the dashboard, the
+  media results — is named from its locale key whenever it is drawn, so a workspace saved in one
+  language reads in the language chosen now; a tab named by its data (an asset, a workflow) keeps
+  its title. Enumerations — an asset's state and media type, a file's kind, a schedule's state —
+  are shown by their translated labels, never as the raw value. Native date pickers are the
+  browser's and stay Gregorian.
 
 ### 5.1 As built — a channel's brand (EP-30.5, decided 2026-12-05)
 

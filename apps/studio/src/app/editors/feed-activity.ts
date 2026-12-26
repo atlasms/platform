@@ -19,6 +19,8 @@ import type {
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { Num } from '../core/format.pipes.ts';
+import { formatWhen } from '../core/format.ts';
 
 const STATUSES: readonly DeliveryStatus[] = ['announced', 'created', 'rejected'];
 const PAGE = 50;
@@ -33,6 +35,7 @@ const PAGE = 50;
 @Component({
   selector: 'atlas-feed-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     <h3>{{ locale.t('feeds.runs') }}</h3>
     <div class="row">
@@ -83,7 +86,7 @@ const PAGE = 50;
               </td>
               <td>
                 @if (r.itemCount !== undefined) {
-                  {{ r.itemCount }}
+                  {{ r.itemCount | num }}
                   <small class="muted">
                     · {{ locale.t('feeds.new') }} {{ r.itemsNew ?? 0 }} ·
                     {{ locale.t('feeds.duplicate') }} {{ r.itemsDuplicate ?? 0 }} ·
@@ -133,7 +136,7 @@ const PAGE = 50;
       <p class="counts">
         @for (s of statuses; track s) {
           <span class="chip" [attr.data-status]="s"
-            >{{ locale.t('feeds.status.' + s) }} {{ page.counts[s] }}</span
+            >{{ locale.t('feeds.status.' + s) }} {{ page.counts[s] | num }}</span
           >
         }
       </p>
@@ -325,13 +328,7 @@ export class FeedActivity {
   }
 
   protected when(iso: string | undefined): string {
-    if (!iso) return '';
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso;
-    return new Intl.DateTimeFormat(this.locale.locale(), {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(date);
+    return formatWhen(this.locale.locale(), iso);
   }
 
   protected openAsset(item: FeedDelivery): void {

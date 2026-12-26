@@ -15,6 +15,7 @@ import { EditorHeader } from '../editors/editor-header.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { Num } from '../core/format.pipes.ts';
 
 interface StateCount {
   state: Asset['state'];
@@ -33,7 +34,7 @@ const COUNT_MAX_PAGES = 5;
 @Component({
   selector: 'atlas-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditorHeader],
+  imports: [Num, EditorHeader],
   template: `
     <div class="dashboard">
       <atlas-editor-header [heading]="locale.t('dashboard.title')" />
@@ -61,7 +62,7 @@ const COUNT_MAX_PAGES = 5;
             @for (sc of stateCounts(); track sc.state) {
               <article class="state-card" [class]="'state-' + sc.state">
                 <span class="state-label">{{ sc.label }}</span>
-                <span class="state-count">{{ sc.count }}</span>
+                <span class="state-count">{{ sc.count | num }}</span>
               </article>
             }
           </div>
@@ -83,7 +84,9 @@ const COUNT_MAX_PAGES = 5;
                   <span class="tag recent-state" [attr.data-state]="asset.state">{{
                     asset.state
                   }}</span>
-                  <span class="recent-type">{{ asset.mediaType }}</span>
+                  <span class="recent-type">{{
+                    locale.t('mediaBrowser.mediaType.' + asset.mediaType)
+                  }}</span>
                 </button>
               </li>
             }

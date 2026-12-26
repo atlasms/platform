@@ -224,6 +224,7 @@ export class QueueCollection extends CollectionBase<IngestJob> {
         key: 'created',
         label: this.locale.t('grid.created'),
         value: (j) => this.when(j.createdAt),
+        sortValue: (j) => j.createdAt,
         width: '12rem',
       },
     ];

@@ -15,6 +15,7 @@ import {
 } from '@angular/core';
 import { LocaleService } from '../../core/locale.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
+import { Num } from '../../core/format.pipes.ts';
 
 const PANE_WIDTH_KEY = 'atlas.collectionPane';
 const PANE_MIN = 320;
@@ -34,13 +35,14 @@ const PANE_MIN = 320;
   selector: 'atlas-collection-layout',
   host: { '(keydown.enter)': 'openRow($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     <header class="bar">
       <h2 class="title">
         <span [class]="'codicon ' + icon()" aria-hidden="true"></span>
         {{ heading() }}
         @if (count() !== null) {
-          <span class="badge">{{ count() }}</span>
+          <span class="badge">{{ count() | num }}</span>
         }
       </h2>
       <input

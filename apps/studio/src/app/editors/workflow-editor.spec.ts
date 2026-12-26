@@ -19,6 +19,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
 import { Announcer } from '../core/announcer.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { formatWhen } from '../core/format.ts';
 import { OVERLAY_REFRESH_MS } from './instance-overlay.model.ts';
 import { parseObject, VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
 import { inOf, outOf } from './workflow-graph.ts';
@@ -700,7 +701,7 @@ describe('WorkflowEditor', () => {
     const options = [...t.root.querySelectorAll('select.versions option')].map((o) =>
       o.textContent?.trim(),
     );
-    expect(options).toEqual(['workflowsPanel.draft v2', 'v1 · 2026-10-19 · u2']);
+    expect(options).toEqual(['workflowsPanel.draft v2', 'v1 · Oct 19, 2026 · u2']);
     t.component.view('1');
     expect(t.fake.versions.at(-1)?.version).toBe(1);
     const v1 = definition();
@@ -766,7 +767,9 @@ describe('WorkflowEditor', () => {
     const history = [...t.root.querySelectorAll('.history li')].map((li) =>
       li.textContent?.replace(/\s+/g, ' ').trim(),
     );
-    expect(history[0]).toBe('10:00:01 Start — workflowEditor.event.entered');
+    // The time in the person's locale and zone (EP-45.6), as the formatter writes it wherever this runs.
+    const at = formatWhen('en', '2026-10-20T10:00:01.000Z', 'timeSeconds');
+    expect(history[0]).toBe(`${at} Start — workflowEditor.event.entered`);
   });
 
   it('a live run is followed: re-read on a timer and on an event naming it, until it ends', () => {

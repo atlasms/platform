@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codiconOf,
+  titleKeyOf,
   activeGroup,
   activeTab,
   close,
@@ -240,5 +241,27 @@ describe('a tab’s icon (#763)', () => {
   it('a tab opened without one gets its type’s', () => {
     const layout = open(emptyLayout(), { type: 'rules', resourceId: 'r1', title: 'R' });
     expect(activeTab(layout)?.icon).toBe('codicon-checklist');
+  });
+});
+
+describe('a tab of Studio’s own is named in the language chosen now (EP-45.6)', () => {
+  it('a collection, the dashboard and the media results have a locale key; data keeps its title', () => {
+    expect(titleKeyOf({ type: 'collection', resourceId: 'admin/users' })).toBe('admin.users');
+    expect(titleKeyOf({ type: 'collection', resourceId: 'taxonomy/categories' })).toBe(
+      'admin.categories',
+    );
+    expect(titleKeyOf({ type: 'collection', resourceId: 'ingest/queue' })).toBe(
+      'ingest.view.queue',
+    );
+    expect(titleKeyOf({ type: 'collection', resourceId: 'inbox/tasks' })).toBe(
+      'inboxPanel.view.tasks',
+    );
+    expect(titleKeyOf({ type: 'collection', resourceId: 'schedule/rights' })).toBe(
+      'schedulePanel.view.rights',
+    );
+    expect(titleKeyOf({ type: 'dashboard', resourceId: 'dashboard' })).toBe('dashboard.title');
+    expect(titleKeyOf({ type: 'media', resourceId: 'results' })).toBe('workbench.panels.media');
+    expect(titleKeyOf({ type: 'asset', resourceId: '01K0' })).toBeNull();
+    expect(titleKeyOf({ type: 'collection', resourceId: 'elsewhere/x' })).toBeNull();
   });
 });

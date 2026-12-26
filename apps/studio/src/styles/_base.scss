@@ -157,6 +157,32 @@ h4 {
   transform: scaleX(-1);
 }
 
+// Codes, ids, paths and expressions read left to right in every language (EP-45.6) — isolated, so
+// the sentence around them keeps its own direction. Right to left, `/pub/news` read `pub/news/`
+// and `vars.x > 3` turned inside out. `<code>`, and `.ltr` on anything else; a grid's ids and keys.
+code,
+kbd,
+samp,
+pre,
+.ltr,
+td.mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+// …keeping their place in a right-to-left table: the start of the cell, as its neighbours.
+[dir='rtl'] td.mono {
+  text-align: right;
+}
+// The fields that take one: a timecode, a FEEL expression or JSON, a duration, a URL, an address.
+input.tc,
+input.feel,
+textarea.feel,
+input.timeout,
+input[type='url'],
+input[type='email'] {
+  direction: ltr;
+}
+
 // ----------------------------------------------------------------------------------- helpers
 
 .muted {

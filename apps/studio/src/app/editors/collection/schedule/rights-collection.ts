@@ -4,15 +4,11 @@ import type { RightsWindow } from '../../../core/generated/scheduling.types.ts';
 import { PermissionService } from '../../../core/permission.service.ts';
 import { RightsService } from '../../../core/rights.service.ts';
 import { RightsWindowEditor } from '../../rights-window-editor.ts';
-import {
-  EMPTY_RIGHTS_DRAFT,
-  inputOf,
-  localInput,
-  type RightsDraft,
-} from '../../rights-window.model.ts';
+import { EMPTY_RIGHTS_DRAFT, inputOf, type RightsDraft } from '../../rights-window.model.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout, CollectionPane } from '../collection-layout.ts';
 import { DataGrid, type GridColumn } from '../data-grid.ts';
+import { formatWhen } from '../../../core/format.ts';
 
 /**
  * Schedule › Rights windows (EP-31): the channel's windows — when it may air an asset or a
@@ -131,15 +127,15 @@ export class RightsCollection extends CollectionBase<RightsWindow> {
     {
       key: 'from',
       label: this.locale.t('rights.from'),
-      value: (w) => localInput(w.validFrom).replace('T', ' '),
-      mono: true,
+      value: (w) => formatWhen(this.locale.locale(), w.validFrom),
+      sortValue: (w) => w.validFrom,
       width: '11rem',
     },
     {
       key: 'to',
       label: this.locale.t('rights.to'),
-      value: (w) => localInput(w.validTo).replace('T', ' '),
-      mono: true,
+      value: (w) => formatWhen(this.locale.locale(), w.validTo),
+      sortValue: (w) => w.validTo,
       width: '11rem',
     },
     {

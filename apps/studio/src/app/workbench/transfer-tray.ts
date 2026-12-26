@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { LocaleService } from '../core/locale.service.ts';
 import { TransferStore, type Transfer } from '../core/transfer.store.ts';
 import { UploadService } from '../core/upload.service.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /**
  * The transfer tray (EP-20.8; FR-UI-9; studio-frontend.md §1.1 "grouped transfer tray"):
@@ -12,6 +13,7 @@ import { UploadService } from '../core/upload.service.ts';
 @Component({
   selector: 'atlas-transfer-tray',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Num],
   template: `
     @if (transfers.transfers().length > 0) {
       <section class="tray" [class.minimized]="transfers.minimized()" aria-live="polite">
@@ -28,8 +30,8 @@ import { UploadService } from '../core/upload.service.ts';
             <span class="title">{{ locale.t('transfers.title') }}</span>
             @if (transfers.active().length > 0) {
               <span class="summary"
-                >{{ transfers.active().length }} {{ locale.t('transfers.active') }} ·
-                {{ transfers.overallPercent() }}%</span
+                >{{ transfers.active().length | num }} {{ locale.t('transfers.active') }} ·
+                {{ transfers.overallPercent() | num: 'percent' }}</span
               >
             } @else {
               <span class="summary">{{ locale.t('transfers.idle') }}</span>

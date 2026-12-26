@@ -17,6 +17,7 @@ import { ulid } from '../core/ulid.ts';
 import { UsersService } from '../core/users.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { When } from '../core/format.pipes.ts';
 
 /**
  * A user, as an editor tab (EP-20.7, basic): the profile, the account state, the credential,
@@ -39,7 +40,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
 @Component({
   selector: 'atlas-user-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CategoryScope, EditorHeader],
+  imports: [When, FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -178,7 +179,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
               @for (c of secrets(); track c.id) {
                 <li [class.revoked]="c.revokedAt">
                   <code dir="ltr">asc_{{ c.prefix }}…</code>
-                  <span class="what">{{ c.label ?? '' }} · {{ c.createdAt }}</span>
+                  <span class="what">{{ c.label ?? '' }} · {{ c.createdAt | when }}</span>
                   @if (c.revokedAt) {
                     <span class="state" data-state="disabled"
                       >{{ locale.t('outbound.revoked') }} {{ c.revokedAt }}</span

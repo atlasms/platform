@@ -13,6 +13,7 @@ import { AssetsService } from '../core/assets.service.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { When } from '../core/format.pipes.ts';
 
 /** States an asset can be made a new version from: it has had no verdict (mam.md §13t). */
 const UNJUDGED = 'created,processing,ready';
@@ -44,6 +45,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
 @Component({
   selector: 'atlas-asset-versions',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [When],
   template: `
     <section class="versions">
       @if (asset().replacedById; as next) {
@@ -69,7 +71,10 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
               } @else {
                 <button type="button" class="link" (click)="open(v)">{{ v.title }}</button>
               }
-              <span class="muted">· {{ v.state }} · {{ v.createdAt.slice(0, 10) }}</span>
+              <span class="muted"
+                >· {{ locale.t('dashboard.state.' + v.state) }} ·
+                {{ v.createdAt | when: 'date' }}</span
+              >
             </li>
           }
         </ol>
@@ -95,9 +100,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
               >
                 <option value="">—</option>
                 @for (c of candidates(); track c.id) {
-                  <option [value]="c.id">
-                    {{ c.title }} · {{ c.createdAt.slice(0, 16).replace('T', ' ') }}
-                  </option>
+                  <option [value]="c.id">{{ c.title }} · {{ c.createdAt | when }}</option>
                 }
               </select>
             </label>

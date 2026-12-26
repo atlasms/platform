@@ -34,6 +34,7 @@ import {
   type TransformDraft,
 } from './feed.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /** The schedule presets a person picks from; any whole number from 5 to 10080 is accepted. */
 const EVERY = [5, 15, 30, 60, 360, 1440];
@@ -56,7 +57,7 @@ const SAMPLE_MAX = 524_288;
 @Component({
   selector: 'atlas-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem, FormsModule, FeedActivity, EditorHeader],
+  imports: [Num, Problem, FormsModule, FeedActivity, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -389,7 +390,8 @@ const SAMPLE_MAX = 524_288;
         </div>
         @if (preview(); as p) {
           <p class="muted">
-            {{ locale.t('feeds.previewCount') }} {{ p.itemCount }} · {{ locale.t('feeds.shown') }}
+            {{ locale.t('feeds.previewCount') }} {{ p.itemCount | num }} ·
+            {{ locale.t('feeds.shown') }}
             {{ p.shown }}
           </p>
           <ol class="preview">

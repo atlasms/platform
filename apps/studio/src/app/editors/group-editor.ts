@@ -20,6 +20,7 @@ import { UsersService } from '../core/users.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { parsePermissions } from './user-editor.ts';
+import { Num } from '../core/format.pipes.ts';
 
 /**
  * A group, as an editor tab: its name and description (the dirty fields), its members, and its
@@ -34,7 +35,7 @@ import { parsePermissions } from './user-editor.ts';
 @Component({
   selector: 'atlas-group-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CategoryScope, EditorHeader],
+  imports: [Num, FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -84,7 +85,7 @@ import { parsePermissions } from './user-editor.ts';
       </section>
 
       <section>
-        <h3>{{ locale.t('admin.members') }} ({{ members().length }})</h3>
+        <h3>{{ locale.t('admin.members') }} ({{ members().length | num }})</h3>
         @if (members().length === 0) {
           <p class="muted">{{ locale.t('admin.noMembers') }}</p>
         } @else {

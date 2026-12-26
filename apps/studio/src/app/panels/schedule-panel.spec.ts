@@ -95,15 +95,16 @@ describe('SchedulePanel', () => {
     const root = t.fixture.nativeElement as HTMLElement;
     const days = [...root.querySelectorAll<HTMLElement>('[data-node^="day:"]')];
     expect(days.map((d) => d.querySelector('.label')?.textContent)).toEqual([
-      '2026-09-13',
-      '2026-09-12',
+      // Each day in the person's calendar (EP-45.6) — the fake locale is English.
+      'Sep 13, 2026',
+      'Sep 12, 2026',
     ]);
-    expect(days[0]?.querySelector('.decoration')?.textContent).toBe('draft');
+    expect(days[0]?.querySelector('.decoration')?.textContent).toBe('schedulePanel.state.draft');
     days[1]!.click();
     t.fixture.detectChanges();
     expect(t.editors.activeTab()?.type).toBe('schedule');
     expect(t.editors.activeTab()?.resourceId).toBe('a');
-    expect(t.editors.activeTab()?.title).toBe('schedulePanel.tabPrefix 2026-09-12');
+    expect(t.editors.activeTab()?.title).toBe('schedulePanel.tabPrefix Sep 12, 2026');
     // The focused day's leaf is the tree's selection.
     expect(root.querySelector('[aria-selected=true]')?.getAttribute('data-node')).toBe('day:a');
   });

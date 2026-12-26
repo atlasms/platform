@@ -50,6 +50,33 @@ export interface OpenDescriptor {
 
 export const tabId = (type: string, resourceId: string): string => `${type}:${resourceId}`;
 
+/** Where each panel's collection tabs take their names from: `<prefix><view>` → a locale key. */
+const COLLECTION_TITLES: readonly (readonly [prefix: string, key: string])[] = [
+  ['admin/', 'admin.'],
+  ['taxonomy/', 'admin.'],
+  ['ingest/', 'ingest.view.'],
+  ['logs/', 'logs.view.'],
+  ['inbox/', 'inboxPanel.view.'],
+  ['schedule/', 'schedulePanel.view.'],
+];
+
+/**
+ * The locale key a tab of Studio's own is named by — a collection, the dashboard, the media
+ * results — or null for a tab named by what it holds (an asset's title, a workflow's name), whose
+ * title is data and stays as it was given (EP-45.6).
+ *
+ * Derived from the tab's identity rather than stored with it, so a workspace saved in one language
+ * reads in the language chosen now: its tabs had been restored with the titles they were opened
+ * with — `Users` and `Dashboard` in a Persian Studio.
+ */
+export function titleKeyOf(tab: Pick<EditorTab, 'type' | 'resourceId'>): string | null {
+  if (tab.type === 'dashboard') return 'dashboard.title';
+  if (tab.type === 'media' && tab.resourceId === 'results') return 'workbench.panels.media';
+  if (tab.type !== 'collection') return null;
+  const match = COLLECTION_TITLES.find(([prefix]) => tab.resourceId.startsWith(prefix));
+  return match ? match[1] + tab.resourceId.slice(match[0].length) : null;
+}
+
 /**
  * Each editor type's Codicon (the design kit, #763): what a tab shows when it names none.
  * Whole classes, so scripts/kit.mjs finds them and emits their rules.

@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import type { Schedule } from '../core/generated/scheduling.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { formatWhen } from '../core/format.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -107,9 +108,9 @@ export class SchedulePanel implements OnInit {
       : [];
     const days = this.recent().map((s) => ({
       id: 'day:' + s.id,
-      label: s.broadcastDate,
+      label: formatWhen(this.locale.locale(), s.broadcastDate, 'date'),
       icon: 'codicon-calendar',
-      decoration: s.state,
+      decoration: this.locale.t('schedulePanel.state.' + s.state),
     }));
     return [
       ...rights,
@@ -204,7 +205,7 @@ export class SchedulePanel implements OnInit {
     this.editors.open({
       type: 'schedule',
       resourceId: schedule.id,
-      title: `${this.locale.t('schedulePanel.tabPrefix')} ${schedule.broadcastDate}`,
+      title: `${this.locale.t('schedulePanel.tabPrefix')} ${formatWhen(this.locale.locale(), schedule.broadcastDate, 'date')}`,
     });
   }
 }

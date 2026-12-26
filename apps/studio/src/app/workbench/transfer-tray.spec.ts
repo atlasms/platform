@@ -26,7 +26,7 @@ function setup() {
   TestBed.configureTestingModule({
     providers: [
       { provide: UploadService, useValue: uploads },
-      { provide: LocaleService, useValue: { t: (k: string) => k } },
+      { provide: LocaleService, useValue: { t: (k: string) => k, locale: () => 'en-US' } },
     ],
   });
   const store = TestBed.inject(TransferStore);

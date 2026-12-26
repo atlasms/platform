@@ -134,6 +134,7 @@ export class PeopleCollection extends CollectionBase<Person> {
       key: 'updated',
       label: this.locale.t('grid.updated'),
       value: (p) => this.when(p.updatedAt),
+      sortValue: (p) => p.updatedAt,
       width: '12rem',
     },
   ];

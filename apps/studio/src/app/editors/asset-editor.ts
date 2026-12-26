@@ -49,6 +49,7 @@ import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
 import { AssetWorkflows } from './asset-workflows.ts';
 import { FieldOrigin } from './field-origin.ts';
+import { Num } from '../core/format.pipes.ts';
 
 type EditorSection =
   | 'basic'
@@ -107,6 +108,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   selector: 'atlas-asset-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    Num,
     EditorHeader,
     TabList,
     TranscodeJobs,
@@ -134,16 +136,16 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       </div>
     } @else if (asset(); as current) {
       <atlas-editor-header [heading]="current.title" [version]="current.version">
-        <span class="tag">{{ current.mediaType }}</span>
+        <span class="tag">{{ locale.t('mediaBrowser.mediaType.' + current.mediaType) }}</span>
         <span
           class="tag"
           [class.success]="current.state === 'approved'"
           [class.danger]="current.state === 'rejected' || current.state === 'expired'"
-          >{{ current.state }}</span
+          >{{ locale.t('dashboard.state.' + current.state) }}</span
         >
         @if (section() === 'basic' && mayEditAnything()) {
           <span class="muted changed"
-            >{{ dirtyCount() }} {{ locale.t('assetEditor.changedFields') }}</span
+            >{{ dirtyCount() | num }} {{ locale.t('assetEditor.changedFields') }}</span
           >
           <button
             class="primary save"
@@ -292,11 +294,11 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
               />
               <label>
                 <span>{{ locale.t('assetEditor.mediaType') }}</span>
-                <input [value]="current.mediaType" disabled />
+                <input [value]="locale.t('mediaBrowser.mediaType.' + current.mediaType)" disabled />
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.state') }}</span>
-                <input [value]="current.state" disabled />
+                <input [value]="locale.t('dashboard.state.' + current.state)" disabled />
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.description') }}</span>
@@ -836,7 +838,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 @for (file of files(); track file.id) {
                   <tr [attr.data-status]="file.storage.status">
                     <td>
-                      {{ file.kind }}
+                      {{ locale.t('assetEditor.fileKind.' + file.kind) }}
                       @if (file.variant) {
                         <span class="muted">· {{ file.variant }}</span>
                       }

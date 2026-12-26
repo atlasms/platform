@@ -4,6 +4,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { MediaBrowserStore, SEARCH_LIMIT } from '../core/media-browser.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { badgeOf } from './review.model.ts';
+import { fill, formatWhen } from '../core/format.ts';
 
 /** The table's columns, in order. Every one sorts. */
 export const COLUMNS = [
@@ -287,7 +288,7 @@ export class MediaResults {
       : this.browser.cursor()
         ? 'mediaBrowser.shownMore'
         : 'mediaBrowser.shown';
-    return this.locale.t(key).replace('{n}', String(n)).replace('{limit}', String(SEARCH_LIMIT));
+    return fill(this.locale.t(key), { n, limit: SEARCH_LIMIT }, this.locale.locale());
   });
 
   constructor() {
@@ -315,10 +316,7 @@ export class MediaResults {
       case 'duration':
         return formatDuration(a.durationSec);
       case 'updated':
-        return new Intl.DateTimeFormat(this.locale.locale(), {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(new Date(a.updatedAt));
+        return formatWhen(this.locale.locale(), a.updatedAt);
       default:
         return String(a[column] ?? '');
     }
