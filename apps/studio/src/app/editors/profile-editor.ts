@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Profile } from '../core/generated/mts.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { ProfilesService, type ProfileScope } from '../core/profiles.service.ts';
@@ -33,6 +34,7 @@ import {
   type ProfileDraft,
   type Problems,
 } from './profile.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * A transcode profile, as an editor tab (EP-16.6): the structured target MTS compiles to FFmpeg
@@ -55,7 +57,7 @@ import {
 @Component({
   selector: 'atlas-profile-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -126,7 +128,7 @@ import {
                 <span>{{ locale.t('admin.name') }}</span>
                 <input name="name" [ngModel]="d().name" (ngModelChange)="set('name', $event)" />
                 @for (m of problemsFor('name'); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
               <label>
@@ -145,7 +147,7 @@ import {
                   }
                 </select>
                 @for (m of problemsFor('kind'); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
               <label>
@@ -160,7 +162,7 @@ import {
                   }
                 </select>
                 @for (m of problemsFor('container'); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
               <label class="check">
@@ -203,7 +205,7 @@ import {
                       }
                     </select>
                     @for (m of problemsFor('video.codec'); track m) {
-                      <small class="error">{{ m }}</small>
+                      <small class="error" atlasProblem>{{ m }}</small>
                     }
                   </label>
                 }
@@ -217,7 +219,7 @@ import {
                     (ngModelChange)="set('width', $event)"
                   />
                   @for (m of problemsFor('video.width'); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </label>
                 <label>
@@ -230,7 +232,7 @@ import {
                     (ngModelChange)="set('height', $event)"
                   />
                   @for (m of problemsFor('video.height'); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </label>
                 <label>
@@ -255,7 +257,7 @@ import {
                       }
                     </select>
                     @for (m of problemsFor('video.frameRate'); track m) {
-                      <small class="error">{{ m }}</small>
+                      <small class="error" atlasProblem>{{ m }}</small>
                     }
                   </label>
                   <label>
@@ -278,7 +280,7 @@ import {
                       }
                     </select>
                     @for (m of problemsFor('video.chroma'); track m) {
-                      <small class="error">{{ m }}</small>
+                      <small class="error" atlasProblem>{{ m }}</small>
                     }
                   </label>
                   <label>
@@ -303,7 +305,7 @@ import {
                         (ngModelChange)="set('bitrateMbps', $event)"
                       />
                       @for (m of problemsFor('video.bitrateMbps'); track m) {
-                        <small class="error">{{ m }}</small>
+                        <small class="error" atlasProblem>{{ m }}</small>
                       }
                     </label>
                   } @else {
@@ -317,7 +319,7 @@ import {
                         (ngModelChange)="set('quality', $event)"
                       />
                       @for (m of problemsFor('video.quality'); track m) {
-                        <small class="error">{{ m }}</small>
+                        <small class="error" atlasProblem>{{ m }}</small>
                       }
                     </label>
                   }
@@ -329,7 +331,7 @@ import {
                       }
                     </select>
                     @for (m of problemsFor('video.gpu'); track m) {
-                      <small class="error">{{ m }}</small>
+                      <small class="error" atlasProblem>{{ m }}</small>
                     }
                   </label>
                 }
@@ -366,7 +368,7 @@ import {
                     }
                   </select>
                   @for (m of problemsFor('audio.codec'); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </label>
                 <label>
@@ -382,7 +384,7 @@ import {
                     }
                   </select>
                   @for (m of problemsFor('audio.sampleRate'); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </label>
                 <label>
@@ -397,7 +399,7 @@ import {
                     (ngModelChange)="set('channels', $event)"
                   />
                   @for (m of problemsFor('audio.channels'); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </label>
                 @if (d().audioCodec === 'aac') {
@@ -411,7 +413,7 @@ import {
                       (ngModelChange)="set('bitrateKbps', $event)"
                     />
                     @for (m of problemsFor('audio.bitrateKbps'); track m) {
-                      <small class="error">{{ m }}</small>
+                      <small class="error" atlasProblem>{{ m }}</small>
                     }
                   </label>
                 }
@@ -441,6 +443,7 @@ export class ProfileEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly kinds = KINDS;
   protected readonly containers = CONTAINERS;
@@ -528,6 +531,7 @@ export class ProfileEditor implements OnInit {
     this.problems.set(NO_PROBLEMS);
     this.api.replace(p.id, { ...toInput(p.id, d), version: p.version }, this.scope()).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

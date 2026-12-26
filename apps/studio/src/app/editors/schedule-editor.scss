@@ -155,14 +155,6 @@
   color: var(--color-fg-muted);
 }
 
-.visually-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 // EP-31: the validation report, and the rows it names.
 .report {
   margin: 0 0 var(--spacing-size120);

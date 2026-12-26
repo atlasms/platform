@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { WebTarget, WebTargetInput } from '../core/generated/integration.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
@@ -179,6 +180,7 @@ export class WebTargetEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly site = signal<WebTarget | null>(null);
   private readonly draft = signal<SiteDraft | null>(null);
@@ -233,6 +235,7 @@ export class WebTargetEditor implements OnInit {
     this.begin();
     this.api.replaceSite(t.id, siteInputOf(t, d), t.version).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

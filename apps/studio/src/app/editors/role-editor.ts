@@ -12,6 +12,7 @@ import type { Observable } from 'rxjs';
 import type { Group, Role, RoleHolders, Rule, UserPage } from '../core/generated/iam.types.ts';
 import { GroupsService } from '../core/groups.service.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RolesService } from '../core/roles.service.ts';
 import { UsersService } from '../core/users.service.ts';
@@ -217,6 +218,7 @@ export class RoleEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly session = inject(SessionStore);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly role = signal<Role | null>(null);
   protected readonly loadError = signal<string | null>(null);
@@ -340,6 +342,7 @@ export class RoleEditor implements OnInit {
     this.error.set(null);
     call.subscribe({
       next: () => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.holderRef = '';
         this.loadHolders();
@@ -463,6 +466,7 @@ export class RoleEditor implements OnInit {
     this.error.set(null);
     this.api.update(this.roleId(), input).subscribe({
       next: (role) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.role.set(role);
         this.name.set(role.name ?? '');
         this.description.set(role.description ?? '');

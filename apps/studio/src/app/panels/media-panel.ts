@@ -102,7 +102,7 @@ export interface FacetValue {
     }
 
     <label class="search">
-      <span class="visually-hidden">{{ locale.t('mediaPanel.search') }}</span>
+      <span class="sr-only">{{ locale.t('mediaPanel.search') }}</span>
       <input
         type="search"
         [placeholder]="locale.t('mediaPanel.searchPlaceholder')"
@@ -370,13 +370,6 @@ export interface FacetValue {
     }
     .create-asset {
       justify-self: start;
-    }
-    .visually-hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
   `,
 })

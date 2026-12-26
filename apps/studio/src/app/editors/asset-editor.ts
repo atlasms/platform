@@ -35,6 +35,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { TabList } from '../workbench/tab-list.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -262,7 +263,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           @if (saveError()) {
             <p class="message error" role="alert">{{ saveError() }}</p>
           } @else if (saved()) {
-            <p class="message success" role="status">{{ locale.t('assetEditor.saved') }}</p>
+            <p class="message success">{{ locale.t('assetEditor.saved') }}</p>
           }
           <section class="field-group">
             <div class="group-heading">
@@ -546,12 +547,16 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             </ul>
             @if (canEdit('cast')) {
               <div class="cast-add">
-                <select name="castRole" #role>
+                <select name="castRole" #role [attr.aria-label]="locale.t('assetEditor.castRole')">
                   @for (t of liveTerms('cast'); track t.id) {
                     <option [value]="t.id">{{ termName('cast', t.id) }}</option>
                   }
                 </select>
-                <select name="castPerson" #person>
+                <select
+                  name="castPerson"
+                  #person
+                  [attr.aria-label]="locale.t('assetEditor.castPerson')"
+                >
                   @for (p of livePeople(); track p.id) {
                     <option [value]="p.id">{{ p.name }}</option>
                   }
@@ -904,6 +909,10 @@ export class AssetEditor implements OnInit {
   protected readonly loadError = signal<string | null>(null);
   protected readonly saveError = signal<string | null>(null);
   protected readonly saved = signal(false);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() =>
+    this.saved() ? this.locale.t('assetEditor.saved') : null,
+  );
   protected readonly dirtyFields = signal<ReadonlySet<EditableField>>(new Set());
   /** The term lists as edited: `null` inherits (the asset sets none), a list replaces. */
   protected readonly lists = signal<Record<ListField, string[] | null>>({

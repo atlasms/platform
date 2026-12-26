@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { AssetsService } from '../../core/assets.service.ts';
+import { announce } from '../../core/announcer.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 
 /**
@@ -33,7 +34,7 @@ import { LocaleService } from '../../core/locale.service.ts';
         }}
       </button>
       @if (indexed() !== null) {
-        <p role="status">{{ indexed() }} {{ locale.t('maintenance.indexed') }}</p>
+        <p>{{ indexed() }} {{ locale.t('maintenance.indexed') }}</p>
       }
       @if (error()) {
         <p class="error" role="alert">{{ error() }}</p>
@@ -49,6 +50,10 @@ export class MaintenanceView {
   protected readonly armed = signal(false);
   protected readonly busy = signal(false);
   protected readonly indexed = signal<number | null>(null);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() =>
+    this.indexed() !== null ? `${this.indexed()} ${this.locale.t('maintenance.indexed')}` : null,
+  );
   protected readonly error = signal<string | null>(null);
 
   protected reindex(): void {

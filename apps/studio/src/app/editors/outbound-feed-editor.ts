@@ -17,6 +17,7 @@ import type {
 } from '../core/generated/integration.types.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import type { Category } from '../core/generated/mam.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { OutboundFeedsService } from '../core/outbound-feeds.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
@@ -322,6 +323,7 @@ export function openOutboundFeed(
                       <td>
                         <select
                           [name]="'from-' + i"
+                          [attr.aria-label]="locale.t('outbound.custom.from')"
                           [ngModel]="f.from"
                           (ngModelChange)="setField(i, 'from', $event)"
                         >
@@ -333,6 +335,7 @@ export function openOutboundFeed(
                       <td>
                         <input
                           [name]="'as-' + i"
+                          [attr.aria-label]="locale.t('outbound.custom.as')"
                           dir="ltr"
                           maxlength="64"
                           [ngModel]="f.as"
@@ -379,6 +382,7 @@ export function openOutboundFeed(
                         <td>
                           <input
                             [name]="'app-name-' + i"
+                            [attr.aria-label]="locale.t('outbound.apps.name')"
                             maxlength="120"
                             [ngModel]="a.name"
                             (ngModelChange)="setApp(i, 'name', $event)"
@@ -387,6 +391,7 @@ export function openOutboundFeed(
                         <td>
                           <input
                             [name]="'app-url-' + i"
+                            [attr.aria-label]="locale.t('outbound.apps.url')"
                             dir="ltr"
                             type="url"
                             maxlength="2048"
@@ -397,6 +402,7 @@ export function openOutboundFeed(
                         <td>
                           <select
                             [name]="'app-category-' + i"
+                            [attr.aria-label]="locale.t('outbound.apps.category')"
                             [ngModel]="a.categoryId"
                             (ngModelChange)="setApp(i, 'categoryId', $event)"
                           >
@@ -472,6 +478,7 @@ export function openOutboundFeed(
           <form class="row" (ngSubmit)="issue()">
             <input
               name="label"
+              [attr.aria-label]="locale.t('outbound.labelHint')"
               [(ngModel)]="label"
               maxlength="120"
               [placeholder]="locale.t('outbound.labelHint')"
@@ -592,6 +599,7 @@ export function openOutboundFeed(
           <div class="row">
             <select
               name="receiptKind"
+              [attr.aria-label]="locale.t('outbound.deliveries.kind')"
               [ngModel]="receiptKind()"
               (ngModelChange)="filterReceipts($event)"
             >
@@ -717,6 +725,7 @@ export class OutboundFeedEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly kinds = OUTBOUND_KINDS;
   protected readonly feed = signal<OutboundFeed | null>(null);
@@ -893,6 +902,7 @@ export class OutboundFeedEditor implements OnInit {
     this.begin();
     this.api.replace(f.id, inputOf(f, d), f.version).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
         // A push address added (or changed) by this save: its state was never read, so the panel

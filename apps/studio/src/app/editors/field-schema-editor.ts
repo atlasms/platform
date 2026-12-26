@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { FieldSchemasService } from '../core/field-schemas.service.ts';
 import type { FieldSchema } from '../core/generated/mam.types.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -30,6 +31,7 @@ import {
   type FieldRow,
   type SchemaDraft,
 } from './field-schema.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * A field schema as an editor tab (EP-27.4; Admin › Field schemas): where it applies, and its
@@ -43,7 +45,7 @@ import {
 @Component({
   selector: 'atlas-field-schema-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditorHeader],
+  imports: [Problem, EditorHeader],
   template: `
     @if (draft(); as d) {
       <atlas-editor-header
@@ -66,7 +68,7 @@ import {
         <p class="error" role="alert">{{ error() }}</p>
       }
       @if (notice()) {
-        <p class="notice" role="status">{{ notice() }}</p>
+        <p class="notice">{{ notice() }}</p>
       }
       @if (renames().length > 0) {
         <p class="warning" role="status">
@@ -89,7 +91,7 @@ import {
             (input)="setScope('mediaType', $any($event.target).value)"
           />
           @for (p of problemsAt('mediaType'); track p) {
-            <span class="problem">{{ p }}</span>
+            <span class="problem" atlasProblem>{{ p }}</span>
           }
         </label>
         <label>
@@ -101,7 +103,7 @@ import {
             (input)="setScope('categoryPath', $any($event.target).value)"
           />
           @for (p of problemsAt('categoryPath'); track p) {
-            <span class="problem">{{ p }}</span>
+            <span class="problem" atlasProblem>{{ p }}</span>
           }
         </label>
       </div>
@@ -146,7 +148,7 @@ import {
                   (input)="set(i, 'name', $any($event.target).value)"
                 />
                 @for (p of problemsAt('fields[' + i + '].name'); track p) {
-                  <span class="problem">{{ p }}</span>
+                  <span class="problem" atlasProblem>{{ p }}</span>
                 }
               </label>
               <label>
@@ -157,7 +159,7 @@ import {
                   (input)="set(i, 'label', $any($event.target).value)"
                 />
                 @for (p of problemsAt('fields[' + i + '].label'); track p) {
-                  <span class="problem">{{ p }}</span>
+                  <span class="problem" atlasProblem>{{ p }}</span>
                 }
               </label>
               <label>
@@ -173,7 +175,7 @@ import {
                   }
                 </select>
                 @for (p of problemsAt('fields[' + i + '].type'); track p) {
-                  <span class="problem">{{ p }}</span>
+                  <span class="problem" atlasProblem>{{ p }}</span>
                 }
               </label>
               <label>
@@ -190,7 +192,7 @@ import {
                   }
                 </select>
                 @for (p of problemsAt('fields[' + i + '].fieldGroup'); track p) {
-                  <span class="problem">{{ p }}</span>
+                  <span class="problem" atlasProblem>{{ p }}</span>
                 }
               </label>
               @if (row.type === 'enum') {
@@ -203,7 +205,7 @@ import {
                     (input)="set(i, 'options', $any($event.target).value)"
                   ></textarea>
                   @for (p of problemsAt('fields[' + i + '].options'); track p) {
-                    <span class="problem">{{ p }}</span>
+                    <span class="problem" atlasProblem>{{ p }}</span>
                   }
                 </label>
               }
@@ -217,7 +219,7 @@ import {
                     (input)="set(i, 'vocabulary', $any($event.target).value)"
                   />
                   @for (p of problemsAt('fields[' + i + '].vocabulary'); track p) {
-                    <span class="problem">{{ p }}</span>
+                    <span class="problem" atlasProblem>{{ p }}</span>
                   }
                 </label>
               }
@@ -232,7 +234,7 @@ import {
                     (input)="set(i, 'maxLength', $any($event.target).value)"
                   />
                   @for (p of problemsAt('fields[' + i + '].maxLength'); track p) {
-                    <span class="problem">{{ p }}</span>
+                    <span class="problem" atlasProblem>{{ p }}</span>
                   }
                 </label>
               }
@@ -255,7 +257,7 @@ import {
               </label>
             </div>
             @for (p of problemsAt('fields[' + i + ']'); track p) {
-              <span class="problem">{{ p }}</span>
+              <span class="problem" atlasProblem>{{ p }}</span>
             }
           </li>
         }
@@ -367,6 +369,8 @@ export class FieldSchemaEditor implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() => this.notice());
 
   /** UX only — MAM enforces `metadata:admin` (decided 2026-11-06). */
   protected readonly canEdit = computed(() => {

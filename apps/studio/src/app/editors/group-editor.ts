@@ -12,6 +12,7 @@ import type { Observable } from 'rxjs';
 import type { GroupWithMembers, Role, Rule, User } from '../core/generated/iam.types.ts';
 import { GroupsService } from '../core/groups.service.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RolesService } from '../core/roles.service.ts';
 import { ulid } from '../core/ulid.ts';
@@ -202,6 +203,7 @@ export class GroupEditor implements OnInit {
   private readonly usersApi = inject(UsersService);
   private readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly group = signal<GroupWithMembers | null>(null);
   protected readonly roles = signal<Role[]>([]);
@@ -378,6 +380,7 @@ export class GroupEditor implements OnInit {
     this.error.set(null);
     call.subscribe({
       next: (value) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         then(value);
       },

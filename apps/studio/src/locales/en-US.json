@@ -237,6 +237,8 @@
     "inheritedTags": "Tags from the category:",
     "cast": "Cast & crew",
     "addCast": "Add",
+    "castRole": "Role",
+    "castPerson": "Person",
     "review": "Review",
     "shotlist": "Shot list",
     "versions": "Versions",
@@ -276,6 +278,7 @@
     }
   },
   "editor": {
+    "saved": "Saved.",
     "close": "Close",
     "closeOthers": "Close others",
     "closeAll": "Close all",

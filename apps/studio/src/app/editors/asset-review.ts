@@ -60,7 +60,7 @@ import {
               <div class="field">
                 <span>{{ locale.t('review.expiry') }}</span>
                 <fieldset class="choices">
-                  <legend class="visually-hidden">{{ locale.t('review.expiry') }}</legend>
+                  <legend class="sr-only">{{ locale.t('review.expiry') }}</legend>
                   <label class="check">
                     <input
                       type="radio"
@@ -228,13 +228,6 @@ import {
       flex-direction: column;
       gap: var(--spacing-size40);
       padding-block: calc(var(--spacing-size40) + var(--size-stroke));
-    }
-    .visually-hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
     .choices label.check {
       flex-wrap: wrap;

@@ -13,6 +13,7 @@ import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, ShotListItem } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './shotlist.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * The asset editor's Shot list section (EP-27.3; data-model §1.6): the asset's notable segments —
@@ -29,6 +30,7 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
 @Component({
   selector: 'atlas-asset-shotlist',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Problem],
   template: `
     <section class="shotlist">
       @if (rows() === null) {
@@ -63,7 +65,7 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
                       (input)="edit(i, 'start', $any($event.target).value)"
                     />
                     @if (problem(i, 'startMs'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td>
@@ -76,7 +78,7 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
                       (input)="edit(i, 'end', $any($event.target).value)"
                     />
                     @if (problem(i, 'endMs'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   <td>
@@ -89,7 +91,7 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
                       (input)="edit(i, 'description', $any($event.target).value)"
                     />
                     @if (problem(i, 'description'); as p) {
-                      <p class="field-error">{{ p }}</p>
+                      <p class="field-error" atlasProblem>{{ p }}</p>
                     }
                   </td>
                   @if (canEdit()) {
@@ -170,13 +172,6 @@ import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './sho
       margin: 0;
       color: var(--color-danger-text);
       font-size: var(--font-size-label1);
-    }
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
     }
   `,
 })

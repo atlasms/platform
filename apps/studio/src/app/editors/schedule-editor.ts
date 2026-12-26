@@ -19,6 +19,7 @@ import type {
   ValidationIssue,
   ValidationReport,
 } from '../core/generated/scheduling.types.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
@@ -170,7 +171,7 @@ const EMPTY_FORM: NewItemForm = {
       } @else if (saveError()) {
         <p class="message error" role="alert">{{ saveError() }}</p>
       } @else if (saved()) {
-        <p class="message success" role="status">{{ locale.t('scheduleEditor.saved') }}</p>
+        <p class="message success">{{ locale.t('scheduleEditor.saved') }}</p>
       }
 
       @if (validateError()) {
@@ -223,7 +224,7 @@ const EMPTY_FORM: NewItemForm = {
             <th scope="col">{{ locale.t('scheduleEditor.title') }}</th>
             <th scope="col">{{ locale.t('scheduleEditor.fixed') }}</th>
             <th scope="col">
-              <span class="visually-hidden">{{ locale.t('scheduleEditor.actions') }}</span>
+              <span class="sr-only">{{ locale.t('scheduleEditor.actions') }}</span>
             </th>
           </tr>
         </thead>
@@ -515,7 +516,7 @@ const EMPTY_FORM: NewItemForm = {
           @if (copyError()) {
             <p class="message error" role="alert">{{ copyError() }}</p>
           } @else if (copyDone()) {
-            <p class="message success" role="status">{{ copyDone() }}</p>
+            <p class="message success">{{ copyDone() }}</p>
           }
         </details>
       }
@@ -557,6 +558,10 @@ export class ScheduleEditor implements OnInit {
   protected readonly copying = signal(false);
   protected readonly copyError = signal<string | null>(null);
   protected readonly copyDone = signal<string | null>(null);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() =>
+    this.saved() ? this.locale.t('scheduleEditor.saved') : this.copyDone(),
+  );
   protected readonly validateError = signal<string | null>(null);
   /** The last run's report — shown only while it describes the version on screen. */
   private readonly lastReport = signal<ValidationReport | null>(null);

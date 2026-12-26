@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import type { Assignment, ClientSecret, Role, Rule, User } from '../core/generated/iam.types.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ulid } from '../core/ulid.ts';
@@ -157,6 +158,7 @@ const ASSET_STATES = ['created', 'processing', 'ready', 'approved', 'expired', '
           <form class="row" (ngSubmit)="issueSecret()">
             <input
               name="secretLabel"
+              [attr.aria-label]="locale.t('admin.service.labelHint')"
               [(ngModel)]="secretLabel"
               maxlength="120"
               autocomplete="off"
@@ -312,6 +314,7 @@ export class UserEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly session = inject(SessionStore);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly user = signal<User | null>(null);
   protected readonly assignments = signal<Assignment[]>([]);
@@ -521,6 +524,7 @@ export class UserEditor implements OnInit {
     this.error.set(null);
     this.api.update(this.userId(), patch).subscribe({
       next: (user) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.user.set(user);
         this.name.set(user.name ?? '');
         this.setDirty(false);
@@ -537,6 +541,7 @@ export class UserEditor implements OnInit {
     this.error.set(null);
     this.api.grant(this.userId(), input).subscribe({
       next: (assignment) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.assignments.update((list) => [...list, assignment]);
         this.busy.set(false);
         then?.();

@@ -12,6 +12,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { merge } from 'rxjs';
 import { filter } from 'rxjs/operators';
 import type { WorkflowSummary } from '../core/generated/bms.types.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { categoryLabel } from '../core/category-tree.ts';
@@ -81,7 +82,7 @@ export function fileNameOf(name: string): string {
       <label class="import">
         <input
           type="file"
-          class="visually-hidden"
+          class="sr-only"
           accept=".bpmn,.xml,application/xml,text/xml"
           [disabled]="busy()"
           (change)="pick($event)"
@@ -91,7 +92,7 @@ export function fileNameOf(name: string): string {
     }
 
     @if (notice()) {
-      <p class="notice" role="status">{{ notice() }}</p>
+      <p class="notice">{{ notice() }}</p>
     }
     @if (error()) {
       <div class="error" role="alert">
@@ -216,13 +217,6 @@ export function fileNameOf(name: string): string {
       margin: 0;
       padding-inline-start: var(--spacing-size120);
     }
-    .visually-hidden {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
   `,
 })
 export class WorkflowsPanel implements OnInit {
@@ -245,6 +239,8 @@ export class WorkflowsPanel implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly refused = signal<Refused[]>([]);
   protected readonly notice = signal<string | null>(null);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() => this.notice());
   protected readonly newName = signal('');
   /** EP-34.8: the channel's categories, to name a flow's scope; unreadable leaves the ids. */
   private readonly categories = signal<ReadonlyMap<string, Category>>(new Map());

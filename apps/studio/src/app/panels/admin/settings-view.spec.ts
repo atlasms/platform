@@ -12,6 +12,7 @@ import type {
   SettingWriteInput,
 } from '../../core/generated/mam.types.ts';
 import { LocaleService } from '../../core/locale.service.ts';
+import { expectAccessible } from '../../testing/accessible.ts';
 import { SETTINGS_AREAS, SettingsService } from '../../core/settings.service.ts';
 import { SettingsView } from './settings-view.ts';
 
@@ -321,6 +322,15 @@ describe('SettingsView', () => {
     expect(t.fake.puts[0]?.input).toEqual({ level: 'deployment', value: 250 });
     t.fake.puts[0]!.result.next({ ...batch(), writable: ['deployment'] });
     t.fixture.detectChanges();
+
+    // EP-45.4: each level's control is named by the setting and the level.
+    const number = t.item('sweep.batch').querySelector('input[type="number"]')!;
+    const names = number.getAttribute('aria-labelledby')!.split(' ');
+    expect(names.map((id) => t.root.querySelector(`#${id}`)?.textContent?.trim())).toEqual([
+      'sweep.batch',
+      'settings.level.deployment',
+    ]);
+    await expectAccessible(t.root);
 
     await t.type('ui.density', 'user', 'compact');
     t.submit('ui.density', 'user');

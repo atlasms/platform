@@ -37,6 +37,7 @@ import type {
   WorkflowDefinition,
   WorkflowInstance,
 } from '../core/generated/bms.types.ts';
+import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { pickerOptions } from '../core/category-tree.ts';
@@ -76,6 +77,7 @@ import { StepPolicyPanel } from './step-policy.ts';
 import { FeelInput } from './feel-input.ts';
 import { OVERLAY_REFRESH_MS, isLive, stepStatuses } from './instance-overlay.model.ts';
 import { SchemaField } from './schema-field.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /** How long the designer waits after an edit before asking BMS to judge the graph (DSL §12.2). */
 export const VALIDATE_DEBOUNCE_MS = 400;
@@ -118,7 +120,7 @@ const graphOf = (d: WorkflowDefinition) =>
   // Focusable, so Delete reaches THIS designer — every tab stays mounted, so a document-wide
   // listener would delete in every open workflow at once.
   host: { tabindex: '-1', '(keydown)': 'onKey($event)' },
-  imports: [FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel, EditorHeader],
+  imports: [Problem, FFlowModule, FlowTheme, SchemaField, FeelInput, StepPolicyPanel, EditorHeader],
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
@@ -236,7 +238,7 @@ const graphOf = (d: WorkflowDefinition) =>
         <p class="error" role="alert">{{ error() }}</p>
       }
       @if (notice()) {
-        <p class="notice" role="status">{{ notice() }}</p>
+        <p class="notice">{{ notice() }}</p>
       }
 
       <div class="body">
@@ -441,6 +443,7 @@ const graphOf = (d: WorkflowDefinition) =>
               }
               <atlas-schema-field
                 class="config"
+                [label]="locale.t('workflowEditor.config')"
                 [schema]="entry.configSchema"
                 [value]="s.config ?? {}"
                 [choices]="entry.choices"
@@ -505,7 +508,9 @@ const graphOf = (d: WorkflowDefinition) =>
                   (input)="editHeader({ name: $any($event.target).value })"
                 />
                 @if ((d.name ?? '').trim() === '') {
-                  <span class="problem">{{ locale.t('workflowEditor.nameRequired') }}</span>
+                  <span class="problem" atlasProblem>{{
+                    locale.t('workflowEditor.nameRequired')
+                  }}</span>
                 }
               </label>
               <label>
@@ -553,7 +558,7 @@ const graphOf = (d: WorkflowDefinition) =>
                     </button>
                   }
                   @if (varProblem()[i]; as p) {
-                    <span class="problem">{{ locale.t(p) }}</span>
+                    <span class="problem" atlasProblem>{{ locale.t(p) }}</span>
                   }
                 </div>
               }
@@ -946,6 +951,8 @@ export class WorkflowEditor implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly notice = signal<string | null>(null);
+  /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
+  protected readonly announced = announce(() => this.notice());
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly flow = viewChild(FFlowComponent);

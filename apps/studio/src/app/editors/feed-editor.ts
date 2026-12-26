@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { FeedsService } from '../core/feeds.service.ts';
 import type { InboundFeed, MappingPreview } from '../core/generated/integration.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -32,6 +33,7 @@ import {
   type RowDraft,
   type TransformDraft,
 } from './feed.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /** The schedule presets a person picks from; any whole number from 5 to 10080 is accepted. */
 const EVERY = [5, 15, 30, 60, 360, 1440];
@@ -54,7 +56,7 @@ const SAMPLE_MAX = 524_288;
 @Component({
   selector: 'atlas-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, FeedActivity, EditorHeader],
+  imports: [Problem, FormsModule, FeedActivity, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -99,7 +101,7 @@ const SAMPLE_MAX = 524_288;
               <span>{{ locale.t('feeds.name') }}</span>
               <input name="name" [ngModel]="d().name" (ngModelChange)="set('name', $event)" />
               @for (m of problemsFor('name'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -109,7 +111,7 @@ const SAMPLE_MAX = 524_288;
                 <option value="xml">XML</option>
               </select>
               @for (m of problemsFor('format'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="wide">
@@ -123,7 +125,7 @@ const SAMPLE_MAX = 524_288;
               />
               <small class="muted">{{ locale.t('feeds.urlHint') }}</small>
               @for (m of problemsFor('source.url'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="wide">
@@ -135,7 +137,7 @@ const SAMPLE_MAX = 524_288;
                 (ngModelChange)="set('description', $event)"
               ></textarea>
               @for (m of problemsFor('description'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -151,7 +153,7 @@ const SAMPLE_MAX = 524_288;
                 }
               </select>
               @for (m of problemsFor('schedule.everyMinutes'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label class="check">
@@ -186,7 +188,7 @@ const SAMPLE_MAX = 524_288;
                   (ngModelChange)="set('items', $event)"
                 />
                 @for (m of problemsFor('mapping.items'); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
               <label>
@@ -200,7 +202,7 @@ const SAMPLE_MAX = 524_288;
                 />
                 <small class="muted">{{ locale.t('feeds.keyHint') }}</small>
                 @for (m of problemsFor('mapping.key'); track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
             </div>
@@ -261,6 +263,7 @@ const SAMPLE_MAX = 524_288;
                           @case ('case') {
                             <select
                               [name]="'to' + i"
+                              [attr.aria-label]="locale.t('feeds.kinds.case')"
                               [ngModel]="row.transform.to"
                               (ngModelChange)="setTransform(i, { to: $event })"
                             >
@@ -332,7 +335,7 @@ const SAMPLE_MAX = 524_288;
                   @for (m of rowProblems(i); track m) {
                     <tr class="row-problem">
                       <td colspan="4">
-                        <small class="error">{{ m }}</small>
+                        <small class="error" atlasProblem>{{ m }}</small>
                       </td>
                     </tr>
                   }
@@ -370,10 +373,10 @@ const SAMPLE_MAX = 524_288;
           (input)="sample.set($any($event.target).value)"
         ></textarea>
         @for (m of previewProblems().general; track m) {
-          <small class="error">{{ m }}</small>
+          <small class="error" atlasProblem>{{ m }}</small>
         }
         @for (m of previewProblems().fields['sample'] ?? []; track m) {
-          <small class="error">{{ m }}</small>
+          <small class="error" atlasProblem>{{ m }}</small>
         }
         <div class="row actions">
           <button
@@ -399,7 +402,7 @@ const SAMPLE_MAX = 524_288;
                   }
                 </dl>
                 @for (m of item.problems; track m) {
-                  <small class="error">{{ m }}</small>
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </li>
             }
@@ -484,6 +487,7 @@ export class FeedEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly targets = KNOWN_TARGETS;
   protected readonly kinds = TRANSFORM_KINDS;
@@ -584,6 +588,7 @@ export class FeedEditor implements OnInit {
     this.problems.set(NO_FEED_PROBLEMS);
     this.api.replace(f.id, inputOf(d), f.version).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

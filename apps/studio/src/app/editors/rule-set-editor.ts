@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { AcceptanceRuleSet, Recorder, Watcher } from '../core/generated/rim.types.ts';
+import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, type Problems } from '../core/problems.ts';
@@ -29,6 +30,7 @@ import {
   type RuleDraft,
   type RuleSetDraft,
 } from './rule-set.model.ts';
+import { Problem } from '../core/problem.directive.ts';
 
 /**
  * An acceptance rule set, as an editor tab (EP-15.3 in Studio): which jobs it applies to — every
@@ -43,7 +45,7 @@ import {
 @Component({
   selector: 'atlas-rule-set-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -82,7 +84,7 @@ import {
               <span>{{ locale.t('rules.name') }}</span>
               <input name="name" [ngModel]="d().name" (ngModelChange)="set$('name', $event)" />
               @for (m of problemsFor('name'); track m) {
-                <small class="error">{{ m }}</small>
+                <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
             <label>
@@ -198,7 +200,7 @@ import {
                     <small class="muted">{{ locale.t('rules.aspectBeforeProbe') }}</small>
                   }
                   @for (m of problemsFor('rules.' + i); track m) {
-                    <small class="error">{{ m }}</small>
+                    <small class="error" atlasProblem>{{ m }}</small>
                   }
                 </li>
               }
@@ -268,6 +270,7 @@ export class RuleSetEditor implements OnInit {
   private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   protected readonly locale = inject(LocaleService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly kinds = RULE_KINDS;
   protected readonly onFail = ON_FAIL;
@@ -354,6 +357,7 @@ export class RuleSetEditor implements OnInit {
     this.problems.set(NO_PROBLEMS);
     this.api.replace(s.id, inputOfSet(d)).subscribe({
       next: (saved) => {
+        this.announcer.say(this.locale.t('editor.saved'));
         this.busy.set(false);
         this.adopt(saved);
       },

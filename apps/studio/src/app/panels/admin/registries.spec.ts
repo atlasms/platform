@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AssetsService } from '../../core/assets.service.ts';
 import type { StorageTarget, StorageTargetInput } from '../../core/generated/hsm.types.ts';
 import type { NotificationType } from '../../core/generated/notifications.types.ts';
+import { Announcer } from '../../core/announcer.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 import {
   NotificationTypesService,
@@ -274,8 +275,8 @@ describe('maintenance', () => {
     expect(results).toHaveLength(1);
     results[0]!.next({ indexed: 42 });
     fixture.detectChanges();
-    expect(
-      (fixture.nativeElement as HTMLElement).querySelector('[role=status]')?.textContent,
-    ).toContain('42');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('42');
+    // Spoken through the workbench's region, which is always there (EP-45.4).
+    expect(TestBed.inject(Announcer).message()).toContain('42');
   });
 });
