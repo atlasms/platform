@@ -360,6 +360,55 @@ describe('UsersCollection', () => {
     expect(t.pane()?.tabId()).toBe('collection:admin/users#01H0000000000000000000000B');
   });
 
+  it('by keyboard: Enter opens a row into the pane, Escape closes it and gives the row the focus back (EP-45.3)', () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({
+      items: [user(), user({ id: '01H0000000000000000000000B', username: 'anchor' })],
+    });
+    t.fake.lists[0]?.result.complete();
+    t.fixture.detectChanges();
+    const rowOf = (id: string) => t.root.querySelector<HTMLElement>(`tr[data-row="${id}"]`)!;
+    const key = (el: Element, k: string) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+
+    // ↓ chooses the next row and keeps the focus in the grid: the pane is a preview.
+    const first = t.root.querySelector<HTMLElement>('tbody tr')!;
+    first.focus();
+    key(first, 'ArrowDown');
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('aside.pane')).not.toBeNull();
+    expect(t.root.querySelector('aside.pane')!.contains(document.activeElement)).toBe(false);
+
+    // Enter opens the focused row: the pane takes the focus.
+    const anchor = rowOf('01H0000000000000000000000B');
+    anchor.focus();
+    key(anchor, 'Enter');
+    t.fixture.detectChanges();
+    expect(t.pane()?.userId()).toBe('01H0000000000000000000000B');
+    expect(document.activeElement).toBe(t.root.querySelector('aside.pane'));
+
+    // Escape closes the pane, and the row it came from has the focus again.
+    key(document.activeElement!, 'Escape');
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('aside.pane')).toBeNull();
+    expect(document.activeElement).toBe(rowOf('01H0000000000000000000000B'));
+  });
+
+  it('by keyboard: New puts the focus on the create form, and closing it gives New the focus back', () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [] });
+    t.fake.lists[0]?.result.complete();
+    t.fixture.detectChanges();
+    t.root.querySelector<HTMLButtonElement>('button.new')!.click();
+    t.fixture.detectChanges();
+    const pane = t.root.querySelector('aside.pane')!;
+    expect(pane.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toMatch(/INPUT|SELECT|TEXTAREA/);
+    pane.querySelector<HTMLButtonElement>('.pane-bar button')!.click();
+    t.fixture.detectChanges();
+    expect(document.activeElement).toBe(t.root.querySelector('button.new'));
+  });
+
   it('a collection tab, its grid and its pane, breaks no WCAG rule axe can check', async () => {
     const t = usersGrid();
     t.fake.lists[0]?.result.next({ items: [user()] });

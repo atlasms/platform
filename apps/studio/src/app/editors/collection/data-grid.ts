@@ -106,9 +106,22 @@ export interface GridColumn<T> {
       border-collapse: collapse;
     }
     thead,
-    tbody,
-    tr {
+    tbody {
       display: contents;
+    }
+    /* A row is a subgrid row, not display: contents — an element with no box cannot take the
+       focus, so rows were out of reach of Tab and the arrows in a real browser (EP-45.3; jsdom
+       lays nothing out, so no spec saw it). Its cells still line up with every other row's. */
+    tr {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+    }
+    /* The header row sticks, not its cells: a sticky box stays inside its parent's. */
+    thead tr {
+      position: sticky;
+      z-index: 1;
+      inset-block-start: 0;
     }
     th,
     td {
@@ -121,9 +134,6 @@ export interface GridColumn<T> {
       text-align: start;
     }
     th {
-      position: sticky;
-      z-index: 1;
-      inset-block-start: 0;
       padding: 0;
       border-block-end: var(--size-stroke) solid var(--color-border);
       background: var(--color-bg);
@@ -251,6 +261,14 @@ export class DataGrid<T> {
   }
 
   protected onKey(event: KeyboardEvent): void {
+    // Enter on a row chooses it — the keyboard's click; the collection layout then moves the focus
+    // into the pane (EP-45.3).
+    if (event.key === 'Enter') {
+      const id = (event.target as HTMLElement).closest<HTMLElement>('tr[data-row]')?.dataset['row'];
+      const row = id === undefined ? undefined : this.shown().find((r) => this.rowId()(r) === id);
+      if (row) this.chosen.emit(row);
+      return;
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const rows = this.shown();
     if (rows.length === 0) return;
