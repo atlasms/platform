@@ -6,6 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/auth.service.ts';
 import { switchableChannels } from '../core/channels.ts';
@@ -236,6 +237,7 @@ export class Workbench {
   protected readonly session = inject(SessionStore);
   protected readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
+  private readonly doc = inject(DOCUMENT);
   protected readonly announcer = inject(Announcer);
   protected readonly locales = LOCALES;
   private readonly permissions = inject(PermissionService);
@@ -413,7 +415,7 @@ export class Workbench {
     event.preventDefault();
     const target = event.target as HTMLElement;
     const startX = event.clientX;
-    const startWidth = this.sideBarWidth();
+    const startWidth = this.shownWidth();
     const sign = this.inlineSign;
 
     // Pointer capture keeps the drag alive when the cursor outruns the 4px divider — without it
@@ -434,10 +436,19 @@ export class Workbench {
     // The keys stay PHYSICAL — ArrowRight moves the divider right on screen — because that is what
     // a separator's arrow keys mean to a screen-reader user in either direction. Which side of the
     // divider that grows is what flips.
-    if (event.key === 'ArrowLeft') this.setWidth(this.sideBarWidth() - step);
-    else if (event.key === 'ArrowRight') this.setWidth(this.sideBarWidth() + step);
+    if (event.key === 'ArrowLeft') this.setWidth(this.shownWidth() - step);
+    else if (event.key === 'ArrowRight') this.setWidth(this.shownWidth() + step);
     else return;
     event.preventDefault();
+  }
+
+  /**
+   * The side bar as drawn: its stored width, capped at 40% of the window (workbench.scss, EP-45.7).
+   * A drag or a key starts from here, or nothing would move until it passed the cap.
+   */
+  private shownWidth(): number {
+    const window = this.doc.defaultView;
+    return window ? Math.min(this.sideBarWidth(), window.innerWidth * 0.4) : this.sideBarWidth();
   }
 
   private setWidth(width: number): void {

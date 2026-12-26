@@ -115,6 +115,11 @@ interface Row {
       font-size: var(--font-size-body2);
       color: var(--color-fg-muted);
     }
+    /* On a selected row the muted grey fell to 4.41:1 against the selection (dark palette): it takes
+       the row's own colour there, as the grid's selected rows do (EP-45.7). */
+    .tree-row[aria-selected='true'] .decoration {
+      color: inherit;
+    }
     .badge {
       margin-inline-end: var(--spacing-size60);
     }

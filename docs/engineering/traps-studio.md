@@ -80,6 +80,10 @@ An element with no box cannot take the focus. The data grid laid its rows out as
 
 The styles are a template literal, so a comment that quotes CSS in backticks breaks the build. `ng serve` then keeps serving the last good bundle, which looks like a dev server that stopped watching.
 
+## Show a selected or current item by its ARIA state, not by a class
+
+A contrast theme on Windows (forced colours) drops backgrounds and box-shadows, so an active tab, a chosen category or the current panel drawn by its fill alone looks like every other — and a state carried by `[class.on]` alone is silent to a screen reader too. Give it `aria-selected`, `aria-current` or `aria-pressed`; `styles/_base.scss` draws all three in the system's `Highlight` under `forced-colors: active`. Check with CDP's `Emulation.setEmulatedMedia` (`forced-colors: active`): no spec can see it. And `.sr-only` is anchored to its containing block's corner: at its own place, a hidden header at the far end of a wide table escaped the table's scroller and widened the whole page at 200% zoom (EP-45.7).
+
 ## A date or a count goes through `when` / `num` — never printed raw
 
 `{{ x.createdAt.slice(0, 16).replace('T', ' ') }}`, `{{ items.length }}` and `String(n)` in a `.replace('{n}', …)` all pass every spec and print Latin digits and a Gregorian ISO date in a Persian Studio. Use the `when` and `num` pipes in a template and `formatWhen` / `formatNumber` / `fill` (`core/format.ts`) in code. A date shown in a grid column also needs `sortValue` (its ISO moment): the grid sorts by the column's text, and `Dec 26, 2026` sorts after `Apr 3, 2027` in every language. A spec that checks a TIME computes its expectation with `formatWhen`: CI runs in UTC, a laptop does not. A tab title stored at open time keeps the language it was opened in — a tab of Studio's own takes its name from `titleKeyOf` instead (EP-45.6).

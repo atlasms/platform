@@ -2,7 +2,8 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LocaleService } from './locale.service.ts';
-import { Num, When } from './format.pipes.ts';
+import { MediaTypesStore } from './media-types.store.ts';
+import { MediaTypeName, Num, When } from './format.pipes.ts';
 
 const code = signal('fa-IR');
 
@@ -36,5 +37,39 @@ describe('the num and when pipes (EP-45.6)', () => {
     fixture.detectChanges();
     expect(text('.n')).toBe('1,234');
     expect(text('.d')).toContain('2026');
+  });
+});
+
+@Component({
+  selector: 'atlas-media-type-host',
+  imports: [MediaTypeName],
+  template: `<i>{{ 'promo' | mediaType }}</i
+    ><b>{{ 'video' | mediaType }}</b
+    ><u>{{ 'odd' | mediaType }}</u>`,
+})
+class MediaTypeHost {}
+
+describe('the mediaType pipe (EP-45.7)', () => {
+  it('a channel’s type by its registry label in the person’s language; a built-in by Studio’s; else the key', () => {
+    TestBed.resetTestingModule();
+    const entries = signal([{ key: 'promo', kind: 'video', labels: { en: 'Promo', fa: 'آگهی' } }]);
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: LocaleService,
+          useValue: {
+            locale: () => 'fa-IR',
+            t: (k: string) => (k === 'mediaBrowser.mediaType.video' ? 'ویدئو' : k),
+          },
+        },
+        { provide: MediaTypesStore, useValue: { entries, ensure: () => undefined } },
+      ],
+    });
+    const fixture = TestBed.createComponent(MediaTypeHost);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('i')?.textContent).toBe('آگهی');
+    expect(root.querySelector('b')?.textContent).toBe('ویدئو');
+    expect(root.querySelector('u')?.textContent).toBe('odd');
   });
 });
