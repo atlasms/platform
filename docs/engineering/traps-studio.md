@@ -95,3 +95,7 @@ A contrast theme on Windows (forced colours) drops backgrounds and box-shadows, 
 ## A live region that arrives with its text says nothing
 
 A screen reader speaks a change to a live region's text, once the region is already in the page. `@if (saved()) { <p role="status">Saved.</p> }` inserts the region and its text together, and most screen readers treat that as a new element, not a change: the save is silent. Every spec passes, because the text is in the DOM. Hand the words to `Announcer` (`core/announcer.ts`), whose region the workbench always renders, or use `announce(() => …)` for a visible notice. `role="alert"` is the exception: screen readers do announce an alert when it is inserted, so errors keep it (EP-45.4).
+
+## A grid column sized to fit its text today is cut off tomorrow
+
+A data-grid column with `width: '10rem'` was a fixed `10rem` track with `text-overflow: ellipsis`: exactly as wide as an English date, so WCAG 1.4.12's text spacing (letters 0.12em apart) or a longer language turned every date into "Dec 21, 2026, 4:…". `minmax(10rem, max-content)` looks like the fix and is not: when the grid has less room than its columns want — whenever the collection pane is open — grid sizing leaves each such track at its minimum. The grid makes the track `max-content` and puts the width on the header cell as its `min-inline-size`, so the column is the wider of the two and the grid scrolls sideways. The specs cannot see this (jsdom lays nothing out); the browser probe in [the conformance report](../requirements/wcag-conformance.md) §2 can.

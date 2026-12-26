@@ -8,6 +8,7 @@
 // Since #768 the panel is the upload and a tree; the queue is a collection tab of its own.
 
 import { TestBed } from '@angular/core/testing';
+import { Announcer } from '../core/announcer.ts';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { IngestJob, IngestQueuePage, Recorder, Watcher } from '../core/generated/rim.types.ts';
@@ -327,6 +328,7 @@ describe('QueueCollection', () => {
     );
     expect(q.fake.listCalls).toHaveLength(1);
     expect(q.root.querySelector('button.accept')).toBeNull(); // no longer held
+    expect(TestBed.inject(Announcer).message()).toBe('ingest.done.accepted');
   });
 
   it('rejecting carries the operator’s reason through to the service', () => {

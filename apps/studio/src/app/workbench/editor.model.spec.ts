@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codiconOf,
+  tabTitle,
   titleKeyOf,
   activeGroup,
   activeTab,
@@ -263,5 +264,19 @@ describe('a tab of Studio’s own is named in the language chosen now (EP-45.6)'
     expect(titleKeyOf({ type: 'media', resourceId: 'results' })).toBe('workbench.panels.media');
     expect(titleKeyOf({ type: 'asset', resourceId: '01K0' })).toBeNull();
     expect(titleKeyOf({ type: 'collection', resourceId: 'elsewhere/x' })).toBeNull();
+  });
+
+  it('tabTitle: the key in the language chosen now, else the title the tab was opened with', () => {
+    const t = (key: string) => (key === 'admin.users' ? 'کاربران' : key);
+    expect(tabTitle({ type: 'collection', resourceId: 'admin/users', title: 'Users' }, t)).toBe(
+      'کاربران',
+    );
+    // A key the locale lacks (t gives it back) falls back to the stored title.
+    expect(tabTitle({ type: 'dashboard', resourceId: 'dashboard', title: 'Dashboard' }, t)).toBe(
+      'Dashboard',
+    );
+    expect(tabTitle({ type: 'asset', resourceId: '01K0', title: 'Evening news' }, t)).toBe(
+      'Evening news',
+    );
   });
 });

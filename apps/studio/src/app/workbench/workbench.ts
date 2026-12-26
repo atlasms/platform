@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   signal,
@@ -19,6 +20,7 @@ import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { Announcer } from '../core/announcer.ts';
 import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
+import { tabTitle } from './editor.model.ts';
 import { EditorStore } from './editor.store.ts';
 import { PANELS, type PanelDefinition } from './panels.ts';
 import { TransferTray } from './transfer-tray.ts';
@@ -348,6 +350,19 @@ export class Workbench {
    * The websocket carries live events (asset.created, asset.updated, schedule.updated, etc.)
    * and respects the same permissions as the API — the server re-checks eligibility per message.
    */
+  /**
+   * The window's title names the tab in hand (WCAG 2.4.2): a window list, a browser's tabs and a
+   * screen reader tell several open Studios apart by it. Signed out, it is Studio's name again.
+   */
+  private readonly titleEffect = effect(() => {
+    const app = this.locale.t('app.title');
+    const tab = this.editors.activeTab();
+    this.doc.title = tab ? `${tabTitle(tab, (key) => this.locale.t(key))} — ${app}` : app;
+  });
+  private readonly resetTitle = inject(DestroyRef).onDestroy(() => {
+    this.doc.title = this.locale.t('app.title');
+  });
+
   private readonly wsEffect = effect(() => {
     if (this.session.isAuthenticated()) {
       this.ws.connect();

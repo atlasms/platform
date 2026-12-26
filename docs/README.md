@@ -31,6 +31,7 @@ area you care about.
 | 04 | [Messaging & Data Model](architecture/04-messaging-and-data.md) | Engineers | Broker topology, message contracts, event catalog, persistence strategy. |
 | 05 | [Functional Requirements](requirements/05-functional-requirements.md) | Product, QA | What the system must do, expressed as numbered, testable requirements. |
 | 06 | [Non-Functional Requirements](requirements/06-non-functional-requirements.md) | Architects, QA, ops | Performance, availability, security, compliance targets. |
+| 06a | [WCAG 2.1 AA conformance report](requirements/wcag-conformance.md) | Product, QA, procurement, accessibility reviewers | Studio's core flows against every WCAG 2.1 A and AA criterion, what is known not to conform, and the screen-reader pass people still owe (EP-45.8). |
 | 07 | [Hardware & Infrastructure](requirements/07-hardware-requirements.md) | Ops, sales engineering | Minimum and recommended hardware per deployment tier. |
 | 17 | [Operations Runbook](operations/17-operations-runbook.md) | Ops, SRE | Install (incl. air-gapped), zero-downtime upgrade/rollback, backup & restore (RPO), disaster recovery (RTO), cutover, and the smoke/health suite. |
 | 17+ | [Deployment Guide](operations/deployment-guide.md) | Ops, whoever installs | A real site step by step: images, secrets, storage, Helm, Studio, TLS, the first administrator, backup, restore, upgrade, monitoring, troubleshooting, known limits. |

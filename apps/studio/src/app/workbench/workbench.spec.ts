@@ -17,6 +17,7 @@ import { AuthService } from '../core/auth.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { EditorStore } from './editor.store.ts';
 import { PANELS } from './panels.ts';
 import { Workbench } from './workbench.ts';
 
@@ -94,6 +95,17 @@ const moveTo = (el: HTMLElement, clientX: number): void => {
 
 describe('Workbench', () => {
   beforeEach(() => TestBed.resetTestingModule());
+
+  it('the window is titled by the tab in hand, and by Studio alone without one (WCAG 2.4.2)', () => {
+    const { fixture } = setup();
+    fixture.detectChanges();
+    expect(document.title).toBe('app.title');
+    TestBed.inject(EditorStore).open({ type: 'asset', resourceId: '01K0', title: 'Evening news' });
+    fixture.detectChanges();
+    expect(document.title).toBe('Evening news — app.title');
+    fixture.destroy();
+    expect(document.title).toBe('app.title');
+  });
 
   describe('the error reference (EP-21.5)', () => {
     it('shows the last refused request’s status and reference, and dismisses it', () => {

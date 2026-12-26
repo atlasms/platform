@@ -28,7 +28,13 @@ export interface GridColumn<T> {
   readonly tone?: (row: T) => Tone;
   /** Ids, keys, paths: the monospace face. */
   readonly mono?: boolean;
-  /** A CSS track size; the default shares the room. */
+  /**
+   * The column's least width (a CSS length); the default shares the room. It grows to fit its
+   * widest cell, so a date or a name set wider — text spacing (WCAG 1.4.12), a longer language —
+   * is never cut off: the grid scrolls sideways instead. The track is `max-content` and the width
+   * is the header's least size; `minmax(width, max-content)` would stop at the width whenever the
+   * grid had less room than its columns wanted, which is when a pane is open.
+   */
   readonly width?: string;
   readonly align?: 'end';
 }
@@ -50,6 +56,7 @@ export interface GridColumn<T> {
             <th
               scope="col"
               [class.end]="c.align === 'end'"
+              [style.min-inline-size]="c.width ?? null"
               [attr.aria-sort]="
                 sortKey() === c.key ? (descending() ? 'descending' : 'ascending') : null
               "
@@ -226,7 +233,7 @@ export class DataGrid<T> {
 
   protected readonly tracks = computed(() =>
     this.columns()
-      .map((c) => c.width ?? 'minmax(8rem, 1fr)')
+      .map((c) => (c.width ? 'max-content' : 'minmax(8rem, 1fr)'))
       .join(' '),
   );
 

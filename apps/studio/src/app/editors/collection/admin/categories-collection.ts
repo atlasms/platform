@@ -77,11 +77,11 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
           </label>
           <label>
             <span>{{ locale.t('categories.labelAr') }}</span>
-            <input name="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
+            <input name="ar" lang="ar" dir="rtl" [(ngModel)]="ar" autocomplete="off" />
           </label>
           <label>
             <span>{{ locale.t('categories.labelFa') }}</span>
-            <input name="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
+            <input name="fa" lang="fa" dir="rtl" [(ngModel)]="fa" autocomplete="off" />
           </label>
           <label class="check">
             <input type="checkbox" name="mediaAddable" [(ngModel)]="mediaAddable" />

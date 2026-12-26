@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Announcer } from '../core/announcer.ts';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AssetsService, type ApproveInput, type RejectInput } from '../core/assets.service.ts';
@@ -156,6 +157,8 @@ describe('AssetReview — the verdict, and the history', () => {
     // MAM answers with the asset; the editor shows it, and the history is read again.
     t.fake.approvals[2]?.result.next(asset({ state: 'approved', version: 5 }));
     expect(t.host.changed.map((a) => a.state)).toEqual(['approved']);
+    // The form goes away with the verdict: what happened is spoken (WCAG 4.1.3).
+    expect(TestBed.inject(Announcer).message()).toBe('review.done.approved');
     t.host.asset.set(asset({ state: 'approved', version: 5 }));
     t.fixture.detectChanges();
     expect(t.fake.reads.length).toBe(2);
@@ -219,6 +222,7 @@ describe('AssetReview — the verdict, and the history', () => {
     expect(t.fake.approvals.at(-1)?.input).toEqual({ reviewPointId: 'post-ingest', final: false });
     t.fake.approvals.at(-1)!.result.next(asset({ version: 5 }));
     expect(reviews.for(t.host.asset().id), 'the task in hand is answered').toBeUndefined();
+    expect(TestBed.inject(Announcer).message()).toBe('review.done.passed');
   });
 
   it('EP-24.7: at the APPROVING point — an approval naming the point, with its expiry; a rejection names it too', () => {

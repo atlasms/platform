@@ -125,7 +125,11 @@
       "watch": "Folder watcher",
       "recorder": "Recorder"
     },
-    "openAsset": "Open the asset"
+    "openAsset": "Open the asset",
+    "done": {
+      "accepted": "File accepted.",
+      "rejected": "File rejected."
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -931,7 +935,14 @@
     "assignSubmit": "Assign",
     "forward": "Forward",
     "cancelTask": "Cancel task",
-    "newMessage": "New message"
+    "newMessage": "New message",
+    "done": {
+      "claimed": "Task claimed.",
+      "completed": "Task completed.",
+      "forwarded": "Task forwarded.",
+      "cancelled": "Task cancelled.",
+      "assigned": "Task assigned."
+    }
   },
   "workflowsPanel": {
     "import": "Import BPMN…",
@@ -1186,7 +1197,12 @@
     "atPoint": "Reviewing at",
     "pointApproves": "your approval approves the asset for air.",
     "pointPasses": "your approval passes it on to the next review; a later point approves it.",
-    "pass": "Pass to the next review"
+    "pass": "Pass to the next review",
+    "done": {
+      "approved": "Approved.",
+      "rejected": "Rejected.",
+      "passed": "Passed to the next review."
+    }
   },
   "provenance": {
     "technical": "From the media file",

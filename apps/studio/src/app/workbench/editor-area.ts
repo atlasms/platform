@@ -1,6 +1,6 @@
 import { CdkDrag, CdkDropList, CdkDropListGroup, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { codiconOf, titleKeyOf, type EditorTab } from './editor.model.ts';
+import { codiconOf, tabTitle, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { ScheduleEditor } from '../editors/schedule-editor.ts';
 import { GroupEditor } from '../editors/group-editor.ts';
@@ -409,9 +409,7 @@ export class EditorArea {
 
   /** A tab of Studio's own reads in the language chosen now; any other keeps its title (EP-45.6). */
   protected titleOf(tab: EditorTab): string {
-    const key = titleKeyOf(tab);
-    const translated = key ? this.locale.t(key) : key;
-    return translated && translated !== key ? translated : tab.title;
+    return tabTitle(tab, (key) => this.locale.t(key));
   }
 
   /** A history tab names `<entityType>/<entityId>`; an id may itself hold a slash. */

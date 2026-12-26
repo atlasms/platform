@@ -120,6 +120,7 @@ export function unknownSlots(title: string, vars: readonly string[]): string[] {
                     <span>{{ locale.t('notificationTypes.title.' + l) }}</span>
                     <input
                       [name]="'title-' + l"
+                      [attr.lang]="l"
                       [attr.dir]="l === 'en' ? 'ltr' : 'rtl'"
                       [(ngModel)]="draft.title[l]"
                       autocomplete="off"
