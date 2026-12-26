@@ -21,6 +21,7 @@ import { SchemasCollection } from './admin/schemas-collection.ts';
 import { UsersCollection } from './admin/users-collection.ts';
 import { CollectionPane } from './collection-layout.ts';
 import { DataGrid, type GridColumn } from './data-grid.ts';
+import { expectAccessible } from '../../testing/accessible.ts';
 
 const locale = { t: (k: string) => k, locale: () => 'en-US', loading: () => false };
 
@@ -96,6 +97,12 @@ describe('DataGrid', () => {
     fixture.componentInstance.filter.set('zzz');
     fixture.detectChanges();
     expect(root.querySelector('tr.empty')?.textContent).toContain('grid.noMatch');
+  });
+
+  it('breaks no WCAG rule axe can check', async () => {
+    const fixture = TestBed.createComponent(GridHost);
+    fixture.detectChanges();
+    await expectAccessible(fixture.nativeElement as HTMLElement);
   });
 
   it('a click chooses a row; ↓ and ↑ choose the next and the previous', () => {
@@ -238,6 +245,12 @@ describe('NavTree', () => {
     expect(fixture.componentInstance.opened).toEqual(['one', 'one']);
   });
 
+  it('breaks no WCAG rule axe can check', async () => {
+    const fixture = TestBed.createComponent(TreeHost);
+    fixture.detectChanges();
+    await expectAccessible(fixture.nativeElement as HTMLElement);
+  });
+
   it('a leaf carries its count and its quiet text; a zero count is no badge', () => {
     const fixture = TestBed.createComponent(TreeHost);
     fixture.componentInstance.nodes = [
@@ -345,6 +358,16 @@ describe('UsersCollection', () => {
     t.fixture.detectChanges();
     expect(t.pane()?.userId()).toBe('01H0000000000000000000000B');
     expect(t.pane()?.tabId()).toBe('collection:admin/users#01H0000000000000000000000B');
+  });
+
+  it('a collection tab, its grid and its pane, breaks no WCAG rule axe can check', async () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [user()] });
+    t.fake.lists[0]?.result.complete();
+    t.fixture.detectChanges();
+    (t.root.querySelector('tbody tr') as HTMLElement).click();
+    t.fixture.detectChanges();
+    await expectAccessible(t.root);
   });
 
   it('creates a user, leads the grid with it, edits it — and says when the username is taken', () => {

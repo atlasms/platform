@@ -15,6 +15,7 @@ import { WatchersService } from '../core/watchers.service.ts';
 import { WatchersCollection } from './collection/ingest/watchers-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { WatcherEditor, draftOf, inputOf } from './watcher-editor.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 const ID = '01WATCHER0000000000000000A';
 const stored = (over: Partial<Watcher> = {}): Watcher => ({
@@ -201,6 +202,11 @@ describe('WatcherEditor', () => {
     };
     return { fixture, editor, root: fixture.nativeElement as HTMLElement };
   }
+
+  it('a form editor breaks no WCAG rule axe can check', async () => {
+    const { root } = open(configure());
+    await expectAccessible(root);
+  });
 
   it("saves the whole watcher; RIM's 422 lands under its field, its 409 above the form", () => {
     const t = configure();

@@ -347,6 +347,7 @@ in place of round radios.
   buttons. Its designer fills the tab, so the header sets its own inset. An **edit project**:
   "Edit of" its source, its state and version; Save, Render, and Open the source. The
   **dashboard** takes the header for its title.
+- **Accessibility is checked in the specs** (EP-45.1): a screen's spec runs `expectAccessible` (axe-core, WCAG 2.0/2.1 A and AA) over what it rendered, with a baseline of known violations, each naming the EP-45 story that fixes it. The baseline only shrinks. Contrast needs a browser, so it is checked in the browser walk in all four palettes.
 - **Icons are Codicons** (CC BY 4.0), named by their whole class so the generator finds them: the
   panels' (`workbench/panels.ts`), each editor type's (`EDITOR_ICONS`), the workflow steps'. A
   workspace saved before the kit names a glyph; its tab shows its type's icon instead.

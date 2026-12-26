@@ -27,6 +27,7 @@ import { NotificationsCollection } from '../editors/collection/inbox/notificatio
 import { TasksCollection } from '../editors/collection/inbox/tasks-collection.ts';
 import { InboxPanel, parseRecipients } from './inbox-panel.ts';
 import { PreferencesView } from './inbox/preferences-view.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 const task = (overrides: Partial<InboxTask> = {}): InboxTask => ({
   id: '01K0000000000000000000TASK',
@@ -210,6 +211,11 @@ function tasksTab(permissions: string[], tasks: InboxTask[], chosen?: string) {
 
 describe('InboxPanel', () => {
   beforeEach(() => TestBed.resetTestingModule());
+
+  it('the Tasks tab, a task chosen, breaks no WCAG rule axe can check', async () => {
+    const t = tasksTab([], [task()], task().id);
+    await expectAccessible(t.root);
+  });
 
   it('reads the inbox on opening and again when the socket resyncs', () => {
     const t = setup();

@@ -26,6 +26,7 @@ import { UsersService } from '../core/users.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { GroupEditor } from './group-editor.ts';
 import { RoleEditor } from './role-editor.ts';
+import { expectAccessible } from '../testing/accessible.ts';
 
 const GID = '01H0000000000000000000000G';
 
@@ -240,6 +241,11 @@ describe('GroupEditor', () => {
     expect(t.component.dirty()).toBe(false);
     // a PATCH answer carries no members; ours are kept
     expect(t.component.members()).toEqual(['01H0000000000000000000000U']);
+  });
+
+  it('breaks no WCAG rule axe can check', async () => {
+    const t = open();
+    await expectAccessible(t.root);
   });
 
   it('members come and go by their own calls; only users not yet members are offered', () => {
