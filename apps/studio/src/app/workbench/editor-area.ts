@@ -129,6 +129,8 @@ import { TabList } from './tab-list.ts';
                     (keydown.control.f4)="onCloseKey($event, group.id, tab.id)"
                     (keydown)="onMoveKey($event, tab.id)"
                     (dblclick)="store.togglePin(tab.id)"
+                    (mousedown)="onMiddleDown($event)"
+                    (auxclick)="onMiddleClick($event, group.id, tab.id)"
                     [title]="
                       titleOf(tab) + (tab.pinned ? ' (' + locale.t('editor.pinned') + ')' : '')
                     "
@@ -442,8 +444,39 @@ export class EditorArea {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
     const list = (event.currentTarget as HTMLElement).closest('[role=tablist]');
+    if (!this.mayClose(tabId)) return;
     this.store.close(groupId, tabId);
     setTimeout(() => list?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')?.focus());
+  }
+
+  /**
+   * A middle click closes the tab, as a browser's and VS Code's do (#795). The press itself is
+   * held back: on Windows a middle press starts autoscroll, and on Linux it pastes.
+   */
+  protected onMiddleDown(event: MouseEvent): void {
+    if (event.button === 1) event.preventDefault();
+  }
+
+  protected onMiddleClick(event: MouseEvent, groupId: string, tabId: string): void {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    if (this.mayClose(tabId)) this.store.close(groupId, tabId);
+  }
+
+  /**
+   * Whether a tab may close now: one with unsaved changes (its editor marked it dirty) asks first,
+   * whichever way the person closes it — the close mark, a middle click, Delete or Ctrl+F4 (#795).
+   * Studio's confirm is the browser's own, as the collection pane's discard is. An editor closing
+   * its own tab (after deleting its item) goes through the store and is not asked.
+   */
+  private mayClose(tabId: string): boolean {
+    const tab = this.store
+      .groups()
+      .flatMap((g) => g.tabs)
+      .find((t) => t.id === tabId);
+    if (!tab?.dirty) return true;
+    const question = this.locale.t('editor.closeDirty').replace('{title}', this.titleOf(tab));
+    return window.confirm(question);
   }
 
   /**
@@ -482,7 +515,7 @@ export class EditorArea {
   protected onClose(event: Event, groupId: string, tabId: string): void {
     // Without this the click also reaches the tab and focuses what is being removed.
     event.stopPropagation();
-    this.store.close(groupId, tabId);
+    if (this.mayClose(tabId)) this.store.close(groupId, tabId);
   }
 
   protected onDrop(event: CdkDragDrop<string>): void {

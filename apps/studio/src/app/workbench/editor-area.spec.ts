@@ -5,7 +5,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { ProfilesService } from '../core/profiles.service.ts';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorArea } from './editor-area.ts';
@@ -136,6 +136,54 @@ describe('EditorArea tabs', () => {
     press(tab('B'), 'ArrowRight', { ctrlKey: true, shiftKey: true });
     fixture.detectChanges();
     expect(order()).toEqual([['b', 'a']]);
+  });
+
+  it('close on a middle click; one with unsaved changes asks first, whichever way it is closed (#795)', () => {
+    const { store, fixture, tab } = setup();
+    const middle = (el: HTMLElement) => {
+      const down = new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true });
+      el.dispatchEvent(down);
+      expect(down.defaultPrevented, 'no autoscroll or paste').toBe(true);
+      el.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+    };
+    const ids = () => store.groups().flatMap((g) => g.tabs.map((t) => t.resourceId));
+    const asked: string[] = [];
+    let answer = false;
+    const confirm = vi.spyOn(window, 'confirm').mockImplementation((q) => {
+      asked.push(String(q));
+      return answer;
+    });
+    try {
+      // A clean tab closes at once.
+      store.open({ type: 'note', resourceId: 'c', title: 'C', icon: '·' });
+      fixture.detectChanges();
+      middle(tab('C'));
+      expect(ids()).toEqual(['a', 'b']);
+      expect(asked).toEqual([]);
+
+      // A dirty one asks, naming it; cancelled, it stays.
+      const b = store.groups()[0]!.tabs.find((t) => t.resourceId === 'b')!;
+      store.setDirty(b.id, true);
+      fixture.detectChanges();
+      middle(tab('B'));
+      expect(asked).toEqual(['editor.closeDirty'.replace('{title}', 'B')]);
+      expect(ids()).toEqual(['a', 'b']);
+      // The close mark and the keyboard ask the same.
+      tab('B').querySelector<HTMLElement>('.close')!.click();
+      key(tab('B'), 'Delete');
+      expect(asked).toHaveLength(3);
+      expect(ids()).toEqual(['a', 'b']);
+      // Confirmed, it closes.
+      answer = true;
+      middle(tab('B'));
+      expect(ids()).toEqual(['a']);
+      // Another button's auxclick (the right one) closes nothing.
+      tab('A').dispatchEvent(new MouseEvent('auxclick', { button: 2, bubbles: true }));
+      expect(ids()).toEqual(['a']);
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it('breaks no WCAG rule axe can check', async () => {
