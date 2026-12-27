@@ -318,7 +318,9 @@ placeholder, highlight and status words), so the floor for those is 4.5:1, not 7
 ### 5.3 As built — the design kit (#763, decided 2026-12-25)
 
 Studio's look is one design kit, built from VS Code (microsoft/vscode at `f5b2b95fc5`): the colours
-of Light Modern, Dark Modern, Dark High Contrast and Light High Contrast, exact; the workbench's
+of Light Modern, Dark Modern, Dark High Contrast and Light High Contrast, exact but for three
+edges raised to 3:1 for WCAG 1.4.11 (a field's, the segmented frame's and a selected row's,
+decided 2026-12-27 — [conformance report §5.2](../requirements/wcag-conformance.md)); the workbench's
 13px type on 1.4; its spacing (`--spacing-size*`), radius, shadow and size scales; its control
 geometry (22px rows, 35px tabs, a 48px activity bar, a 22px status bar). Where VS Code says nothing
 Studio adds the least: a **success** text and tint, an outlined **state tag**, a segmented control

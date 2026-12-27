@@ -856,6 +856,8 @@ const graphOf = (d: WorkflowDefinition) =>
     .steps [role='option'][aria-selected='true'] {
       color: var(--color-fg-selected);
       background: var(--color-bg-selected);
+      outline: var(--size-stroke) solid var(--color-border-selected);
+      outline-offset: -1px;
     }
     .steps [role='option']:focus-visible {
       outline: var(--size-stroke) solid var(--color-focus);

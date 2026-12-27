@@ -366,6 +366,8 @@ export interface FacetValue {
     .node.all.on {
       color: var(--color-fg-selected);
       background: var(--color-bg-selected);
+      outline: var(--size-stroke) solid var(--color-border-selected);
+      outline-offset: -1px;
     }
     .muted,
     .error {
