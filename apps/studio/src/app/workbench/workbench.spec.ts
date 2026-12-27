@@ -11,8 +11,8 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { provideRouter, Router } from '@angular/router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from '../core/auth.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
@@ -95,6 +95,36 @@ const moveTo = (el: HTMLElement, clientX: number): void => {
 
 describe('Workbench', () => {
   beforeEach(() => TestBed.resetTestingModule());
+
+  it('closing the browser tab, or signing out, with unsaved changes asks first (#795)', async () => {
+    const { component } = setup();
+    const store = TestBed.inject(EditorStore);
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    store.open({ type: 'asset', resourceId: '01K0', title: 'Evening news' });
+    expect(unload(), 'nothing unsaved: the tab just closes').toBe(false);
+    store.setDirty(store.activeTab()!.id, true);
+    expect(unload(), 'unsaved: the browser asks').toBe(true);
+
+    const auth = TestBed.inject(AuthService) as unknown as FakeAuth;
+    const signOut = vi.spyOn(auth, 'signOut');
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const signOutNow = () => (component as unknown as { signOut(): Promise<void> }).signOut();
+    try {
+      await signOutNow();
+      expect(confirm).toHaveBeenCalledWith('workbench.signOutUnsaved');
+      expect(signOut, 'cancelled: still signed in').not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      await signOutNow();
+      expect(signOut).toHaveBeenCalledOnce();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 
   it('the window is titled by the tab in hand, and by Studio alone without one (WCAG 2.4.2)', () => {
     const { fixture } = setup();

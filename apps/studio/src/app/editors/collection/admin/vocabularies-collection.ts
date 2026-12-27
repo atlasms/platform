@@ -339,6 +339,7 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
     request.subscribe({
       next: () => {
         this.busy.set(false);
+        this.formSettled();
         this.load();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {

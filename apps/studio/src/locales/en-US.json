@@ -53,7 +53,8 @@
       "high-contrast": "Dark high contrast",
       "high-contrast-light": "Light high contrast"
     },
-    "language": "Language"
+    "language": "Language",
+    "signOutUnsaved": "Some open tabs have unsaved changes. Sign out and discard them?"
   },
   "mediaPanel": {
     "search": "Search",
