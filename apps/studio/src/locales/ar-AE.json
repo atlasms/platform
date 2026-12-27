@@ -53,7 +53,8 @@
       "high-contrast": "تباين عالٍ داكن",
       "high-contrast-light": "تباين عالٍ فاتح"
     },
-    "language": "اللغة"
+    "language": "اللغة",
+    "signOutUnsaved": "في بعض علامات التبويب المفتوحة تغييرات غير محفوظة. هل تريد تسجيل الخروج وتجاهلها؟"
   },
   "mediaPanel": {
     "search": "بحث",

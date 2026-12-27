@@ -43,6 +43,7 @@ import { Num } from '../core/format.pipes.ts';
 @Component({
   selector: 'atlas-workbench',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
   imports: [Num, RouterLink, RouterOutlet, EditorArea, TransferTray],
   template: `
     <div class="workbench" [style.--side-bar-width.px]="sideBarWidth()">
@@ -322,7 +323,24 @@ export class Workbench {
     }
   }
 
+  /**
+   * Closing or reloading the browser tab with unsaved changes in an editor tab asks first (#795):
+   * the browser's own "Leave site?" question. Browsers show their own words, never the page's.
+   */
+  protected onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!this.editors.hasUnsavedChanges()) return;
+    event.preventDefault();
+    // Older Chromium asks only when returnValue is set too.
+    event.returnValue = '';
+  }
+
   protected async signOut(): Promise<void> {
+    // Signing out closes every tab: unsaved changes in any of them are asked about first (#795).
+    if (
+      this.editors.hasUnsavedChanges() &&
+      !window.confirm(this.locale.t('workbench.signOutUnsaved'))
+    )
+      return;
     // The last second of changes goes out under the token it belongs to, before that token does.
     this.workspace.flush();
     await this.auth.signOut();

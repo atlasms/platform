@@ -191,6 +191,7 @@ export class PeopleCollection extends CollectionBase<Person> {
       next: (person) => {
         this.busy.set(false);
         this.rows.update((rows) => rows.map((r) => (r.id === person.id ? person : r)));
+        this.formSettled();
         this.load();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {

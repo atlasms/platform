@@ -1,4 +1,13 @@
-import { Directive, computed, inject, input, signal, type OnInit } from '@angular/core';
+import {
+  Directive,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+  type OnInit,
+} from '@angular/core';
 import type { Observable } from 'rxjs';
 import { LocaleService } from '../../core/locale.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
@@ -10,9 +19,11 @@ import { formatWhen } from '../../core/format.ts';
  * component adds its columns, its create form and the editor its pane shows.
  *
  * Unsaved edits in the pane mark the TAB dirty (so closing it asks), and choosing another row or
- * closing the pane asks before throwing them away.
+ * closing the pane asks before throwing them away. They are of two kinds: an item editor in the
+ * pane reports its own (`paneDirtyChanged`); a form the collection shows in the pane itself — the
+ * "new" form, or an inline edit — is dirty from the first thing typed or chosen in it (#795).
  */
-@Directive()
+@Directive({ host: { '(input)': 'onFormInput($event)', '(change)': 'onFormInput($event)' } })
 export abstract class CollectionBase<T> implements OnInit {
   protected readonly locale = inject(LocaleService);
   protected readonly editors = inject(EditorStore);
@@ -32,6 +43,17 @@ export abstract class CollectionBase<T> implements OnInit {
   protected readonly busy = signal(false);
   protected readonly createError = signal<string | null>(null);
   private paneDirty = false;
+  /** Something has been typed or chosen in a form of the pane's own (`form[detail]`). */
+  private formDirty = false;
+  /**
+   * Another form in the pane, or none — another row, a "new" form, a created item, a closed pane —
+   * holds nothing typed yet. Leaving one with changes asked first (`mayLeave`).
+   */
+  private readonly formChanges = effect(() => {
+    this.creating();
+    this.selected();
+    untracked(() => this.formSettled());
+  });
 
   protected abstract fetch(): Observable<readonly T[]>;
   abstract readonly rowId: (row: T) => string;
@@ -111,7 +133,30 @@ export abstract class CollectionBase<T> implements OnInit {
 
   protected paneDirtyChanged(dirty: boolean): void {
     this.paneDirty = dirty;
-    this.editors.setDirty(this.tabId(), dirty);
+    this.syncDirty();
+  }
+
+  /**
+   * A change in the collection's own pane form makes the tab dirty. Only there: the filter is
+   * not work, and an item editor in the pane reports for itself.
+   */
+  protected onFormInput(event: Event): void {
+    if (this.formDirty || !this.paneOpen()) return;
+    const target = event.target as Element | null;
+    if (!target?.closest?.('form[detail]')) return;
+    this.formDirty = true;
+    this.syncDirty();
+  }
+
+  /** The pane's own form holds nothing unsaved: an inline edit saved, or a form replaced. */
+  protected formSettled(): void {
+    if (!this.formDirty) return;
+    this.formDirty = false;
+    this.syncDirty();
+  }
+
+  private syncDirty(): void {
+    this.editors.setDirty(this.tabId(), this.paneDirty || this.formDirty);
   }
 
   /** The pane's item is gone (its editor deleted it). */
@@ -122,9 +167,11 @@ export abstract class CollectionBase<T> implements OnInit {
   }
 
   private mayLeave(): boolean {
-    if (!this.paneDirty) return true;
+    if (!this.paneDirty && !this.formDirty) return true;
     if (!window.confirm(this.locale.t('grid.discardChanges'))) return false;
-    this.paneDirtyChanged(false);
+    this.paneDirty = false;
+    this.formDirty = false;
+    this.syncDirty();
     return true;
   }
 }

@@ -475,6 +475,54 @@ describe('UsersCollection', () => {
     expect(document.activeElement).toBe(t.root.querySelector('button.new'));
   });
 
+  it('a half-filled New form marks the tab unsaved: closing the pane asks, and a create settles it (#795)', async () => {
+    const t = usersGrid();
+    t.fake.lists[0]?.result.next({ items: [] });
+    t.fake.lists[0]?.result.complete();
+    t.fixture.detectChanges();
+    const store = TestBed.inject(EditorStore);
+    const setDirty = vi.spyOn(store, 'setDirty');
+    const lastDirty = () => setDirty.mock.calls.at(-1)?.[1];
+    const settle = async () => {
+      await t.fixture.whenStable();
+      t.fixture.detectChanges();
+    };
+
+    // Typing in the filter is not work.
+    const filter = t.root.querySelector<HTMLInputElement>(
+      'input[type=search], .filters input, header input',
+    );
+    filter?.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(setDirty).not.toHaveBeenCalled();
+
+    t.root.querySelector<HTMLButtonElement>('button.new')!.click();
+    t.fixture.detectChanges();
+    const username = t.root.querySelector<HTMLInputElement>('aside.pane input[name=username]')!;
+    username.value = 'half';
+    username.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(setDirty).toHaveBeenLastCalledWith('collection:admin/users', true);
+
+    // Closing the pane asks; cancelled, the form and its words stay.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      t.root.querySelector<HTMLButtonElement>('aside.pane .pane-bar button')!.click();
+      t.fixture.detectChanges();
+      expect(confirm).toHaveBeenCalledWith('grid.discardChanges');
+      expect(t.root.querySelector('aside.pane input[name=username]')).not.toBeNull();
+      expect(lastDirty()).toBe(true);
+    } finally {
+      confirm.mockRestore();
+    }
+
+    // Created: the pane moves to the new user and the tab holds nothing unsaved.
+    t.component.username = 'half';
+    t.component.password = 'secret-pass-1';
+    t.component.create();
+    t.fake.creates[0]?.result.next(user({ id: '01H0000000000000000000000N', username: 'half' }));
+    await settle();
+    expect(lastDirty()).toBe(false);
+  });
+
   it('a collection tab, its grid and its pane, breaks no WCAG rule axe can check', async () => {
     const t = usersGrid();
     t.fake.lists[0]?.result.next({ items: [user()] });
