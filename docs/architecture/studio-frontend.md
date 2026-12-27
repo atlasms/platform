@@ -50,6 +50,8 @@ history/diff view, the dashboard, all coexist. Tabs are **pinnable**, **dirty-ma
 edits, restored on next login (workspace persistence, [FR-UI-3](../requirements/05-functional-requirements.md#studio)),
 and can be **dragged between split groups**.
 
+**As built — closing a tab (#795, 2026-12-27).** A tab closes on its close mark, on a **middle click** (as a browser's and VS Code's do; the press is held back, so Windows does not start autoscroll and Linux does not paste), and from the keyboard on Delete or Ctrl+F4. A **dirty** tab — its editor has unsaved changes, a collection tab's pane included — asks first, whichever way it is closed: “*Title* has unsaved changes. Close it and discard them?” Cancelled, the tab stays. The question is the browser's own confirm, as the collection pane's discard is. An editor that closes its own tab after deleting its item is not asked.
+
 ## 2. Panels (view containers) & their views
 
 Each Activity-Bar icon opens a container; views inside are collapsible sub-panels. Visibility is
