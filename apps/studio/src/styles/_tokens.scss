@@ -96,6 +96,7 @@
   --color-bg-hover: #f2f2f2;
   --color-bg-selected: #e8e8e8;
   --color-bg-selected-inactive: #e4e6f1;
+  --color-border-selected: #808080;
   --color-bg-toolbar-hover: #b8b8b850;
   --color-bg-toolbar-active: #a6a6a650;
   --color-bg-status-hover: #1f1f1f11;
@@ -130,10 +131,10 @@
   --color-input-option-border: var(--color-accent);
   --color-input-option-fg: #000000;
   --color-input-option-hover: #b8b8b850;
-  --color-radio-border: #00000033;
+  --color-radio-border: #808080;
   --color-border: #e5e5e5;
   --color-border-group: #e5e5e5;
-  --color-border-input: #cecece;
+  --color-border-input: #808080;
   --color-border-widget: #e5e5e5;
   --color-border-menu: #cecece;
   --color-border-tooltip: #3b3b3b33;
@@ -200,6 +201,7 @@
   --color-bg-hover: #2a2d2e;
   --color-bg-selected: #04395e;
   --color-bg-selected-inactive: #37373d;
+  --color-border-selected: #767676;
   --color-bg-toolbar-hover: #5a5d5e50;
   --color-bg-toolbar-active: #63666750;
   --color-bg-status-hover: #f1f1f133;
@@ -234,10 +236,10 @@
   --color-input-option-border: #2488db;
   --color-input-option-fg: #ffffff;
   --color-input-option-hover: #5a5d5e80;
-  --color-radio-border: #ffffff33;
+  --color-radio-border: #767676;
   --color-border: #2b2b2b;
   --color-border-group: #ffffff17;
-  --color-border-input: #3c3c3c;
+  --color-border-input: #767676;
   --color-border-widget: #313131;
   --color-border-menu: #454545;
   --color-border-tooltip: #cccccc33;
@@ -314,6 +316,7 @@
   --color-bg-hover: #ffffff1a;
   --color-bg-selected: #00000000;
   --color-bg-selected-inactive: #00000000;
+  --color-border-selected: #f38518;
   --color-bg-toolbar-hover: #00000000;
   --color-bg-toolbar-active: #00000000;
   --color-bg-status-hover: #000000;
@@ -418,6 +421,7 @@
   --color-bg-hover: #0f4a851a;
   --color-bg-selected: #0f4a851a;
   --color-bg-selected-inactive: #0f4a851a;
+  --color-border-selected: #006bbd;
   --color-bg-toolbar-hover: #00000000;
   --color-bg-toolbar-active: #00000000;
   --color-bg-status-hover: #ffffff;
@@ -452,7 +456,7 @@
   --color-input-option-border: #0f4a85;
   --color-input-option-fg: #292929;
   --color-input-option-hover: #00000000;
-  --color-radio-border: #29292933;
+  --color-radio-border: #0f4a85;
   --color-border: #0f4a85;
   --color-border-group: #0f4a85;
   --color-border-input: #0f4a85;

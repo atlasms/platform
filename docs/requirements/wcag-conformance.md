@@ -6,7 +6,7 @@
 | **Standard** | [WCAG 2.1](https://www.w3.org/TR/WCAG21/), Level A and AA — the target set by [NFR-USE-3](06-non-functional-requirements.md#usability) |
 | **Scope** | The core flows (§1), in English (en-US), Arabic (ar-AE) and Persian (fa-IR), in all four palettes |
 | **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781) |
-| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 39 are supported, 4 partially supported, 1 not supported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
+| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 40 are supported, 3 partially supported, 1 not supported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
 | **Screen-reader pass** | **Not yet done.** It needs people, and §6 is its script. Until it is run, no claim here covers what a screen reader actually says |
 
 This report is the EP-45 deliverable ([doc 21](../roadmap/21-epic-breakdown.md#ep-45--accessibility--i18nrtl-qa-refined-2026-12-26)). Its WCAG table follows the usual layout of an accessibility conformance report: each criterion, how far it is met, and why. Update this report whenever a criterion's status moves (§7).
@@ -63,11 +63,11 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 **Fixed after the report (EP-45.8, 2026-12-26):**
 - **2.1.1 Keyboard:** an editor tab moves by keyboard, and so does the collection pane's divider (§5.4).
 - **3.3.2 Labels or instructions:** every required field shows an asterisk (§5.7).
+- **1.4.11 Non-text contrast:** field edges, the segmented control's frame and a selected row's outline are 3:1 or more in every palette (§5.2, 2026-12-27).
 - **Found on the way:** after a reload, Split could give a new editor group the id of a restored one. From then on the two groups showed the same tabs and every move went to both. Group ids now come from the layout, and a workspace saved that way is repaired when it loads.
 
 **Known not to conform** (details in §5):
 - **1.4.10 Reflow** — at 320px, the collection pane is cut off.
-- **1.4.11 Non-text contrast** — in the two Modern palettes, input edges and selection fills are under 3:1.
 - **1.4.12 Text spacing** — some truncated text remains.
 - **2.2.2 Pause, stop, hide** — live counts update with no pause.
 - **3.1.2 Language of parts** — the customer's own text carries no language.
@@ -101,7 +101,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | 1.4.4 Resize Text | AA | Supports | At 200% zoom nothing is lost and the page does not scroll sideways. A wide table scrolls inside its editor. The side bar takes at most 40% of the window. |
 | 1.4.5 Images of Text | AA | Supports | Studio draws no text as images. |
 | 1.4.10 Reflow | AA | **Does not support** | It works at 640–700px (200% zoom of a laptop screen). It fails at 320px (400% zoom): the activity bar and side bar leave the editor area 140px wide, and a collection's pane, at least 371px wide, is cut off. The 2-D exception covers the grid, the reel and the designer canvas, but not the forms. Studio is designed desktop-first ([NFR-USE-1](06-non-functional-requirements.md#usability): usable at 1024px and above, graceful below). §5.1 |
-| 1.4.11 Non-text Contrast | AA | Partially supports | Passes: the focus ring (3.6:1 in Dark Modern, 6.3:1 in Light Modern, 5.5–8.2:1 in the high-contrast palettes) and the active tab's line. Fails in Dark Modern and Light Modern: the edges of text fields and selects (about 1.5:1), the selected row's fill (1.2–1.4:1; a focused row adds the focus ring) and the segmented control's frame (1.6–1.9:1). These are VS Code's own colours, taken exactly (#763). The two high-contrast palettes pass everywhere (9–10.5:1), and every person can choose them. §5.2 |
+| 1.4.11 Non-text Contrast | AA | Supports | The focus ring: 3.6:1 in Dark Modern, 6.3:1 in Light Modern, 5.5–8.2:1 in the high-contrast palettes. The active tab's line passes. The edges of text fields, selects and checkboxes, and the segmented control's frame: 3.5:1 or more on every surface a control sits on, in Dark Modern (#767676) and Light Modern (#808080); 3.7–10.5:1 in the high-contrast palettes. A selected row, focused or not, has a 1px edge of the same contrast (`color-border-selected`), since its fill alone is 1.2–1.4:1. These depart from VS Code's colours, decided 2026-12-27 (§5.2). |
 | 1.4.12 Text Spacing | AA | Partially supports | With WCAG's spacing applied to 7 core screens, the grids' fixed columns no longer cut text off (fixed in EP-45.8). Still cut off with "…": an editor tab's title (its full name is in its tooltip and in its accessible name); a long value in a flexible grid column while the pane is open (the full value is in the cell's tooltip and in the pane); a long path in the category list box. §5.3 |
 | 1.4.13 Content on Hover or Focus | AA | Supports | The only content that appears on hover is the browser's own tooltip (`title`), which the browser controls. Studio has no hover popups of its own. |
 
@@ -164,13 +164,14 @@ Each item names what fails, why it is so, and what would fix it. An item marked 
 
 That is new design work beyond NFR-USE-1's "graceful below 1024px".
 
-### 5.2 Input edges and selection fills in the Modern palettes (1.4.11) — decision
+### 5.2 Input edges and selection fills in the Modern palettes (1.4.11) — fixed
 
-**What fails:** the design kit takes VS Code's Dark Modern and Light Modern colours exactly (#763, decided 2026-12-25), and their field edges, selection fills and segmented frame are under 3:1. VS Code has the same shortfall. The high-contrast palettes pass and are one setting away.
+**What failed:** the design kit took VS Code's Dark Modern and Light Modern colours exactly (#763, decided 2026-12-25). Their field edges (about 1.5:1), selection fills (1.2–1.4:1) and segmented frame (1.6–1.9:1) were under 3:1, as they are in VS Code. Light High Contrast's segmented frame was too (1.5:1).
 
-**Two ways forward:**
-- Raise these few tokens to 3:1 in the Modern palettes, a small, deliberate departure from VS Code that would be written in `tokens.json`.
-- Keep them, and claim the high-contrast palettes as a conforming alternate version. That claim holds only if a person who needs it can find the palette setting without help, which the screen-reader pass (§6) should check.
+**Decided 2026-12-27 (product owner): raise them, a deliberate departure from VS Code.** In `tokens.json`, each with its reason:
+- `color-border-input`, the edge of a field, select or checkbox: #767676 in Dark Modern, #808080 in Light Modern, 3.5:1 or more on every ground a control sits on.
+- `color-radio-border`, the segmented control's frame: the same, and Light High Contrast's own input edge (#0F4A85).
+- `color-border-selected` (new), a 1px edge on every selected row in a list, tree or table, focused or not: the same greys in the Modern themes, so a selected row is never mistaken for the blue focus ring; the high-contrast palettes keep their contour colour. The selection fill stays VS Code's.
 
 ### 5.3 Truncated text under text spacing (1.4.12)
 

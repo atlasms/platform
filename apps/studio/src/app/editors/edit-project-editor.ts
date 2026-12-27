@@ -391,6 +391,8 @@ import { Num } from '../core/format.pipes.ts';
     tr[aria-selected='true'] {
       color: var(--color-fg-selected);
       background: var(--color-bg-selected);
+      outline: var(--size-stroke) solid var(--color-border-selected);
+      outline-offset: -1px;
     }
     .tc {
       width: 8.5rem;

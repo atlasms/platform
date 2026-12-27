@@ -455,7 +455,7 @@ tbody tr:hover {
 tbody tr[aria-selected='true'] {
   color: var(--color-fg-selected);
   background: var(--color-bg-selected);
-  outline: var(--size-stroke) solid var(--color-contrast-border-active);
+  outline: var(--size-stroke) solid var(--color-border-selected);
   outline-offset: -1px;
 }
 
@@ -778,7 +778,7 @@ details[open] > summary::before {
   &.selected {
     color: var(--color-fg-selected);
     background: var(--color-bg-selected);
-    outline: var(--size-stroke) solid var(--color-contrast-border-active);
+    outline: var(--size-stroke) solid var(--color-border-selected);
     outline-offset: -1px;
   }
 }
@@ -836,7 +836,7 @@ details[open] > summary::before {
   &.selected {
     color: var(--color-fg-selected);
     background: var(--color-bg-selected);
-    outline: var(--size-stroke) solid var(--color-contrast-border-active);
+    outline: var(--size-stroke) solid var(--color-border-selected);
     outline-offset: -1px;
   }
 

@@ -199,6 +199,12 @@ export interface GridColumn<T> {
       color: var(--color-fg-selected);
       background: var(--color-bg-selected);
     }
+    /* The fill alone is about 1.3:1: the selection's edge is 3:1 (WCAG 1.4.11). Focused, the row
+       draws the focus colour instead. */
+    tbody tr[aria-selected='true'] {
+      outline: var(--size-stroke) solid var(--color-border-selected);
+      outline-offset: -1px;
+    }
     tbody tr:focus-visible {
       outline: none;
     }

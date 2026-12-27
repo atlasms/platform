@@ -202,6 +202,10 @@ const PAGE = 50;
       color: var(--color-fg-selected);
       background: var(--color-bg-selected);
     }
+    .runs tr[aria-selected='true'] {
+      outline: var(--size-stroke) solid var(--color-border-selected);
+      outline-offset: -1px;
+    }
     /* A state: the kit's tag, outlined in its colour. */
     .chip {
       display: inline-block;
