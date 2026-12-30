@@ -2,6 +2,8 @@
 
 import type { Migration } from '@atlas/data';
 import { PgSeenStore, seenMigration, withTransaction, type PgPool } from '@atlas/data-pg';
+import { reportQueries } from './report-queries.ts';
+import type { ReportQueries } from './reports.ts';
 import { browseClauses } from './store.ts';
 import type {
   AuditEvent,
@@ -72,7 +74,34 @@ export const pgMigrations: Migration[] = [
            data       jsonb NOT NULL
          )`,
   },
+  {
+    // EP-41.1: a report reads one channel's period. `type` last, so the events of other types in it
+    // are passed over in the index.
+    id: 'logging_audit_events_period',
+    up: `CREATE INDEX IF NOT EXISTS audit_events_period_idx
+           ON audit_events (channel_id, occurred_at, type);`,
+  },
 ];
+
+/** The reports' SQL (report-queries.ts) in Postgres. */
+function pgReports(pool: PgPool): ReportQueries {
+  const at = (json: string, path: string[]): string =>
+    [json, ...path.map((k) => `'${k}'`)].join('->');
+  return reportQueries({
+    p: (n) => `$${n}`,
+    text: (json, ...path) => `${at(json, path.slice(0, -1))}->>'${path.at(-1)}'`,
+    num: (json, ...path) =>
+      `CASE WHEN jsonb_typeof(${at(json, path)}) = 'number' THEN (${at(json, path)})::float8 END`,
+    yes: (json, key) => `${json}->'${key}' = 'true'::jsonb`,
+    bucket: (instant, n) => `width_bucket(${instant}, $${n}::timestamptz[])`,
+    renditions: (payload) =>
+      `jsonb_array_elements(CASE WHEN jsonb_typeof(${payload}->'renditions') = 'array' THEN ${payload}->'renditions' ELSE '[]'::jsonb END) AS r(value)`,
+    seconds: (from, to) => `extract(epoch FROM (${to} - ${from}))::float8`,
+    iso: (instant) => `to_char(${instant} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+    run: async (sql, params) => (await pool.query<Record<string, unknown>>(sql, params)).rows,
+    edgesParam: (edges) => [...edges],
+  });
+}
 
 interface EventRow {
   message_id: string;
@@ -135,6 +164,7 @@ export function pgAuditStore(pool: PgPool): AuditStore {
   const seen = new PgSeenStore(pool);
 
   return {
+    reports: pgReports(pool),
     async transaction(fn) {
       return withTransaction(pool, async (client) => {
         // Built per transaction and closed over THIS client — a write through the pool would land

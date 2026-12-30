@@ -731,6 +731,18 @@ test('a task’s history: its participants read it with NO permission; a strange
   assert.equal(mine.statusCode, 200, mine.body);
   assert.equal(mine.json<{ revisions: unknown[] }>().revisions.length, 2);
 
+  // Its diff is the same read (EP-41.2): theirs too, and refused to the same stranger.
+  for (const [user, status] of [
+    ['ana', 200],
+    ['stranger', 403],
+  ] as const) {
+    const diff = await app.inject({
+      method: 'GET',
+      url: `/api/v1/history/task/${id}/diff`,
+      headers: { [INTERNAL_HEADERS.user]: user, [INTERNAL_HEADERS.channel]: CH },
+    });
+    assert.equal(diff.statusCode, status, user);
+  }
   // A stranger: the same 403 whether the task exists or not — the refusal says nothing about it.
   const stranger = await app.inject({
     method: 'GET',
@@ -776,4 +788,56 @@ test('the served document is held to the stub: every operation served is the con
   );
   assert.deepEqual(await contractDrift(app, stub), []);
   await app.close();
+});
+
+// --- the diff between two revisions (EP-41.2) ----------------------------------------------------
+
+test('a diff is of the latest change by default, and of any two revisions when asked', async () => {
+  const { app, store, caller } = await harness();
+  for (const n of [1, 2, 3]) await recorded(store, 'a1', n);
+  const diff = async (query = '', id = 'a1') => {
+    const url = `/api/v1/history/asset/${id}/diff${query}`;
+    const res = await app.inject({ method: 'GET', url, headers: caller });
+    return { status: res.statusCode, body: res.json() as Record<string, unknown> };
+  };
+  assert.deepEqual((await diff()).body, {
+    entityType: 'asset',
+    entityId: 'a1',
+    from: 2,
+    to: 3,
+    complete: true,
+    fields: [{ field: 'title', change: 'changed', before: 'v2', after: 'v3' }],
+  });
+  assert.deepEqual((await diff('?from=0&to=2')).body['fields'], [
+    { field: 'title', change: 'added', after: 'v2' },
+  ]);
+  for (const wrong of ['?from=3&to=1', '?from=2&to=2', '?to=4', '?from=-1', '?to=1.5', '?to=x']) {
+    assert.equal((await diff(wrong)).status, 422, wrong);
+  }
+  const unknown = await diff('?from=1&to=2', 'nobody');
+  assert.equal(unknown.status, 200, 'as its history is empty, so nothing says it does not exist');
+  assert.deepEqual(unknown.body['fields'], []);
+  await app.close();
+});
+
+test('a diff over a revision the log does not have says it is not complete', async () => {
+  const { app, store, caller } = await harness();
+  for (const n of [1, 3]) await recorded(store, 'a1', n);
+  const url = '/api/v1/history/asset/a1/diff?from=1&to=3';
+  const res = await app.inject({ method: 'GET', url, headers: caller });
+  assert.equal((res.json() as { complete: boolean }).complete, false);
+  await app.close();
+});
+
+test('a diff is refused wherever the history is, before its revisions are judged', async () => {
+  for (const permissions of [['asset:read'], ['logs:read']]) {
+    const { app, store, caller } = await harness({ permissions });
+    await recorded(store, 'a1', 1);
+    for (const query of ['', '?to=9', '?to=x']) {
+      const url = `/api/v1/history/asset/a1/diff${query}`;
+      const res = await app.inject({ method: 'GET', url, headers: caller });
+      assert.equal(res.statusCode, 403, `${permissions.join()} ${query}`);
+    }
+    await app.close();
+  }
 });

@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { Workbench } from './workbench/workbench.ts';
 import { redirectSignedIn, requirePermission, requireSession } from './core/permission.guard.ts';
-import { ADMIN_PERMISSIONS } from './workbench/panels.ts';
+import { ADMIN_PERMISSIONS, LOGS_PERMISSIONS } from './workbench/panels.ts';
 
 /**
  * Two top-level routes: the sign-in screen, and the workbench — which is the ONLY thing a session
@@ -71,7 +71,7 @@ export const routes: Routes = [
       },
       {
         path: 'logs',
-        canMatch: [requirePermission(['logs:read', 'compliance:admin'])],
+        canMatch: [requirePermission(LOGS_PERMISSIONS)],
         loadComponent: () => import('./panels/logs-panel.ts').then((m) => m.LogsPanel),
       },
       {

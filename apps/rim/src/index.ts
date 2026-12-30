@@ -26,8 +26,6 @@ export { recordingAlert, type RecordingAlertKind } from './recording-alerts.ts';
 export {
   DEFAULT_FILE_MINUTES,
   DEFAULT_PAD_SECONDS,
-  isTimeZone,
-  localToUtc,
   parseRecorderInput,
   planFiles,
   RECORDER_SCHEMES,

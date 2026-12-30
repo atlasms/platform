@@ -34,6 +34,14 @@ export interface PanelDefinition {
   readonly available: boolean;
 }
 
+/** What reveals the Logs & Analytics panel: any one of its views' own (LOGS_VIEWS, logs-panel.ts). */
+export const LOGS_PERMISSIONS: readonly string[] = [
+  'logs:read',
+  'ops:read',
+  'analytics:read',
+  'compliance:admin',
+];
+
 /** What reveals the Admin panel: any of its views' permissions (admin-panel.ts). */
 export const ADMIN_PERMISSIONS: readonly string[] = [
   'user:admin',
@@ -146,9 +154,9 @@ export const PANELS: readonly PanelDefinition[] = [
     id: 'logs',
     titleKey: 'workbench.panels.logs',
     icon: 'codicon-output',
-    // The audit log (`logs:read`) and its retention (`compliance:admin`). It said `audit:read`,
-    // which nothing grants and logging never checks — keep this in step with LOGS_VIEWS.
-    permission: ['logs:read', 'compliance:admin'],
+    // The audit log (`logs:read`), its reports (`analytics:read`) and statistics (`ops:read`), and
+    // its retention (`compliance:admin`): each view's own, in panels/logs-panel.ts.
+    permission: LOGS_PERMISSIONS,
     route: '/logs',
     available: true,
   },
