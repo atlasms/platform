@@ -9,6 +9,12 @@
 // runs (`HsmService.settleRestores`), so two files finishing at once cannot each see the other as
 // unfinished and leave the request open.
 
+import {
+  DEFAULT_RETRIEVAL,
+  S3_ARCHIVE_CLASSES,
+  type S3Retrieval,
+  type S3StorageClass,
+} from './driver-s3.ts';
 import type { FileKind, Tier } from './file.ts';
 import type { StorageTarget } from './targets.ts';
 
@@ -59,8 +65,24 @@ export const DEFAULT_READ_SPEED: Record<Tier, ReadSpeed> = {
   offline: { delaySec: 300, mbPerSec: 100 },
 };
 
-export const readSpeedOf = (target: Pick<StorageTarget, 'tier' | 'restore'>): ReadSpeed =>
-  target.restore ?? DEFAULT_READ_SPEED[target.tier];
+const HOUR = 3600;
+/** The longest AWS says each retrieval takes: an ETA that is beaten is better than one missed. */
+const THAW_DELAY_SEC: Partial<
+  Record<S3StorageClass, Partial<Record<S3Retrieval['tier'], number>>>
+> = {
+  GLACIER: { Expedited: 300, Standard: 5 * HOUR, Bulk: 12 * HOUR },
+  DEEP_ARCHIVE: { Standard: 12 * HOUR, Bulk: 48 * HOUR },
+};
+
+/** What a target says of its speed; else its archive class's; else its tier's default. */
+export function readSpeedOf(target: Pick<StorageTarget, 'tier' | 'restore' | 's3'>): ReadSpeed {
+  if (target.restore) return target.restore;
+  const speed = DEFAULT_READ_SPEED[target.tier];
+  const storageClass = target.s3?.storageClass;
+  if (storageClass === undefined || !S3_ARCHIVE_CLASSES.includes(storageClass)) return speed;
+  const { tier } = target.s3?.retrieval ?? DEFAULT_RETRIEVAL;
+  return { ...speed, delaySec: THAW_DELAY_SEC[storageClass]?.[tier] ?? 48 * HOUR };
+}
 
 /**
  * Seconds until every file should be online: for each source target, its delay, then the bytes
@@ -69,7 +91,7 @@ export const readSpeedOf = (target: Pick<StorageTarget, 'tier' | 'restore'>): Re
  */
 export function restoreEtaSeconds(
   files: readonly Pick<RestoreFile, 'fromTargetId' | 'sizeBytes'>[],
-  targets: ReadonlyMap<string, Pick<StorageTarget, 'tier' | 'restore'>>,
+  targets: ReadonlyMap<string, Pick<StorageTarget, 'tier' | 'restore' | 's3'>>,
   backlog: ReadonlyMap<string, number>,
 ): number {
   const bytes = new Map<string, number>();

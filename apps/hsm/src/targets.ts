@@ -15,7 +15,15 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ValidationError } from '@atlas/service-kit';
 import type { StorageDriver } from './driver.ts';
 import { fsDriver } from './driver-fs.ts';
-import { s3Driver } from './driver-s3.ts';
+import {
+  DEFAULT_RETRIEVAL,
+  S3_ARCHIVE_CLASSES,
+  S3_RETRIEVAL_TIERS,
+  S3_STORAGE_CLASSES,
+  s3Driver,
+  type S3Retrieval,
+  type S3StorageClass,
+} from './driver-s3.ts';
 import { TIERS, type Tier } from './file.ts';
 import type { ReadSpeed } from './restore.ts';
 
@@ -35,6 +43,10 @@ export interface StorageTarget {
     bucket: string;
     prefix?: string;
     forcePathStyle?: boolean;
+    /** The class objects are written in; GLACIER and DEEP_ARCHIVE only on an offline target. */
+    storageClass?: S3StorageClass;
+    /** How an archive class is thawed; only with one. */
+    retrieval?: S3Retrieval;
   };
   /** s3: the NAME of the credentials directory in HSM's Secret. Never the credential. */
   credentialRef?: string;
@@ -64,6 +76,24 @@ const PREFIX = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** An archive's retrieval, or why it cannot be. */
+function parseRetrieval(value: unknown, storageClass: unknown): S3Retrieval | string {
+  if (!isRecord(value)) return 's3.retrieval must be an object: tier and days';
+  const { tier = DEFAULT_RETRIEVAL.tier, days = DEFAULT_RETRIEVAL.days, ...rest } = value;
+  const unknown = Object.keys(rest)[0];
+  if (unknown !== undefined) return `s3.retrieval.${unknown} is not a retrieval field`;
+  if (!(S3_RETRIEVAL_TIERS as readonly unknown[]).includes(tier)) {
+    return `s3.retrieval.tier must be one of ${S3_RETRIEVAL_TIERS.join(', ')}`;
+  }
+  if (tier === 'Expedited' && storageClass === 'DEEP_ARCHIVE') {
+    return 's3.retrieval.tier Expedited is not offered by DEEP_ARCHIVE';
+  }
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 30) {
+    return 's3.retrieval.days must be whole days from 1 to 30';
+  }
+  return { tier: tier as S3Retrieval['tier'], days };
+}
 
 /** The wire body to an input, with every reason at once (`; `-joined, each starting with its field). */
 export function parseTargetInput(body: unknown, fsBase: string): StorageTargetInput {
@@ -163,6 +193,25 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
       if (prefix !== undefined && (typeof prefix !== 'string' || !PREFIX.test(prefix))) {
         errors.push('s3.prefix must be plain /-separated segments');
       }
+      const storageClass = s['storageClass'];
+      const archive = S3_ARCHIVE_CLASSES.includes(String(storageClass));
+      if (
+        storageClass !== undefined &&
+        !(S3_STORAGE_CLASSES as readonly unknown[]).includes(storageClass)
+      ) {
+        errors.push(`s3.storageClass must be one of ${S3_STORAGE_CLASSES.join(', ')}`);
+      }
+      // Near-line promises a file in minutes; an archive takes hours, and an online read cannot wait.
+      if (archive && tier !== 'offline') {
+        errors.push(`s3.storageClass ${String(storageClass)} belongs to an offline target`);
+      }
+      let retrieval: S3Retrieval | undefined;
+      if (s['retrieval'] !== undefined) {
+        const parsed = parseRetrieval(s['retrieval'], storageClass);
+        if (!archive) errors.push('s3.retrieval belongs to the GLACIER and DEEP_ARCHIVE classes');
+        else if (typeof parsed === 'string') errors.push(parsed);
+        else retrieval = parsed;
+      }
       if (typeof bucket === 'string' && typeof region === 'string') {
         s3 = {
           region,
@@ -170,6 +219,8 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
           ...(endpoint !== undefined ? { endpoint: String(endpoint) } : {}),
           ...(typeof prefix === 'string' ? { prefix } : {}),
           ...(s['forcePathStyle'] === true ? { forcePathStyle: true } : {}),
+          ...(storageClass !== undefined ? { storageClass: storageClass as S3StorageClass } : {}),
+          ...(retrieval !== undefined ? { retrieval } : {}),
         };
       }
     }

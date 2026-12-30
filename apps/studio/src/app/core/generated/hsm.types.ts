@@ -54,8 +54,10 @@ export interface Operation {
   /** restore: the target its bytes are read from. */
   fromTargetId?: string;
   toTargetId?: string;
-  /** Tier 0 — the lease's state machine. */
-  state: 'queued' | 'running' | 'completed' | 'failed' | 'dead-letter';
+  /** Tier 0: the lease's state machine. waiting: asked an archive to thaw the bytes, and checks again at retryAt; no attempt is spent (EP-36.2). */
+  state: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'dead-letter';
+  /** When the archive was first asked to make the bytes readable. */
+  thawRequestedAt?: string;
   attempts: number;
   retryAt?: string;
   bytesDone: number;
@@ -121,10 +123,12 @@ export interface StorageTargetInput {
     bucket: string;
     prefix?: string;
     forcePathStyle?: boolean;
+    storageClass?: 'STANDARD' | 'STANDARD_IA' | 'GLACIER_IR' | 'GLACIER' | 'DEEP_ARCHIVE';
+    retrieval?: { tier?: 'Expedited' | 'Standard' | 'Bulk'; days?: number };
   };
   /** s3: the NAME of an entry in HSM's credentials Secret. Never the credential. */
   credentialRef?: string;
-  /** How fast files come back from here; what a restore's ETA is worked out from (EP-36.1). Only on a near-line or offline target. Unset: near-line 100 MB/s with no delay, offline 100 MB/s after 300 s. */
+  /** How fast files come back from here; what a restore's ETA is worked out from (EP-36.1). Only on a near-line or offline target. Unset: near-line 100 MB/s with no delay, offline 100 MB/s after 300 s, or for an archive class after the longest its retrieval tier takes. */
   restore?: { delaySec: number; mbPerSec: number };
   /** New files of this tier go here, for this target's scope. */
   isDefault?: boolean;

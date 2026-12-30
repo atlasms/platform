@@ -60,6 +60,7 @@ export function storageDriverConformance(name: string, harness: DriverHarness): 
       const written = await driver.write(k, Readable.from([body]));
       assert.deepEqual(written, { sizeBytes: body.length, sha256: sha(body) });
       assert.deepEqual(await driver.stat(k), { sizeBytes: body.length });
+      assert.equal(await driver.prepare(k), 'ready', 'nothing to thaw');
       assert.deepEqual(await bytesOf(await driver.read(k)), body);
       await driver.probe();
     });
@@ -128,6 +129,7 @@ export function storageDriverConformance(name: string, harness: DriverHarness): 
       const k = key();
       assert.equal(await driver.stat(k), undefined);
       await assert.rejects(driver.read(k), StorageMissing);
+      await assert.rejects(driver.prepare(k), StorageMissing);
       await driver.remove(k);
       await driver.write(k, Readable.from([Buffer.from('x')]));
       await driver.remove(k);

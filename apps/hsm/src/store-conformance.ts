@@ -29,7 +29,7 @@ import {
 } from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type OutboxStore } from '@atlas/messaging';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
-import type { StorageDriver } from './driver.ts';
+import { StorageArchived, type StorageDriver } from './driver.ts';
 import type { PlacementInput } from './file.ts';
 import { HsmService, type Caller } from './service.ts';
 import type { HsmStore } from './store.ts';
@@ -85,7 +85,12 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     /** A second target (fs, online) for copies and moves. */
     second: () => Promise<StorageTarget>;
     /** Wrap the driver factory, to make a target misbehave: `afterWrite` runs once the bytes are there. */
-    faults: { onWrite?: () => void; afterWrite?: () => Promise<void> };
+    faults: {
+      onWrite?: () => void;
+      afterWrite?: () => Promise<void>;
+      /** An archive: `thawing` until this says `ready`, and unreadable until then. */
+      thaw?: { state: 'thawing' | 'ready'; asked: number };
+    };
   }
 
   async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
@@ -105,6 +110,17 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
           const written = await d.write(key, source);
           await faults.afterWrite?.();
           return written;
+        },
+        prepare: async (key) => {
+          if (!faults.thaw || target.tier === 'online') return d.prepare(key);
+          faults.thaw.asked++;
+          return faults.thaw.state;
+        },
+        read: async (key, range) => {
+          if (faults.thaw?.state === 'thawing' && target.tier !== 'online') {
+            throw new StorageArchived(key);
+          }
+          return d.read(key, range);
         },
       };
       return wrapped;
@@ -662,6 +678,89 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       });
       assert.equal((await store.file(fileId))!.version, bad.version, 'nothing was written');
       assert.deepEqual(await store.openRestores(), []);
+    });
+  });
+
+  test(`[${name}] ARCHIVE (EP-36.2): a restore waits for the thaw without a lease or an attempt, then runs`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, faults, drain } = f;
+      const { assetId, fileId } = await nearLined(f);
+      const thaw: NonNullable<Fixture['faults']['thaw']> = { state: 'thawing', asked: 0 };
+      faults.thaw = thaw;
+      await assert.rejects(service.content(CH, assetId, 'original'), {
+        name: 'Conflict',
+        message: /archived — restore it first/,
+      });
+      const request = (await service.requestRestore(librarian, assetId))!;
+      const opId = request.files[0]!.operationId;
+
+      await service.work('w1', 5);
+      let op = await service.operation(opId);
+      assert.deepEqual([op.state, op.attempts, op.holder], ['waiting', 0, undefined]);
+      const first = op.thawRequestedAt;
+      assert.ok(first);
+      assert.equal(await service.work('w1', 5), 0, 'not due until the next check');
+      assert.equal((await store.restoreBacklog()).size, 1, 'and still ahead of the next restore');
+      for (let i = 0; i < 4; i++) {
+        clock.now += 5 * 60_000;
+        assert.equal(await service.work('w1', 5), 1);
+      }
+      op = await service.operation(opId);
+      assert.deepEqual([op.state, op.attempts, op.thawRequestedAt], ['waiting', 0, first]);
+      assert.equal(thaw.asked, 5);
+      const waits = (await drain()).filter(
+        (e) =>
+          e.type === 'audit.recorded' &&
+          (e.payload as { action?: string }).action === 'file-operation.waiting',
+      );
+      assert.equal(waits.length, 1, 'one record of the wait, not one per check');
+
+      thaw.state = 'ready';
+      clock.now += 5 * 60_000;
+      await service.work('w1', 5);
+      assert.equal((await store.file(fileId))!.storage.tier, 'online');
+      assert.equal((await service.settleRestores()).completed, 1);
+    });
+  });
+
+  test(`[${name}] ARCHIVE: a thaw that never comes is given up; a kept copy is taken by its size, not thawed`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, faults, base } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+      faults.thaw = { state: 'thawing', asked: 0 };
+      const request = (await service.requestRestore(librarian, assetId))!;
+      await service.work('w1', 5);
+      clock.now += 7 * 24 * 3_600_000 + 1;
+      await service.work('w1', 5);
+      assert.equal((await service.operation(request.files[0]!.operationId)).state, 'dead-letter');
+      assert.equal((await store.file(fileId))!.storage.status, 'available', 'where it was');
+      assert.equal((await service.settleRestores()).failed, 1);
+
+      faults.thaw.state = 'ready';
+      await service.requestRestore(librarian, assetId);
+      await service.work('w1', 5);
+      faults.thaw = { state: 'thawing', asked: 0 };
+      let writes = 0;
+      faults.onWrite = () => void writes++;
+      const down = async (): Promise<void> => {
+        await service.requestOperation({ kind: 'move', fileId, toTargetId: near.id }, 'test');
+        await service.work('w1', 1);
+        await service.work('w1', 5);
+      };
+      await down();
+      assert.equal((await store.file(fileId))!.storage.tier, 'near-line');
+      assert.equal(writes, 0, 'the archived copy was there, whole');
+      assert.equal(faults.thaw.asked, 0, 'and was not thawed to find out');
+
+      delete faults.thaw;
+      await service.requestRestore(librarian, assetId);
+      await service.work('w1', 5);
+      const [kept] = await filesUnder(join(base, 'second'));
+      await writeFile(kept!, 'cut');
+      faults.thaw = { state: 'thawing', asked: 0 };
+      await down();
+      assert.equal(writes, 2, 'one restore, and a fresh copy in place of the short one');
+      assert.equal((await store.file(fileId))!.storage.tier, 'near-line');
     });
   });
 

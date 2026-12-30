@@ -344,8 +344,33 @@ alone. A worker that stalled past its lease, finished its copy and failed to com
 "its" bytes, which were by then the ones the next worker had committed, after the source had been
 released. The key now carries the attempt, and each attempt first removes what earlier ones left.
 
+### EP-36.2 — cloud archives
+
+An offline `s3` target may name an archive class (`s3.storageClass` `GLACIER` or `DEEP_ARCHIVE`);
+its objects are written in that class and cannot be read until the archive thaws them. The classes
+that read at once (`STANDARD`, `STANDARD_IA`, `GLACIER_IR`) are allowed on any tier.
+
+- **`prepare(key)`** is new on the driver port: `ready`, or `thawing` after asking. It asks the
+  OBJECT (`HeadObject`), not the target's setting, so an object a bucket's lifecycle rule archived is
+  thawed as well. Asking again is how progress is checked, and never asks the archive twice. The
+  retrieval is the target's (`s3.retrieval`: tier `Expedited`, `Standard` or `Bulk`; the thawed copy
+  readable for `days`, 3 by default). `DEEP_ARCHIVE` offers no `Expedited`.
+- **An operation that finds its source thawing is put down**, state `waiting`: no holder, no lease,
+  and its attempt given back, since nothing failed. It is due again every 5 minutes. The first wait is
+  audited; the checks are not. After 7 days it is given up, longer than any retrieval takes.
+- **ETA** — unless the target sets its own `restore` speed, the delay is the longest AWS states for the
+  class and tier: `GLACIER` 5 min, 5 h, 12 h; `DEEP_ARCHIVE` 12 h, 48 h.
+- **A kept copy in an archive is not thawed to be checked** (ADR-0015 §4). Its presence and size are
+  taken, on the hash made as its bytes were sent.
+- **Credentials** — the target's key needs `s3:RestoreObject` as well as read, write and delete.
+- Reading a file that is archived is a `409`, "restore it first", on every read route.
+
+**Not tested against a real archive.** No server CI can run has one. `test/archive.test.ts` holds the
+driver to a stand-in that answers as S3 documents, through the real SDK.
+
 **For the paired review:** that race and its test (`LEASE: a worker that outlived its lease…`); the
-order in `commitPlace`; whether two copies of restored media is what sites want.
+order in `commitPlace`; whether two copies of restored media is what sites want; taking an archived
+copy by its size.
 
 ## 14. Open questions / future
 

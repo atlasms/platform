@@ -34,8 +34,8 @@ export interface HsmStore {
   defaultTarget(channelId: string, tier: Tier): Promise<StorageTarget | undefined>;
   operation(id: string): Promise<Operation | undefined>;
   /**
-   * Operations a worker may take now: queued, or failed with `retryAt` passed. Restores first, then
-   * oldest first; with a `lane`, only that lane's.
+   * Operations a worker may take now: queued, or failed or waiting with `retryAt` passed. Restores
+   * first, then oldest first; with a `lane`, only that lane's.
    */
   operationsDue(now: string, limit: number, lane?: WorkLane): Promise<Operation[]>;
   /** Running operations whose lease has lapsed — a worker died holding them. */

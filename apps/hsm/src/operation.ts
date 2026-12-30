@@ -23,6 +23,9 @@ export const REQUESTABLE_KINDS = ['copy', 'move', 'delete'] as const;
 export const OPERATION_STATES = [
   'queued',
   'running',
+  // An archive was asked to thaw the bytes (EP-36.2): nobody holds it, and `retryAt` is when to ask
+  // again. No attempt is spent, since nothing failed.
+  'waiting',
   'completed',
   'failed',
   'dead-letter',
@@ -34,6 +37,11 @@ export type OperationState = (typeof OPERATION_STATES)[number];
  * never behind a day of moves; each loop is one operation at a time.
  */
 export type WorkLane = 'restore' | 'other';
+
+/** How often a thaw is checked. An archive takes minutes to days; its answer is one request. */
+export const THAW_POLL_MS = 5 * 60_000;
+/** Longer than the slowest retrieval any archive class offers (48 h): it is not coming. */
+export const THAW_LIMIT_MS = 7 * 24 * 3_600_000;
 
 export const MAX_ATTEMPTS = 3;
 
@@ -55,8 +63,10 @@ export interface Operation {
   /** The worker holding the lease, and until when. */
   holder?: string;
   leaseUntil?: string;
-  /** failed: when the next attempt may start. */
+  /** failed: when the next attempt may start. waiting: when to ask the archive again. */
   retryAt?: string;
+  /** When an archive was first asked for the bytes. */
+  thawRequestedAt?: string;
   bytesDone: number;
   bytesTotal?: number;
   error?: string;
