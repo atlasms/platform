@@ -134,6 +134,32 @@ test('a no-op update changes nothing and emits nothing', async () => {
   );
 });
 
+test('EP-36.3: allowedBroadcastCount reaches HSM — on the edit that changes it, and on the approval', async () => {
+  const { service, caller, drain } = harness();
+  const payloads = async (type: string) =>
+    (await drain()).filter((e) => e.type === type).map((e) => e.payload);
+  const approve = async (allowed: number | null) => {
+    const created = await service.create(caller(), {
+      ...NEW_ASSET,
+      categoryId: 'cat-1',
+      allowedBroadcastCount: 3,
+    });
+    await service.attachRenditions(caller(), created.id);
+    await drain();
+    await service.update(caller(), created.id, {
+      allowedBroadcastCount: allowed as number,
+    });
+    const updated = (await payloads('asset.updated')).at(-1);
+    await service.transition(caller(), created.id, 'startProcessing');
+    await service.transition(caller(), created.id, 'markReady');
+    await service.transition(caller(), created.id, 'approve');
+    const approved = (await payloads('asset.approved')).at(-1);
+    return [updated?.['allowedBroadcastCount'], approved?.['allowedBroadcastCount']];
+  };
+  assert.deepEqual(await approve(5), [5, 5]);
+  assert.deepEqual(await approve(null), [null, undefined], 'cleared: no limit');
+});
+
 test('asset.updated carries the new expiresAt with its name — and nothing when it did not change', async () => {
   // Scheduling keeps each approval's expiry (EP-31); a field name alone would leave it stale.
   const { service, caller, drain } = harness();

@@ -15,6 +15,11 @@
       "description": "Names of the fields that changed."
     },
     "source": { "$ref": "../common.schema.json#/$defs/MetadataSource", "description": "Provenance of the change (FR-MAM-8): `user` for a person's write, `technical` for a value MAM measured from the media (EP-27.5)." },
+    "allowedBroadcastCount": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Present exactly when `changedFields` names `allowedBroadcastCount`: the new value, or null when it was cleared. EP-36.3: how many airings the asset's rights allow; HSM keeps it to know when media is used up."
+    },
     "expiresAt": {
       "type": ["string", "null"],
       "format": "date-time",

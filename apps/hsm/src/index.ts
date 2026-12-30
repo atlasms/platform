@@ -65,6 +65,18 @@ export {
   startPurgeConsumer,
   type PurgeConsumerOptions,
 } from './purge-consumer.ts';
+export { startUsageConsumer, USAGE_PATTERNS, type UsageConsumerOptions } from './usage-consumer.ts';
+export {
+  parseTierPolicyInput,
+  tierDecision,
+  type Airing,
+  type Retention,
+  type TierDecision,
+  type TierPolicy,
+  type TierPolicyInput,
+  type TierRules,
+  type UseFacts,
+} from './tiering.ts';
 export type { HsmStore, HsmTx } from './store.ts';
 export { sqliteHsmStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgHsmStore, pgMigrations } from './store-pg.ts';

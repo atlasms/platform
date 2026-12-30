@@ -867,6 +867,10 @@ export class MamService {
         // The one lifecycle value an edit changes, carried with its name: Scheduling keeps each
         // approval's expiry to validate against (EP-31) and must not have to read it back.
         ...(changedFields.includes('expiresAt') ? { expiresAt: updated.expiresAt ?? null } : {}),
+        // Likewise for HSM, which keeps it to know when media is used up (EP-36.3).
+        ...(changedFields.includes('allowedBroadcastCount')
+          ? { allowedBroadcastCount: updated.allowedBroadcastCount ?? null }
+          : {}),
       },
       // `title` and `description` are indexed, so this path must reindex. Tags and the extended
       // document are untouched here, and are read rather than assumed empty — assuming would
@@ -991,7 +995,14 @@ export class MamService {
       next,
       {
         type: 'asset.updated',
-        payload: { assetId: version.id, changedFields, source: 'user' },
+        payload: {
+          assetId: version.id,
+          changedFields,
+          source: 'user',
+          ...(changedFields.includes('allowedBroadcastCount')
+            ? { allowedBroadcastCount: version.allowedBroadcastCount ?? null }
+            : {}),
+        },
         delta: sideTables,
       },
       async (tx) => {
@@ -1095,6 +1106,8 @@ export class MamService {
             ...defined({
               expiresAt: updated.expiresAt,
               keepDuration: (await this.inheritanceOf(updated)).policies.keepDuration?.value,
+              // A cleared count is stored as null, which the payload does not carry.
+              allowedBroadcastCount: updated.allowedBroadcastCount ?? undefined,
             }),
             createdBy: updated.createdBy,
             ...defined({ categoryPath: (await this.scopeOf(updated)).categoryPath }),
@@ -4452,6 +4465,7 @@ export class MamService {
           ...defined({
             expiresAt: asset.expiresAt,
             keepDuration: options.keepDuration,
+            allowedBroadcastCount: asset.allowedBroadcastCount ?? undefined,
             reviewPointId: options.reviewPointId,
           }),
           ...audience,

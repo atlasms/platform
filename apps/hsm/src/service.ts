@@ -59,6 +59,13 @@ import { parseExportDestinations, type ExportDestination } from './export-destin
 import { hsmSettingsAdmin } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { DriverFactory, StorageTarget, StorageTargetInput } from './targets.ts';
+import {
+  depthOf,
+  tierDecision,
+  type Airing,
+  type TierPolicy,
+  type TierPolicyInput,
+} from './tiering.ts';
 
 export interface Caller {
   userId: string;
@@ -105,6 +112,15 @@ function unreadable(err: unknown, kind: FileKind, assetId: string): unknown {
 
 /** A file moved on between a read and its compare-and-set: the transaction writes nothing. */
 class ChangedUnderneath extends Error {}
+
+/** There is nothing left for an operation to do: it completes, saying why, and moves nothing. */
+class NothingToDo extends Error {}
+
+/** Unfinished moves one channel's policies may have queued at once: a bound, not a rate. */
+const PLANNED_AT_ONCE = 100;
+/** A move that was given up is not planned again for this long. */
+const GIVEN_UP_REST_MS = 24 * 3_600_000;
+const CANDIDATES_PAGE = 500;
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -286,7 +302,7 @@ export class HsmService {
       assetId: input.assetId,
       kind: input.kind,
       ...(input.variant !== undefined ? { variant: input.variant } : {}),
-      storage: { targetId: target.id, path, tier: target.tier, status: 'available' },
+      storage: { targetId: target.id, path, tier: target.tier, status: 'available', since: at },
       checksum: { algorithm: 'sha256', value: written.sha256 },
       sizeBytes: written.sizeBytes,
       ...(input.technical !== undefined ? { technical: input.technical } : {}),
@@ -547,6 +563,7 @@ export class HsmService {
         if (!(await tx.insertOperation(op))) throw new Error(`operation ${op.id} already exists`);
         await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
       }
+      await tx.deleteRetention(assetId);
       return ops.length;
     });
   }
@@ -881,7 +898,12 @@ export class HsmService {
       case 'copy':
       case 'move':
       case 'restore':
-        return this.executeTransfer(op);
+        try {
+          return await this.executeTransfer(op);
+        } catch (err) {
+          if (!(err instanceof NothingToDo)) throw err;
+          return this.complete({ ...op, note: err.message }, async () => undefined);
+        }
     }
   }
 
@@ -936,11 +958,14 @@ export class HsmService {
       throw new OperationRefusal(`file ${op.fileId} is deleted`);
     if (op.kind === 'restore' && file.storage.tier === 'online') {
       // Back already: replaced by a new placement, or moved up by a service's own request.
-      await this.complete(op, async () => undefined);
-      return;
+      throw new NothingToDo('the file is online already');
     }
     const from = await this.requireTarget(file.storage.targetId);
     const to = await this.requireTarget(op.toTargetId!);
+    if (op.kind === 'move' && from.id === to.id) {
+      throw new NothingToDo(`the file is already on target ${to.id}`);
+    }
+    await this.stillDue(op, file, to);
     if (!to.enabled) throw new OperationRefusal(`target ${to.id} is disabled`);
     const source = await this.drivers(from);
     const dest = await this.drivers(to);
@@ -1093,11 +1118,13 @@ export class HsmService {
     to: StorageTarget,
     path: string,
   ): Promise<void> {
+    // Copying took as long as it took, and the schedule may have changed since.
+    await this.stillDue(op, file, to);
     const at = this.now().toISOString();
     const left = file.storage;
     const moved: FileEntry = {
       ...file,
-      storage: { targetId: to.id, path, tier: to.tier, status: 'available' },
+      storage: { targetId: to.id, path, tier: to.tier, status: 'available', since: at },
       version: file.version + 1,
       updatedAt: at,
     };
@@ -1301,6 +1328,292 @@ export class HsmService {
       updatedAt: at,
     };
     await tx.insertOperation(op);
+  }
+
+  // --- tier policies (EP-36.3; tiering.ts) ----------------------------------------------------------
+
+  async tierPolicies(caller: Caller): Promise<TierPolicy[]> {
+    this.authorizeAdmin(caller, caller.channelId);
+    return this.store.tierPolicies(caller.channelId);
+  }
+
+  async tierPolicy(caller: Caller, id: string): Promise<TierPolicy> {
+    this.authorizeAdmin(caller, caller.channelId);
+    const policy = await this.store.tierPolicy(id);
+    if (!policy || policy.channelId !== caller.channelId) throw new NotFound(`tier policy ${id}`);
+    return policy;
+  }
+
+  async createTierPolicy(caller: Caller, input: TierPolicyInput): Promise<TierPolicy> {
+    this.authorizeAdmin(caller, caller.channelId);
+    const at = this.now().toISOString();
+    const policy: TierPolicy = {
+      id: ulid(),
+      channelId: caller.channelId,
+      ...input,
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    await this.writeTierPolicy(caller, policy, undefined);
+    return policy;
+  }
+
+  async updateTierPolicy(
+    caller: Caller,
+    id: string,
+    version: number,
+    input: TierPolicyInput,
+  ): Promise<TierPolicy> {
+    const current = await this.tierPolicy(caller, id);
+    const next: TierPolicy = {
+      ...current,
+      ...input,
+      version: version + 1,
+      updatedAt: this.now().toISOString(),
+    };
+    await this.writeTierPolicy(caller, next, current, version);
+    return next;
+  }
+
+  private async writeTierPolicy(
+    caller: Caller,
+    policy: TierPolicy,
+    before: TierPolicy | undefined,
+    ifVersion?: number,
+  ): Promise<void> {
+    // Refused at the write: a policy with nowhere to send files would sit there looking enabled.
+    if (policy.enabled && !(await this.store.defaultTarget(policy.channelId, policy.toTier))) {
+      throw new ValidationError(
+        `toTier ${policy.toTier} has no default storage target for this channel to receive the files`,
+      );
+    }
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putTierPolicy(policy, ifVersion))) {
+        throw new Conflict(`tier policy ${policy.id} is not at version ${ifVersion}; reload it`);
+      }
+      await tx.enqueue(
+        this.record(
+          'audit.recorded',
+          policy.channelId,
+          caller.correlationId,
+          {
+            entityType: 'tier-policy',
+            entityId: policy.id,
+            revision: policy.version,
+            action: before ? 'tier-policy.updated' : 'tier-policy.created',
+            origin: { service: 'hsm' },
+            delta: delta(
+              before as unknown as Record<string, unknown> | undefined,
+              policy as unknown as Record<string, unknown>,
+            ),
+          } satisfies EventPayloads['audit.recorded'],
+          { kind: 'user', id: caller.userId },
+        ),
+      );
+    });
+  }
+
+  /**
+   * What MAM and Scheduling say of an asset's use (usage-consumer.ts), into HSM's read model with
+   * the consumer's durable mark, in one transaction. A schedule's airings replace what was known of
+   * it, by version; a retention field, by the moment it was said: messages may arrive out of order.
+   */
+  async recordUse(msg: Message): Promise<'applied' | 'duplicate' | 'ignored'> {
+    if (!envelopeShapeErrors(msg.body).valid) {
+      throw new ValidationError(`message ${msg.id} is not an envelope`);
+    }
+    const envelope = msg.body as Envelope;
+    const check = validatePayload(envelope.type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `${envelope.type} ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const { channelId, occurredAt: at } = envelope;
+    let apply: (tx: HsmTx) => Promise<void>;
+    switch (envelope.type) {
+      case 'asset.approved': {
+        const p = envelope.payload as unknown as EventPayloads['asset.approved'];
+        apply = (tx) =>
+          tx.putRetention({
+            assetId: p.assetId,
+            channelId,
+            at,
+            keepDuration: { value: p.keepDuration },
+            allowedBroadcastCount: { value: p.allowedBroadcastCount },
+          });
+        break;
+      }
+      case 'asset.updated': {
+        const p = envelope.payload as unknown as EventPayloads['asset.updated'];
+        const allowed = p.allowedBroadcastCount;
+        if (allowed === undefined) return 'ignored';
+        apply = (tx) =>
+          tx.putRetention({
+            assetId: p.assetId,
+            channelId,
+            at,
+            allowedBroadcastCount: { value: allowed ?? undefined },
+          });
+        break;
+      }
+      case 'schedule.updated': {
+        const p = envelope.payload as unknown as EventPayloads['schedule.updated'];
+        // An event from before EP-36.3 names only its programmes: less, and still true.
+        const airings: Airing[] = (p.media ?? p.items ?? []).flatMap((i) =>
+          i.mediaId !== undefined ? [{ assetId: i.mediaId, start: i.start, end: i.end }] : [],
+        );
+        apply = (tx) =>
+          tx.putAirings({ id: p.scheduleId, channelId, version: p.version ?? 0 }, airings);
+        break;
+      }
+      default:
+        throw new ValidationError(`message ${msg.id} is a ${envelope.type}, which says no use`);
+    }
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.markSeen(`usage:${msg.id}`))) return 'duplicate' as const;
+      await apply(tx);
+      return 'applied' as const;
+    });
+  }
+
+  /**
+   * One planning pass: every enabled policy's channel, its files above the policy's tier, and a
+   * `move` queued for each that a rule sends down. One replica plans at a time; `busy`: another is.
+   *
+   * At most 100 unfinished planned moves per channel, so a first policy on a full archive drains
+   * steadily behind the deletes and copies others ask for, instead of queueing for a week.
+   */
+  async planTiering(
+    holder: string,
+    leaseMs = 10 * 60_000,
+  ): Promise<{ planned: number; withoutTarget: number } | 'busy'> {
+    const lease = (): Promise<boolean> => {
+      const now = this.now();
+      return this.store.takeLease(
+        'tiering',
+        holder,
+        now.toISOString(),
+        new Date(now.getTime() + leaseMs).toISOString(),
+      );
+    };
+    if (!(await lease())) return 'busy';
+    const tally = { planned: 0, withoutTarget: 0 };
+    const byChannel = new Map<string, TierPolicy[]>();
+    for (const p of await this.store.tierPolicies()) {
+      if (p.enabled) byChannel.set(p.channelId, [...(byChannel.get(p.channelId) ?? []), p]);
+    }
+    for (const [channelId, policies] of byChannel) {
+      const usable: TierPolicy[] = [];
+      const targets = new Map<Tier, StorageTarget>();
+      for (const p of policies) {
+        const target = await this.store.defaultTarget(channelId, p.toTier);
+        if (target) {
+          targets.set(p.toTier, target);
+          usable.push(p);
+        } else tally.withoutTarget++;
+      }
+      if (usable.length === 0) continue;
+      let room = PLANNED_AT_ONCE - (await this.store.plannedMoves(channelId));
+      const kinds = [...new Set(usable.flatMap((p) => p.kinds))];
+      const tiers: Tier[] = usable.some((p) => p.toTier === 'offline')
+        ? ['online', 'near-line']
+        : ['online'];
+      let after: string | undefined;
+      while (room > 0) {
+        const now = this.now();
+        const page = await this.store.tierCandidates({
+          channelId,
+          kinds,
+          tiers,
+          ...(after !== undefined ? { after } : {}),
+          givenUpSince: new Date(now.getTime() - GIVEN_UP_REST_MS).toISOString(),
+          limit: CANDIDATES_PAGE,
+        });
+        const last = page.at(-1);
+        if (!last) break;
+        after = last.id;
+        const use = await this.useOf(channelId, [...new Set(page.map((f) => f.assetId))]);
+        for (const file of page) {
+          if (room === 0) break;
+          const decision = tierDecision(file, usable, use(file.assetId), now);
+          if (!decision) continue;
+          await this.queuePlannedMove(file, decision.policy, targets.get(decision.toTier)!, {
+            reason: decision.reason,
+            at: now.toISOString(),
+          });
+          tally.planned++;
+          room--;
+        }
+        if (!(await lease())) return tally; // another replica took over; it goes on from here
+      }
+    }
+    return tally;
+  }
+
+  /** What is known of these assets' use, by asset. */
+  private async useOf(channelId: string, assetIds: readonly string[]) {
+    const [airings, retention] = await Promise.all([
+      this.store.airingsOf(channelId, assetIds),
+      this.store.retentionOf(assetIds),
+    ]);
+    const aired = new Map<string, Airing[]>();
+    for (const a of airings) {
+      const known = aired.get(a.assetId);
+      if (known) known.push(a);
+      else aired.set(a.assetId, [a]);
+    }
+    const kept = new Map(retention.map((r) => [r.assetId, r]));
+    return (assetId: string) => {
+      const r = kept.get(assetId);
+      return { airings: aired.get(assetId) ?? [], ...(r !== undefined ? { retention: r } : {}) };
+    };
+  }
+
+  private async queuePlannedMove(
+    file: FileEntry,
+    policy: TierPolicy,
+    to: StorageTarget,
+    why: { reason: string; at: string },
+  ): Promise<void> {
+    const op: Operation = {
+      id: ulid(),
+      channelId: file.channelId,
+      kind: 'move',
+      fileId: file.id,
+      assetId: file.assetId,
+      toTargetId: to.id,
+      state: 'queued',
+      attempts: 0,
+      bytesDone: 0,
+      bytesTotal: file.sizeBytes,
+      requestedBy: 'hsm',
+      policyId: policy.id,
+      reason: `${policy.name}: ${why.reason}`,
+      createdAt: why.at,
+      updatedAt: why.at,
+    };
+    await this.store.transaction(async (tx) => {
+      await tx.insertOperation(op);
+      await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+    });
+  }
+
+  /**
+   * A planned move is only as good as the plan: between queueing it and removing the online bytes a
+   * schedule can put the media on air, or an operator can turn the policy off. Ask the same question
+   * again, of the policies and the use as they are now. Other operations pass.
+   */
+  private async stillDue(op: Operation, file: FileEntry, to: StorageTarget): Promise<void> {
+    if (op.policyId === undefined) return;
+    const policies = await this.store.tierPolicies(file.channelId);
+    const use = (await this.useOf(file.channelId, [file.assetId]))(file.assetId);
+    const decision = tierDecision(file, policies, use, this.now());
+    if (!decision || depthOf(decision.toTier) < depthOf(to.tier)) {
+      throw new NothingToDo('no tier policy sends this file down any more');
+    }
   }
 
   // --- storage targets (EP-14.2) --------------------------------------------------------------------

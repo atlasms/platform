@@ -72,6 +72,7 @@ import { operationView, OPERATION_KINDS, type OperationKind } from './operation.
 import { acceptedView, restoreView, RESTORE_STATES, type RestoreState } from './restore.ts';
 import type { Caller as ServiceCaller, HsmService } from './service.ts';
 import { parseTargetInput } from './targets.ts';
+import { parseTierPolicyInput } from './tiering.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported because tests and the
 // service's public surface have always reached them from here.
@@ -358,6 +359,49 @@ export class HsmController {
       id,
       versionOf(query),
       parseTargetInput(body, this.api.options.fsBase),
+    );
+  }
+
+  // Tier policies (EP-36.3): storage:admin in the channel.
+
+  @Get('tier-policies')
+  @ApiOperation({ operationId: 'listTierPolicies', summary: "The channel's tier policies" })
+  async tierPolicies(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.tierPolicies(await this.api.caller(h, cid));
+  }
+
+  @Post('tier-policies')
+  @ApiOperation({ operationId: 'createTierPolicy', summary: 'Create a tier policy' })
+  async createTierPolicy(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.createTierPolicy(caller, parseTierPolicyInput(body));
+  }
+
+  @Get('tier-policies/:id')
+  @ApiOperation({ operationId: 'getTierPolicy', summary: 'One tier policy' })
+  async tierPolicy(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.tierPolicy(await this.api.caller(h, cid), id);
+  }
+
+  @Put('tier-policies/:id')
+  @ApiOperation({ operationId: 'updateTierPolicy', summary: 'Replace a tier policy' })
+  async updateTierPolicy(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.updateTierPolicy(
+      caller,
+      id,
+      versionOf(query),
+      parseTierPolicyInput(body),
     );
   }
 

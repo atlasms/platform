@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **What tiering reads** (EP-36.3; hsm.md §13d): `schedule.updated` carries `media`, every item that
+  airs a media at any level; `asset.approved` and `asset.updated` carry `allowedBroadcastCount`; the
+  File's `storage` has `since`, when its bytes came to where they are. All optional, all additive.
 - **A restore's facts** (EP-36.1; hsm.md §13d): `restore.completed` carries `requestedBy`,
   `fileCount`, `sizeBytes`, `etaSeconds` and `durationSeconds`. It is emitted once per restore
   request, when every file asked for is online. All optional, all additive.

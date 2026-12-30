@@ -29,6 +29,7 @@ import {
   pgHsmStore,
   pgMigrations,
   startPurgeConsumer,
+  startUsageConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -62,6 +63,9 @@ const config = loadConfig({
   // The keys MAM signs media URLs with (media-url-keys; ADR-0012). Unset: /media/ refuses everything.
   mediaUrlKeys: { env: 'ATLAS_MEDIA_URL_KEYS', type: 'string', default: '' },
   workerIntervalMs: { env: 'ATLAS_HSM_WORKER_INTERVAL_MS', type: 'number', default: 1_000 },
+  // How often the tier policies are applied (EP-36.3). Their rules are in days; a quarter of an hour
+  // is prompt, and a pass over a large ledger is not free.
+  tieringIntervalMs: { env: 'ATLAS_HSM_TIERING_INTERVAL_MS', type: 'number', default: 900_000 },
   // 250 ms, not 1 s (EP-21.4): an idle relay holds a committed event for up to one interval, and
   // NFR-PERF-3 gives a change one second to reach Studio. At 1 s the perf sanity measured p95 at
   // 684 ms, most of it this wait; at 250 ms it is a quarter. The idle drain is one indexed query.
@@ -225,6 +229,18 @@ async function startBroker(): Promise<void> {
       }),
   });
 
+  // EP-36.3: what a tier policy decides on — approvals and rights from MAM, airings from Scheduling.
+  startUsageConsumer({
+    broker,
+    service,
+    onError: (err, msg) =>
+      log.warn('usage consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      }),
+  });
+
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });
   const tick = async (): Promise<void> => {
@@ -302,6 +318,22 @@ every(config.workerIntervalMs, 'restore settling', async () => {
     if (count > 0) restoresSettled.inc({ outcome }, count);
   }
   if (tally.failed + tally.overdue > 0) log.warn('restores failed or overdue', { ...tally });
+});
+
+const plannedMoves = metrics.counter({
+  name: 'atlas_hsm_tiering_planned_total',
+  help: 'Moves to a lower tier queued by tier policies.',
+});
+every(config.tieringIntervalMs, 'tiering plan', async () => {
+  const plan = await service.planTiering(workerId);
+  if (plan === 'busy') return; // another replica is planning
+  if (plan.planned > 0) {
+    plannedMoves.inc({}, plan.planned);
+    log.info('tier policies queued moves', { ...plan });
+  }
+  if (plan.withoutTarget > 0) {
+    log.warn('enabled tier policies have no default storage target on their tier', { ...plan });
+  }
 });
 
 await app.listen({ port: config.port, host: config.host });

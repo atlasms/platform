@@ -354,6 +354,10 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     { permission: 'storage:admin' },
   );
   assert.deepEqual(
+    requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'tier-policy' } }),
+    { permission: 'storage:admin' },
+  );
+  assert.deepEqual(
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'file-operation' } }),
     { permission: 'asset:read', fieldGroup: 'files' },
   );

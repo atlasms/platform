@@ -20,6 +20,7 @@ import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
+import type { TierPolicy } from './tiering.ts';
 
 export const sqliteMigrations: Migration[] = [
   outboxMigration,
@@ -100,7 +101,51 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS restore_requests_channel_idx
            ON restore_requests (channel_id, created_at);`,
   },
+  {
+    // EP-36.3: the policies, and what HSM knows of use — kept from what MAM and Scheduling announce.
+    id: 'hsm_tiering',
+    up: `CREATE TABLE IF NOT EXISTS tier_policies (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS tier_policies_channel_idx ON tier_policies (channel_id);
+         CREATE TABLE IF NOT EXISTS known_schedules (
+           schedule_id TEXT PRIMARY KEY,
+           channel_id  TEXT NOT NULL,
+           version     INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS airings (
+           schedule_id TEXT NOT NULL,
+           position    INTEGER NOT NULL,
+           channel_id  TEXT NOT NULL,
+           asset_id    TEXT NOT NULL,
+           starts_at   TEXT NOT NULL,
+           ends_at     TEXT NOT NULL,
+           PRIMARY KEY (schedule_id, position)
+         );
+         CREATE INDEX IF NOT EXISTS airings_asset_idx ON airings (channel_id, asset_id);
+         CREATE TABLE IF NOT EXISTS asset_retention (
+           asset_id      TEXT PRIMARY KEY,
+           channel_id    TEXT NOT NULL,
+           keep_duration TEXT,
+           keep_at       TEXT,
+           allowed_count INTEGER,
+           allowed_at    TEXT
+         );
+         CREATE TABLE IF NOT EXISTS task_leases (
+           name        TEXT PRIMARY KEY,
+           holder      TEXT NOT NULL,
+           lease_until TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS operations_file_idx
+           ON operations (json_extract(data, '$.fileId'));`,
+  },
 ];
+
+/** `?, ?, ?` for an IN list. */
+const marks = (values: readonly unknown[]): string => values.map(() => '?').join(', ');
 
 const parse = <T>(row: { data: string } | undefined): T | undefined =>
   row ? (JSON.parse(row.data) as T) : undefined;
@@ -180,6 +225,75 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
         fileId,
         targetId,
       );
+    },
+    async putTierPolicy(p, ifVersion) {
+      const params = [p.channelId, p.version, JSON.stringify(p), p.id];
+      const r =
+        ifVersion === undefined
+          ? db
+              .prepare(
+                `INSERT INTO tier_policies (channel_id, version, data, id) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (id) DO NOTHING`,
+              )
+              .run(...params)
+          : db
+              .prepare(
+                `UPDATE tier_policies SET channel_id = ?, version = ?, data = ?
+                  WHERE id = ? AND version = ?`,
+              )
+              .run(...params, ifVersion);
+      return Number(r.changes) === 1;
+    },
+    async putAirings(schedule, airings) {
+      const newer = db
+        .prepare(
+          `INSERT INTO known_schedules (schedule_id, channel_id, version) VALUES (?, ?, ?)
+           ON CONFLICT (schedule_id) DO UPDATE SET version = excluded.version
+             WHERE known_schedules.version < excluded.version`,
+        )
+        .run(schedule.id, schedule.channelId, schedule.version);
+      if (Number(newer.changes) !== 1) return;
+      db.prepare('DELETE FROM airings WHERE schedule_id = ?').run(schedule.id);
+      const insert = db.prepare(
+        `INSERT INTO airings (schedule_id, position, channel_id, asset_id, starts_at, ends_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      airings.forEach((a, i) =>
+        insert.run(
+          schedule.id,
+          i + 1,
+          schedule.channelId,
+          a.assetId,
+          new Date(a.start).toISOString(),
+          new Date(a.end).toISOString(),
+        ),
+      );
+    },
+    async putRetention({ assetId, channelId, at, keepDuration, allowedBroadcastCount }) {
+      db.prepare(
+        `INSERT INTO asset_retention
+           (asset_id, channel_id, keep_duration, keep_at, allowed_count, allowed_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (asset_id) DO UPDATE SET
+           keep_duration = CASE WHEN excluded.keep_at > COALESCE(asset_retention.keep_at, '')
+             THEN excluded.keep_duration ELSE asset_retention.keep_duration END,
+           keep_at = CASE WHEN excluded.keep_at > COALESCE(asset_retention.keep_at, '')
+             THEN excluded.keep_at ELSE asset_retention.keep_at END,
+           allowed_count = CASE WHEN excluded.allowed_at > COALESCE(asset_retention.allowed_at, '')
+             THEN excluded.allowed_count ELSE asset_retention.allowed_count END,
+           allowed_at = CASE WHEN excluded.allowed_at > COALESCE(asset_retention.allowed_at, '')
+             THEN excluded.allowed_at ELSE asset_retention.allowed_at END`,
+      ).run(
+        assetId,
+        channelId,
+        keepDuration?.value ?? null,
+        keepDuration ? new Date(at).toISOString() : null,
+        allowedBroadcastCount?.value ?? null,
+        allowedBroadcastCount ? new Date(at).toISOString() : null,
+      );
+    },
+    async deleteRetention(assetId) {
+      db.prepare('DELETE FROM asset_retention WHERE asset_id = ?').run(assetId);
     },
     async putRestore(r, ifVersion) {
       const params = [
@@ -412,6 +526,85 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           `UPDATE operations SET lease_until = ?, data = ? WHERE id = ? AND state = 'running' AND holder = ?`,
         )
         .run(leaseUntil, JSON.stringify(next), id, holder);
+      return Number(r.changes) === 1;
+    },
+    async tierPolicy(id) {
+      return parse<TierPolicy>(
+        db.prepare('SELECT data FROM tier_policies WHERE id = ?').get(id) as
+          { data: string } | undefined,
+      );
+    },
+    async tierPolicies(channelId) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM tier_policies WHERE ? IS NULL OR channel_id = ?
+            ORDER BY channel_id, json_extract(data, '$.name'), id`,
+        )
+        .all(channelId ?? null, channelId ?? null) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as TierPolicy);
+    },
+    async tierCandidates({ channelId, kinds, tiers, after, givenUpSince, limit }) {
+      const rows = db
+        .prepare(
+          `SELECT f.data FROM files f
+            WHERE f.channel_id = ? AND f.deleted_at IS NULL AND f.kind IN (${marks(kinds)})
+              AND f.id > ? AND json_extract(f.data, '$.storage.tier') IN (${marks(tiers)})
+              AND json_extract(f.data, '$.storage.status') = 'available'
+              AND NOT EXISTS (
+                SELECT 1 FROM operations o
+                 WHERE json_extract(o.data, '$.fileId') = f.id
+                   AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                        OR (o.state = 'dead-letter' AND json_extract(o.data, '$.updatedAt') > ?)))
+            ORDER BY f.id LIMIT ?`,
+        )
+        .all(channelId, ...kinds, after ?? '', ...tiers, givenUpSince, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as FileEntry);
+    },
+    async plannedMoves(channelId) {
+      const row = db
+        .prepare(
+          `SELECT count(*) AS n FROM operations
+            WHERE state IN ('queued', 'running', 'waiting', 'failed') AND channel_id = ?
+              AND json_extract(data, '$.policyId') IS NOT NULL`,
+        )
+        .get(channelId) as { n: number };
+      return Number(row.n);
+    },
+    async airingsOf(channelId, assetIds) {
+      const rows = db
+        .prepare(
+          `SELECT asset_id, starts_at, ends_at FROM airings
+            WHERE channel_id = ? AND asset_id IN (${marks(assetIds)})
+            ORDER BY starts_at, schedule_id, position`,
+        )
+        .all(channelId, ...assetIds) as { asset_id: string; starts_at: string; ends_at: string }[];
+      return rows.map((r) => ({ assetId: r.asset_id, start: r.starts_at, end: r.ends_at }));
+    },
+    async retentionOf(assetIds) {
+      const rows = db
+        .prepare(
+          `SELECT asset_id, keep_duration, allowed_count FROM asset_retention
+            WHERE asset_id IN (${marks(assetIds)})`,
+        )
+        .all(...assetIds) as {
+        asset_id: string;
+        keep_duration: string | null;
+        allowed_count: number | null;
+      }[];
+      return rows.map((r) => ({
+        assetId: r.asset_id,
+        ...(r.keep_duration !== null ? { keepDuration: r.keep_duration } : {}),
+        ...(r.allowed_count !== null ? { allowedBroadcastCount: Number(r.allowed_count) } : {}),
+      }));
+    },
+    async takeLease(name, holder, now, until) {
+      const r = db
+        .prepare(
+          `INSERT INTO task_leases (name, holder, lease_until) VALUES (?, ?, ?)
+           ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, lease_until = excluded.lease_until
+             WHERE task_leases.holder = excluded.holder OR task_leases.lease_until < ?`,
+        )
+        .run(name, holder, until, now);
       return Number(r.changes) === 1;
     },
     async settings(filter) {

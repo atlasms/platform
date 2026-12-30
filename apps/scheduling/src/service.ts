@@ -887,6 +887,7 @@ export class SchedulingService {
       broadcastDate: schedule.broadcastDate,
       timezone: schedule.timezone,
       items: programmesOf(event.items),
+      media: mediaOf(event.items),
     } satisfies EventPayloads['schedule.updated']);
     const audit = this.record(caller, schedule.channelId, 'audit.recorded', {
       entityType: 'schedule',
@@ -943,6 +944,24 @@ export class SchedulingService {
       },
     };
   }
+}
+
+/**
+ * Every item of a reel that airs a media, at any level (EP-36.3) — what HSM reads use from: a filler
+ * or a clip inside a live item is an airing of its file as much as a programme is.
+ */
+export function mediaOf(
+  items: readonly ScheduleItem[],
+): NonNullable<EventPayloads['schedule.updated']['media']> {
+  return items
+    .filter((i): i is ScheduleItem & { mediaId: string } => i.mediaId !== undefined)
+    .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+    .map((i) => ({
+      mediaId: i.mediaId,
+      start: i.start,
+      end: i.end,
+      ...(i.renditionKind !== undefined ? { renditionKind: i.renditionKind } : {}),
+    }));
 }
 
 /**

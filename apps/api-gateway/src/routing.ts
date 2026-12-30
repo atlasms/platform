@@ -198,6 +198,7 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/storage-targets',
       // EP-36.1: restore requests; asking for one is /assets/{id}/restore, a suffix route above.
       '/api/v1/restores',
+      '/api/v1/tier-policies',
       '/api/v1/playout',
       // EP-31.10: HSM's settings — the control-room export destinations.
       '/api/v1/settings/hsm',

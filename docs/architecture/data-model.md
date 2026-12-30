@@ -391,7 +391,7 @@ asset's own list **replaces** the category's, the same rule as every scalar here
   `false` does it; a chain that says nothing (or `true`) waits for a person. `keepDuration` is
   carried and resolved, and **handed to HSM** (EP-28.7, decided 2026-12-10): `asset.approved`
   carries the asset's `keepDuration` as its chain resolves it at approval, absent when none sets
-  one. HSM's tiering, which acts on it, is EP-36's (its first story).
+  one. HSM's tier policies act on it (EP-36.3, hsm.md §13d).
 - **`defaultExpiry` is SNAPSHOTTED** at approval, as §2.2 requires: media approved without an
   expiry of its own (and none given in the approval) receives `expiresAt` from its chain's
   `defaultExpiry` — a duration is added to the approval instant on the calendar for years and

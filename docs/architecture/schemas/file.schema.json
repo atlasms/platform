@@ -25,6 +25,7 @@
       "additionalProperties": false,
       "properties": {
         "targetId": { "type": "string", "description": "HSM StorageTarget id." },
+        "since": { "type": "string", "format": "date-time", "description": "EP-36.3: when the bytes came to this target: placed, moved or restored." },
         "path": { "type": "string", "description": "HSM-resolved logical path." },
         "tier": { "$ref": "common.schema.json#/$defs/Tier" },
         "status": {

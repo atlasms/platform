@@ -29,7 +29,8 @@ export interface FileEntry {
   assetId: string;
   kind: FileKind;
   variant?: string;
-  storage: { targetId: string; path: string; tier: Tier; status: FileStatus };
+  /** `since`: when the bytes came to this target; a row older than EP-36.3 may not say. */
+  storage: { targetId: string; path: string; tier: Tier; status: FileStatus; since?: string };
   checksum: { algorithm: 'sha256'; value: string };
   sizeBytes: number;
   lastVerifiedAt?: string;

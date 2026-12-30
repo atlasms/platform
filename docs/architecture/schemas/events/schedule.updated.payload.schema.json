@@ -49,6 +49,24 @@
           "webDescription": { "type": "string", "description": "EP-37.10: this airing's web description." }
         }
       }
+    },
+    "media": {
+      "type": "array",
+      "description": "EP-36.3: EVERY item of the schedule that airs a media, at any level, as they are after this change: programmes, fillers, breaks and a live item's sub-schedule. The list replaces what was known. HSM reads use from it (which media has aired, and what airs next); `items` leaves these out because they are not programmes.",
+      "items": {
+        "type": "object",
+        "required": ["mediaId", "start", "end"],
+        "additionalProperties": false,
+        "properties": {
+          "mediaId": { "type": "string" },
+          "start": { "type": "string", "format": "date-time" },
+          "end": { "type": "string", "format": "date-time" },
+          "renditionKind": {
+            "type": "string",
+            "description": "The rendition the item airs, when it names one; absent: the broadcast rendition."
+          }
+        }
+      }
     }
   }
 }
