@@ -27,7 +27,7 @@ import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
-import { StorageMissing, type ByteRange } from './driver.ts';
+import { digestOf, StorageMissing, type ByteRange } from './driver.ts';
 import {
   keyFor,
   type Availability,
@@ -45,7 +45,14 @@ import {
   REQUESTABLE_KINDS,
   type Operation,
   type OperationKind,
+  type WorkLane,
 } from './operation.ts';
+import {
+  restoreEtaSeconds,
+  type RestoreFile,
+  type RestoreRequest,
+  type RestoreState,
+} from './restore.ts';
 import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
 import { hsmSettingsAdmin } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
@@ -82,6 +89,9 @@ export interface OperationRequest {
   fileId: string;
   toTargetId?: string;
 }
+
+/** A file moved on between a read and its compare-and-set: the transaction writes nothing. */
+class ChangedUnderneath extends Error {}
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -534,18 +544,300 @@ export class HsmService {
     });
   }
 
+  // --- restores (EP-36.1; restore.ts) ---------------------------------------------------------------
+
+  /**
+   * `POST /assets/{id}/restore`: bring an asset's files below online back, all of them or the kinds
+   * named. `undefined`: they are all online. Asking again while a restore covers them returns it, so
+   * a double click or an integration's retry queues nothing twice.
+   */
+  async requestRestore(
+    caller: Caller,
+    assetId: string,
+    kinds?: readonly FileKind[],
+  ): Promise<RestoreRequest | undefined> {
+    this.authorizeFiles(caller, 'asset:restore');
+    // Another request (or an operation) can change a file between the read and the commit; the
+    // commit then writes nothing, and the state is read again.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const files = (await this.store.filesOf(caller.channelId, assetId)).filter(
+        (f) => kinds === undefined || kinds.includes(f.kind),
+      );
+      if (files.length === 0) {
+        throw new NotFound(
+          `no ${kinds === undefined ? '' : `${kinds.join(', ')} `}files for asset ${assetId}`,
+        );
+      }
+      const outcome = await this.startRestore(files, {
+        requestedBy: caller.userId,
+        actor: { kind: 'user', id: caller.userId },
+        ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
+      });
+      if (outcome !== 'changed') return outcome;
+    }
+    throw new Conflict(`the files of asset ${assetId} are changing; try again`);
+  }
+
+  /**
+   * Queue one asset's restore in one transaction: each file `restoring` (compare-and-set), its
+   * operation, and the request. A file another request is already restoring joins with THAT
+   * operation, so this request ends when every file it named is online, whoever started it.
+   */
+  private async startRestore(
+    files: readonly FileEntry[],
+    by: {
+      requestedBy: string;
+      actor: { kind: 'service' | 'user'; id: string };
+      correlationId?: string;
+    },
+  ): Promise<RestoreRequest | undefined | 'changed'> {
+    const wanted = files.filter((f) => f.storage.tier !== 'online');
+    const first = wanted[0];
+    if (!first) return undefined;
+    const open = await this.store.openRestores(first.assetId);
+    const covering = open.find((r) =>
+      wanted.every((f) => r.files.some((entry) => entry.fileId === f.id)),
+    );
+    if (covering) return covering;
+
+    const entryOf = (f: FileEntry, operationId: string): RestoreFile => ({
+      fileId: f.id,
+      kind: f.kind,
+      ...(f.variant !== undefined ? { variant: f.variant } : {}),
+      operationId,
+      fromTargetId: f.storage.targetId,
+      fromTier: f.storage.tier,
+      sizeBytes: f.sizeBytes,
+    });
+    const startable = wanted.filter((f) => f.storage.status === 'available');
+    const joined = wanted
+      .filter((f) => f.storage.status === 'restoring')
+      .flatMap((f) => {
+        const running = open.flatMap((r) => r.files).find((entry) => entry.fileId === f.id);
+        return running ? [entryOf(f, running.operationId)] : [];
+      });
+    if (startable.length === 0 && joined.length === 0) {
+      throw new Conflict(
+        `asset ${first.assetId} cannot be restored: ${wanted
+          .map((f) => `its ${f.kind} is ${f.storage.status}`)
+          .join(', ')}`,
+      );
+    }
+    const to = await this.store.defaultTarget(first.channelId, 'online');
+    if (!to) throw new Conflict(`no online storage target for channel ${first.channelId}`);
+
+    const now = this.now();
+    const at = now.toISOString();
+    const started = startable.map((file) => {
+      const op: Operation = {
+        id: ulid(),
+        channelId: file.channelId,
+        kind: 'restore',
+        fileId: file.id,
+        assetId: file.assetId,
+        fromTargetId: file.storage.targetId,
+        toTargetId: to.id,
+        state: 'queued',
+        attempts: 0,
+        bytesDone: 0,
+        bytesTotal: file.sizeBytes,
+        requestedBy: by.requestedBy,
+        ...(by.correlationId !== undefined ? { correlationId: by.correlationId } : {}),
+        createdAt: at,
+        updatedAt: at,
+      };
+      const restoring: FileEntry = {
+        ...file,
+        storage: { ...file.storage, status: 'restoring' },
+        version: file.version + 1,
+        updatedAt: at,
+      };
+      return { file, restoring, op, entry: entryOf(file, op.id) };
+    });
+    // A joined file's bytes are in the backlog already; it counts here for its target alone.
+    const waitedFor = [
+      ...started.map((s) => s.entry),
+      ...joined.map((entry) => ({ ...entry, sizeBytes: 0 })),
+    ];
+    const sources = new Map<string, StorageTarget>();
+    for (const { fromTargetId } of waitedFor) {
+      const target = await this.store.target(fromTargetId);
+      if (target) sources.set(fromTargetId, target);
+    }
+    const etaSeconds = restoreEtaSeconds(waitedFor, sources, await this.store.restoreBacklog());
+    const request: RestoreRequest = {
+      id: ulid(),
+      channelId: first.channelId,
+      assetId: first.assetId,
+      state: 'restoring',
+      files: [...started.map((s) => s.entry), ...joined],
+      etaSeconds,
+      etaAt: new Date(now.getTime() + etaSeconds * 1000).toISOString(),
+      requestedBy: by.requestedBy,
+      ...(by.correlationId !== undefined ? { correlationId: by.correlationId } : {}),
+      version: 1,
+      createdAt: at,
+      updatedAt: at,
+    };
+    try {
+      await this.store.transaction(async (tx) => {
+        for (const { file, restoring, op } of started) {
+          if (!(await tx.putFile(restoring, file.version))) throw new ChangedUnderneath();
+          await tx.insertOperation(op);
+          await tx.enqueue(
+            this.fileAudit(restoring, file, 'file.restoring', by.correlationId, by.actor),
+          );
+          await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+        }
+        await tx.putRestore(request);
+        await tx.enqueue(this.restoreAudit(request, undefined, 'restore.requested', by.actor));
+      });
+    } catch (err) {
+      if (err instanceof ChangedUnderneath) return 'changed';
+      throw err;
+    }
+    return request;
+  }
+
+  async restoreFor(caller: Caller, id: string): Promise<RestoreRequest> {
+    this.authorizeFiles(caller, 'asset:read');
+    const request = await this.store.restore(id);
+    if (!request || request.channelId !== caller.channelId) throw new NotFound(`restore ${id}`);
+    return request;
+  }
+
+  async restores(
+    caller: Caller,
+    filter: { state?: RestoreState; limit: number },
+  ): Promise<RestoreRequest[]> {
+    this.authorizeFiles(caller, 'asset:read');
+    return this.store.restores({ channelId: caller.channelId, ...filter });
+  }
+
+  /** How many restores a replica runs at once — `restore.concurrency`, read fresh. */
+  async restoreConcurrency(): Promise<number> {
+    const rows = await this.store.settings({ channelId: '' });
+    return Number(hsmSettingsAdmin.resolve('restore.concurrency', rows, {}).value);
+  }
+
+  /**
+   * Close the restores whose operations have all ended, and alert for one that has passed its ETA.
+   * A pass, not a step of each operation: two files ending at once would each see the other
+   * unfinished. Safe on every replica at once: each close is a compare-and-set.
+   */
+  async settleRestores(): Promise<{ completed: number; failed: number; overdue: number }> {
+    const tally = { completed: 0, failed: 0, overdue: 0 };
+    for (const request of await this.store.openRestores()) {
+      const ops: (Operation | undefined)[] = [];
+      for (const f of request.files) ops.push(await this.store.operation(f.operationId));
+      const now = this.now();
+      const at = now.toISOString();
+      const ended = ops.every((o) => !o || o.state === 'completed' || o.state === 'dead-letter');
+      let next: RestoreRequest;
+      if (ended) {
+        const lost = ops.filter((o) => o?.state !== 'completed');
+        next = {
+          ...request,
+          state: lost.length === 0 ? 'completed' : 'failed',
+          ...(lost.length > 0
+            ? {
+                error: [...new Set(lost.map((o) => o?.error ?? 'its operation is gone'))].join(
+                  '; ',
+                ),
+              }
+            : {}),
+          version: request.version + 1,
+          updatedAt: at,
+          completedAt: at,
+        };
+      } else if (request.overdueAt === undefined && at > request.etaAt) {
+        next = { ...request, overdueAt: at, version: request.version + 1, updatedAt: at };
+      } else continue;
+
+      const outcome = ended ? (next.state as 'completed' | 'failed') : 'overdue';
+      // A purged asset's restore ends with nothing to restore: no one is waiting to be told.
+      const purged =
+        outcome === 'failed' &&
+        (await this.store.filesOf(request.channelId, request.assetId)).length === 0;
+      const won = await this.store.transaction(async (tx) => {
+        if (!(await tx.putRestore(next, request.version))) return false; // another replica's
+        await tx.enqueue(this.restoreAudit(next, request, `restore.${outcome}`));
+        if (outcome === 'completed') await tx.enqueue(this.restoredEvent(next));
+        else if (!purged) await tx.enqueue(this.restoreAlert(next, outcome, at));
+        return true;
+      });
+      if (won) tally[outcome]++;
+    }
+    return tally;
+  }
+
+  private restoredEvent(r: RestoreRequest): OutboxRecord {
+    return this.record('restore.completed', r.channelId, r.correlationId, {
+      assetId: r.assetId,
+      restoreRequestId: r.id,
+      requestedBy: r.requestedBy,
+      fileCount: r.files.length,
+      sizeBytes: r.files.reduce((sum, f) => sum + f.sizeBytes, 0),
+      etaSeconds: r.etaSeconds,
+      durationSeconds: Math.max(
+        0,
+        Math.round((Date.parse(r.completedAt!) - Date.parse(r.createdAt)) / 1000),
+      ),
+    } satisfies EventPayloads['restore.completed']);
+  }
+
+  private restoreAlert(r: RestoreRequest, outcome: 'failed' | 'overdue', at: string): OutboxRecord {
+    return this.record('alert.raised', r.channelId, r.correlationId, {
+      alertId: ulid(),
+      source: 'hsm',
+      kind: outcome === 'overdue' ? 'restore-eta-breach' : 'restore-failed',
+      severity: 'warning',
+      subjectRef: { entityType: 'asset', entityId: r.assetId },
+      message: (outcome === 'overdue'
+        ? `The restore of asset ${r.assetId} was due online by ${r.etaAt} and is not finished`
+        : `The restore of asset ${r.assetId} failed: ${r.error}`
+      ).slice(0, 1000),
+      raisedAt: at,
+    } satisfies EventPayloads['alert.raised']);
+  }
+
+  private restoreAudit(
+    after: RestoreRequest,
+    before: RestoreRequest | undefined,
+    action: string,
+    actor: { kind: 'service' | 'user'; id: string } = SYSTEM,
+  ): OutboxRecord {
+    return this.record(
+      'audit.recorded',
+      after.channelId,
+      after.correlationId,
+      {
+        entityType: 'restore',
+        entityId: after.id,
+        revision: after.version,
+        action,
+        origin: { service: 'hsm' },
+        delta: delta(
+          before as unknown as Record<string, unknown> | undefined,
+          after as unknown as Record<string, unknown>,
+        ),
+      } satisfies EventPayloads['audit.recorded'],
+      actor,
+    );
+  }
+
   /**
    * One worker tick: take back lapsed leases, then lease and run up to `limit` due operations, one
-   * after another. Returns how many ran.
+   * after another, of one lane or of both. Returns how many ran.
    */
-  async work(holder: string, limit = 1): Promise<number> {
+  async work(holder: string, limit = 1, lane?: WorkLane): Promise<number> {
     const now = this.now();
     for (const lapsed of await this.store.operationsLapsed(now.toISOString())) {
       // A dead worker's lease: the attempt counts, and it goes back to be retried — idempotent.
       await this.finish(lapsed, lapsed.holder, new Error('the worker holding it stopped'));
     }
     let ran = 0;
-    for (const due of await this.store.operationsDue(now.toISOString(), limit)) {
+    for (const due of await this.store.operationsDue(now.toISOString(), limit, lane)) {
       const leased: Operation = {
         ...due,
         state: 'running',
@@ -578,6 +870,7 @@ export class HsmService {
         return this.executeDelete(op);
       case 'copy':
       case 'move':
+      case 'restore':
         return this.executeTransfer(op);
     }
   }
@@ -617,23 +910,37 @@ export class HsmService {
   }
 
   /**
-   * Copy or move: stream the primary to the destination under a key derived from the operation id
-   * (a retry overwrites its own partial work), hashing as it writes; the digest must be the
-   * ledger's, or the SOURCE is corrupt — quarantined, alerted, dead-lettered. Then the ledger:
-   * a copy records a replica; a move points the file at the new place (compare-and-set on the
-   * version read before the bytes moved) and releases the old bytes.
+   * Copy, move or restore: stream the primary to the destination under a key derived from the
+   * operation AND the attempt, hashing as it writes; the digest must be the ledger's, or the SOURCE
+   * is corrupt — quarantined, alerted, dead-lettered. Then the ledger: a copy records a replica; a
+   * move or a restore points the file at the new place (compare-and-set on the version read before
+   * the bytes moved), and the old bytes are released, or for a restore kept as a replica.
+   *
+   * The attempt is in the key because a worker can outlive its lease: it wakes, cannot commit, and
+   * removes what it wrote — which must never be the key the next worker has already committed. What
+   * an earlier attempt left is removed first: its lease is over, so it can no longer be referenced.
    */
   private async executeTransfer(op: Operation): Promise<void> {
     const file = await this.store.file(op.fileId!);
     if (!file || file.deletedAt !== undefined)
       throw new OperationRefusal(`file ${op.fileId} is deleted`);
+    if (op.kind === 'restore' && file.storage.tier === 'online') {
+      // Back already: replaced by a new placement, or moved up by a service's own request.
+      await this.complete(op, async () => undefined);
+      return;
+    }
     const from = await this.requireTarget(file.storage.targetId);
     const to = await this.requireTarget(op.toTargetId!);
     if (!to.enabled) throw new OperationRefusal(`target ${to.id} is disabled`);
     const source = await this.drivers(from);
     const dest = await this.drivers(to);
-    const path =
-      op.kind === 'move' ? keyFor(file, op.id) : `${keyFor(file, file.id)}.replica-${op.id}`;
+    const pathOf = (attempt: number): string =>
+      op.kind === 'copy'
+        ? `${keyFor(file, file.id)}.replica-${op.id}-${attempt}`
+        : keyFor(file, `${op.id}-${attempt}`);
+    for (let earlier = 1; earlier < op.attempts; earlier++) await dest.remove(pathOf(earlier));
+    if (op.kind !== 'copy' && (await this.takeReplica(op, file, to))) return;
+    const path = pathOf(op.attempts);
 
     let stream: Readable;
     try {
@@ -694,35 +1001,107 @@ export class HsmService {
       return;
     }
 
+    try {
+      await this.commitPlace(op, file, to, path);
+    } catch (err) {
+      // Not referenced, and this attempt's alone: the new bytes go. The source is untouched; a retry
+      // starts over.
+      await dest.remove(path);
+      throw err;
+    }
+  }
+
+  /**
+   * A copy may already be where the file is going: the lower copy a restore kept, or a replica. It
+   * is about to become the file, perhaps the only copy, so it is READ and hashed first — its row says
+   * what was written then, not what is there now. Intact: the ledger points at it and nothing is
+   * written. `false`: there is none, or it is not the file any more, and the bytes are copied.
+   */
+  private async takeReplica(op: Operation, file: FileEntry, to: StorageTarget): Promise<boolean> {
+    const replica = (await this.store.replicasOf(file.id)).find((r) => r.targetId === to.id);
+    if (!replica) return false;
+    let stream: Readable;
+    try {
+      stream = await (await this.drivers(to)).read(replica.path);
+    } catch (err) {
+      if (err instanceof StorageMissing) return false;
+      throw err;
+    }
+    const found = await this.withProgress(op, stream, digestOf);
+    if (found.sha256 !== file.checksum.value || found.sizeBytes !== file.sizeBytes) return false;
+    await this.commitPlace(op, file, to, replica.path);
+    return true;
+  }
+
+  /**
+   * The ledger points the file at `path` on `to`, in one transaction with what becomes of the place
+   * it leaves: released by a move, kept as a replica by a restore. A replica row already on `to`
+   * goes — it is the primary now — with its bytes, unless they are the ones just pointed at.
+   */
+  private async commitPlace(
+    op: Operation,
+    file: FileEntry,
+    to: StorageTarget,
+    path: string,
+  ): Promise<void> {
+    const at = this.now().toISOString();
+    const left = file.storage;
     const moved: FileEntry = {
       ...file,
       storage: { targetId: to.id, path, tier: to.tier, status: 'available' },
       version: file.version + 1,
       updatedAt: at,
     };
-    try {
-      await this.complete(op, async (tx) => {
-        if (!(await tx.putFile(moved, file.version)))
-          throw new Error('the file changed under the move; retrying');
-        await this.queueRelease(tx, file.channelId, file.storage.targetId, file.storage.path, at);
-        await tx.enqueue(
-          this.record('file.moved', file.channelId, op.correlationId, {
-            assetId: file.assetId,
-            renditionKind: file.kind,
-            fromTier: file.storage.tier,
-            toTier: to.tier,
-            path,
-            fileId: file.id,
-            ...(file.variant !== undefined ? { variant: file.variant } : {}),
-          } satisfies EventPayloads['file.moved']),
-        );
-        await tx.enqueue(this.fileAudit(moved, file, 'file.moved', op.correlationId));
-      });
-    } catch (err) {
-      // Not referenced: the new bytes go. The source is untouched; a retry starts over.
-      await dest.remove(path);
-      throw err;
-    }
+    // Read before the transaction; every replica change bumps the file's version, so the
+    // compare-and-set below also covers these.
+    const replicas = await this.store.replicasOf(file.id);
+    await this.complete(op, async (tx) => {
+      if (!(await tx.putFile(moved, file.version)))
+        throw new Error(`the file changed under the ${op.kind}; retrying`);
+      const there = replicas.find((r) => r.targetId === to.id);
+      if (there) {
+        await tx.deleteReplica(file.id, to.id);
+        if (there.path !== path) {
+          await this.queueRelease(tx, there.channelId, there.targetId, there.path, at);
+        }
+      }
+      if (op.kind === 'restore') {
+        // One replica per (file, target): a copy that was beside the primary makes way for it.
+        const beside = replicas.find((r) => r.targetId === left.targetId);
+        if (beside && beside.targetId !== to.id) {
+          await this.queueRelease(tx, beside.channelId, beside.targetId, beside.path, at);
+        }
+        await tx.putReplica({
+          fileId: file.id,
+          channelId: file.channelId,
+          targetId: left.targetId,
+          path: left.path,
+          tier: left.tier,
+          sha256: file.checksum.value,
+          sizeBytes: file.sizeBytes,
+          createdAt: at,
+        });
+      } else await this.queueRelease(tx, file.channelId, left.targetId, left.path, at);
+      await tx.enqueue(
+        this.record('file.moved', file.channelId, op.correlationId, {
+          assetId: file.assetId,
+          renditionKind: file.kind,
+          fromTier: left.tier,
+          toTier: to.tier,
+          path,
+          fileId: file.id,
+          ...(file.variant !== undefined ? { variant: file.variant } : {}),
+        } satisfies EventPayloads['file.moved']),
+      );
+      await tx.enqueue(
+        this.fileAudit(
+          moved,
+          file,
+          op.kind === 'restore' ? 'file.restored' : 'file.moved',
+          op.correlationId,
+        ),
+      );
+    });
   }
 
   /** Stream through a progress counter that renews the lease; stop if the lease is lost. */
@@ -796,8 +1175,27 @@ export class HsmService {
     const { holder: _h, leaseUntil: _l, ...clean } = next;
     void _h;
     void _l;
+    // A restore given up leaves the file where it was, and saying so: `restoring` for ever would
+    // refuse every later request.
+    const file =
+      deadLetter && op.kind === 'restore' ? await this.store.file(op.fileId!) : undefined;
+    const stayed: FileEntry | undefined =
+      file && file.deletedAt === undefined && file.storage.status === 'restoring'
+        ? {
+            ...file,
+            storage: { ...file.storage, status: 'available' },
+            version: file.version + 1,
+            updatedAt: at.toISOString(),
+          }
+        : undefined;
     await this.store.transaction(async (tx) => {
       if (!(await tx.putOperation(clean, 'running', holder))) return; // someone else settled it
+      if (file && stayed) {
+        // Changed since the read: nothing is written, the lease lapses, and this runs again.
+        if (!(await tx.putFile(stayed, file.version)))
+          throw new Error(`file ${file.id} changed as its restore was given up`);
+        await tx.enqueue(this.fileAudit(stayed, file, 'file.restore-failed', op.correlationId));
+      }
       await tx.enqueue(
         this.operationAudit(
           clean,
@@ -908,10 +1306,12 @@ export class HsmService {
       throw new ValidationError('kind cannot change: make a new target and move the files');
     if (input.tier !== current.tier)
       throw new ValidationError('tier cannot change: make a new target and move the files');
-    const { root: _r, s3: _s, credentialRef: _c, ...kept } = current;
+    // Fields the new version may leave out: what it does not say is gone, not kept.
+    const { root: _r, s3: _s, credentialRef: _c, restore: _q, ...kept } = current;
     void _r;
     void _s;
     void _c;
+    void _q;
     const next: StorageTarget = {
       ...kept,
       ...input,
@@ -1008,7 +1408,7 @@ export class HsmService {
    * The files group, strictly, as MTS and MAM's files read enforce it: HSM knows the channel and
    * nothing else about the asset (not its category), so a grant narrowed to a category is refused.
    */
-  private authorizeFiles(caller: Caller, permission: 'asset:read'): void {
+  private authorizeFiles(caller: Caller, permission: 'asset:read' | 'asset:restore'): void {
     const decision = canEnforce(caller.policy, permission, {
       type: 'asset',
       channelId: caller.channelId,
@@ -1057,18 +1457,25 @@ export class HsmService {
     before: FileEntry | undefined,
     action: string,
     correlationId?: string,
+    actor: { kind: 'service' | 'user'; id: string } = SYSTEM,
   ): OutboxRecord {
-    return this.record('audit.recorded', after.channelId, correlationId, {
-      entityType: 'file',
-      entityId: after.id,
-      revision: after.version,
-      action,
-      origin: { service: 'hsm' },
-      delta: delta(
-        before as unknown as Record<string, unknown> | undefined,
-        after as unknown as Record<string, unknown>,
-      ),
-    } satisfies EventPayloads['audit.recorded']);
+    return this.record(
+      'audit.recorded',
+      after.channelId,
+      correlationId,
+      {
+        entityType: 'file',
+        entityId: after.id,
+        revision: after.version,
+        action,
+        origin: { service: 'hsm' },
+        delta: delta(
+          before as unknown as Record<string, unknown> | undefined,
+          after as unknown as Record<string, unknown>,
+        ),
+      } satisfies EventPayloads['audit.recorded'],
+      actor,
+    );
   }
 
   private operationAudit(

@@ -84,8 +84,8 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     drain: () => Promise<Envelope[]>;
     /** A second target (fs, online) for copies and moves. */
     second: () => Promise<StorageTarget>;
-    /** Wrap the driver factory, to make a target misbehave. */
-    faults: { onWrite?: () => void };
+    /** Wrap the driver factory, to make a target misbehave: `afterWrite` runs once the bytes are there. */
+    faults: { onWrite?: () => void; afterWrite?: () => Promise<void> };
   }
 
   async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
@@ -100,9 +100,11 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       const d = await real(target);
       const wrapped: StorageDriver = {
         ...d,
-        write: (key, source) => {
+        write: async (key, source) => {
           faults.onWrite?.();
-          return d.write(key, source);
+          const written = await d.write(key, source);
+          await faults.afterWrite?.();
+          return written;
         },
       };
       return wrapped;
@@ -424,6 +426,255 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       const back: Buffer[] = [];
       for await (const c of stream) back.push(c as Buffer);
       assert.equal(Buffer.concat(back).toString(), 'the master');
+    });
+  });
+
+  /** An asset whose original sits on the near-line target, and a librarian who may restore it. */
+  const librarian = caller([
+    { id: 'lib', permissions: ['asset:read', 'asset:restore', 'storage:admin'] },
+  ]);
+  async function nearLined(f: Fixture, text = 'the master') {
+    const near = await f.second();
+    const input = placement({ kind: 'original', producedBy: 'ingest' });
+    const { file } = await f.service.place(input, bytes(text), () => true);
+    await f.service.requestOperation(
+      { kind: 'move', fileId: file.id, toTargetId: near.id },
+      'test',
+    );
+    await f.service.work('w1', 1); // the move
+    await f.service.work('w1', 1); // the release of the online bytes
+    await f.drain();
+    return { near, assetId: input.assetId, fileId: file.id };
+  }
+
+  test(`[${name}] RESTORE (EP-36.1): accepted once with an ETA, the file restoring, then online — the lower copy kept, one event`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, base, clock, drain } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+
+      const request = (await service.requestRestore(librarian, assetId))!;
+      assert.equal(request.state, 'restoring');
+      assert.equal(request.etaSeconds, 1, 'ten bytes at the default rate: under a second');
+      assert.equal((await store.file(fileId))!.storage.status, 'restoring');
+      const again = await service.requestRestore(librarian, assetId);
+      assert.equal(again!.id, request.id, 'asking again is the same restore');
+      assert.deepEqual(await service.settleRestores(), { completed: 0, failed: 0, overdue: 0 });
+
+      clock.now += 500;
+      assert.equal(await service.work('w1', 5, 'other'), 0, 'not in the other lane');
+      assert.equal(await service.work('w1', 5, 'restore'), 1);
+      clock.now += 500;
+      assert.deepEqual(await service.settleRestores(), { completed: 1, failed: 0, overdue: 0 });
+      assert.deepEqual(await service.settleRestores(), { completed: 0, failed: 0, overdue: 0 });
+
+      const file = (await store.file(fileId))!;
+      assert.deepEqual([file.storage.tier, file.storage.status], ['online', 'available']);
+      assert.deepEqual(
+        (await store.replicasOf(fileId)).map((r) => [r.targetId, r.tier, r.sha256]),
+        [[near.id, 'near-line', sha('the master')]],
+      );
+      assert.equal((await filesUnder(join(base, 'second'))).length, 1, 'the lower copy stays');
+      assert.equal((await service.restoreFor(librarian, request.id)).state, 'completed');
+
+      const events = await drain();
+      for (const e of events) assert.equal(validatePayload(e.type, e.payload).valid, true, e.type);
+      const done = events.filter((e) => e.type === 'restore.completed');
+      assert.deepEqual(
+        done.map((e) => e.payload),
+        [
+          {
+            assetId,
+            restoreRequestId: request.id,
+            requestedBy: 'u1',
+            fileCount: 1,
+            sizeBytes: 10,
+            etaSeconds: 1,
+            durationSeconds: 1,
+          },
+        ],
+      );
+      const moved = events.find((e) => e.type === 'file.moved')!.payload as { toTier: string };
+      assert.equal(moved.toTier, 'online', 'and MAM is told where the file is');
+      assert.equal(await service.requestRestore(librarian, assetId), undefined, 'all online now');
+    });
+  });
+
+  test(`[${name}] RESTORE: down again takes the kept copy after reading it back; one that rotted is replaced`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, base } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+      const restore = async (): Promise<void> => {
+        await service.requestRestore(librarian, assetId);
+        await service.work('w1', 5);
+        await service.settleRestores();
+      };
+      const down = async (): Promise<void> => {
+        await service.requestOperation({ kind: 'move', fileId, toTargetId: near.id }, 'test');
+        await service.work('w1', 1);
+        await service.work('w1', 5);
+      };
+      await restore();
+      const kept = await filesUnder(join(base, 'second'));
+      let writes = 0;
+      f.faults.onWrite = () => void writes++;
+      await down();
+      assert.equal(writes, 0, 'nothing was written');
+      assert.deepEqual(await filesUnder(join(base, 'second')), kept);
+      assert.deepEqual(await filesUnder(join(base, 'online')), [], 'the online bytes went');
+      assert.equal((await store.file(fileId))!.storage.tier, 'near-line');
+      assert.deepEqual(await store.replicasOf(fileId), []);
+
+      await restore();
+      await writeFile(kept[0]!, 'THE MASTER'); // the kept copy rots
+      await down();
+      const file = (await store.file(fileId))!;
+      assert.deepEqual([file.storage.tier, file.storage.status], ['near-line', 'available']);
+      const { stream } = await service.content(CH, assetId, 'original');
+      const back: Buffer[] = [];
+      for await (const c of stream) back.push(c as Buffer);
+      assert.equal(Buffer.concat(back).toString(), 'the master', 'copied afresh, not trusted');
+      assert.equal((await filesUnder(join(base, 'second'))).length, 1, 'the rotten copy released');
+    });
+  });
+
+  test(`[${name}] RESTORE: two people at once make one restore; a file already restoring joins the next request`, async () => {
+    await withFixture(async (f) => {
+      const { service, store } = f;
+      const { near, assetId } = await nearLined(f);
+      const { file: master } = await service.place(
+        placement({ assetId, kind: 'broadcast' }),
+        bytes('broadcast'),
+        () => true,
+      );
+      await service.requestOperation(
+        { kind: 'move', fileId: master.id, toTargetId: near.id },
+        'test',
+      );
+      await service.work('w1', 5);
+      const [a, b] = await Promise.all([
+        service.requestRestore(librarian, assetId, ['original']),
+        service.requestRestore(librarian, assetId, ['original']),
+      ]);
+      assert.equal(a!.id, b!.id);
+
+      const both = (await service.requestRestore(librarian, assetId))!;
+      assert.notEqual(both.id, a!.id);
+      assert.deepEqual(both.files.map((x) => x.kind).sort(), ['broadcast', 'original']);
+      assert.equal(
+        both.files.find((x) => x.kind === 'original')!.operationId,
+        a!.files[0]!.operationId,
+        'the original is restored once, for both',
+      );
+      await service.work('w1', 5, 'restore');
+      assert.deepEqual(await service.settleRestores(), { completed: 2, failed: 0, overdue: 0 });
+      assert.deepEqual(
+        (await service.restores(librarian, { limit: 10 })).map((r) => r.state),
+        ['completed', 'completed'],
+      );
+      assert.deepEqual(await service.restores(librarian, { state: 'failed', limit: 10 }), []);
+      assert.equal((await store.restoreBacklog()).size, 0);
+    });
+  });
+
+  test(`[${name}] RESTORE: past its ETA it alerts once; given up, the file says where it is and can be asked for again`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain, faults } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+      const request = (await service.requestRestore(librarian, assetId))!;
+      assert.deepEqual([...(await store.restoreBacklog())], [[near.id, 10]]);
+      faults.onWrite = () => {
+        throw new Error('the online volume is full');
+      };
+      for (let i = 0; i < 3; i++) {
+        await service.work('w1', 1);
+        clock.now += 11 * 60_000;
+        const tally = await service.settleRestores();
+        assert.deepEqual(tally, {
+          completed: 0,
+          failed: i === 2 ? 1 : 0,
+          overdue: i === 0 ? 1 : 0,
+        });
+      }
+      const file = (await store.file(fileId))!;
+      assert.deepEqual([file.storage.tier, file.storage.status], ['near-line', 'available']);
+      const failed = await service.restoreFor(librarian, request.id);
+      assert.equal(failed.state, 'failed');
+      assert.match(failed.error!, /volume is full/);
+      const alerts = (await drain())
+        .filter((e) => e.type === 'alert.raised')
+        .map((e) => (e.payload as unknown as EventPayloads['alert.raised']).kind);
+      assert.deepEqual(alerts, ['restore-eta-breach', 'restore-failed']);
+
+      delete faults.onWrite;
+      const retry = (await service.requestRestore(librarian, assetId))!;
+      assert.notEqual(retry.id, request.id);
+      await service.work('w1', 1);
+      assert.equal((await store.file(fileId))!.storage.tier, 'online');
+    });
+  });
+
+  test(`[${name}] RESTORE: asset:restore on files, in the caller's channel; a quarantined file is refused`, async () => {
+    await withFixture(async (f) => {
+      const { service } = f;
+      const { assetId } = await nearLined(f);
+      await assert.rejects(service.requestRestore(caller(), assetId), { name: 'Forbidden' });
+      const rival = caller([{ id: 'r', permissions: ['asset:read', 'asset:restore'] }], 'ch99');
+      await assert.rejects(service.requestRestore(rival, assetId), { name: 'NotFound' });
+      const request = (await service.requestRestore(librarian, assetId))!;
+      await assert.rejects(service.restoreFor(rival, request.id), { name: 'NotFound' });
+      assert.deepEqual(await service.restores(rival, { limit: 10 }), []);
+      await assert.rejects(service.requestRestore(librarian, assetId, ['proxy']), {
+        name: 'NotFound',
+      });
+    });
+    await withFixture(async (f) => {
+      const { service, store } = f;
+      const { assetId, fileId } = await nearLined(f);
+      const file = (await store.file(fileId))!;
+      const bad = {
+        ...file,
+        storage: { ...file.storage, status: 'quarantined' as const },
+        version: file.version + 1,
+      };
+      assert.equal(await store.transaction((tx) => tx.putFile(bad, file.version)), true);
+      await assert.rejects(service.requestRestore(librarian, assetId), {
+        name: 'Conflict',
+        message: /its original is quarantined/,
+      });
+      assert.equal((await store.file(fileId))!.version, bad.version, 'nothing was written');
+      assert.deepEqual(await store.openRestores(), []);
+    });
+  });
+
+  test(`[${name}] LEASE: a worker that outlived its lease cannot remove what the next one committed`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, base, faults } = f;
+      const { fileId, assetId } = await nearLined(f);
+      await service.requestRestore(librarian, assetId);
+      // The first worker writes, then sleeps past its lease before it can commit.
+      let wake!: () => void;
+      let written!: () => void;
+      const asleep = new Promise<void>((resolve) => (wake = resolve));
+      const wrote = new Promise<void>((resolve) => (written = resolve));
+      faults.afterWrite = async () => {
+        delete faults.afterWrite;
+        written();
+        await asleep;
+      };
+      const stale = service.work('w1', 1);
+      await wrote;
+      clock.now += 60_000;
+      await service.work('w2', 1); // takes the lapsed lease back
+      clock.now += 60_000;
+      assert.equal(await service.work('w2', 1), 1);
+      assert.equal((await store.file(fileId))!.storage.tier, 'online');
+      wake();
+      await stale;
+      const { stream } = await service.content(CH, assetId, 'original');
+      const back: Buffer[] = [];
+      for await (const c of stream) back.push(c as Buffer);
+      assert.equal(Buffer.concat(back).toString(), 'the master', 'the committed bytes are there');
+      assert.equal((await filesUnder(join(base, 'online'))).length, 1, 'and only those');
     });
   });
 

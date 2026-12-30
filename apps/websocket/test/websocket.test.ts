@@ -316,7 +316,12 @@ test('#384: file messages read as the file set does — asset:read on the files 
   const librarian = as([{ id: 'r', permissions: ['asset:read'], fieldGroups: ['files'] }]);
   const coreOnly = as([{ id: 'r', permissions: ['asset:read'], fieldGroups: ['core'] }]);
   const fileRead = as([{ id: 'r', permissions: ['file:read'] }]);
-  for (const subject of ['atlas.ch12.file.placed', 'atlas.ch12.file.moved']) {
+  for (const subject of [
+    'atlas.ch12.file.placed',
+    'atlas.ch12.file.moved',
+    'atlas.ch12.restore.completed',
+    'atlas.ch12.checksum.mismatch',
+  ]) {
     assert.equal(mayReceive(librarian, subject).allowed, true, subject);
     assert.equal(mayReceive(coreOnly, subject).allowed, false, subject);
     assert.equal(

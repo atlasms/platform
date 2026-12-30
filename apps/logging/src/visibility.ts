@@ -140,6 +140,10 @@ const FILE_SET: ReadonlySet<string> = new Set([
   'transcode-job',
   'file',
   'file-operation',
+  // EP-36: a restore of an asset's files, and the sweep's `checksum.*` verdicts on them. Under the
+  // default they were `restore:read` and `checksum:read`, which no catalogue defines.
+  'restore',
+  'checksum',
 ]);
 
 /**

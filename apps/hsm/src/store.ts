@@ -9,7 +9,8 @@
 import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { FileEntry, FileKind, Replica, Tier } from './file.ts';
-import type { Operation, OperationState } from './operation.ts';
+import type { Operation, OperationState, WorkLane } from './operation.ts';
+import type { RestoreRequest, RestoreState } from './restore.ts';
 import type { StorageTarget } from './targets.ts';
 
 export interface HsmStore {
@@ -32,8 +33,11 @@ export interface HsmStore {
   /** Where a channel's new files of a tier go: its own enabled default, else the platform's. */
   defaultTarget(channelId: string, tier: Tier): Promise<StorageTarget | undefined>;
   operation(id: string): Promise<Operation | undefined>;
-  /** Operations a worker may take now: queued, or failed with `retryAt` passed. Oldest first. */
-  operationsDue(now: string, limit: number): Promise<Operation[]>;
+  /**
+   * Operations a worker may take now: queued, or failed with `retryAt` passed. Restores first, then
+   * oldest first; with a `lane`, only that lane's.
+   */
+  operationsDue(now: string, limit: number, lane?: WorkLane): Promise<Operation[]>;
   /** Running operations whose lease has lapsed — a worker died holding them. */
   operationsLapsed(now: string): Promise<Operation[]>;
   /**
@@ -41,6 +45,17 @@ export interface HsmStore {
    * is no longer this holder's, and the worker must stop.
    */
   progress(id: string, holder: string, bytesDone: number, leaseUntil: string): Promise<boolean>;
+  restore(id: string): Promise<RestoreRequest | undefined>;
+  /** Every request still restoring, oldest first — for one asset, or all of them. */
+  openRestores(assetId?: string): Promise<RestoreRequest[]>;
+  /** A channel's requests, newest first. */
+  restores(filter: {
+    channelId: string;
+    state?: RestoreState;
+    limit: number;
+  }): Promise<RestoreRequest[]>;
+  /** Bytes still to be read by unfinished restores, by the target they are read from. */
+  restoreBacklog(): Promise<Map<string, number>>;
   /** HSM's settings rows (EP-33.2's table) that reach a caller in this channel. */
   settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
   setting(key: string, level: string, scopeId: string): Promise<StoredSetting | undefined>;
@@ -57,6 +72,10 @@ export interface HsmTx {
   putFile(file: FileEntry, ifVersion?: number): Promise<boolean>;
   putReplica(replica: Replica): Promise<void>;
   deleteReplicas(fileId: string): Promise<void>;
+  /** The replica of a file on one target. */
+  deleteReplica(fileId: string, targetId: string): Promise<void>;
+  /** Insert a restore request (no `ifVersion`) or replace it at a version. */
+  putRestore(request: RestoreRequest, ifVersion?: number): Promise<boolean>;
   /** Insert (no `ifVersion`; `false` if the id exists) or replace at a version. */
   putTarget(target: StorageTarget, ifVersion?: number): Promise<boolean>;
   /** `false` if an operation with this id exists — the caller's retry, which is fine. */

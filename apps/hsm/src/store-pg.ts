@@ -14,6 +14,7 @@ import {
 } from '@atlas/data-pg';
 import type { FileEntry, Replica } from './file.ts';
 import type { Operation } from './operation.ts';
+import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
@@ -79,6 +80,22 @@ export const pgMigrations: Migration[] = [
   },
   // EP-24.6: the dedup marks of HSM's first broker consumer (`asset.deleted`).
   seenMigration,
+  {
+    id: 'hsm_restore_requests',
+    up: `CREATE TABLE IF NOT EXISTS restore_requests (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           asset_id   text NOT NULL,
+           state      text NOT NULL,
+           version    integer NOT NULL,
+           created_at timestamptz NOT NULL,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS restore_requests_open_idx
+           ON restore_requests (asset_id, created_at) WHERE state = 'restoring';
+         CREATE INDEX IF NOT EXISTS restore_requests_channel_idx
+           ON restore_requests (channel_id, created_at);`,
+  },
 ];
 
 export function pgHsmStore(pool: PgPool): HsmStore {
@@ -139,6 +156,36 @@ export function pgHsmStore(pool: PgPool): HsmStore {
           },
           async deleteReplicas(fileId) {
             await client.query('DELETE FROM file_replicas WHERE file_id = $1', [fileId]);
+          },
+          async deleteReplica(fileId, targetId) {
+            await client.query('DELETE FROM file_replicas WHERE file_id = $1 AND target_id = $2', [
+              fileId,
+              targetId,
+            ]);
+          },
+          async putRestore(r, ifVersion) {
+            const params = [
+              r.channelId,
+              r.assetId,
+              r.state,
+              r.version,
+              r.createdAt,
+              JSON.stringify(r),
+              r.id,
+            ];
+            const result =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO restore_requests (channel_id, asset_id, state, version, created_at, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE restore_requests SET channel_id = $1, asset_id = $2, state = $3, version = $4,
+                       created_at = $5, data = $6 WHERE id = $7 AND version = $8`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
           },
           async putTarget(t, ifVersion) {
             const params = [
@@ -265,14 +312,50 @@ export function pgHsmStore(pool: PgPool): HsmStore {
       );
       return rows[0]?.data;
     },
-    async operationsDue(now, limit) {
+    async operationsDue(now, limit, lane) {
       const { rows } = await pool.query<{ data: Operation }>(
         `SELECT data FROM operations
-          WHERE state = 'queued' OR (state = 'failed' AND retry_at <= $1)
-          ORDER BY created_at, id LIMIT $2`,
-        [now, limit],
+          WHERE (state = 'queued' OR (state = 'failed' AND retry_at <= $1))
+            AND ($3::text IS NULL OR (data->>'kind' = 'restore') = ($3 = 'restore'))
+          ORDER BY (data->>'kind' = 'restore') DESC, created_at, id LIMIT $2`,
+        [now, limit, lane ?? null],
       );
       return rows.map((r) => r.data);
+    },
+    async restore(id) {
+      const { rows } = await pool.query<{ data: RestoreRequest }>(
+        'SELECT data FROM restore_requests WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async openRestores(assetId) {
+      const { rows } = await pool.query<{ data: RestoreRequest }>(
+        `SELECT data FROM restore_requests
+          WHERE state = 'restoring' AND ($1::text IS NULL OR asset_id = $1)
+          ORDER BY created_at, id`,
+        [assetId ?? null],
+      );
+      return rows.map((r) => r.data);
+    },
+    async restores({ channelId, state, limit }) {
+      const { rows } = await pool.query<{ data: RestoreRequest }>(
+        `SELECT data FROM restore_requests
+          WHERE channel_id = $1 AND ($2::text IS NULL OR state = $2)
+          ORDER BY created_at DESC, id DESC LIMIT $3`,
+        [channelId, state ?? null, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async restoreBacklog() {
+      const { rows } = await pool.query<{ target_id: string; bytes: string }>(
+        `SELECT data->>'fromTargetId' AS target_id,
+                SUM(GREATEST(0, (data->>'bytesTotal')::bigint - (data->>'bytesDone')::bigint)) AS bytes
+           FROM operations
+          WHERE state IN ('queued', 'running', 'failed') AND data->>'kind' = 'restore'
+          GROUP BY 1`,
+      );
+      return new Map(rows.map((r) => [r.target_id, Number(r.bytes)]));
     },
     async operationsLapsed(now) {
       const { rows } = await pool.query<{ data: Operation }>(

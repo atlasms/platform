@@ -694,7 +694,7 @@ Source: [hsm.md](../architecture/services/hsm.md) §3.1, §6.2, §9; [hsm-plan](
 
 | ID | Story | Est |
 |----|-------|:---:|
-| 36.1 | ◆ Restore with ETA — `POST /assets/{id}/restore`: the files `restoring`, an ETA from each target's read speed and delay, `restore.completed`, an alert when it is overdue; the lower tier keeps its copy | 5 |
+| 36.1 | ✅ ◆ Restore with ETA — `POST /assets/{id}/restore`: the files `restoring`, an ETA from each target's read speed and delay, `restore.completed`, an alert when it is overdue; the lower tier keeps its copy | 5 |
 | 36.2 | ◆ Cloud archive targets — S3 archive storage classes: ask for the thaw, wait without holding a worker, then read; the ETA follows the retrieval tier | 5 |
 | 36.3 | ◆ Tier policies — per channel, by age and by use (`keepDuration`, `allowedBroadcastCount`, the placements in schedules); media near air stays online; moves are planned, never deletions | 8 |
 | 36.4 | ◆ Pre-restore for near-air media — a scheduled item whose file is below online is restored ahead of its airing, by its own ETA | 3 |

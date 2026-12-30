@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas HSM API
-  version: 0.3.0
+  version: 0.4.0
   description: >-
     The Hierarchical Storage Manager (EP-14; ADR-0009) — the file ledger and every operation on
     stored bytes. The public surface is reached through the gateway; the internal surface is called
@@ -36,15 +36,58 @@ paths:
     post:
       operationId: requestRestore
       tags: [location]
-      summary: Request restore to online; returns an ETA (scope asset:restore) — EP-36, not built
+      summary: Bring an asset's files back online; returns an ETA (asset:restore on the files group)
+      description: >-
+        Queues a restore of the asset's files that are below online, or of the `kinds` named, in the
+        caller's channel. Each file is `restoring` until its verified copy is online; the copy on the
+        lower tier is kept. Asking again while a restore covering the same files runs returns that
+        restore. `restore.completed` is emitted when every file is online. The gateway routes this
+        one path of /assets to HSM.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                kinds: { type: array, minItems: 1, items: { $ref: '#/components/schemas/FileKind' }, description: 'Only these kinds. Default: every file below online.' }
+      responses:
+        '200':
+          description: 'Nothing to restore: every file asked for is online already'
+          content: { application/json: { schema: { $ref: '#/components/schemas/RestoreAccepted' } } }
+        '202':
+          description: Restore accepted, or already running
+          content: { application/json: { schema: { $ref: '#/components/schemas/RestoreAccepted' } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /restores:
+    get:
+      operationId: listRestores
+      tags: [location]
+      summary: The channel's restore requests, newest first (asset:read on files)
+      parameters:
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/RestoreState' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: Restores, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/RestoreRequest' } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /restores/{id}:
+    get:
+      operationId: getRestore
+      tags: [location]
+      summary: One restore request, in the caller's channel (asset:read on files)
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
-        '202':
-          description: Restore accepted
-          content:
-            application/json:
-              schema: { type: object, properties: { restoreRequestId: { $ref: '#/components/schemas/Ulid' }, etaSeconds: { type: integer } } }
+        '200': { description: The restore, content: { application/json: { schema: { $ref: '#/components/schemas/RestoreRequest' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
   /operations/{id}:
     get:
       operationId: getOperation
@@ -439,9 +482,10 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         channelId: { type: string }
-        kind: { type: string, enum: [copy, move, delete, release], description: 'Tier 0. release: HSM removing bytes nothing references — queued in the transaction that made them unreferenced.' }
+        kind: { type: string, enum: [copy, move, delete, release, restore], description: 'Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1).' }
         fileId: { $ref: '#/components/schemas/Ulid' }
         assetId: { $ref: '#/components/schemas/Ulid' }
+        fromTargetId: { type: string, description: 'restore: the target its bytes are read from.' }
         toTargetId: { type: string }
         state: { type: string, enum: [queued, running, completed, failed, dead-letter], description: Tier 0 — the lease's state machine. }
         attempts: { type: integer, minimum: 0 }
@@ -451,6 +495,51 @@ components:
         progress: { type: number, minimum: 0, maximum: 1 }
         error: { type: string }
         requestedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+    RestoreState:
+      type: string
+      description: 'Tier 0 (EP-36.1). failed: at least one file could not be brought back; it stays where it was.'
+      enum: [restoring, completed, failed]
+    RestoreAccepted:
+      type: object
+      required: [etaSeconds, files]
+      properties:
+        restoreRequestId: { $ref: '#/components/schemas/Ulid' }
+        etaSeconds: { type: integer, minimum: 0, description: 'Seconds from now until every file should be online; 0 when they are.' }
+        etaAt: { type: string, format: date-time }
+        files: { type: array, items: { $ref: '#/components/schemas/RestoreFile' } }
+    RestoreFile:
+      type: object
+      required: [fileId, kind, operationId, fromTier, sizeBytes]
+      properties:
+        fileId: { $ref: '#/components/schemas/Ulid' }
+        kind: { $ref: '#/components/schemas/FileKind' }
+        variant: { type: string }
+        operationId: { $ref: '#/components/schemas/Ulid' }
+        fromTargetId: { type: string }
+        fromTier: { $ref: '#/components/schemas/Tier' }
+        sizeBytes: { type: integer, minimum: 0 }
+    RestoreRequest:
+      type: object
+      description: >-
+        One request to bring an asset's files online. The ETA is worked out when it is accepted, from
+        each source target's read speed and delay and the restores already ahead of it there;
+        `overdueAt` is set, and an alert raised, when it passes unfinished.
+      required: [id, channelId, assetId, state, files, etaSeconds, etaAt, requestedBy, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        assetId: { $ref: '#/components/schemas/Ulid' }
+        state: { $ref: '#/components/schemas/RestoreState' }
+        files: { type: array, items: { $ref: '#/components/schemas/RestoreFile' } }
+        etaSeconds: { type: integer, minimum: 0 }
+        etaAt: { type: string, format: date-time }
+        overdueAt: { type: string, format: date-time }
+        error: { type: string }
+        requestedBy: { type: string, description: "A user id, or a service's name when no person asked." }
+        version: { type: integer, minimum: 1 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         completedAt: { type: string, format: date-time }
@@ -472,6 +561,16 @@ components:
             prefix: { type: string }
             forcePathStyle: { type: boolean }
         credentialRef: { type: string, description: "s3: the NAME of an entry in HSM's credentials Secret. Never the credential." }
+        restore:
+          type: object
+          description: >-
+            How fast files come back from here; what a restore's ETA is worked out from (EP-36.1).
+            Only on a near-line or offline target. Unset: near-line 100 MB/s with no delay, offline
+            100 MB/s after 300 s.
+          required: [delaySec, mbPerSec]
+          properties:
+            delaySec: { type: integer, minimum: 0, maximum: 604800, description: 'Before the first byte: a tape mount, a robot.' }
+            mbPerSec: { type: number, exclusiveMinimum: 0, maximum: 100000, description: 'Megabytes (10^6 bytes) per second.' }
         isDefault: { type: boolean, default: false, description: "New files of this tier go here, for this target's scope." }
         enabled: { type: boolean, default: true }
     StorageTarget:

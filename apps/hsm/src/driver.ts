@@ -6,7 +6,8 @@
 // A write is all or nothing — a reader never sees half a file under a key.
 
 import { createHash, type Hash } from 'node:crypto';
-import { Transform, type Readable, type TransformCallback } from 'node:stream';
+import { Transform, Writable, type Readable, type TransformCallback } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export interface Written {
   sizeBytes: number;
@@ -78,4 +79,12 @@ export class Hashing extends Transform {
   digest(): string {
     return this.hash.digest('hex');
   }
+}
+
+/** Read a stream to its end for its size and digest, keeping nothing. */
+export async function digestOf(stream: Readable): Promise<Written> {
+  const hashing = new Hashing();
+  const discard = new Writable({ write: (_chunk, _enc, done) => done() });
+  await pipeline(stream, hashing, discard);
+  return { sizeBytes: hashing.bytes, sha256: hashing.digest() };
 }

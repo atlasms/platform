@@ -285,6 +285,10 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     { ...base, type: 'transcode.completed' },
     { ...base, type: 'audit.recorded', payload: { entityType: 'transcode-job' } },
     { ...base, type: 'audit.recorded', payload: { entityType: 'file' } },
+    // EP-36: a restore of an asset's files, and the sweep's verdicts on them.
+    { ...base, type: 'restore.completed' },
+    { ...base, type: 'audit.recorded', payload: { entityType: 'restore' } },
+    { ...base, type: 'checksum.mismatch' },
   ]) {
     assert.deepEqual(requiredRule(entry), { permission: 'asset:read', fieldGroup: 'files' });
   }

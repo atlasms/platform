@@ -43,6 +43,17 @@ export {
   type OperationState,
 } from './operation.ts';
 export {
+  acceptedView,
+  DEFAULT_READ_SPEED,
+  restoreEtaSeconds,
+  restoreView,
+  RESTORE_STATES,
+  type ReadSpeed,
+  type RestoreFile,
+  type RestoreRequest,
+  type RestoreState,
+} from './restore.ts';
+export {
   HsmService,
   type Caller as ServiceCaller,
   type HsmServiceOptions,
