@@ -1,7 +1,9 @@
 # Playout Export — MCRList (Cinegy Air) Format
 
 > The concrete playlist format Atlas produces at **send-to-air** for third-party playout.
-> This documents the **Cinegy Air `mcrs_playlist`** ("MCRList") XML, based on a real sample.
+> This documents the **Cinegy Air `mcrs_playlist`** ("MCRList") XML, based on a real channel's
+> playlist (281 items, UHD 50p) and on [Cinegy's published format](https://open.cinegy.com/misc/xml-playlist-format).
+> [§5.1](#51-what-is-proven-documented-and-refused) says which of the two each rule rests on.
 > Parent: [Integration Guide](10-third-party-developer-guide.md). Decision:
 > [D1 — integrate with external playout](../01-technical-brief.md#9-resolved-decisions).
 > Requirement: [FR-SCH-5](../requirements/05-functional-requirements.md#scheduling).
@@ -78,9 +80,9 @@ flowchart TD
 | `name` | Display title of the clip | `23- …` |
 | `src_in` / `src_out` | Source in/out **timecode** `HH:MM:SS:FF` | `00:00:00:00` / `00:03:17:13` |
 | `in` / `out` | Playout in/out timecode (often = source) | `00:00:00:00` / `00:03:17:13` |
-| `type` | Item type | `clip` |
-| `flags` | Bit flags (hex or int) | `0x10`, `0` |
-| `start` (optional) | Scheduled wall-clock start, UTC | `20:40:58.840Z` |
+| `type` | `clip`, `live` or `comment` (Cinegy) | `clip` |
+| `flags` | Bit flags (hex or int). `0x10` is a **clocked** item: it starts at its `start`. Also defined by Cinegy: `0x20` manual end, `0x40` join in progress, `0x80`/`0x100` loop body/first, `0x20000` no downmix | `0x10`, `0` |
+| `start` (optional) | A clocked item's wall-clock start, UTC. Absent on every other item | `20:40:58.840Z` |
 
 | Child | Meaning | Sample |
 |-------|---------|--------|
@@ -89,7 +91,7 @@ flowchart TD
 | `Aspect` | Display aspect | `16:9` |
 | `timeline` | Media timeline (below) | — |
 | `src_path` | Absolute path to the media file | `D:\…\clip.MXF` |
-| `src_modified` | Source file mtime, ISO-8601 UTC | `2022-03-20T06:07:22.155Z` |
+| `src_modified` | Source file mtime, UTC. Cinegy writes the milliseconds as a **bare number**: its `.37Z` is 37 ms, where ISO-8601 reads 370 | `2022-03-20T06:07:22.155Z` |
 | `AudioMatrix` | Channel mapping matrix | see below |
 | `ActiveAspect` | Active picture aspect | `16:9` |
 
@@ -100,12 +102,13 @@ in **timecode**. Contains one `<group>` per essence kind:
 | `group type` | Attributes | Notes |
 |--------------|-----------|-------|
 | `video` | `width height aspect framerate progressive` | Single video track. |
-| `audio` | `channels` | **One group per audio channel**; a mono source appears as several 1-channel groups. `<clip track="N">` selects the source channel. |
-| `vanc` | `width height framerate startline` | Vertical ancillary data (captions/metadata). |
+| `audio` | `channels` | **One group per audio track of the file**, `channels` being how many that track carries. A file of mono tracks appears as several 1-channel groups; a stereo track is one 2-channel group. |
+| `vanc` | `width height framerate startline` | Vertical ancillary data (captions/metadata). Only for a file that has it. |
 
 Each group contains `<track><clip srcref="…" start stop mstart mstop><quality src="…" id="…"/></clip></track>`.
-`srcref` indexes the media file; `quality src` is the file path (and optional `track=` for the
-source audio channel).
+`srcref` numbers the timeline's clips from 0, one per group; every group of an item names the same
+file. `quality src` is the file path, with `track="N"` for the file's audio track N, counted from 0
+and **left out for track 0**.
 
 ### `AudioMatrix`
 | Attribute | Meaning | Sample |
@@ -120,15 +123,17 @@ source audio channel).
 | MCRList field | Atlas source |
 |---------------|--------------|
 | `TV_Format` | Channel delivery spec (raster/aspect/rate) from channel config |
-| `program` / `block` names | Schedule structure ([Scheduling](../architecture/03-service-catalog.md#scheduling)) |
-| `item name` | Asset title from [MAM](../architecture/03-service-catalog.md#mam--mediametadata--asset-management) |
-| `src_in/out`, `in/out`, `duration` | Schedule item trim + asset duration |
-| `FrameRate`, `Aspect`, group rasters | Broadcast rendition's technical metadata |
+| `program` / `block` names | The schedule's broadcast date: a reel is one program of one block |
+| `item name` | Asset title from [MAM](../architecture/03-service-catalog.md#mam--mediametadata--asset-management), as the schedule item carries or overrides it |
+| `src_in/out`, `duration` | The **whole file**, by its measured duration |
+| `in/out` | The part that plays: the item's `mediaIn`/`mediaOut`, else the whole file |
+| `FrameRate`, `Aspect`, group rasters, audio groups | Broadcast rendition's technical metadata, as MTS measured it on the file it wrote |
 | `src_path` | **Control-room network path** where HSM copied the hi-res file |
 | `src_modified` | Rendition file mtime |
 | `guid` (all levels) | Newly minted, stored on the schedule for round-tripping |
 | `AudioMatrix` | Channel-mapping profile from channel config |
-| `start` | Scheduled air time (for time-anchored items) |
+| `start`, `flags` | The scheduled air time and `0x10`, on clocked items only: the first, every `fixed` anchor, and an item that follows dead air |
+| `detailKey` | `_` and the first eight digits of the program's GUID |
 
 **Critical coupling:** `src_path` must be valid **from the playout server's perspective**, so
 HSM's send-to-air copy target and the paths written into the MCRList must agree. This mapping
@@ -139,16 +144,43 @@ is per-channel configuration (a "control-room destination" + path-rewrite rule).
 - **Path rewriting:** Atlas stores assets by its own tiering; the exporter rewrites each
   rendition's location to the **control-room path** the playout expects (UNC or mapped
   drive). Validate that every `src_path` resolves on the playout host.
-- **Timecode vs seconds:** emit `in/out/src_in/src_out` as `HH:MM:SS:FF` at the channel frame
-  rate; emit `duration`/clip `start/stop` as seconds. Keep them consistent (frames ÷ rate).
-- **Audio layout:** emit one `audio` group per channel per the channel's audio config, and a
-  matching `AudioMatrix`. Mono-per-track sources (as in the sample) produce N 1-channel
-  groups with `track="0…N-1"`.
+- **Timecode vs seconds:** emit `in/out/src_in/src_out` as `HH:MM:SS:FF`, where **FF counts 25 to the
+  second in a 50p channel too** (one count is two pictures); emit `duration`/clip `start/stop` as
+  seconds. Keep them consistent: count whole frames once, rounding the file's length **down**, and
+  write both from the count.
+- **Audio layout:** emit one `audio` group per audio track the file has, and the channel's
+  `AudioMatrix`: input channel *n* to output *n*. The matrix is as wide as the playout's outputs,
+  whatever the file holds.
+- **The clock:** an item without `0x10` starts when the one before it ends. So a gap in the reel would
+  close up and air the rest of the day early, unless the item after it is clocked. A gap within one
+  second is not dead air: the editor keeps lengths in whole seconds.
+- **The slot:** an item may not play more than one second longer than its slot. It would push the
+  day back, past the times its approval and rights were judged for.
 - **Only approved media:** items must reference **approved** renditions
   ([FR-SCH-3](../requirements/05-functional-requirements.md#scheduling)); the exporter fails
   closed if a referenced rendition is missing or unapproved.
 - **Round-trip:** persist the generated GUIDs on the schedule so re-exports are stable and
   as-run reconciliation is possible.
+
+### 5.1 What is proven, documented and refused
+
+| Rule | Rests on |
+|------|----------|
+| The structure, order and attributes of a playlist of whole clips; 50p; 25 counts to the second; one group per audio track, mono or stereo; no `vanc` group on a file without VANC; `start` as a time of day | **Proven:** the real playlist's 281 items, rebuilt byte for byte once four things are set aside: its VANC groups, a stray line break, Cinegy's own names and key, and how a title's spaces and the milliseconds are written |
+| A part of a file: `in`/`out` inside `src_in`/`src_out`, the timeline still the whole file | **Documented by Cinegy**, not in the sample. Load one in Cinegy before relying on it |
+| A clocked item after the first (`0x10` with `start`) | **Documented by Cinegy**, not in the sample. Same |
+| 25i and 25p files (`framerate="25"`, `progressive="n"` or `"y"`) | **Documented by Cinegy**, not in the sample. Same |
+| UNC paths (`\\host\share\…`) | Not in the sample, whose paths are on a drive. Same |
+| A **live** item | **Refused.** Cinegy names the type and does not say what one contains |
+| Any other frame rate (23.976, 24, 29.97, 30, 59.94, 60) | **Refused.** How `FF` counts at them is not shown |
+| A file whose picture or sound was never measured (made before EP-31.6) | **Refused.** Transcode it again |
+
+`start` names no date, as in the sample. A list loaded more than a day before it airs would be
+ambiguous; Cinegy's own page shows a dated form, which may be the better choice for such a channel.
+
+**The evidence stays private.** The repository is public and a playlist names a channel's
+programmes, paths and hosts. The committed fixture has the real structure with every value made up;
+the same test runs on a real file named in `ATLAS_MCRLIST_SAMPLE`.
 
 ## 6. Pluggable exporters
 
@@ -157,7 +189,7 @@ interface** so other playout targets can be added without touching scheduling lo
 
 | Target | Format | Status |
 |--------|--------|--------|
-| Cinegy Air / Playout | `mcrs_playlist` (this doc) | Planned (Beta) |
+| Cinegy Air / Playout | `mcrs_playlist` (this doc) | ✅ Serializer built (EP-31.6) |
 | Generic | CSV / simple XML | Candidate |
 | Others | vendor-specific | On request |
 

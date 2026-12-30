@@ -20,6 +20,7 @@ import {
   filmstripFilter,
   filmstripVtt,
   planFilmstrip,
+  outputTechnicalOf,
   parseFrameRate,
   presetById,
   TranscodeRefusal,
@@ -144,9 +145,54 @@ test('the editing proxy is closed GOP 12 (ADR-0011): a keyframe every 12 frames 
     ]);
     assert.equal(rate.stdout.trim(), '25/1', 'the proxy’s frames are the source’s: the edit grid');
     // EP-26.4: and the adapter reads that grid back, as the rendition will carry it.
-    assert.equal(await ffmpegTranscoder().probeFrameRate(output), 25);
-    assert.equal(await ffmpegTranscoder().probeFrameRate(join(dir, 'nope.mp4')), undefined);
+    assert.equal((await ffmpegTranscoder().probeOutput(output))?.frameRate, 25);
+    assert.equal(await ffmpegTranscoder().probeOutput(join(dir, 'nope.mp4')), undefined);
   });
+});
+
+test('outputTechnicalOf: the picture’s own length, each audio track, and nothing guessed', () => {
+  const probed = (streams: object[], duration = '10.048000') =>
+    outputTechnicalOf(JSON.stringify({ streams, format: { duration } }));
+  const picture = {
+    codec_type: 'video',
+    width: 1440,
+    height: 1080,
+    display_aspect_ratio: '16:9',
+    avg_frame_rate: '25/1',
+    field_order: 'tt',
+    duration: '10.000000',
+  };
+  assert.deepEqual(
+    probed([
+      picture,
+      { codec_type: 'audio', channels: 1, duration: '10.048000' },
+      { codec_type: 'audio', channels: 2 },
+      { codec_type: 'data' },
+    ]),
+    {
+      audioTracks: [1, 2],
+      durationSec: 10,
+      width: 1440,
+      height: 1080,
+      aspectRatio: '16:9',
+      frameRate: 25,
+      progressive: false,
+    },
+    'sound runs 48 ms past the picture: the picture’s length is the file’s',
+  );
+  const vague = probed([
+    { ...picture, field_order: 'unknown', display_aspect_ratio: 'N/A', duration: undefined },
+  ]);
+  assert.equal(vague?.progressive, undefined, 'a scan the file does not state is not guessed');
+  assert.equal(vague?.aspectRatio, '4:3', 'no declared aspect: the frame’s own');
+  assert.equal(vague?.durationSec, 10.048, 'no length on the picture: the container’s');
+  const song = probed([
+    { ...picture, disposition: { attached_pic: 1 } },
+    { codec_type: 'audio', channels: 2 },
+  ]);
+  assert.deepEqual(song, { audioTracks: [2], durationSec: 10.048 }, 'cover art is not a picture');
+  assert.equal(probed([{ codec_type: 'data' }]), undefined);
+  assert.equal(outputTechnicalOf('not json'), undefined);
 });
 
 test('parseFrameRate: ffprobe’s num/den, unrounded; no rate is no rate', () => {
@@ -270,6 +316,18 @@ test('the broadcast preset: MPEG-2 4:2:2 at 50 Mb/s, 1920×1080, PCM 24/48 in MX
     const audio = probe.streams.find((s) => s['codec_name'] === 'pcm_s24le');
     assert.ok(audio, 'PCM 24-bit audio');
     assert.equal(audio['sample_rate'], '48000');
+    // EP-31.6: the same file as a playlist will describe it. Its length is the picture's, whole
+    // frames of it: 3 s at 25.
+    const technical = await ffmpegTranscoder().probeOutput(outputPath);
+    assert.deepEqual(technical, {
+      audioTracks: [1],
+      durationSec: 3,
+      width: 1920,
+      height: 1080,
+      aspectRatio: '16:9',
+      frameRate: 25,
+      progressive: true,
+    });
 
     // A frame rate no broadcast format uses is the INPUT's fault: refused, not retried.
     const odd = join(dir, 'odd.mp4');

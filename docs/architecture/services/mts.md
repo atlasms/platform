@@ -398,11 +398,18 @@ frame and nowhere else, at 25/1. It is in `FIRST_RENDITIONS` for video (`proxy`,
 more rendition at about the browse proxy's size (~9% more bytes than a long GOP).
 
 **EP-26.4: the rate is recorded.** Every moving rendition (not a still) is probed after it is
-written for its video stream's `avg_frame_rate` (`probeFrameRate`, ffprobe's `num/den` →
+written for its video stream's `avg_frame_rate` (`probeOutput`, ffprobe's `num/den` →
 fps, unrounded; `0/0` or no video stream is none). It goes out as `Rendition.frameRate` and in
 HSM's `technical`. Measured on the OUTPUT, because a profile may conform the rate. For the editing
 proxy it is the editor's frame grid (ADR-0011 point 5), and a real-binary test reads 25 back
 from a 25 fps proxy.
+
+**EP-31.6: and so is the rest of what the file is.** The same probe records the picture's width,
+height, aspect and scan (`progressive`), the length of the picture (not of the longest track) and
+`audioTracks`, the channels of each audio track, in HSM's `technical`. That is how a playlist
+describes the broadcast file to the playout ([doc 14 §4](../../integrations/14-playout-mcrlist-format.md#4-how-atlas-populates-it)).
+What the file does not state is absent, never guessed: a scan ffprobe calls `unknown` is no scan,
+and send-to-air refuses that file by name.
 
 ### EP-15.5 — the first renditions of an ingested asset
 

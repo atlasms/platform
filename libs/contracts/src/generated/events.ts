@@ -57,7 +57,11 @@ export interface TechnicalMetadata {
   height?: number;
   aspectRatio?: string;
   audioChannels?: number;
+  /** One entry per audio track, in the file's order: how many channels it carries. `[2]` is one stereo track, `[1, 1]` two mono tracks. A playlist names each track to the playout (EP-31.6). */
+  audioTracks?: number[];
   frameRate?: number;
+  /** False for an interlaced picture. Absent when the file does not say. */
+  progressive?: boolean;
 }
 
 export interface Error {

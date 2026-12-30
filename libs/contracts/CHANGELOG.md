@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **What a playlist needs to know of a file** (EP-31.6; doc 14 §4): `TechnicalMetadata` declares
+  `audioTracks`, the channels of each audio track, and `progressive`. MTS records both, with the
+  picture's size and aspect, on every moving rendition. All optional, all additive.
 - **Which copy a checksum event is about** (EP-36.5; hsm.md §13d): `checksum.verified` and
   `checksum.mismatch` carry `fileId`, `variant`, `targetId`, `tier` and `replica`. Both are emitted
   from now on; until this story HSM only raised the alert. All optional, all additive.
