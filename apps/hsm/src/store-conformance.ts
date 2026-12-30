@@ -537,6 +537,25 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     });
   });
 
+  test(`[${name}] RESTORE: a request that is done but not yet settled does not stand in for a new one`, async () => {
+    await withFixture(async (f) => {
+      const { service, store } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+      const first = (await service.requestRestore(librarian, assetId))!;
+      await service.work('w1', 1);
+      await service.requestOperation({ kind: 'move', fileId, toTargetId: near.id }, 'test');
+      await service.work('w1', 5); // down again, before any settling pass
+      assert.equal((await store.file(fileId))!.storage.tier, 'near-line');
+
+      const second = (await service.requestRestore(librarian, assetId))!;
+      assert.notEqual(second.id, first.id);
+      assert.equal((await service.requestRestore(librarian, assetId))!.id, second.id);
+      await service.work('w1', 1);
+      assert.equal((await store.file(fileId))!.storage.tier, 'online');
+      assert.equal((await service.settleRestores()).completed, 2);
+    });
+  });
+
   test(`[${name}] RESTORE: two people at once make one restore; a file already restoring joins the next request`, async () => {
     await withFixture(async (f) => {
       const { service, store } = f;

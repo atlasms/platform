@@ -594,10 +594,13 @@ export class HsmService {
     const wanted = files.filter((f) => f.storage.tier !== 'online');
     const first = wanted[0];
     if (!first) return undefined;
-    const open = await this.store.openRestores(first.assetId);
-    const covering = open.find((r) =>
-      wanted.every((f) => r.files.some((entry) => entry.fileId === f.id)),
-    );
+    // Newest first: the operation bringing a file back NOW is in the newest request that names it.
+    // An older one may be there too, its work done and not yet settled; the file has gone down
+    // again since, and that request will not bring it back.
+    const open = (await this.store.openRestores(first.assetId)).reverse();
+    const covering = wanted.every((f) => f.storage.status === 'restoring')
+      ? open.find((r) => wanted.every((f) => r.files.some((entry) => entry.fileId === f.id)))
+      : undefined;
     if (covering) return covering;
 
     const entryOf = (f: FileEntry, operationId: string): RestoreFile => ({
