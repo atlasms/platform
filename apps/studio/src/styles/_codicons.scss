@@ -73,8 +73,14 @@
 .codicon-debug-pause::before {
   content: '\ead1';
 }
+.codicon-debug-restart::before {
+  content: '\ead2';
+}
 .codicon-debug-start::before {
   content: '\ead3';
+}
+.codicon-diff::before {
+  content: '\eae1';
 }
 .codicon-edit::before {
   content: '\ea73';
@@ -99,6 +105,9 @@
 }
 .codicon-globe::before {
   content: '\eb01';
+}
+.codicon-go-to-file::before {
+  content: '\ea94';
 }
 .codicon-history::before {
   content: '\ea82';
@@ -174,6 +183,9 @@
 }
 .codicon-search::before {
   content: '\ea6d';
+}
+.codicon-server-process::before {
+  content: '\eba2';
 }
 .codicon-settings::before {
   content: '\eb52';

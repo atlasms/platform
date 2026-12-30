@@ -4,6 +4,24 @@
 // contract disagree, which is the whole point: Logging's API shape is decided in the contract
 // and this file is a projection of it, not a second opinion.
 
+/** Measure name -> number. Null is not zero — nothing in the bucket said it, such as an average of no jobs. */
+export type ReportValues = Record<string, number | null>;
+
+export interface Report {
+  name: string;
+  channelId: string;
+  from: string;
+  to: string;
+  /** hour or day. */
+  bucket: string;
+  timeZone: string;
+  totals: ReportValues;
+  /** In order, every one present, the empty ones too. The first and last are as short as the period makes them, and a day the clocks change on is 23 or 25 hours. */
+  buckets: { start: string; values: ReportValues }[];
+  /** The period by one thing that matters, the largest first; at most 200 rows. */
+  breakdown?: { by: string; rows: { key: string; values: ReportValues; lastAt?: string }[] };
+}
+
 export interface RetentionPolicyInput {
   /** How long a record stays in the search index. Older records are read from the system of record — slower, never gone. */
   hotDays: number;
@@ -79,6 +97,39 @@ export interface HistoryEntry {
   delta: Record<string, { before?: unknown; after?: unknown }>;
   /** The envelope in the audit log this revision came from. */
   messageId: string;
+}
+
+export interface HistoryDiff {
+  entityType: string;
+  entityId: string;
+  from: number;
+  to: number;
+  /** False when a revision between the two is not in the log; what it changed may be missing here. */
+  complete: boolean;
+  /** By name. */
+  fields: FieldDiff[];
+}
+
+export interface FieldDiff {
+  /** A field, or a key of a structured one: `web.title`. */
+  field: string;
+  /** added, removed or changed. */
+  change: string;
+  /** What it was, when both values are short. Absent for an added field. */
+  before?: unknown;
+  /** What it became, when both values are short. Absent for a removed field. */
+  after?: unknown;
+  /** In place of the values, when either is a list, an object or text of more than one line. Three unchanged lines are kept on each side of a change. */
+  lines?: DiffLine[];
+}
+
+export interface DiffLine {
+  /** same, add, remove, or skip: unchanged lines left out. */
+  op: string;
+  /** The line. Absent for skip. */
+  text?: string;
+  /** Of skip: how many lines. */
+  count?: number;
 }
 
 export interface History {

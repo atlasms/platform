@@ -26,11 +26,17 @@ export interface ReadRule {
 
 /** The rule an entry requires, beyond `logs:read`. */
 export function requiredRule(event: AuditEvent): ReadRule {
-  if (event.type === 'audit.recorded') {
-    const entityType = (event.payload as { entityType?: unknown } | null)?.entityType;
-    return entityRule(typeof entityType === 'string' ? entityType : 'audit');
-  }
-  return entityRule(event.type.split('.')[0] ?? event.type);
+  const entityType = (event.payload as { entityType?: unknown } | null)?.entityType;
+  return typeRule(event.type, typeof entityType === 'string' ? entityType : undefined);
+}
+
+/**
+ * The same rule from an entry's type alone, and for an `audit.recorded` what it changed: all a count
+ * of entries knows of them (EP-41.3), and all the rule ever needed.
+ */
+export function typeRule(type: string, entityType: string | undefined): ReadRule {
+  if (type === 'audit.recorded') return entityRule(entityType ?? 'audit');
+  return entityRule(type.split('.')[0] ?? type);
 }
 
 /** The permission an entry requires, beyond `logs:read` — {@link requiredRule} without its group. */
@@ -152,7 +158,15 @@ const FILE_SET: ReadonlySet<string> = new Set([
  * is a refusal — lenient mode would widen the grant (authorization-model.md §5.1).
  */
 export function visible(policy: EffectivePolicy, channelId: string, event: AuditEvent): boolean {
-  const { permission, fieldGroup } = requiredRule(event);
+  return satisfies(policy, channelId, requiredRule(event));
+}
+
+/** {@link visible}, for a {@link ReadRule} already known. */
+export function satisfies(
+  policy: EffectivePolicy,
+  channelId: string,
+  { permission, fieldGroup }: ReadRule,
+): boolean {
   return canEnforce(policy, permission, {
     channelId,
     ...(fieldGroup !== undefined ? { fieldGroup } : {}),
