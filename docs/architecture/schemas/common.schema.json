@@ -56,6 +56,7 @@
       "additionalProperties": true,
       "properties": {
         "container": { "type": "string" },
+        "fileType": { "type": "string", "pattern": "^[a-z0-9]{1,10}$", "description": "The container as a file extension (`mxf`, `mp4`), as `Rendition.fileType`. HSM's own path names no format; a copy made for a playout is given this one (EP-31.8)." },
         "videoCodec": { "type": "string" },
         "audioCodec": { "type": "string" },
         "durationSec": { "type": "number", "minimum": 0 },

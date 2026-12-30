@@ -1008,6 +1008,7 @@ export class MtsService {
           ...(!desc.still && (desc.durationSec !== undefined || technical !== undefined)
             ? {
                 technical: {
+                  fileType: desc.fileType,
                   ...(desc.durationSec !== undefined ? { durationSec: desc.durationSec } : {}),
                   ...technical,
                 },

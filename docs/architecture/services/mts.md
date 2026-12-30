@@ -406,7 +406,8 @@ from a 25 fps proxy.
 
 **EP-31.6: and so is the rest of what the file is.** The same probe records the picture's width,
 height, aspect and scan (`progressive`), the length of the picture (not of the longest track) and
-`audioTracks`, the channels of each audio track, in HSM's `technical`. That is how a playlist
+`audioTracks`, the channels of each audio track, in HSM's `technical`, with the `fileType` MTS wrote
+(HSM's own path names no format). That is how a playlist
 describes the broadcast file to the playout ([doc 14 §4](../../integrations/14-playout-mcrlist-format.md#4-how-atlas-populates-it)).
 What the file does not state is absent, never guessed: a scan ffprobe calls `unknown` is no scan,
 and send-to-air refuses that file by name.

@@ -50,6 +50,8 @@ export interface Rendition {
 /** ffprobe-derived technical metadata; additive fields allowed. */
 export interface TechnicalMetadata {
   container?: string;
+  /** The container as a file extension (`mxf`, `mp4`), as `Rendition.fileType`. HSM's own path names no format; a copy made for a playout is given this one (EP-31.8). */
+  fileType?: string;
   videoCodec?: string;
   audioCodec?: string;
   durationSec?: number;

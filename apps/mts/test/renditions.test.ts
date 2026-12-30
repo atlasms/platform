@@ -166,6 +166,7 @@ test('EP-26.4: a moving rendition carries the frame rate measured on it; a still
     assert.equal(by.get('thumbnail')!.frameRate, undefined, 'a still has no rate');
     // EP-31.6: and HSM's ledger is told what the file is, which is how a playlist describes it.
     assert.deepEqual(h.hsm.files.get(`${assetId}/proxy/edit`)?.meta.technical, {
+      fileType: 'mp4',
       durationSec: 12.5,
       audioTracks: [2],
       width: 1920,
