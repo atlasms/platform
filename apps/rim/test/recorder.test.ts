@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localToUtc, planFiles, recorderErrors, type RecorderInput } from '../src/index.ts';
+import { localToUtc } from '@atlas/service-kit';
+import { planFiles, recorderErrors, type RecorderInput } from '../src/index.ts';
 
 const at = (iso: string) => Date.parse(iso);
 const every = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;

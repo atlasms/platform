@@ -373,6 +373,7 @@ import { TabList } from './tab-list.ts';
                           <atlas-history
                             [entityType]="historyOf(tab.resourceId).type"
                             [entityId]="historyOf(tab.resourceId).id"
+                            [linked]="true"
                           />
                         </section>
                       } @placeholder {

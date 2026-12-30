@@ -1,8 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   signal,
   untracked,
@@ -11,33 +15,10 @@ import type { HistoryEntry } from '../core/generated/logging.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { LogsService } from '../core/logs.service.ts';
 import { formatWhen } from '../core/format.ts';
-
-/** One field's change in a revision, as shown: the values already rendered as text. */
-export interface FieldChange {
-  field: string;
-  before?: string;
-  after?: string;
-}
-
-/** A delta's fields in name order, each value rendered once — strings bare, the rest as JSON. */
-export function changesOf(delta: HistoryEntry['delta']): FieldChange[] {
-  return Object.entries(delta ?? {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([field, change]) => {
-      const c = (change ?? {}) as { before?: unknown; after?: unknown };
-      return {
-        field,
-        ...('before' in c ? { before: shown(c.before) } : {}),
-        ...('after' in c ? { after: shown(c.after) } : {}),
-      };
-    });
-}
-
-function shown(value: unknown): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
-}
+import { EditorStore } from '../workbench/editor.store.ts';
+import { hasEditor, openEntity } from './entity-link.ts';
+import { HistoryCompare } from './history-compare.ts';
+import { changesOf, nameIn, type FieldChange } from './history-values.ts';
 
 /**
  * One entity's history (studio-frontend.md §6; logging's `GET /history/{entityType}/{id}`): every
@@ -48,11 +29,31 @@ function shown(value: unknown): string {
  * Logging decides what may be read: `logs:read` AND the entity's own read rule, so an empty
  * history can mean "nothing yet" or "not yours to read", and this says so rather than guessing.
  * Used as an editor tab (`history`) and inside the asset editor.
+ *
+ * Any two revisions are compared above the timeline (EP-41.5), line by line. In a tab of its own it
+ * also opens the item it is the history of, where the item has an editor.
  */
 @Component({
   selector: 'atlas-history',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [HistoryCompare],
   template: `
+    @if (openable() || (!pair() && revisions().length > 1)) {
+      <div class="tools">
+        @if (openable()) {
+          <button type="button" class="open-item" (click)="openItem()">
+            <span class="codicon codicon-go-to-file" aria-hidden="true"></span>
+            {{ locale.t('history.openItem') }}
+          </button>
+        }
+        @if (!pair() && revisions().length > 1) {
+          <button type="button" class="compare" (click)="compare(revisions()[0]!)">
+            <span class="codicon codicon-diff" aria-hidden="true"></span>
+            {{ locale.t('history.compare') }}
+          </button>
+        }
+      </div>
+    }
     @if (error()) {
       <p class="error" role="alert">
         {{ error() }}
@@ -63,6 +64,18 @@ function shown(value: unknown): string {
     } @else if (revisions().length === 0) {
       <p class="muted">{{ locale.t('history.none') }}</p>
     } @else {
+      @if (pair(); as p) {
+        <atlas-history-compare
+          [entityType]="entityType()"
+          [entityId]="entityId()"
+          [revisions]="revisions()"
+          [from]="p.from"
+          [to]="p.to"
+          (fromChange)="pair.set({ from: $event, to: p.to })"
+          (toChange)="pair.set({ from: p.from, to: $event })"
+          (closed)="pair.set(null)"
+        />
+      }
       <ol class="revisions" reversed>
         @for (r of revisions(); track r.messageId) {
           <li class="revision" [attr.data-revision]="r.revision">
@@ -79,6 +92,13 @@ function shown(value: unknown): string {
                   r.correlationId
                 }}</code>
               }
+              <button
+                type="button"
+                class="action codicon codicon-diff"
+                [title]="locale.t('history.compareThis')"
+                [attr.aria-label]="locale.t('history.compareThis') + ' #' + r.revision"
+                (click)="compare(r)"
+              ></button>
             </div>
             @if (changes(r).length > 0) {
               <table class="delta">
@@ -142,8 +162,17 @@ function shown(value: unknown): string {
       align-items: baseline;
       font-size: var(--font-size-label1);
     }
+    .tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing-size80);
+      margin-block-end: var(--spacing-size120);
+    }
     .corr {
       font-size: var(--font-size-body2);
+    }
+    .head button {
+      margin-inline-start: auto;
     }
     .delta {
       inline-size: 100%;
@@ -171,9 +200,18 @@ function shown(value: unknown): string {
 export class HistoryView {
   private readonly api = inject(LogsService);
   protected readonly locale = inject(LocaleService);
+  private readonly editors = inject(EditorStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly entityType = input.required<string>();
   readonly entityId = input.required<string>();
+  /** Offer the item itself: not inside the item's own editor. */
+  readonly linked = input(false);
+
+  /** The two revisions being compared, when they are. */
+  protected readonly pair = signal<{ from: number; to: number } | null>(null);
+  protected readonly openable = computed(() => this.linked() && hasEditor(this.entityType()));
 
   /** Newest first. */
   protected readonly revisions = signal<HistoryEntry[]>([]);
@@ -184,7 +222,10 @@ export class HistoryView {
     effect(() => {
       this.entityType();
       this.entityId();
-      untracked(() => this.load());
+      untracked(() => {
+        this.pair.set(null);
+        this.load();
+      });
     });
   }
 
@@ -203,6 +244,22 @@ export class HistoryView {
         );
       },
     });
+  }
+
+  /** A revision against the one before it, or against nothing for the first. */
+  protected compare(r: HistoryEntry): void {
+    const earlier = this.revisions().find((e) => e.revision < r.revision);
+    this.pair.set({ from: earlier?.revision ?? 0, to: r.revision });
+    // It opens above the timeline: far away, when asked for from an old revision.
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('select[name=from]')?.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  protected openItem(): void {
+    const id = this.entityId();
+    openEntity(this.editors, this.entityType(), id, nameIn(this.revisions()) ?? id);
   }
 
   protected changes(r: HistoryEntry): FieldChange[] {

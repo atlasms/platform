@@ -13,6 +13,7 @@ import { RegistriesCollection } from './admin/registries-collection.ts';
 import { SchemasCollection } from './admin/schemas-collection.ts';
 import { CategoriesCollection } from './admin/categories-collection.ts';
 import { ProfilesCollection } from './admin/profiles-collection.ts';
+import { ReportPage } from '../../panels/logs/report-view.ts';
 import { RetentionView } from '../../panels/logs/retention-view.ts';
 import { PreferencesView } from '../../panels/inbox/preferences-view.ts';
 import { RightsCollection } from './schedule/rights-collection.ts';
@@ -58,6 +59,7 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
     NotificationsCollection,
     MessagesCollection,
     MaintenanceView,
+    ReportPage,
     RetentionView,
     PreferencesView,
   ],
@@ -104,6 +106,21 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
       }
       @case ('logs/log') {
         <atlas-log-collection [tabId]="tabId()" />
+      }
+      @case ('logs/activity') {
+        <atlas-report-view name="activity" />
+      }
+      @case ('logs/ingest-volume') {
+        <atlas-report-view name="ingest-volume" />
+      }
+      @case ('logs/transcode-throughput') {
+        <atlas-report-view name="transcode-throughput" />
+      }
+      @case ('logs/restore-times') {
+        <atlas-report-view name="restore-times" />
+      }
+      @case ('logs/user-activity') {
+        <atlas-report-view name="user-activity" />
       }
       @case ('ingest/queue') {
         <atlas-queue-collection [tabId]="tabId()" />
