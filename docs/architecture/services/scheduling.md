@@ -272,8 +272,9 @@ bytes are, so validation ASKS it rather than keeping a copy that could lag: one
 `POST /internal/v1/availability` per run (batches of 1000), naming each distinct (asset, rendition)
 the reel airs — the item's `renditionKind`, else `broadcast`. An item fails (`availability`,
 critical) when that rendition is not in storage, is another channel's file, is quarantined or
-missing, is being restored, or is on `near-line`/`offline` — restore is EP-36, so the message says
-it must be restored before air rather than requesting it. The call is a signed internal request
+missing, is being restored, or is on `near-line`/`offline`. HSM restores what a schedule airs by
+itself as air nears (EP-36.4, [hsm.md §13d](hsm.md)); until it is online the item still fails, and the
+message says so. Someone who cannot wait asks HSM for the restore. The call is a signed internal request
 (ADR-0008) with a key from `hsm-read-keys`, which HSM accepts on that read-only route alone
 (ADR-0009, widened again — chosen by the product owner over a read model kept from HSM's events, so
 the answer is never stale). The request names no channel; the answer carries each file's, and

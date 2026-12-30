@@ -137,6 +137,12 @@ export const pgMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS operations_file_idx ON operations ((data->>'fileId'));`,
   },
+  {
+    // EP-36.4: which file an item airs (null: the broadcast rendition), and finding what airs next.
+    id: 'hsm_airing_rendition',
+    up: `ALTER TABLE airings ADD COLUMN IF NOT EXISTS rendition text;
+         CREATE INDEX IF NOT EXISTS airings_start_idx ON airings (starts_at);`,
+  },
 ];
 
 export function pgHsmStore(pool: PgPool): HsmStore {
@@ -231,16 +237,18 @@ export function pgHsmStore(pool: PgPool): HsmStore {
             await client.query('DELETE FROM airings WHERE schedule_id = $1', [schedule.id]);
             if (airings.length === 0) return;
             await client.query(
-              `INSERT INTO airings (schedule_id, channel_id, position, asset_id, starts_at, ends_at)
-               SELECT $1, $2, t.n, t.asset_id, t.starts_at, t.ends_at
-                 FROM unnest($3::text[], $4::timestamptz[], $5::timestamptz[])
-                      WITH ORDINALITY AS t(asset_id, starts_at, ends_at, n)`,
+              `INSERT INTO airings
+                 (schedule_id, channel_id, position, asset_id, starts_at, ends_at, rendition)
+               SELECT $1, $2, t.n, t.asset_id, t.starts_at, t.ends_at, t.rendition
+                 FROM unnest($3::text[], $4::timestamptz[], $5::timestamptz[], $6::text[])
+                      WITH ORDINALITY AS t(asset_id, starts_at, ends_at, rendition, n)`,
               [
                 schedule.id,
                 schedule.channelId,
                 airings.map((a) => a.assetId),
                 airings.map((a) => a.start),
                 airings.map((a) => a.end),
+                airings.map((a) => a.rendition ?? null),
               ],
             );
           },
@@ -523,8 +531,13 @@ export function pgHsmStore(pool: PgPool): HsmStore {
       return Number(rows[0]?.n ?? 0);
     },
     async airingsOf(channelId, assetIds) {
-      const { rows } = await pool.query<{ asset_id: string; starts_at: Date; ends_at: Date }>(
-        `SELECT asset_id, starts_at, ends_at FROM airings
+      const { rows } = await pool.query<{
+        asset_id: string;
+        starts_at: Date;
+        ends_at: Date;
+        rendition: string | null;
+      }>(
+        `SELECT asset_id, starts_at, ends_at, rendition FROM airings
           WHERE channel_id = $1 AND asset_id = ANY($2) ORDER BY starts_at, schedule_id, position`,
         [channelId, [...assetIds]],
       );
@@ -532,7 +545,29 @@ export function pgHsmStore(pool: PgPool): HsmStore {
         assetId: r.asset_id,
         start: r.starts_at.toISOString(),
         end: r.ends_at.toISOString(),
+        ...(r.rendition !== null ? { rendition: r.rendition } : {}),
       }));
+    },
+    async filesToAir({ now, until, givenUpSince, limit }) {
+      const { rows } = await pool.query<{ data: FileEntry; airs_at: Date }>(
+        `SELECT f.data, min(a.starts_at) AS airs_at
+           FROM airings a
+           JOIN files f ON f.channel_id = a.channel_id AND f.asset_id = a.asset_id
+             AND f.kind = COALESCE(a.rendition, 'broadcast') AND f.variant = ''
+             AND f.deleted_at IS NULL
+          WHERE a.starts_at > $1 AND a.starts_at <= $2
+            AND f.data->'storage'->>'tier' <> 'online'
+            AND f.data->'storage'->>'status' = 'available'
+            AND NOT EXISTS (
+              SELECT 1 FROM operations o
+               WHERE o.data->>'fileId' = f.id
+                 AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                      OR (o.state = 'dead-letter' AND o.data->>'kind' = 'restore'
+                          AND o.data->>'updatedAt' > $3)))
+          GROUP BY f.id ORDER BY airs_at, f.id LIMIT $4`,
+        [now, until, givenUpSince, limit],
+      );
+      return rows.map((r) => ({ file: r.data, airsAt: r.airs_at.toISOString() }));
     },
     async retentionOf(assetIds) {
       const { rows } = await pool.query<{

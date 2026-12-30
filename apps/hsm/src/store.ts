@@ -14,6 +14,12 @@ import type { RestoreRequest, RestoreState } from './restore.ts';
 import type { StorageTarget } from './targets.ts';
 import type { Airing, Retention, TierPolicy } from './tiering.ts';
 
+/** A file below online, and when it airs next. */
+export interface FileToAir {
+  file: FileEntry;
+  airsAt: string;
+}
+
 export interface HsmStore {
   transaction<T>(fn: (tx: HsmTx) => Promise<T>): Promise<T>;
   file(id: string): Promise<FileEntry | undefined>;
@@ -77,6 +83,17 @@ export interface HsmStore {
   /** The channel's airings of these assets, past and ahead. */
   airingsOf(channelId: string, assetIds: readonly string[]): Promise<Airing[]>;
   retentionOf(assetIds: readonly string[]): Promise<Retention[]>;
+  /**
+   * Live, available files below online that an item airs after `now` and by `until`, with the soonest
+   * such airing, soonest first. Left out: a file with an unfinished operation, and one whose restore
+   * was given up after `givenUpSince`.
+   */
+  filesToAir(filter: {
+    now: string;
+    until: string;
+    givenUpSince: string;
+    limit: number;
+  }): Promise<FileToAir[]>;
   /**
    * Take, or renew, the lease on a task one replica runs at a time (the planner). `false`: another
    * holds it.

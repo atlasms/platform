@@ -58,9 +58,16 @@ import {
 import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
 import { hsmSettingsAdmin } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
-import type { DriverFactory, StorageTarget, StorageTargetInput } from './targets.ts';
 import {
+  MAX_DELAY_SEC,
+  type DriverFactory,
+  type StorageTarget,
+  type StorageTargetInput,
+} from './targets.ts';
+import {
+  DEFAULT_AHEAD_HOURS,
   depthOf,
+  nearAirHours,
   tierDecision,
   type Airing,
   type TierPolicy,
@@ -121,6 +128,11 @@ const PLANNED_AT_ONCE = 100;
 /** A move that was given up is not planned again for this long. */
 const GIVEN_UP_REST_MS = 24 * 3_600_000;
 const CANDIDATES_PAGE = 500;
+/** A restore for air that was given up is tried again after this long: the airing does not wait. */
+const PRE_RESTORE_REST_MS = 3_600_000;
+/** How far past near air a slow restore is looked for: the longest delay a target may have, 7 days. */
+const PRE_RESTORE_REACH_MS = MAX_DELAY_SEC * 1000;
+const PRE_RESTORE_PAGE = 2000;
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -613,6 +625,7 @@ export class HsmService {
       requestedBy: string;
       actor: { kind: 'service' | 'user'; id: string };
       correlationId?: string;
+      airsAt?: string;
     },
   ): Promise<RestoreRequest | undefined | 'changed'> {
     const wanted = files.filter((f) => f.storage.tier !== 'online');
@@ -701,6 +714,7 @@ export class HsmService {
       etaSeconds,
       etaAt: new Date(now.getTime() + etaSeconds * 1000).toISOString(),
       requestedBy: by.requestedBy,
+      ...(by.airsAt !== undefined ? { airsAt: by.airsAt } : {}),
       ...(by.correlationId !== undefined ? { correlationId: by.correlationId } : {}),
       version: 1,
       createdAt: at,
@@ -718,12 +732,83 @@ export class HsmService {
         }
         await tx.putRestore(request);
         await tx.enqueue(this.restoreAudit(request, undefined, 'restore.requested', by.actor));
+        if (request.airsAt !== undefined && request.etaAt > request.airsAt) {
+          await tx.enqueue(this.restoreAlert(request, 'late-for-air', at));
+        }
       });
     } catch (err) {
       if (err instanceof ChangedUnderneath) return 'changed';
       throw err;
     }
     return request;
+  }
+
+  /**
+   * Bring back what airs soon (EP-36.4): each file below online that a schedule airs, once the time
+   * left is no more than the channel's near-air hours and the file's own ETA. Soonest first, and each
+   * one queued makes the next one's ETA longer, so a reel's worth from a slow target starts earlier.
+   *
+   * Safe on every replica at once, with no lease: a restore starts by compare-and-set on the file.
+   */
+  async preRestore(): Promise<{ started: number; late: number; withoutTarget: number }> {
+    const tally = { started: 0, late: 0, withoutTarget: 0 };
+    const now = this.now();
+    const policies = await this.store.tierPolicies();
+    const longest = Math.max(DEFAULT_AHEAD_HOURS, ...policies.map((p) => p.aheadHours));
+    const due = await this.store.filesToAir({
+      now: now.toISOString(),
+      until: new Date(now.getTime() + longest * 3_600_000 + PRE_RESTORE_REACH_MS).toISOString(),
+      givenUpSince: new Date(now.getTime() - PRE_RESTORE_REST_MS).toISOString(),
+      limit: PRE_RESTORE_PAGE,
+    });
+    if (due.length === 0) return tally;
+
+    // One request per asset, for the soonest of its airings.
+    const byAsset = new Map<string, { files: FileEntry[]; airsAt: string }>();
+    for (const { file, airsAt } of due) {
+      const known = byAsset.get(file.assetId);
+      if (known) known.files.push(file);
+      else byAsset.set(file.assetId, { files: [file], airsAt });
+    }
+    const sources = new Map<string, StorageTarget>();
+    for (const id of new Set(due.map((d) => d.file.storage.targetId))) {
+      const target = await this.store.target(id);
+      if (target) sources.set(id, target);
+    }
+    const backlog = await this.store.restoreBacklog();
+    const online = new Map<string, boolean>();
+    for (const { files, airsAt } of byAsset.values()) {
+      const channelId = files[0]!.channelId;
+      const etaSeconds = restoreEtaSeconds(
+        files.map((f) => ({ fromTargetId: f.storage.targetId, sizeBytes: f.sizeBytes })),
+        sources,
+        backlog,
+      );
+      const startBy =
+        Date.parse(airsAt) - nearAirHours(policies, channelId) * 3_600_000 - etaSeconds * 1000;
+      if (startBy > now.getTime()) continue;
+      if (!online.has(channelId)) {
+        const target = await this.store.defaultTarget(channelId, 'online');
+        online.set(channelId, target !== undefined);
+      }
+      if (!online.get(channelId)) {
+        tally.withoutTarget++;
+        continue;
+      }
+      const request = await this.startRestore(files, {
+        requestedBy: 'hsm',
+        actor: SYSTEM,
+        airsAt,
+      });
+      if (request === undefined || request === 'changed') continue; // the next pass looks again
+      tally.started++;
+      if (request.etaAt > airsAt) tally.late++;
+      for (const f of files) {
+        const { targetId } = f.storage;
+        backlog.set(targetId, (backlog.get(targetId) ?? 0) + f.sizeBytes);
+      }
+    }
+    return tally;
   }
 
   async restoreFor(caller: Caller, id: string): Promise<RestoreRequest> {
@@ -813,17 +898,29 @@ export class HsmService {
     } satisfies EventPayloads['restore.completed']);
   }
 
-  private restoreAlert(r: RestoreRequest, outcome: 'failed' | 'overdue', at: string): OutboxRecord {
+  private restoreAlert(
+    r: RestoreRequest,
+    outcome: 'failed' | 'overdue' | 'late-for-air',
+    at: string,
+  ): OutboxRecord {
+    const airs = r.airsAt !== undefined ? `. It airs at ${r.airsAt}` : '';
+    const message = {
+      overdue: `The restore of asset ${r.assetId} was due online by ${r.etaAt} and is not finished${airs}`,
+      failed: `The restore of asset ${r.assetId} failed${airs}. The reason: ${r.error}`,
+      'late-for-air': `Asset ${r.assetId} is expected online at ${r.etaAt}, after it airs at ${r.airsAt}`,
+    };
+    const kind = {
+      overdue: 'restore-eta-breach',
+      failed: 'restore-failed',
+      'late-for-air': 'restore-late-for-air',
+    };
     return this.record('alert.raised', r.channelId, r.correlationId, {
       alertId: ulid(),
       source: 'hsm',
-      kind: outcome === 'overdue' ? 'restore-eta-breach' : 'restore-failed',
-      severity: 'warning',
+      kind: kind[outcome],
+      severity: outcome === 'late-for-air' ? 'critical' : 'warning',
       subjectRef: { entityType: 'asset', entityId: r.assetId },
-      message: (outcome === 'overdue'
-        ? `The restore of asset ${r.assetId} was due online by ${r.etaAt} and is not finished`
-        : `The restore of asset ${r.assetId} failed: ${r.error}`
-      ).slice(0, 1000),
+      message: message[outcome].slice(0, 1000),
       raisedAt: at,
     } satisfies EventPayloads['alert.raised']);
   }
@@ -1463,7 +1560,18 @@ export class HsmService {
         const p = envelope.payload as unknown as EventPayloads['schedule.updated'];
         // An event from before EP-36.3 names only its programmes: less, and still true.
         const airings: Airing[] = (p.media ?? p.items ?? []).flatMap((i) =>
-          i.mediaId !== undefined ? [{ assetId: i.mediaId, start: i.start, end: i.end }] : [],
+          i.mediaId !== undefined
+            ? [
+                {
+                  assetId: i.mediaId,
+                  start: i.start,
+                  end: i.end,
+                  ...('renditionKind' in i && i.renditionKind !== undefined
+                    ? { rendition: i.renditionKind }
+                    : {}),
+                },
+              ]
+            : [],
         );
         apply = (tx) =>
           tx.putAirings({ id: p.scheduleId, channelId, version: p.version ?? 0 }, airings);

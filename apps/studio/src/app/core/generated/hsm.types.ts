@@ -83,7 +83,7 @@ export interface TierPolicyInput {
   kinds?: FileKind[];
   /** At least one. A file goes down when any of them is met. */
   rules: { unusedDays?: number; keepDurationOver?: boolean; usedUp?: boolean };
-  /** Media scheduled to air within this many hours stays online, whatever the rules say. */
+  /** How near to air media must be online, in hours. It is not sent down inside that time, and HSM restores it ahead of it (EP-36.4). The largest of the channel's enabled policies counts for the whole channel; with none, 48. */
   aheadHours?: number;
   /** A file stays at least this long where it arrived, so one that was just restored is not sent straight back. */
   minDays?: number;
@@ -120,7 +120,7 @@ export interface RestoreFile {
   sizeBytes: number;
 }
 
-/** One request to bring an asset's files online. The ETA is worked out when it is accepted, from each source target's read speed and delay and the restores already ahead of it there; `overdueAt` is set, and an alert raised, when it passes unfinished. */
+/** One request to bring an asset's files online. The ETA is worked out when it is accepted, from each source target's read speed and delay and the restores already ahead of it there; `overdueAt` is set, and an alert raised, when it passes unfinished. HSM asks by itself for media that airs soon (EP-36.4): `requestedBy` is then `hsm`, and `airsAt` the airing it is for. */
 export interface RestoreRequest {
   id: Ulid;
   channelId: string;
@@ -133,6 +133,8 @@ export interface RestoreRequest {
   error?: string;
   /** A user id, or a service's name when no person asked. */
   requestedBy: string;
+  /** Set when HSM asked by itself: the start of the airing it is for. */
+  airsAt?: string;
   version: number;
   createdAt: string;
   updatedAt: string;

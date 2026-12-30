@@ -151,7 +151,7 @@ starving live I/O.
 | HSM down | **File ops + playout copy blocked** (critical path) | HA; operations queue is durable and resumes. |
 | Storage target unreachable | Ops to that tier fail | Retry/backoff; alert; other tiers unaffected. |
 | Checksum mismatch | Integrity risk | Emit alert; quarantine; restore from replica/near-line copy. |
-| Restore ETA exceeded | Schedule at risk | Surface ETA to Scheduling; pre-restore policy for near-air assets. |
+| Restore ETA exceeded | Schedule at risk | Alert; near-air assets are restored ahead by HSM itself (§13d, EP-36.4). |
 | Export path unresolved on playout host | Playout can't read media | Validate rewrite rule against destination before completing; approved-only guard. |
 
 ## 10. Security & data sensitivity
@@ -380,7 +380,8 @@ nothing moves. It never deletes and never brings a file up.
 | `keepDurationOver` | the category's `keepDuration` has passed since the last airing, and none is scheduled. No `keepDuration`: never, the media stays online (FR-HSM-6) |
 | `usedUp` | the airings `allowedBroadcastCount` allows are done and none is scheduled; where there is a `keepDuration` too, once it has passed (data-model §2.5's example) |
 
-Whatever the rules say, a file stays when it airs within `aheadHours` (48), arrived less than
+Whatever the rules say, a file stays when it airs within `aheadHours` (48; the largest among the
+channel's enabled policies counts for all of them), arrived less than
 `minDays` (7) ago, is not `available`, or is not one of the policy's `kinds` (originals and broadcast
 masters). Several policies: the deepest tier whose rule is met.
 
@@ -405,6 +406,29 @@ masters). Several policies: the deepest tier whose rule is met.
 **Limits.** `keepDuration` is the value at approval; a category edited later is not heard until the
 asset is approved again. The use of media whose schedules were never announced (made outside Atlas)
 is unknown, so for those only `unusedDays` means anything.
+
+### EP-36.4 — restored ahead of air
+
+Every minute (`ATLAS_HSM_PRE_RESTORE_INTERVAL_MS`) HSM looks for files below online that a schedule
+airs, in its own read model, and starts a restore for each one whose time has come:
+
+`start of the airing − near-air hours − the file's own ETA ≤ now`
+
+- **Near-air hours** is the largest `aheadHours` of the channel's enabled tier policies, or 48. The
+  policies use the same number, so nothing is sent down only to be brought straight back.
+- **Which file:** the rendition the item names, else the broadcast one, as Scheduling's validation
+  asks for. An asset is one restore request, `requestedBy: hsm`, with the airing in `airsAt`.
+- **The order** is by airing. Each file queued lengthens the next one's ETA on the same storage, so a
+  whole reel on a slow target starts earlier than one file would.
+- **Too late:** when the ETA is after the airing, the restore starts anyway and a **critical** alert
+  says so (`restore-late-for-air`). One that is given up raises `restore-failed` and is tried again
+  after an hour.
+- **No lease.** Any number of replicas may look at once: the restore starts by compare-and-set on the
+  file.
+- **Metric** — `atlas_hsm_pre_restores_total`. A channel with no online target is a warning in the log.
+
+An item already on air is not restored for that airing. Airings HSM recorded before this story say no
+rendition and count as broadcast until their schedule next changes.
 
 **For the paired review:** that race and its test (`LEASE: a worker that outlived its lease…`); the
 order in `commitPlace`; whether two copies of restored media is what sites want; taking an archived

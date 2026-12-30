@@ -66,6 +66,13 @@ const config = loadConfig({
   // How often the tier policies are applied (EP-36.3). Their rules are in days; a quarter of an hour
   // is prompt, and a pass over a large ledger is not free.
   tieringIntervalMs: { env: 'ATLAS_HSM_TIERING_INTERVAL_MS', type: 'number', default: 900_000 },
+  // How often HSM looks for files below online that air soon (EP-36.4). A minute: a schedule can put
+  // something on air tonight.
+  preRestoreIntervalMs: {
+    env: 'ATLAS_HSM_PRE_RESTORE_INTERVAL_MS',
+    type: 'number',
+    default: 60_000,
+  },
   // 250 ms, not 1 s (EP-21.4): an idle relay holds a committed event for up to one interval, and
   // NFR-PERF-3 gives a change one second to reach Studio. At 1 s the perf sanity measured p95 at
   // 684 ms, most of it this wait; at 250 ms it is a quarter. The idle drain is one indexed query.
@@ -333,6 +340,22 @@ every(config.tieringIntervalMs, 'tiering plan', async () => {
   }
   if (plan.withoutTarget > 0) {
     log.warn('enabled tier policies have no default storage target on their tier', { ...plan });
+  }
+});
+
+const preRestores = metrics.counter({
+  name: 'atlas_hsm_pre_restores_total',
+  help: 'Restores HSM started by itself for media that airs soon.',
+});
+every(config.preRestoreIntervalMs, 'restore ahead of air', async () => {
+  const pass = await service.preRestore();
+  if (pass.started > 0) {
+    preRestores.inc({}, pass.started);
+    log.info('restoring media that airs soon', { ...pass });
+  }
+  if (pass.late > 0) log.warn('media will be online only after it airs', { ...pass });
+  if (pass.withoutTarget > 0) {
+    log.warn('media that airs soon cannot be restored: no online storage target', { ...pass });
   }
 });
 

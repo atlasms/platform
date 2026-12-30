@@ -45,6 +45,8 @@ export interface RestoreRequest {
   error?: string;
   /** A user id, or a service's name when no person asked. */
   requestedBy: string;
+  /** HSM asked, for this airing (EP-36.4). */
+  airsAt?: string;
   correlationId?: string;
   version: number;
   createdAt: string;
