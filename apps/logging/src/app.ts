@@ -32,6 +32,7 @@ import { buildEnvelope, delta, type EventPayloads } from '@atlas/contracts';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import {
   Forbidden,
+  NotFound,
   Unauthorized,
   ValidationError,
   type AccessLogPolicy,
@@ -50,7 +51,8 @@ import {
 } from './retention.ts';
 import { appendEnvelope } from './sink.ts';
 import type { AuditStore, LogBrowser, LogFilter, RetentionPolicy } from './store.ts';
-import { entityRule, taskParticipants, visible } from './visibility.ts';
+import { parsePeriod, REPORT_NAMES, runReport, runStatistics, type ReportName } from './reports.ts';
+import { entityRule, satisfies, taskParticipants, typeRule, visible } from './visibility.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported because tests and the
 // service's public surface have always reached them from here.
@@ -226,6 +228,43 @@ export class LoggingService {
   }
 
   /**
+   * A report on the caller's channel over a period (EP-41.1): `analytics:read`, and nothing more —
+   * it counts, and shows no entry. Who changed how much is in one of them, so the permission is its
+   * own and no reader of the log has it by reading the log.
+   */
+  async report(caller: Caller, name: string, query: Record<string, unknown>) {
+    const policy = await this.policyOf(caller);
+    const decision = canEnforce(policy, 'analytics:read', { channelId: caller.channelId });
+    if (!decision.allowed) throw new Forbidden(decision.reason ?? 'missing analytics:read');
+    if (!(REPORT_NAMES as readonly string[]).includes(name)) {
+      throw new NotFound(`no report "${name}"; there are ${REPORT_NAMES.join(', ')}`);
+    }
+    return runReport(
+      this.options.store.reports,
+      name as ReportName,
+      caller.channelId,
+      parsePeriod(query, this.now()),
+    );
+  }
+
+  /**
+   * The channel's activity as counts (EP-41.3): `ops:read`, and then only over the entries this
+   * caller could read in the log, by the browse's own rule. A count is information too: the number
+   * of changes to roles is not for someone who may not know there were any.
+   */
+  async statistics(caller: Caller, query: Record<string, unknown>) {
+    const policy = await this.policyOf(caller);
+    const decision = canEnforce(policy, 'ops:read', { channelId: caller.channelId });
+    if (!decision.allowed) throw new Forbidden(decision.reason ?? 'missing ops:read');
+    return runStatistics(
+      this.options.store.reports,
+      caller.channelId,
+      parsePeriod(query, this.now()),
+      (type, entityType) => satisfies(policy, caller.channelId, typeRule(type, entityType)),
+    );
+  }
+
+  /**
    * Retention is governance: `compliance:admin` for the read and the write, since how long the
    * audit log is hot is not something every reader of the log needs to know.
    */
@@ -320,6 +359,31 @@ export class LogsController {
   }
 }
 
+@ApiTags('reports')
+@Controller('api/v1')
+export class ReportsController {
+  constructor(private readonly logging: LoggingService) {}
+
+  @Get('reports/:name')
+  @ApiOperation({ operationId: 'getReport', summary: 'A report on the channel over a period' })
+  report(
+    @CallerOf() caller: Caller,
+    @Param('name') name: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.logging.report(caller, name, query);
+  }
+
+  @Get('metrics')
+  @ApiOperation({
+    operationId: 'getMetrics',
+    summary: "The channel's activity as counts, over what the caller may read",
+  })
+  statistics(@CallerOf() caller: Caller, @Query() query: Record<string, unknown>) {
+    return this.logging.statistics(caller, query);
+  }
+}
+
 @ApiTags('admin')
 @Controller('api/v1/retention-policies')
 export class RetentionController {
@@ -346,7 +410,7 @@ export class LoggingModule {
   static forRoot(options: LoggingAppOptions): DynamicModule {
     return {
       module: LoggingModule,
-      controllers: [LogsController, RetentionController],
+      controllers: [LogsController, ReportsController, RetentionController],
       providers: [{ provide: LOGGING_OPTIONS, useValue: options }, LoggingService],
     };
   }
