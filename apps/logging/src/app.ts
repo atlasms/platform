@@ -51,6 +51,7 @@ import {
 } from './retention.ts';
 import { appendEnvelope } from './sink.ts';
 import type { AuditStore, LogBrowser, LogFilter, RetentionPolicy } from './store.ts';
+import { diffRevisions, hasEvery } from './diff.ts';
 import { parsePeriod, REPORT_NAMES, runReport, runStatistics, type ReportName } from './reports.ts';
 import { entityRule, satisfies, taskParticipants, typeRule, visible } from './visibility.ts';
 
@@ -175,15 +176,59 @@ export class LoggingService {
    * but the request cannot satisfy is a refusal, never a widening.
    */
   async history(caller: Caller, entityType: string, id: string) {
+    return {
+      entityType,
+      entityId: id,
+      revisions: await this.readHistory(caller, entityType, id),
+    };
+  }
+
+  /**
+   * What changed between two of an entity's revisions (EP-41.2): the same read as its history,
+   * behind the same rules, folded into one difference. The latest revision against the one before
+   * it, unless the query says which; revision 0 is before the entity was made.
+   */
+  async historyDiff(
+    caller: Caller,
+    entityType: string,
+    id: string,
+    query: Record<string, unknown>,
+  ) {
+    // Read before the query is judged: whoever may not read the entity is refused for that alone.
+    const entries = await this.readHistory(caller, entityType, id);
+    const latest = entries.reduce((n, e) => Math.max(n, e.revision), 0);
+    const revision = (key: string, fallback: number): number => {
+      const v = query[key];
+      if (v === undefined || v === '') return fallback;
+      if (typeof v !== 'string' || !/^\d{1,9}$/.test(v)) {
+        throw new ValidationError(`${key} must be a revision: a whole number, 0 or more`);
+      }
+      return Number(v);
+    };
+    const to = revision('to', latest);
+    const from = revision('from', Math.max(0, to - 1));
+    const about = { entityType, entityId: id, from, to };
+    // The difference of nothing is nothing, for the reason its history is empty and not missing.
+    if (entries.length === 0) return { ...about, complete: true, fields: [] };
+    if (from >= to) throw new ValidationError('from must be an earlier revision than to');
+    if (to > latest)
+      throw new ValidationError(`there is no revision ${to}; the latest is ${latest}`);
+    return {
+      ...about,
+      complete: hasEvery(entries, from, to),
+      fields: diffRevisions(entries, from, to),
+    };
+  }
+
+  /** An entity's revisions, if the caller may read them: {@link history}'s rules, for each reader. */
+  private async readHistory(caller: Caller, entityType: string, id: string) {
     const policy = await this.policyOf(caller);
     // A task's own participants read its history without logs:read or task:audit (EP-25.2,
     // decided 2026-10-16). Read first, decided after — and a stranger gets the same 403 whether
     // or not the task exists, so the refusal says nothing about it.
     if (entityType === 'task') {
       const entries = await this.options.store.history(caller.channelId, entityType, id);
-      if (taskParticipants(entries).has(caller.userId)) {
-        return { entityType, entityId: id, revisions: entries };
-      }
+      if (taskParticipants(entries).has(caller.userId)) return entries;
     }
     const rule = entityRule(entityType);
     for (const [permission, context] of [
@@ -201,8 +246,7 @@ export class LoggingService {
     }
     // The history of nothing is empty, not missing: a 404 here would tell a caller who may read
     // the channel that no such entity ever existed there, which is itself information.
-    const entries = await this.options.store.history(caller.channelId, entityType, id);
-    return { entityType, entityId: id, revisions: entries };
+    return this.options.store.history(caller.channelId, entityType, id);
   }
 
   /**
@@ -341,6 +385,20 @@ export class LogsController {
     @Param('id') id: string,
   ) {
     return this.logging.history(caller, entityType, id);
+  }
+
+  @Get('history/:entityType/:id/diff')
+  @ApiOperation({
+    operationId: 'getHistoryDiff',
+    summary: 'What changed between two revisions of one entity',
+  })
+  historyDiff(
+    @CallerOf() caller: Caller,
+    @Param('entityType') entityType: string,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.logging.historyDiff(caller, entityType, id, query);
   }
 
   // `GET /logs` takes its filter from the query string; `POST /logs/query` takes the same filter

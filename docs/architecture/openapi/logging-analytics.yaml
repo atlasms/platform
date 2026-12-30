@@ -72,6 +72,27 @@ paths:
         '200': { description: The timeline, content: { application/json: { schema: { $ref: '#/components/schemas/History' } } } }
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
+  /history/{entityType}/{id}/diff:
+    get:
+      operationId: getHistoryDiff
+      tags: [logs]
+      summary: What changed between two revisions of one entity (EP-41.2; read as its history is)
+      description: >-
+        The audit deltas after revision `from`, up to and including `to`, folded into one: each field
+        as it was and as it became. A field changed and changed back is not among them. A structured
+        field is compared key by key (`web.title`); a list, or text of more than one line, line by
+        line. An unknown entity has an EMPTY diff, as its history is empty; a revision an entity does
+        not have is a 422.
+      parameters:
+        - { name: entityType, in: path, required: true, schema: { type: string }, example: asset }
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: from, in: query, description: 'The earlier revision; 0 is before the entity was made. The one before `to` when absent.', schema: { type: integer, minimum: 0 } }
+        - { name: to, in: query, description: 'The later revision. The latest when absent.', schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The difference, content: { application/json: { schema: { $ref: '#/components/schemas/HistoryDiff' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /metrics:
     get:
       operationId: getMetrics
@@ -284,6 +305,37 @@ components:
             type: object
             properties: { before: {}, after: {} }
         messageId: { type: string, description: The envelope in the audit log this revision came from. }
+    HistoryDiff:
+      type: object
+      required: [entityType, entityId, from, to, complete, fields]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        from: { type: integer, minimum: 0 }
+        to: { type: integer, minimum: 0 }
+        complete: { type: boolean, description: False when a revision between the two is not in the log; what it changed may be missing here. }
+        fields: { type: array, description: By name., items: { $ref: '#/components/schemas/FieldDiff' } }
+    FieldDiff:
+      type: object
+      required: [field, change]
+      properties:
+        field: { type: string, description: 'A field, or a key of a structured one: `web.title`.' }
+        change: { type: string, description: 'added, removed or changed.' }
+        before: { description: 'What it was, when both values are short. Absent for an added field.' }
+        after: { description: 'What it became, when both values are short. Absent for a removed field.' }
+        lines:
+          type: array
+          description: >-
+            In place of the values, when either is a list, an object or text of more than one line.
+            Three unchanged lines are kept on each side of a change.
+          items: { $ref: '#/components/schemas/DiffLine' }
+    DiffLine:
+      type: object
+      required: [op]
+      properties:
+        op: { type: string, description: 'same, add, remove, or skip: unchanged lines left out.' }
+        text: { type: string, description: 'The line. Absent for skip.' }
+        count: { type: integer, minimum: 1, description: 'Of skip: how many lines.' }
     History:
       type: object
       required: [entityType, entityId, revisions]

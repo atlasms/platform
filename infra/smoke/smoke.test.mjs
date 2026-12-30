@@ -611,6 +611,14 @@ test('smoke: EP-19.1 — a write is in the audit history, with its delta, throug
   assert.equal(first.action, 'asset.created');
   assert.deepEqual(first.delta.title, { after: 'Audited clip' }, 'the delta carries the value');
   assert.ok(first.messageId, 'and links back to the envelope in the log');
+
+  // EP-41.2: the same revision as a difference, from before the asset was made.
+  const res = await get(`/api/v1/history/asset/${asset.id}/diff?from=0&to=1`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(res.status, 200, `diff failed: ${res.text}`);
+  const title = json(res).fields.find((f) => f.field === 'title');
+  assert.deepEqual(title, { field: 'title', change: 'added', after: 'Audited clip' });
 });
 
 test('smoke: EP-41.1 — the reports count what the log holds, through the gateway', async () => {
