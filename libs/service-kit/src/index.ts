@@ -92,6 +92,7 @@ export {
   type InternalRequest,
   type InternalVerdict,
 } from './internal-auth.ts';
+export { addDays, isTimeZone, localDateOf, localToUtc, offsetAt, type LocalDate } from './zoned.ts';
 export {
   DEFAULT_MEDIA_URL_SECONDS,
   MAX_MEDIA_URL_SECONDS,

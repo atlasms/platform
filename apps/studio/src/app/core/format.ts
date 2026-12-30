@@ -7,10 +7,12 @@
 // Pure functions of the locale CODE, so a component passes `locale.locale()` and its spec's fake
 // LocaleService needs nothing more than it had.
 
-export type WhenStyle = 'date' | 'dateTime' | 'dateTimeSeconds' | 'time' | 'timeSeconds';
+export type WhenStyle =
+  'date' | 'dayMonth' | 'dateTime' | 'dateTimeSeconds' | 'time' | 'timeSeconds';
 
 const STYLES: Record<WhenStyle, Intl.DateTimeFormatOptions> = {
   date: { dateStyle: 'medium' },
+  dayMonth: { day: 'numeric', month: 'short' },
   dateTime: { dateStyle: 'medium', timeStyle: 'short' },
   dateTimeSeconds: { dateStyle: 'medium', timeStyle: 'medium' },
   time: { timeStyle: 'short' },

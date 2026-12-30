@@ -547,6 +547,8 @@ export interface IngestDetectedPayload {
 export interface IngestRejectedPayload {
   ingestJobId?: Ulid;
   source?: string;
+  /** How it arrived: upload, watch, recorder, … (the job's sourceKind), as ingest.accepted says it. */
+  sourceKind?: string;
   /** Human-readable rejection reason. */
   reason: string;
   /** The acceptance rule that failed. */

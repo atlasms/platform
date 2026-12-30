@@ -708,11 +708,11 @@ Source: [logging-analytics.md](../architecture/services/logging-analytics.md) §
 
 | ID | Story | Est |
 |----|-------|:---:|
-| 41.1 | Reports — `GET /reports/{name}` for ingest volume, transcode throughput, restore times and user activity, per channel and period, under `analytics:read` | 5 |
-| 41.2 | Diff read model — `GET /history/{entityType}/{id}/diff?from&to`: field by field between two revisions, long text line by line | 3 |
-| 41.3 | Permission-filtered statistics — `GET /metrics`: the channel's activity as counts, only over what the caller may read | 3 |
-| 41.4 | Studio: the Analytics panel — each report and the statistics as charts with their tables, by period | 5 |
-| 41.5 | Studio: line-by-line diff in the History view — any two revisions compared, a history entry linking to its item | 3 |
+| 41.1 | ✅ Reports — `GET /reports/{name}` for ingest volume, transcode throughput, restore times and user activity, per channel and period, under `analytics:read` | 5 |
+| 41.2 | ✅ Diff read model — `GET /history/{entityType}/{id}/diff?from&to`: field by field between two revisions, long text line by line | 3 |
+| 41.3 | ✅ Permission-filtered statistics — `GET /metrics`: the channel's activity as counts, only over what the caller may read | 3 |
+| 41.4 | ✅ Studio: the Analytics panel — each report and the statistics as charts with their tables, by period | 5 |
+| 41.5 | ✅ Studio: line-by-line diff in the History view — any two revisions compared, a history entry linking to its item | 3 |
 
 **Decided 2026-12-30** (product owner): the Studio screens are part of the epic, in the current design kit.
 
