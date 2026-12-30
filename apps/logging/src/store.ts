@@ -12,6 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import type { Envelope, EventPayloads } from '@atlas/contracts';
+import type { ReportQueries } from './reports.ts';
 
 /** One envelope, as appended. `seq`, `prevHash` and `hash` are the chain. */
 export interface AuditEvent {
@@ -142,6 +143,8 @@ export interface AuditStore extends LogBrowser {
   heads(): Promise<ChainHead[]>;
   chainSince(channelId: string, afterSeq: number, limit: number): Promise<AuditEvent[]>;
   count(): Promise<{ events: number; history: number }>;
+  /** The counting behind the reports (EP-41.1; report-queries.ts). */
+  readonly reports: ReportQueries;
   /** The channel's stored policy, if an operator has set one. Absent means the defaults apply. */
   retentionPolicy(channelId: string): Promise<RetentionPolicy | undefined>;
   close(): Promise<void>;

@@ -76,18 +76,50 @@ paths:
     get:
       operationId: getMetrics
       tags: [metrics]
-      summary: Operational metrics for dashboards (scope ops:read)
+      summary: The channel's activity as counts, for dashboards (EP-41.3; scope ops:read)
+      description: >-
+        A Report named `activity`, over the audit log: `events`, `changes` (audited changes),
+        `failures` (events that say something failed) and `alerts`, broken down by `subject` — the
+        domain of an event, or what an audited change was made to. Only entries the caller could read
+        in the log are counted, by the browse's own rule, so two callers can see different totals.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/ReportBucket'
+        - $ref: '#/components/parameters/ReportTimeZone'
       responses:
-        '200': { description: Metrics, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '200': { description: The counts, content: { application/json: { schema: { $ref: '#/components/schemas/Report' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /reports/{name}:
     get:
       operationId: getReport
       tags: [reports]
-      summary: Run/fetch an analytics report (scope analytics:read)
+      summary: A report on the channel over a period (EP-41.1; scope analytics:read)
+      description: >-
+        Counted over the audit log of the caller's channel. The reports and their measures:
+        `ingest-volume` — `accepted`, `rejected`, `quarantined` (held for a person; accepted or
+        rejected later, and counted there too), `sizeBytes`, `durationSec`; by `source`, the way in.
+        `transcode-throughput` — `completed`, `failed`, `renditions`, `sizeBytes`, `averageSec` and
+        `longestSec` (a job's work, from its last start to its end), `speed` (seconds of media made
+        for each second of work); by `rendition`, its kind.
+        `restore-times` — `completed`, `failed`, `overdue` (restores that passed their estimate),
+        `sizeBytes`, `averageSec`, `longestSec`.
+        `user-activity` — `changes` and distinct `users`; by `user`, its id, with the last change.
+        An unknown name is a 404.
       parameters:
-        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: name, in: path, required: true, schema: { type: string }, example: ingest-volume }
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/ReportBucket'
+        - $ref: '#/components/parameters/ReportTimeZone'
       responses:
-        '200': { description: Report, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '200': { description: The report, content: { application/json: { schema: { $ref: '#/components/schemas/Report' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   # Retention (EP-19.4; §6.3, NFR-CMP-2). ONE policy per channel — the caller's — rather than a
   # list of scoped policies: the scope of §3's RetentionPolicy is the channel, as built, and a
   # finer scope (per log category) is a later story. `GET` answers the policy in force, which is
@@ -115,7 +147,59 @@ paths:
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    ReportFrom: { name: from, in: query, description: 'The start of the period, in it. Thirty days before its end when absent.', schema: { type: string, format: date-time } }
+    ReportTo: { name: to, in: query, description: 'The end of the period, not in it. Now when absent.', schema: { type: string, format: date-time } }
+    ReportBucket:
+      name: bucket
+      in: query
+      description: >-
+        `hour` or `day`; hours for a period of two days or less when absent. A period of more than
+        400 buckets is a 422.
+      schema: { type: string }
+    ReportTimeZone: { name: timeZone, in: query, description: 'The IANA zone whose midnights and hours cut the period.', schema: { type: string, default: UTC }, example: Europe/London }
   schemas:
+    ReportValues:
+      type: object
+      description: Measure name -> number. Null is not zero — nothing in the bucket said it, such as an average of no jobs.
+      additionalProperties: { type: [number, 'null'] }
+    Report:
+      type: object
+      required: [name, channelId, from, to, bucket, timeZone, totals, buckets]
+      properties:
+        name: { type: string }
+        channelId: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        bucket: { type: string, description: hour or day. }
+        timeZone: { type: string }
+        totals: { $ref: '#/components/schemas/ReportValues' }
+        buckets:
+          type: array
+          description: >-
+            In order, every one present, the empty ones too. The first and last are as short as the
+            period makes them, and a day the clocks change on is 23 or 25 hours.
+          items:
+            type: object
+            required: [start, values]
+            properties:
+              start: { type: string, format: date-time }
+              values: { $ref: '#/components/schemas/ReportValues' }
+        breakdown:
+          type: object
+          description: The period by one thing that matters, the largest first; at most 200 rows.
+          required: [by, rows]
+          properties:
+            by: { type: string, description: 'What the keys are: source, rendition, user or subject.' }
+            rows:
+              type: array
+              items:
+                type: object
+                required: [key, values]
+                properties:
+                  key: { type: string }
+                  values: { $ref: '#/components/schemas/ReportValues' }
+                  lastAt: { type: string, format: date-time, description: 'Of a user: their last change in the period.' }
     RetentionPolicyInput:
       type: object
       required: [hotDays, coldDays]

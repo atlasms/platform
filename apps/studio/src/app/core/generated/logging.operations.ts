@@ -19,9 +19,9 @@ export const LoggingAnalyticsOperations = {
     path: '/api/v1/history/{entityType}/{id}',
     params: ['entityType', 'id'],
   },
-  /** Operational metrics for dashboards (scope ops:read) */
+  /** The channel's activity as counts, for dashboards (EP-41.3; scope ops:read) */
   getMetrics: { method: 'GET', path: '/api/v1/metrics', params: [] },
-  /** Run/fetch an analytics report (scope analytics:read) */
+  /** A report on the channel over a period (EP-41.1; scope analytics:read) */
   getReport: { method: 'GET', path: '/api/v1/reports/{name}', params: ['name'] },
   /** The caller's channel's retention policy, or the defaults (scope compliance:admin) */
   getRetentionPolicy: { method: 'GET', path: '/api/v1/retention-policies', params: [] },

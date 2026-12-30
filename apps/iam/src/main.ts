@@ -224,6 +224,8 @@ async function seedAccount(
           'message:send',
           // EP-25.5: operations' alerts reach the smoke user's inbox.
           'ops:read',
+          // EP-41.1: the channel's reports, so the smoke suite can read one.
+          'analytics:read',
           // EP-32.1: the inbound feed registry, so the smoke suite can define a feed, replace it
           // and read its audit history back.
           'feed:read',

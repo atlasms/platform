@@ -30,6 +30,18 @@ export {
   type ReadRule,
   taskParticipants,
 } from './visibility.ts';
+export {
+  bucketEdges,
+  MAX_BUCKETS,
+  parsePeriod,
+  REPORT_NAMES,
+  runReport,
+  runStatistics,
+  type Period,
+  type Report,
+  type ReportName,
+  type ReportQueries,
+} from './reports.ts';
 export { sqliteAuditStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgAuditStore, pgMigrations } from './store-pg.ts';
 export {

@@ -9,6 +9,8 @@ import {
   type Db,
 } from '@atlas/data';
 import type { Migration } from '@atlas/data';
+import { reportQueries } from './report-queries.ts';
+import type { ReportQueries } from './reports.ts';
 import { browseClauses } from './store.ts';
 import type {
   AuditEvent,
@@ -75,7 +77,39 @@ export const sqliteMigrations: Migration[] = [
            data       TEXT NOT NULL
          )`,
   },
+  {
+    // EP-41.1: a report reads one channel's period.
+    id: 'logging_audit_events_period',
+    up: `CREATE INDEX IF NOT EXISTS audit_events_period_idx
+           ON audit_events (channel_id, occurred_at, type);`,
+  },
 ];
+
+/** The reports' SQL (report-queries.ts) in sqlite. */
+function sqliteReports(db: Db): ReportQueries {
+  const at = (path: string[]): string => `'$.${path.join('.')}'`;
+  return reportQueries({
+    // Named: node:sqlite binds only nameless parameters by position, and one used twice needs a name.
+    p: (n) => `$p${n}`,
+    text: (json, ...path) => `json_extract(${json}, ${at(path)})`,
+    num: (json, ...path) =>
+      `CASE WHEN json_type(${json}, ${at(path)}) IN ('integer', 'real') THEN json_extract(${json}, ${at(path)}) END`,
+    yes: (json, key) => `json_type(${json}, ${at([key])}) = 'true'`,
+    bucket: (instant, n) => `(SELECT COUNT(*) FROM json_each($p${n}) WHERE value <= ${instant})`,
+    renditions: (payload) =>
+      `json_each(CASE WHEN json_type(${payload}, '$.renditions') = 'array' THEN json_extract(${payload}, '$.renditions') ELSE '[]' END) AS r`,
+    seconds: (from, to) => `(unixepoch(${to}, 'subsec') - unixepoch(${from}, 'subsec'))`,
+    iso: (instant) => instant,
+    run: async (sql, params) =>
+      db
+        .prepare(sql)
+        .all(Object.fromEntries(params.map((v, i) => [`$p${i + 1}`, v as string]))) as Record<
+        string,
+        unknown
+      >[],
+    edgesParam: (edges) => JSON.stringify(edges),
+  });
+}
 
 interface EventRow {
   message_id: string;
@@ -198,6 +232,7 @@ export function sqliteAuditStore(path = ':memory:'): AuditStore & { db: Db } {
 
   return {
     db,
+    reports: sqliteReports(db),
     async transaction(fn) {
       return withTransactionAsync(db, () => fn(tx));
     },

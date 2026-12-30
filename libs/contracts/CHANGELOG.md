@@ -23,6 +23,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`ingest.rejected` carries `sourceKind`** (EP-41.1; logging-analytics §6.2), as
+  `ingest.accepted` does, so the ingest report can say which way in the refused files came.
+  Optional, additive.
+
 - **The web connector's data** (EP-37.10 part 1; integration-feeds §13.19): `taxonomy.updated`
   carries `web`, the web publishing profile fields a category sets (EP-37.3's ten and `webTarget`);
   `schedule.updated`'s programmes carry an airing's `webTitle`, `webSummary` and `webDescription`;
