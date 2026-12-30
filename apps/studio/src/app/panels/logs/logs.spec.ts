@@ -15,7 +15,8 @@ import type {
 import { LocaleService } from '../../core/locale.service.ts';
 import { LogsService } from '../../core/logs.service.ts';
 import { SessionStore } from '../../core/session.store.ts';
-import { changesOf, HistoryView } from '../../editors/history-view.ts';
+import { changesOf } from '../../editors/history-values.ts';
+import { HistoryView } from '../../editors/history-view.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 import { LOGS_PERMISSIONS } from '../../workbench/panels.ts';
 import { LOGS_VIEWS, LogsPanel } from '../logs-panel.ts';

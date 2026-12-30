@@ -1486,7 +1486,22 @@
     "after": "بعد",
     "removed": "أُزيل",
     "forbidden": "لا يحق لك قراءة هذا السجل.",
-    "loadError": "تعذّرت قراءة السجل."
+    "loadError": "تعذّرت قراءة السجل.",
+    "compare": "مقارنة المراجعات",
+    "compareThis": "مقارنة بالمراجعة السابقة",
+    "compareFrom": "من",
+    "compareTo": "إلى",
+    "compareClose": "إغلاق المقارنة",
+    "beforeMade": "قبل إنشائه",
+    "noDifference": "لا فرق بين هاتين المراجعتين.",
+    "incomplete": "إحدى المراجعات بين هاتين غير موجودة في السجل، فقد يغيب تغيير هنا.",
+    "unchangedLines": "… أسطر دون تغيير: {count}",
+    "change": {
+      "added": "أُضيف",
+      "removed": "حُذف",
+      "changed": "تغيّر"
+    },
+    "openItem": "فتح العنصر"
   },
   "storage": {
     "new": "هدف تخزين جديد",

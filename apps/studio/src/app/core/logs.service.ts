@@ -3,6 +3,7 @@ import { ApiClient } from './api-client.ts';
 import type {
   AuditPage,
   History,
+  HistoryDiff,
   LogQuery,
   Report,
   RetentionPolicy,
@@ -36,6 +37,13 @@ export class LogsService {
   /** Every revision of one entity, oldest first, each with its field-level delta. */
   history(entityType: string, id: string) {
     return this.api.call(ops.getHistory, { params: { entityType, id } }).as<History>();
+  }
+
+  /** What changed between two of its revisions (EP-41.2); `from` 0 is before it was made. */
+  historyDiff(entityType: string, id: string, from: number, to: number) {
+    return this.api
+      .call(ops.getHistoryDiff, { params: { entityType, id }, query: { from, to } })
+      .as<HistoryDiff>();
   }
 
   /** One of the channel's reports over a period (EP-41.1), or `activity`, its statistics (EP-41.3). */

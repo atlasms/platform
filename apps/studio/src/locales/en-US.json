@@ -1486,7 +1486,22 @@
     "after": "After",
     "removed": "removed",
     "forbidden": "This history is not yours to read.",
-    "loadError": "The history could not be read."
+    "loadError": "The history could not be read.",
+    "compare": "Compare revisions",
+    "compareThis": "Compare with the one before",
+    "compareFrom": "From",
+    "compareTo": "To",
+    "compareClose": "Close the comparison",
+    "beforeMade": "Before it was made",
+    "noDifference": "These two revisions are the same.",
+    "incomplete": "A revision between these two is not in the log, so a change may be missing here.",
+    "unchangedLines": "… {count} unchanged lines",
+    "change": {
+      "added": "added",
+      "removed": "removed",
+      "changed": "changed"
+    },
+    "openItem": "Open the item"
   },
   "storage": {
     "new": "New storage target",

@@ -411,8 +411,8 @@ sequenceDiagram
 The History view (`history-view.ts`) reads logging's `GET /history/{entityType}/{id}`: revisions
 newest first, each with who (or the service), when, the operation and the request it came from, and
 a **field-level** table — before struck through, after inserted, a created field with only an after,
-a removed one with only a before. Values are shown whole (strings bare, the rest as JSON); a
-line-by-line diff of long text is not built yet. It opens as an editor tab (`history:<type>/<id>`)
+a removed one with only a before. Values are shown whole (strings bare, the rest as JSON);
+[§6.3](#63-as-built--comparing-revisions-ep-415) compares them line by line. It opens as an editor tab (`history:<type>/<id>`)
 from any audit record in the Log view and from the retention policy, and is the asset editor's
 **History** section (shown with `logs:read`). Logging enforces `logs:read` plus the entity's own
 read rule, so an empty history is "nothing yet, or nothing you may read" — and a 403 says so.
@@ -438,6 +438,23 @@ pointer gets, so ninety days are not ninety stops. It is laid out in the text's 
 and Persian time runs from the right, and the arrow keys move the way they point. Under forced
 colours the columns are drawn in the system's text colour. Charts are HTML and CSS; there is no
 charting dependency.
+
+### 6.3 As built — comparing revisions (EP-41.5)
+
+Above the timeline the History view compares **any two revisions** (`history-compare.ts`, logging's
+`GET /history/{entityType}/{id}/diff`): from *Compare revisions*, which starts at the latest change,
+or from a revision's own button, against the one before it. "Before it was made" is one of the
+choices, and each list offers only what makes a pair in order. Every field that differs is shown as a
+version-control diff: long text, lists and structures line by line, with the unchanged lines between
+counted; a short value as the one line it is. A line's `+` or `−` says which side it is on and the
+colour only repeats it; each line takes its own direction, so a Persian line in an English item reads
+from the right. When a revision between the two is missing from the log, the view says a change may be
+missing.
+
+A history open in its own tab also **opens the item** it is of, by the name its history last gave it,
+for the entity types whose editor is opened by the entity's own id (`entity-link.ts`). A `feed` has
+no such link: its audit does not say whether it is an inbound or an outbound one, and those are two
+editors. Whether the item can be read is the owning service's answer, as for any other way in.
 
 ## 7. Cross-cutting behavior
 
