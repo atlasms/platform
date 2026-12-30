@@ -611,6 +611,47 @@ test('smoke: EP-19.1 — a write is in the audit history, with its delta, throug
   assert.equal(first.action, 'asset.created');
   assert.deepEqual(first.delta.title, { after: 'Audited clip' }, 'the delta carries the value');
   assert.ok(first.messageId, 'and links back to the envelope in the log');
+
+  // EP-41.2: the same revision as a difference, from before the asset was made.
+  const res = await get(`/api/v1/history/asset/${asset.id}/diff?from=0&to=1`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(res.status, 200, `diff failed: ${res.text}`);
+  const title = json(res).fields.find((f) => f.field === 'title');
+  assert.deepEqual(title, { field: 'title', change: 'added', after: 'Audited clip' });
+});
+
+test('smoke: EP-41.1 — the reports count what the log holds, through the gateway', async () => {
+  // EP-19.1's write, just above, is a change by a user. What only a cluster shows is the route, the
+  // grant and the SQL against the Postgres that is deployed.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}` };
+  const deadline = Date.now() + 20_000;
+  let activity;
+  for (;;) {
+    const res = await get('/api/v1/reports/user-activity?timeZone=Europe/London', { headers });
+    assert.equal(res.status, 200, `report failed: ${res.text}`);
+    activity = json(res);
+    if (activity.totals.changes > 0 || Date.now() > deadline) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.ok(activity.totals.changes > 0, 'no change by a user was ever counted');
+  assert.equal(
+    activity.buckets.reduce((n, b) => n + b.values.changes, 0),
+    activity.totals.changes,
+    'the buckets add up to the total',
+  );
+  for (const path of [
+    '/api/v1/reports/ingest-volume',
+    '/api/v1/reports/transcode-throughput',
+    '/api/v1/reports/restore-times',
+    '/api/v1/metrics?bucket=day',
+  ]) {
+    const res = await get(path, { headers });
+    assert.equal(res.status, 200, `${path} failed: ${res.text}`);
+    assert.ok(json(res).buckets.length >= 30, `${path}: a bucket for every day`);
+  }
 });
 
 test('smoke: EP-27.3 — a shot list through the gateway: replaced whole, read in order, in the asset’s history', async () => {

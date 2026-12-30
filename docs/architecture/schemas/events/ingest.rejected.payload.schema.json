@@ -9,6 +9,7 @@
   "properties": {
     "ingestJobId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "source": { "type": "string" },
+    "sourceKind": { "type": "string", "description": "How it arrived: upload, watch, recorder, … (the job's sourceKind), as ingest.accepted says it." },
     "reason": { "type": "string", "description": "Human-readable rejection reason." },
     "ruleId": { "type": "string", "description": "The acceptance rule that failed." },
     "quarantined": { "type": "boolean", "description": "True if held for review rather than discarded." }

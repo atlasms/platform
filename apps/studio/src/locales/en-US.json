@@ -1387,7 +1387,13 @@
   "logs": {
     "view": {
       "log": "Log",
-      "retention": "Retention"
+      "retention": "Retention",
+      "reports": "Reports",
+      "activity": "Activity",
+      "ingest-volume": "Ingest volume",
+      "transcode-throughput": "Transcode throughput",
+      "restore-times": "Restore times",
+      "user-activity": "User activity"
     },
     "types": "Event types (comma-separated)",
     "correlation": "Correlation id",
@@ -1401,6 +1407,62 @@
     "sameRequest": "Everything this request caused",
     "indexing": "The log index is catching up. Try again in a moment.",
     "type": "Event type"
+  },
+  "reports": {
+    "period": "Period",
+    "periods": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days",
+      "90d": "90 days"
+    },
+    "about": {
+      "activity": "What happened in this channel. Only entries you may read in the log are counted.",
+      "ingest-volume": "Files that arrived, and how. A file held for review is also counted once it is accepted or rejected.",
+      "transcode-throughput": "Transcode jobs that ended, and how long the work took from start to end.",
+      "restore-times": "Files brought back from archive storage, and how long that took.",
+      "user-activity": "Changes made by people, and how many people made them."
+    },
+    "measure": {
+      "events": "Events",
+      "changes": "Changes",
+      "failures": "Failures",
+      "alerts": "Alerts",
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "quarantined": "Held for review",
+      "sizeBytes": "Size",
+      "durationSec": "Running time",
+      "completed": "Completed",
+      "failed": "Failed",
+      "renditions": "Files made",
+      "averageSec": "Average time",
+      "longestSec": "Longest time",
+      "speed": "Speed, against real time",
+      "overdue": "Later than estimated",
+      "users": "People"
+    },
+    "by": {
+      "source": "By way in",
+      "rendition": "By kind of file",
+      "user": "By person",
+      "subject": "By subject"
+    },
+    "key": {
+      "source": "Way in",
+      "rendition": "Kind",
+      "user": "User id",
+      "subject": "Subject"
+    },
+    "bucket": {
+      "hour": "Hour",
+      "day": "Day"
+    },
+    "lastAt": "Last change",
+    "unknown": "Not recorded",
+    "noneInPeriod": "None in this period.",
+    "asTable": "Show the numbers as a table",
+    "wholePeriod": "Whole period"
   },
   "retention": {
     "defaults": "No policy is set for this channel: the deployment's defaults are in force.",
@@ -1424,7 +1486,22 @@
     "after": "After",
     "removed": "removed",
     "forbidden": "This history is not yours to read.",
-    "loadError": "The history could not be read."
+    "loadError": "The history could not be read.",
+    "compare": "Compare revisions",
+    "compareThis": "Compare with the one before",
+    "compareFrom": "From",
+    "compareTo": "To",
+    "compareClose": "Close the comparison",
+    "beforeMade": "Before it was made",
+    "noDifference": "These two revisions are the same.",
+    "incomplete": "A revision between these two is not in the log, so a change may be missing here.",
+    "unchangedLines": "… {count} unchanged lines",
+    "change": {
+      "added": "added",
+      "removed": "removed",
+      "changed": "changed"
+    },
+    "openItem": "Open the item"
   },
   "storage": {
     "new": "New storage target",
