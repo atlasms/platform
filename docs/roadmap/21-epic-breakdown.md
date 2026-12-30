@@ -688,6 +688,34 @@ Source: [bms-plan](services/bms-plan.md) §2 (v2); [bms.md §13k](../architectur
 
 **Decided 2026-12-06:** 34.1 → the most specific flow wins; ingest carries a category.
 
+### EP-36 — HSM v2 ◆ (refined 2026-12-30)
+
+Source: [hsm.md](../architecture/services/hsm.md) §3.1, §6.2, §9; [hsm-plan](services/hsm-plan.md) (v2); [data-model §2.5](../architecture/data-model.md); FR-HSM-1, 3, 4, 6; NFR-PERF-7.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 36.1 | ◆ Restore with ETA — `POST /assets/{id}/restore`: the files `restoring`, an ETA from each target's read speed and delay, `restore.completed`, an alert when it is overdue; the lower tier keeps its copy | 5 |
+| 36.2 | ◆ Cloud archive targets — S3 archive storage classes: ask for the thaw, wait without holding a worker, then read; the ETA follows the retrieval tier | 5 |
+| 36.3 | ◆ Tier policies — per channel, by age and by use (`keepDuration`, `allowedBroadcastCount`, the placements in schedules); media near air stays online; moves are planned, never deletions | 8 |
+| 36.4 | ◆ Pre-restore for near-air media — a scheduled item whose file is below online is restored ahead of its airing, by its own ETA | 3 |
+| 36.5 | ◆ Integrity sweeps — throttled re-hash of every copy; `checksum.verified` / `checksum.mismatch`; quarantine, then repair from a good copy | 5 |
+
+**Decided 2026-12-30** (product owner): near-line and offline are storage targets on the two existing drivers, `fs` and `s3` (a tape library works when its gateway presents as one of them), with a speed and a delay set on each; plus S3 archive classes. No tape drivers. Every EP-36 PR is held for the product owner's review and merge.
+
+### EP-41 — Analytics (refined 2026-12-30)
+
+Source: [logging-analytics.md](../architecture/services/logging-analytics.md) §6.2, §6.4; [logging-analytics-plan](services/logging-analytics-plan.md) (v2); [studio-frontend §6](../architecture/studio-frontend.md#6-history--diff); FR-LOG-2, FR-LOG-3, FR-AUD-3, FR-AUD-5.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 41.1 | Reports — `GET /reports/{name}` for ingest volume, transcode throughput, restore times and user activity, per channel and period, under `analytics:read` | 5 |
+| 41.2 | Diff read model — `GET /history/{entityType}/{id}/diff?from&to`: field by field between two revisions, long text line by line | 3 |
+| 41.3 | Permission-filtered statistics — `GET /metrics`: the channel's activity as counts, only over what the caller may read | 3 |
+| 41.4 | Studio: the Analytics panel — each report and the statistics as charts with their tables, by period | 5 |
+| 41.5 | Studio: line-by-line diff in the History view — any two revisions compared, a history entry linking to its item | 3 |
+
+**Decided 2026-12-30** (product owner): the Studio screens are part of the epic, in the current design kit.
+
 ### EP-45 — Accessibility & i18n/RTL QA (refined 2026-12-26)
 
 Source: [NFR-USE-1…3](../requirements/06-non-functional-requirements.md#usability), [studio-frontend.md](../architecture/studio-frontend.md) §5.3 and §7. The high-contrast theme the headline names is built (EP-30.6, and VS Code's two HC palettes in the kit, #763).
