@@ -698,7 +698,7 @@ Source: [hsm.md](../architecture/services/hsm.md) §3.1, §6.2, §9; [hsm-plan](
 | 36.2 | ✅ ◆ Cloud archive targets — S3 archive storage classes: ask for the thaw, wait without holding a worker, then read; the ETA follows the retrieval tier | 5 |
 | 36.3 | ✅ ◆ Tier policies — per channel, by age and by use (`keepDuration`, `allowedBroadcastCount`, the placements in schedules); media near air stays online; moves are planned, never deletions | 8 |
 | 36.4 | ✅ ◆ Pre-restore for near-air media — a scheduled item whose file is below online is restored ahead of its airing, by its own ETA | 3 |
-| 36.5 | ◆ Integrity sweeps — throttled re-hash of every copy; `checksum.verified` / `checksum.mismatch`; quarantine, then repair from a good copy | 5 |
+| 36.5 | ✅ ◆ Integrity sweeps — throttled re-hash of every copy; `checksum.verified` / `checksum.mismatch`; quarantine, then repair from a good copy | 5 |
 
 **Decided 2026-12-30** (product owner): near-line and offline are storage targets on the two existing drivers, `fs` and `s3` (a tape library works when its gateway presents as one of them), with a speed and a delay set on each; plus S3 archive classes. No tape drivers. Every EP-36 PR is held for the product owner's review and merge.
 

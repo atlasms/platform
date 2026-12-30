@@ -16,7 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -90,6 +90,10 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       afterWrite?: () => Promise<void>;
       /** An archive: `thawing` until this says `ready`, and unreadable until then. */
       thaw?: { state: 'thawing' | 'ready'; asked: number };
+      /** Every read of a target's bytes: throw to fail it, or return other bytes. */
+      onRead?: (target: StorageTarget, key: string) => Readable | void | Promise<Readable | void>;
+      /** A target whose readiness check fails. */
+      down?: string;
     };
   }
 
@@ -120,7 +124,11 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
           if (faults.thaw?.state === 'thawing' && target.tier !== 'online') {
             throw new StorageArchived(key);
           }
-          return d.read(key, range);
+          return (await faults.onRead?.(target, key)) ?? d.read(key, range);
+        },
+        probe: async () => {
+          if (faults.down === target.id) throw new Error('no route to host');
+          return d.probe();
         },
       };
       return wrapped;
@@ -1128,6 +1136,315 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       assert.equal(await store.takeLease('t', 'b', at(1901), at(2900)), true);
       assert.notEqual(await service.planTiering('a'), 'busy');
       assert.equal(await service.planTiering('b'), 'busy');
+    });
+  });
+
+  /** Where a copy's bytes are on disk, to spoil them behind the ledger's back. */
+  const onDisk = (base: string, dir: string, path: string) => join(base, dir, ...path.split('/'));
+  const sweepAll = async (service: HsmService): Promise<string[]> => {
+    const outcomes: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { outcome } = await service.sweepNext('w1');
+      if (outcome === 'idle') return outcomes;
+      outcomes.push(outcome);
+    }
+    throw new Error(`the sweep does not end: ${outcomes.join(', ')}`);
+  };
+  /** An online file with a replica on `second`. */
+  async function replicated(f: Fixture, text = 'the master') {
+    const target = await f.second();
+    const { file } = await f.service.place(
+      placement({ kind: 'original' }),
+      bytes(text),
+      () => true,
+    );
+    await f.service.requestOperation(
+      { kind: 'copy', fileId: file.id, toTargetId: target.id },
+      'test',
+    );
+    await f.service.work('w1', 1);
+    await f.drain();
+    const [replica] = await f.store.replicasOf(file.id);
+    return { file, target, replica: replica! };
+  }
+
+  test(`[${name}] SWEEP (EP-36.5): every copy is read once a month, primary and replica, and says so; nothing else changes`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain } = f;
+      const { file, target } = await replicated(f);
+      assert.deepEqual(await sweepAll(service), [], 'both were written today');
+      clock.now += 31 * DAY;
+      const { version } = (await store.file(file.id))!;
+      assert.equal((await service.sweepNext('w1')).outcome, 'verified');
+      assert.equal((await service.sweepNext('w2')).outcome, 'busy', 'one replica sweeps');
+      assert.deepEqual(await sweepAll(service), ['verified'], 'the other copy, and no copy twice');
+
+      const at = new Date(clock.now).toISOString();
+      const after = (await store.file(file.id))!;
+      assert.equal(after.lastVerifiedAt, at);
+      assert.equal(after.version, version, 'an operation under way keeps its compare-and-set');
+      assert.equal((await store.replicasOf(file.id))[0]!.lastVerifiedAt, at);
+      const events = await drain();
+      assert.deepEqual(types(events), ['checksum.verified', 'checksum.verified']);
+      for (const e of events) assert.ok(validatePayload(e.type, e.payload).valid);
+      assert.deepEqual(
+        events.map((e) => [e.payload['targetId'], e.payload['replica']]).sort(),
+        [
+          [file.storage.targetId, false],
+          [target.id, true],
+        ].sort(),
+      );
+      clock.now += 29 * DAY;
+      assert.deepEqual(await sweepAll(service), []);
+      clock.now += 2 * DAY;
+      assert.deepEqual(await sweepAll(service), ['verified', 'verified'], 'and again next month');
+    });
+  });
+
+  test(`[${name}] SWEEP: a corrupt primary is quarantined, and repaired from its good replica`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, base, clock, drain } = f;
+      const { file, replica } = await replicated(f);
+      const bad = onDisk(base, 'online', file.storage.path);
+      await writeFile(bad, 'the mastor');
+      clock.now += 31 * DAY;
+      assert.deepEqual((await sweepAll(service)).sort(), ['corrupt', 'verified']);
+      assert.equal((await store.file(file.id))!.storage.status, 'quarantined');
+      const events = await drain();
+      const mismatch = events.find((e) => e.type === 'checksum.mismatch')!;
+      assert.ok(validatePayload(mismatch.type, mismatch.payload).valid);
+      assert.equal(
+        (mismatch.payload['actual'] as { value: string }).value,
+        sha('the mastor'),
+        'what was found is said',
+      );
+      const alert = events.find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.deepEqual([alert.kind, alert.severity], ['checksum-mismatch', 'critical']);
+      assert.match(alert.message, /repaired from one of its other copies \(1\)/);
+
+      assert.equal(await service.queueRepairs('w1'), 1);
+      assert.equal(await service.queueRepairs('w1'), 0, 'once');
+      assert.equal(await service.work('w1', 5, 'restore'), 1, 'it does not wait behind moves');
+      const repaired = (await store.file(file.id))!;
+      assert.equal(repaired.storage.status, 'available');
+      assert.equal(repaired.storage.targetId, file.storage.targetId);
+      assert.notEqual(repaired.storage.path, file.storage.path, 'never written over');
+      assert.equal(
+        (await readFile(onDisk(base, 'online', repaired.storage.path))).toString(),
+        'the master',
+      );
+      assert.deepEqual(
+        (await store.replicasOf(file.id)).map((r) => r.path),
+        [replica.path],
+        'the replica stays',
+      );
+      const done = await drain();
+      assert.equal(
+        done.find((e) => e.type === 'file.moved')!.payload['path'],
+        repaired.storage.path,
+      );
+      assert.ok(done.some((e) => e.payload['action'] === 'file.repaired'));
+      await service.work('w1', 5);
+      assert.equal(
+        (await filesUnder(join(base, 'online'))).length,
+        1,
+        'the corrupt bytes are gone',
+      );
+    });
+  });
+
+  test(`[${name}] SWEEP: with no other copy a corrupt file stays quarantined, and the alert says what is left to do`, async () => {
+    await withFixture(async ({ service, store, base, clock, drain }) => {
+      const { file } = await service.place(placement(), bytes('the proxy'), () => true);
+      await rm(onDisk(base, 'online', file.storage.path));
+      await drain();
+      clock.now += 31 * DAY;
+      assert.deepEqual(await sweepAll(service), ['corrupt'], 'missing bytes are a mismatch');
+      assert.equal((await store.file(file.id))!.storage.status, 'quarantined');
+      const alert = (await drain()).find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.match(alert.message, /its bytes are missing\. There is no other copy/);
+      assert.equal(await service.queueRepairs('w1'), 0);
+    });
+  });
+
+  test(`[${name}] SWEEP: a corrupt replica is dropped and made again; the file is never touched`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, base, clock, drain } = f;
+      const { file, replica, target } = await replicated(f);
+      await writeFile(onDisk(base, 'second', replica.path), 'rot');
+      clock.now += 31 * DAY;
+      assert.deepEqual((await sweepAll(service)).sort(), ['corrupt', 'verified']);
+      assert.equal((await store.file(file.id))!.storage.status, 'available');
+      assert.deepEqual(await store.replicasOf(file.id), []);
+      const alert = (await drain()).find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.equal(alert.severity, 'warning');
+      assert.match(alert.message, /storage target "second", is corrupt: .* being made again/);
+      for (let i = 0; i < 3; i++) await service.work('w1', 5);
+      const [again] = await store.replicasOf(file.id);
+      assert.equal(again!.targetId, target.id);
+      assert.deepEqual(
+        await filesUnder(join(base, 'second')),
+        [onDisk(base, 'second', again!.path)],
+        'the corrupt one is gone',
+      );
+    });
+  });
+
+  test(`[${name}] SWEEP: a faulty read is not a faulty file, and storage that is down says nothing of its files`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain, faults } = f;
+      const { file, target } = await replicated(f);
+      const status = async () => (await store.file(file.id))!.storage.status;
+      clock.now += 31 * DAY;
+
+      // The online target reads one wrong answer, then the right one.
+      let reads = 0;
+      faults.onRead = (t) =>
+        t.id === file.storage.targetId && ++reads === 1 ? bytes('noise') : undefined;
+      let step = await service.sweepNext('w1');
+      while (step.copy?.replica) step = await service.sweepNext('w1');
+      assert.equal(step.outcome, 'verified');
+      assert.match(step.reason!, /hash to/, 'and it is told');
+      assert.equal(reads, 2);
+      assert.equal(await status(), 'available');
+      await sweepAll(service);
+      await drain();
+
+      // Storage that is down: left alone with all it holds, while the rest goes on.
+      clock.now += 31 * DAY;
+      faults.down = file.storage.targetId;
+      faults.onRead = (t) => {
+        if (t.id === file.storage.targetId) throw new Error('timed out');
+      };
+      assert.deepEqual((await sweepAll(service)).sort(), ['target-down', 'verified']);
+      assert.equal(await status(), 'available');
+      assert.ok(!types(await drain()).includes('alert.raised'));
+
+      // It answers again, but this one copy cannot be read: someone is told, and it is tried again
+      // tomorrow.
+      delete faults.down;
+      clock.now += 11 * 60_000;
+      assert.deepEqual(await sweepAll(service), ['unreadable']);
+      assert.equal(await status(), 'available', 'no proof against the file');
+      const alert = (await drain()).find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.deepEqual([alert.kind, alert.severity], ['copy-unreadable', 'warning']);
+      delete faults.onRead;
+      assert.deepEqual(await sweepAll(service), []);
+      clock.now += 2 * DAY;
+      assert.deepEqual(await sweepAll(service), ['verified']);
+
+      // An archive is not thawed for this: the copy is there, and nothing claims its bytes were read.
+      clock.now += 31 * DAY;
+      faults.thaw = { state: 'thawing', asked: 0 };
+      const last = (await store.replicasOf(file.id))[0]!.lastVerifiedAt;
+      assert.deepEqual((await sweepAll(service)).sort(), ['archived', 'verified']);
+      assert.equal(faults.thaw.asked, 0);
+      const [archived] = await store.replicasOf(file.id);
+      assert.equal(archived!.targetId, target.id);
+      assert.equal(archived!.lastVerifiedAt, last);
+    });
+  });
+
+  test(`[${name}] SWEEP: a file moved while it is read is not called corrupt`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain, faults } = f;
+      const near = await f.second();
+      const { file } = await service.place(
+        placement({ kind: 'original' }),
+        bytes('the master'),
+        () => true,
+      );
+      clock.now += 31 * DAY;
+      await service.requestOperation(
+        { kind: 'move', fileId: file.id, toTargetId: near.id },
+        'test',
+      );
+      await drain();
+      faults.onRead = async (t) => {
+        if (t.id !== file.storage.targetId) return;
+        delete faults.onRead;
+        await service.work('w2', 1); // the move commits
+        await service.work('w2', 1); // and the bytes being read are released
+      };
+      assert.equal((await service.sweepNext('w1')).outcome, 'changed');
+      const after = (await store.file(file.id))!;
+      assert.deepEqual([after.storage.tier, after.storage.status], ['near-line', 'available']);
+      assert.ok(!types(await drain()).includes('checksum.mismatch'));
+    });
+  });
+
+  test(`[${name}] REPAIR: the next replica when the first is no good; none at all is a critical alert, tried again in a day`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, base, clock, drain, faults } = f;
+      const { file, replica } = await replicated(f);
+      await mkdir(join(base, 'third'), { recursive: true });
+      const third = await service.createTarget(
+        caller(),
+        {
+          name: 'third',
+          tier: 'offline',
+          kind: 'fs',
+          root: join(base, 'third'),
+          isDefault: false,
+          enabled: true,
+        },
+        false,
+      );
+      await service.requestOperation(
+        { kind: 'copy', fileId: file.id, toTargetId: third.id },
+        'test',
+      );
+      await service.work('w1', 1);
+      const spoil = async () => {
+        const { path } = (await store.file(file.id))!.storage;
+        await writeFile(onDisk(base, 'online', path), 'rot');
+        clock.now += 31 * DAY;
+      };
+
+      // The near-line copy is on storage that does not answer: the offline one does.
+      await spoil();
+      faults.onRead = (t) => {
+        if (t.id === replica.targetId) throw new Error('timed out');
+      };
+      faults.down = replica.targetId;
+      await sweepAll(service);
+      assert.equal(await service.queueRepairs('w1'), 1);
+      await service.work('w1', 1);
+      assert.equal((await store.file(file.id))!.storage.status, 'available');
+      delete faults.onRead;
+      delete faults.down;
+
+      // Both copies are bad, and not yet known to be.
+      await spoil();
+      await service.work('w1', 5);
+      await service.requestOperation(
+        { kind: 'move', fileId: file.id, toTargetId: third.id },
+        'test',
+      );
+      const paths = Object.fromEntries(
+        (await store.replicasOf(file.id)).map((r) => [r.targetId, r.path]),
+      );
+      await writeFile(onDisk(base, 'second', paths[replica.targetId]!), 'rot');
+      await writeFile(onDisk(base, 'third', paths[third.id]!), 'rot');
+      await service.work('w1', 1);
+      assert.equal(
+        (await store.file(file.id))!.storage.status,
+        'quarantined',
+        'a move finds it as a sweep does',
+      );
+      await drain();
+      assert.equal(await service.queueRepairs('w1'), 1);
+      await service.work('w1', 1);
+      const alert = (await drain()).find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.deepEqual([alert.kind, alert.severity], ['repair-failed', 'critical']);
+      assert.equal(await service.queueRepairs('w1'), 0, 'it rests');
+      clock.now += DAY + 1;
+      assert.equal(await service.queueRepairs('w1'), 1);
     });
   });
 

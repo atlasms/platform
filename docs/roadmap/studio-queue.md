@@ -44,6 +44,19 @@ issues client secrets (shown once, with the client id), lists and revokes them; 
 narrowed to lifecycle states, which is the approved-only grant `svc-integration` needs (deployment
 guide §9 step 6, now doable in Studio).
 
+## HSM — tiers, restores and integrity (EP-36)
+
+Not built. The service does all of this; Studio shows only where each of an asset's files is. (The
+sweep and restore settings appear in the generated settings screen without any work.)
+
+| Screen | Calls | Permission | Read first |
+|--------|-------|------------|------------|
+| **Restore** on an asset's storage section: for files below online, with the ETA and its progress | `POST /assets/{id}/restore`, `GET /restores/{id}` | `asset:restore` | [hsm.md §13d](../architecture/services/hsm.md) |
+| **Restores**: the channel's requests, who or what asked, the airing they are for, what is overdue or failed | `GET /restores` | `asset:read` | same |
+| **Storage targets**: tier, driver, speed, archive class, the default per tier | `/storage-targets` | `storage:admin` | same, and ADR-0009 |
+| **Tier policies**: the rules, near-air hours, on or off | `/tier-policies` | `storage:admin` | same |
+| **A copy's last check** on the asset's storage section, and a quarantined file said plainly | `GET /assets/{id}/location` (`lastVerifiedAt`, `replicas`) | `asset:read` | same |
+
 ## Still owed from earlier work
 
 Nothing. EP-26.4's player was walked in a real browser (headless Edge, driven by a script) against the

@@ -143,6 +143,22 @@ export const pgMigrations: Migration[] = [
     up: `ALTER TABLE airings ADD COLUMN IF NOT EXISTS rendition text;
          CREATE INDEX IF NOT EXISTS airings_start_idx ON airings (starts_at);`,
   },
+  {
+    // EP-36.5: when each stored copy was last checked, or came to where it is. The default is for a
+    // pod of the version before, still inserting while this one rolls out.
+    id: 'hsm_sweeps',
+    up: `ALTER TABLE files ADD COLUMN IF NOT EXISTS checked_at timestamptz NOT NULL DEFAULT now();
+         UPDATE files SET checked_at =
+           COALESCE(data->'storage'->>'since', data->>'createdAt')::timestamptz;
+         CREATE INDEX IF NOT EXISTS files_checked_idx ON files (checked_at)
+           WHERE deleted_at IS NULL AND data->'storage'->>'status' = 'available';
+         CREATE INDEX IF NOT EXISTS files_quarantined_idx ON files (id)
+           WHERE deleted_at IS NULL AND data->'storage'->>'status' = 'quarantined';
+         ALTER TABLE file_replicas
+           ADD COLUMN IF NOT EXISTS checked_at timestamptz NOT NULL DEFAULT now();
+         UPDATE file_replicas SET checked_at = (data->>'createdAt')::timestamptz;
+         CREATE INDEX IF NOT EXISTS file_replicas_checked_idx ON file_replicas (checked_at);`,
+  },
 ];
 
 export function pgHsmStore(pool: PgPool): HsmStore {
@@ -176,30 +192,57 @@ export function pgHsmStore(pool: PgPool): HsmStore {
               f.version,
               f.deletedAt ?? null,
               JSON.stringify(f),
+              f.lastVerifiedAt ?? f.storage.since ?? f.createdAt,
               f.id,
             ];
             if (ifVersion === undefined) {
               // ON CONFLICT DO NOTHING covers both the id and the live (asset, kind, variant) index.
               const r = await client.query(
-                `INSERT INTO files (channel_id, asset_id, kind, variant, target_id, version, deleted_at, data, id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+                `INSERT INTO files
+                   (channel_id, asset_id, kind, variant, target_id, version, deleted_at, data, checked_at, id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
                 params,
               );
               return r.rowCount === 1;
             }
             const r = await client.query(
               `UPDATE files SET channel_id = $1, asset_id = $2, kind = $3, variant = $4, target_id = $5,
-                 version = $6, deleted_at = $7, data = $8 WHERE id = $9 AND version = $10`,
+                 version = $6, deleted_at = $7, data = $8, checked_at = $9
+               WHERE id = $10 AND version = $11`,
               [...params, ifVersion],
             );
             return r.rowCount === 1;
           },
           async putReplica(rep) {
             await client.query(
-              `INSERT INTO file_replicas (file_id, target_id, channel_id, data) VALUES ($1, $2, $3, $4)
-               ON CONFLICT (file_id, target_id) DO UPDATE SET data = EXCLUDED.data`,
-              [rep.fileId, rep.targetId, rep.channelId, JSON.stringify(rep)],
+              `INSERT INTO file_replicas (file_id, target_id, channel_id, data, checked_at)
+               VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (file_id, target_id) DO UPDATE
+                 SET data = EXCLUDED.data, checked_at = EXCLUDED.checked_at`,
+              [
+                rep.fileId,
+                rep.targetId,
+                rep.channelId,
+                JSON.stringify(rep),
+                rep.lastVerifiedAt ?? rep.createdAt,
+              ],
             );
+          },
+          async markChecked({ fileId, replicaOn, path, at, verified }) {
+            const verdict = JSON.stringify(verified ? { lastVerifiedAt: at } : {});
+            const r =
+              replicaOn === undefined
+                ? await client.query(
+                    `UPDATE files SET checked_at = $1, data = data || $2::jsonb
+                      WHERE id = $3 AND data->'storage'->>'path' = $4 AND deleted_at IS NULL`,
+                    [at, verdict, fileId, path],
+                  )
+                : await client.query(
+                    `UPDATE file_replicas SET checked_at = $1, data = data || $2::jsonb
+                      WHERE file_id = $3 AND data->>'path' = $4 AND target_id = $5`,
+                    [at, verdict, fileId, path, replicaOn],
+                  );
+            return r.rowCount === 1;
           },
           async deleteReplicas(fileId) {
             await client.query('DELETE FROM file_replicas WHERE file_id = $1', [fileId]);
@@ -430,8 +473,8 @@ export function pgHsmStore(pool: PgPool): HsmStore {
       const { rows } = await pool.query<{ data: Operation }>(
         `SELECT data FROM operations
           WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= $1))
-            AND ($3::text IS NULL OR (data->>'kind' = 'restore') = ($3 = 'restore'))
-          ORDER BY (data->>'kind' = 'restore') DESC, created_at, id LIMIT $2`,
+            AND ($3::text IS NULL OR (data->>'kind' IN ('restore', 'repair')) = ($3 = 'restore'))
+          ORDER BY (data->>'kind' IN ('restore', 'repair')) DESC, created_at, id LIMIT $2`,
         [now, limit, lane ?? null],
       );
       return rows.map((r) => r.data);
@@ -547,6 +590,39 @@ export function pgHsmStore(pool: PgPool): HsmStore {
         end: r.ends_at.toISOString(),
         ...(r.rendition !== null ? { rendition: r.rendition } : {}),
       }));
+    },
+    async copyToCheck(before, exceptTargets) {
+      const { rows } = await pool.query<{ file: FileEntry; replica: Replica | null }>(
+        `(SELECT f.data AS file, NULL::jsonb AS replica, f.checked_at FROM files f
+           WHERE f.deleted_at IS NULL AND f.data->'storage'->>'status' = 'available'
+             AND f.checked_at <= $1 AND NOT (f.target_id = ANY($2))
+           ORDER BY f.checked_at LIMIT 1)
+         UNION ALL
+         (SELECT f.data, r.data, r.checked_at FROM file_replicas r
+            JOIN files f ON f.id = r.file_id AND f.deleted_at IS NULL
+           WHERE r.checked_at <= $1 AND NOT (r.target_id = ANY($2))
+           ORDER BY r.checked_at LIMIT 1)
+         ORDER BY checked_at LIMIT 1`,
+        [before, [...exceptTargets]],
+      );
+      const row = rows[0];
+      return row && { file: row.file, ...(row.replica ? { replica: row.replica } : {}) };
+    },
+    async repairable(givenUpSince, limit) {
+      const { rows } = await pool.query<{ data: FileEntry }>(
+        `SELECT f.data FROM files f
+          WHERE f.deleted_at IS NULL AND f.data->'storage'->>'status' = 'quarantined'
+            AND EXISTS (SELECT 1 FROM file_replicas r WHERE r.file_id = f.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM operations o
+               WHERE o.data->>'fileId' = f.id
+                 AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                      OR (o.state = 'dead-letter' AND o.data->>'kind' = 'repair'
+                          AND o.data->>'updatedAt' > $1)))
+          ORDER BY f.id LIMIT $2`,
+        [givenUpSince, limit],
+      );
+      return rows.map((r) => r.data);
     },
     async filesToAir({ now, until, givenUpSince, limit }) {
       const { rows } = await pool.query<{ data: FileEntry; airs_at: Date }>(

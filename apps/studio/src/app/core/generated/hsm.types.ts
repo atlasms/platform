@@ -29,6 +29,7 @@ export interface File {
   };
   checksum: { algorithm: 'sha256'; value: string };
   sizeBytes: number;
+  /** When an integrity sweep last read the bytes back where they are now, and they matched (EP-36.5). Absent: not yet. */
   lastVerifiedAt?: string;
   technical?: Record<string, unknown>;
   provenance?: {
@@ -41,15 +42,22 @@ export interface File {
   updatedAt: string;
   deletedAt?: string;
   /** Verified copies on other targets. */
-  replicas: { targetId: string; path: string; tier: Tier; sizeBytes: number; createdAt: string }[];
+  replicas: {
+    targetId: string;
+    path: string;
+    tier: Tier;
+    sizeBytes: number;
+    createdAt: string;
+    lastVerifiedAt?: string;
+  }[];
 }
 
 /** A file operation, leased by a worker. A retry is an idempotent restart; a refusal dead-letters at once. */
 export interface Operation {
   id: Ulid;
   channelId: string;
-  /** Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1). */
-  kind: 'copy' | 'move' | 'delete' | 'release' | 'restore';
+  /** Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1). repair: a quarantined file's bytes written again from a good replica (EP-36.5). */
+  kind: 'copy' | 'move' | 'delete' | 'release' | 'restore' | 'repair';
   fileId?: Ulid;
   assetId?: Ulid;
   /** restore: the target its bytes are read from. */

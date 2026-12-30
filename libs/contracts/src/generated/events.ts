@@ -325,20 +325,37 @@ export interface AuditRecordedPayload {
   delta: Record<string, { before?: unknown; after?: unknown }>;
 }
 
-/** Emitted by HSM when an integrity check fails. Raises an alert (Notifications, Logging). */
+/** Emitted by HSM when a stored copy's bytes are missing or not the ledger's: found by an integrity sweep (EP-36.5), or by a move, copy or restore reading its source. HSM raises the alert itself (alert.raised, checksum-mismatch). */
 export interface ChecksumMismatchPayload {
   assetId: Ulid;
   rendition: RenditionKind;
   expected?: Checksum;
+  /** Absent when the bytes are missing. */
   actual?: Checksum;
+  /** The ledger row (HSM, ADR-0009). */
+  fileId?: Ulid;
+  variant?: string;
+  /** The storage target the copy is on. */
+  targetId?: string;
+  tier?: Tier;
+  /** True for another copy of the file; false for the one it is read from: the file is then quarantined. */
+  replica?: boolean;
 }
 
-/** Emitted by HSM when an integrity check passes (ingest or sweep). */
+/** Emitted by HSM when an integrity sweep read a stored copy back and it matched the ledger (EP-36.5). One per copy checked. */
 export interface ChecksumVerifiedPayload {
   assetId: Ulid;
   rendition: RenditionKind;
   checksum?: Checksum;
   verifiedAt?: string;
+  /** The ledger row (HSM, ADR-0009). */
+  fileId?: Ulid;
+  variant?: string;
+  /** The storage target the copy is on. */
+  targetId?: string;
+  tier?: Tier;
+  /** True for another copy of the file; false for the one it is read from. */
+  replica?: boolean;
 }
 
 /** Emitted by any service that owns admin-editable reference data (registries, vocabularies, settings) after a write. Consumers invalidate their cached reference snapshot and revalidate with If-None-Match. Design: docs/architecture/configuration-and-reference-data.md §5. */

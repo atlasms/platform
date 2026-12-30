@@ -496,7 +496,7 @@ components:
             algorithm: { type: string, enum: [sha256] }
             value: { type: string, description: 'Hex SHA-256 of the bytes HSM wrote.' }
         sizeBytes: { type: integer, minimum: 0 }
-        lastVerifiedAt: { type: string, format: date-time }
+        lastVerifiedAt: { type: string, format: date-time, description: 'When an integrity sweep last read the bytes back where they are now, and they matched (EP-36.5). Absent: not yet.' }
         technical: { type: object, additionalProperties: true }
         provenance:
           type: object
@@ -520,6 +520,7 @@ components:
               tier: { $ref: '#/components/schemas/Tier' }
               sizeBytes: { type: integer, minimum: 0 }
               createdAt: { type: string, format: date-time }
+              lastVerifiedAt: { type: string, format: date-time, description: The same for this copy. }
     Operation:
       type: object
       description: 'A file operation, leased by a worker. A retry is an idempotent restart; a refusal dead-letters at once.'
@@ -527,7 +528,7 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         channelId: { type: string }
-        kind: { type: string, enum: [copy, move, delete, release, restore], description: 'Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1).' }
+        kind: { type: string, enum: [copy, move, delete, release, restore, repair], description: "Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1). repair: a quarantined file's bytes written again from a good replica (EP-36.5)." }
         fileId: { $ref: '#/components/schemas/Ulid' }
         assetId: { $ref: '#/components/schemas/Ulid' }
         fromTargetId: { type: string, description: 'restore: the target its bytes are read from.' }

@@ -132,7 +132,7 @@ settings** ([FR-MTS-7](../requirements/05-functional-requirements.md#transcode))
 | `storage.tier` | enum | `online · near-line · offline` |
 | `storage.status` | enum | `available · restoring · missing · quarantined` (quarantined on checksum mismatch) |
 | `checksum` | {algorithm, value} | **system-generated on placement**, re-verified by integrity sweeps |
-| `lastVerifiedAt` | date-time? | last integrity check |
+| `lastVerifiedAt` | date-time? | when a sweep last read the bytes back where they are now, and they matched; absent: not yet |
 | `sizeBytes` | integer | |
 | `technical` | object | container, video/audio codec, duration, width/height, aspect, frame rate, audio channels, bitrate (ffprobe-derived, additive). MAM's mirror carries `durationSec`, `fileType` and `frameRate` (EP-26.4: MTS-measured, unrounded; the editing proxy's frame grid) at the top level |
 | `provenance` | object | `producedBy` (ingest/transcode/editor/import), `jobId`, `profile` |

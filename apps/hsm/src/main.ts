@@ -343,6 +343,42 @@ every(config.tieringIntervalMs, 'tiering plan', async () => {
   }
 });
 
+const swept = metrics.counter({
+  name: 'atlas_hsm_sweep_copies_total',
+  help: 'Stored copies an integrity sweep checked, by outcome (verified, archived, corrupt, unreadable).',
+  labelNames: ['outcome'],
+});
+const sweptBytes = metrics.counter({
+  name: 'atlas_hsm_sweep_bytes_total',
+  help: 'Bytes integrity sweeps have read.',
+});
+every(60_000, 'integrity sweep', async () => {
+  while (!stopping) {
+    const step = await service.sweepNext(workerId);
+    if (step.outcome === 'off' || step.outcome === 'busy' || step.outcome === 'idle') return;
+    if (step.bytes > 0) sweptBytes.inc({}, step.bytes);
+    if (step.outcome === 'changed') continue;
+    if (step.outcome !== 'target-down') swept.inc({ outcome: step.outcome });
+    if (step.reason === undefined) continue;
+    const { file, replica } = step.copy!;
+    log.warn(
+      step.outcome === 'verified' ? 'a copy read wrong once and right again' : 'integrity sweep',
+      {
+        outcome: step.outcome,
+        reason: step.reason,
+        channelId: file.channelId,
+        assetId: file.assetId,
+        fileId: file.id,
+        targetId: (replica ?? file.storage).targetId,
+      },
+    );
+  }
+});
+every(60_000, 'repairs', async () => {
+  const queued = await service.queueRepairs(workerId);
+  if (queued > 0) log.warn('quarantined files queued for repair', { count: queued });
+});
+
 const preRestores = metrics.counter({
   name: 'atlas_hsm_pre_restores_total',
   help: 'Restores HSM started by itself for media that airs soon.',

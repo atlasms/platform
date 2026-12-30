@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/checksum.mismatch.payload.schema.json",
   "title": "checksum.mismatch payload",
-  "description": "Emitted by HSM when an integrity check fails. Raises an alert (Notifications, Logging).",
+  "description": "Emitted by HSM when a stored copy's bytes are missing or not the ledger's: found by an integrity sweep (EP-36.5), or by a move, copy or restore reading its source. HSM raises the alert itself (alert.raised, checksum-mismatch).",
   "type": "object",
   "required": ["assetId", "rendition"],
   "additionalProperties": false,
@@ -10,6 +10,11 @@
     "assetId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "rendition": { "$ref": "../common.schema.json#/$defs/RenditionKind" },
     "expected": { "$ref": "../common.schema.json#/$defs/Checksum" },
-    "actual": { "$ref": "../common.schema.json#/$defs/Checksum" }
+    "actual": { "$ref": "../common.schema.json#/$defs/Checksum", "description": "Absent when the bytes are missing." },
+    "fileId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The ledger row (HSM, ADR-0009)." },
+    "variant": { "type": "string" },
+    "targetId": { "type": "string", "description": "The storage target the copy is on." },
+    "tier": { "$ref": "../common.schema.json#/$defs/Tier" },
+    "replica": { "type": "boolean", "description": "True for another copy of the file; false for the one it is read from: the file is then quarantined." }
   }
 }
