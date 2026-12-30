@@ -59,6 +59,8 @@ export const HsmOperations = {
   resetHsmSetting: { method: 'DELETE', path: '/api/v1/settings/hsm/{key}', params: ['key'] },
   /** The control-room export allow-list: each destination's name and channels (signed; read-only) */
   exportDestinations: { method: 'GET', path: '/internal/v1/export-destinations', params: [] },
+  /** Each file as a playout will find it: its path there, and what was measured of it (signed; read-only) */
+  playoutFiles: { method: 'POST', path: '/internal/v1/playout/files', params: [] },
   /** Queue a copy, move or delete (signed; idempotent by the caller's id) */
   requestFileOperation: { method: 'POST', path: '/internal/v1/files/operations', params: [] },
   /** An operation's state and progress (signed) */

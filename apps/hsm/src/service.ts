@@ -62,6 +62,7 @@ import {
   type RestoreState,
 } from './restore.ts';
 import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
+import { exportKey, playoutPath, type PlayoutFile, type PlayoutFilesRequest } from './playout.ts';
 import { hsmSettingsAdmin } from './settings.ts';
 import { lastFiring } from './cron.ts';
 import {
@@ -195,6 +196,51 @@ export class HsmService {
     const rows = await this.store.settings({ channelId: '' });
     const value = hsmSettingsAdmin.resolve('export.destinations', rows, {}).value;
     return parseExportDestinations(typeof value === 'string' ? value : '', this.fsBase);
+  }
+
+  /** A destination this channel may export to. Not listed and another channel's read the same. */
+  private async exportDestination(name: string, channelId: string): Promise<ExportDestination> {
+    const found = (await this.exportDestinations()).find((d) => d.name === name);
+    if (!found || !found.channels.includes(channelId)) {
+      throw new ValidationError(
+        `destination ${name} is not an export destination for channel ${channelId}`,
+      );
+    }
+    return found;
+  }
+
+  /**
+   * What a playlist may say of each file (EP-31.8 ◆; playout.ts): where its copy will be from the
+   * playout host's side, and what MTS measured. Read-only: nothing is copied. Another channel's file
+   * is not found, exactly as a missing one.
+   */
+  async playoutFiles(request: PlayoutFilesRequest): Promise<PlayoutFile[]> {
+    await this.exportDestination(request.destination, request.channelId);
+    const answers: PlayoutFile[] = [];
+    // A few hundred indexed lookups; sequential keeps one request from taking the pool.
+    for (const q of request.files) {
+      const file = await this.store.liveFile(q.assetId, q.kind, q.variant);
+      if (!file || file.channelId !== request.channelId) {
+        answers.push({ ...q, found: false });
+        continue;
+      }
+      const key = exportKey(file);
+      answers.push({
+        ...q,
+        found: true,
+        fileId: file.id,
+        tier: file.storage.tier,
+        status: file.storage.status,
+        ...(key !== undefined ? { path: playoutPath(request.pathRewrite, key) } : {}),
+        // Not when the bytes came to this tier, which a move changes: the playout takes a newer time
+        // for a changed file.
+        modifiedAt: file.createdAt,
+        sha256: file.checksum.value,
+        sizeBytes: file.sizeBytes,
+        ...(file.technical !== undefined ? { technical: file.technical } : {}),
+      });
+    }
+    return answers;
   }
 
   // --- settings (EP-33.2's machinery) --------------------------------------------------------------

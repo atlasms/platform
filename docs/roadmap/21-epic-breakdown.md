@@ -581,7 +581,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.5 | ✅ Approved-and-not-expired guard at serialization ◆ — the air gate, with EP-24.8 (scheduling.md §13d); 31.7 calls it first | 3 |
 | 31.6 | ✅ MCRList serializer, pluggable, against real Cinegy samples ◆ — a real 281-item playlist rebuilt byte for byte; a reel with a live item is refused until a sample shows one (scheduling.md §13e, doc 14 §5.1) | 8 |
 | 31.7 | Send-to-air export through HSM ◆ | 5 |
-| 31.8 | Control-room path rewrite ◆ | 3 |
+| 31.8 | ✅ Control-room path rewrite ◆ — one rule names the copy and the path the playlist carries (hsm.md §13e) | 3 |
 | 31.9 | Export verification ◆ | 3 |
 | 31.10 | ✅ Export profiles registry (`/export-profiles`: format, destination, rewrite rule) — destination a name on HSM's deployment allow-list (`export.destinations`), rewrite `{ playoutRoot, pathStyle }` (decided 2026-12-06, [scheduling.md §13b](../architecture/services/scheduling.md#13b-as-built--ep-3110-export-profiles)) | 3 |
 

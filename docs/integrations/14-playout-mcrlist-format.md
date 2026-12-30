@@ -143,7 +143,8 @@ is per-channel configuration (a "control-room destination" + path-rewrite rule).
 
 - **Path rewriting:** Atlas stores assets by its own tiering; the exporter rewrites each
   rendition's location to the **control-room path** the playout expects (UNC or mapped
-  drive). Validate that every `src_path` resolves on the playout host.
+  drive). Validate that every `src_path` resolves on the playout host. HSM does the rewrite with the
+  same rule that places the copy ([hsm.md §13e](../architecture/services/hsm.md)).
 - **Timecode vs seconds:** emit `in/out/src_in/src_out` as `HH:MM:SS:FF`, where **FF counts 25 to the
   second in a 50p channel too** (one count is two pictures); emit `duration`/clip `start/stop` as
   seconds. Keep them consistent: count whole frames once, rounding the file's length **down**, and

@@ -398,6 +398,54 @@ paths:
                         name: { type: string }
                         channels: { type: array, items: { type: string } }
         '401': { description: Not a correctly signed request }
+  /internal/v1/playout/files:
+    servers:
+      - url: http://hsm:3000
+    post:
+      operationId: playoutFiles
+      tags: [internal]
+      summary: "Each file as a playout will find it: its path there, and what was measured of it (signed; read-only)"
+      description: >-
+        What Scheduling asks before it writes a playlist (EP-31.8). `path` is where the export will
+        put the file, seen from the playout host through the profile's rewrite; the same rule places
+        the copy, so the two agree. A file is named by its content, so a rendition made again is
+        another path. Another channel's file is not found, as a missing one is. Accepts a READ key
+        as well as a producer's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [channelId, destination, pathRewrite, files]
+              properties:
+                channelId: { type: string }
+                destination: { type: string, description: A name on the export allow-list. }
+                pathRewrite: { $ref: '#/components/schemas/PathRewrite' }
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [assetId, kind]
+                    additionalProperties: false
+                    properties:
+                      assetId: { $ref: '#/components/schemas/Ulid' }
+                      kind: { $ref: '#/components/schemas/FileKind' }
+                      variant: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+      responses:
+        '200':
+          description: One answer per file asked for, in order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files: { type: array, items: { $ref: '#/components/schemas/PlayoutFile' } }
+        '401': { description: Not a correctly signed request }
+        '422': { $ref: '#/components/responses/Error' }
   /internal/v1/files/operations:
     servers:
       - url: http://hsm:3000
@@ -459,6 +507,29 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
   schemas:
     Ulid: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+    PathRewrite:
+      type: object
+      description: The destination's root as the playout host sees it, as the export profile holds it.
+      required: [playoutRoot, pathStyle]
+      properties:
+        playoutRoot: { type: string, minLength: 1, maxLength: 260 }
+        pathStyle: { type: string, enum: [windows, posix] }
+    PlayoutFile:
+      type: object
+      required: [assetId, kind, found]
+      properties:
+        assetId: { $ref: '#/components/schemas/Ulid' }
+        kind: { $ref: '#/components/schemas/FileKind' }
+        variant: { type: string }
+        found: { type: boolean }
+        fileId: { $ref: '#/components/schemas/Ulid' }
+        tier: { $ref: '#/components/schemas/Tier' }
+        status: { type: string, enum: [available, restoring, missing, quarantined] }
+        path: { type: string, description: 'Where the copy will be, from the playout host''s side. Absent when the file''s type was never recorded.' }
+        modifiedAt: { type: string, format: date-time, description: The copy's modification time. }
+        sha256: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        technical: { type: object, additionalProperties: true, description: 'common.schema.json TechnicalMetadata.' }
     FileKind:
       type: string
       description: Tier 0 — common.schema.json RenditionKind.
