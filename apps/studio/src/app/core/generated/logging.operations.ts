@@ -19,6 +19,12 @@ export const LoggingAnalyticsOperations = {
     path: '/api/v1/history/{entityType}/{id}',
     params: ['entityType', 'id'],
   },
+  /** What changed between two revisions of one entity (EP-41.2; read as its history is) */
+  getHistoryDiff: {
+    method: 'GET',
+    path: '/api/v1/history/{entityType}/{id}/diff',
+    params: ['entityType', 'id'],
+  },
   /** The channel's activity as counts, for dashboards (EP-41.3; scope ops:read) */
   getMetrics: { method: 'GET', path: '/api/v1/metrics', params: [] },
   /** A report on the channel over a period (EP-41.1; scope analytics:read) */

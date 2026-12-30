@@ -244,6 +244,17 @@ policy (audit never sampled); PII-field tagging.
     `ops:read` and counts only the entries its caller could read in the log (`typeRule`): the number
     of changes to roles is not for someone who may not know there were any.
 
+- **As built (EP-41.2):** `GET /history/{entityType}/{id}/diff?from&to` (§6.4) folds the deltas after
+  `from`, up to and including `to`, into one difference: each field's first `before` and last
+  `after`, and nothing for a field changed and changed back (`diff.ts`). It is read under exactly the
+  history's rules, a task's participants included, because it is the same read. By default it is the
+  latest change; `from=0` is before the entity was made. Structured fields are compared key by key;
+  lists and text of more than one line come as **lines** (the shortest edit, Myers 1986), three
+  unchanged ones kept around each change and the rest counted. Two texts more than 1,000 lines apart
+  are shown as one removal and one addition: correct, and bounded work. No snapshots are kept: the
+  deltas between two revisions are the difference, and no full state is needed to say it. A revision
+  missing from the log makes the answer `complete: false` rather than quietly short.
+
 ## 14. Open questions / future
 
 - SIEM export / external audit forwarding for enterprise compliance.

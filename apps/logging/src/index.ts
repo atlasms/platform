@@ -31,6 +31,14 @@ export {
   taskParticipants,
 } from './visibility.ts';
 export {
+  diffLines,
+  diffRevisions,
+  hasEvery,
+  hunks,
+  type DiffLine,
+  type FieldDiff,
+} from './diff.ts';
+export {
   bucketEdges,
   MAX_BUCKETS,
   parsePeriod,

@@ -99,6 +99,39 @@ export interface HistoryEntry {
   messageId: string;
 }
 
+export interface HistoryDiff {
+  entityType: string;
+  entityId: string;
+  from: number;
+  to: number;
+  /** False when a revision between the two is not in the log; what it changed may be missing here. */
+  complete: boolean;
+  /** By name. */
+  fields: FieldDiff[];
+}
+
+export interface FieldDiff {
+  /** A field, or a key of a structured one: `web.title`. */
+  field: string;
+  /** added, removed or changed. */
+  change: string;
+  /** What it was, when both values are short. Absent for an added field. */
+  before?: unknown;
+  /** What it became, when both values are short. Absent for a removed field. */
+  after?: unknown;
+  /** In place of the values, when either is a list, an object or text of more than one line. Three unchanged lines are kept on each side of a change. */
+  lines?: DiffLine[];
+}
+
+export interface DiffLine {
+  /** same, add, remove, or skip: unchanged lines left out. */
+  op: string;
+  /** The line. Absent for skip. */
+  text?: string;
+  /** Of skip: how many lines. */
+  count?: number;
+}
+
 export interface History {
   entityType: string;
   entityId: string;
