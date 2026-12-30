@@ -15,9 +15,11 @@ import type {
 import { LocaleService } from '../../core/locale.service.ts';
 import { LogsService } from '../../core/logs.service.ts';
 import { SessionStore } from '../../core/session.store.ts';
-import { changesOf, HistoryView } from '../../editors/history-view.ts';
+import { changesOf } from '../../editors/history-values.ts';
+import { HistoryView } from '../../editors/history-view.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
-import { LogsPanel } from '../logs-panel.ts';
+import { LOGS_PERMISSIONS } from '../../workbench/panels.ts';
+import { LOGS_VIEWS, LogsPanel } from '../logs-panel.ts';
 import { LogCollection } from '../../editors/collection/logs/log-collection.ts';
 import { logQuery, NO_LOG_FILTER } from './log.model.ts';
 import { RetentionView } from './retention-view.ts';
@@ -127,6 +129,45 @@ describe('LogsPanel', () => {
       resourceId: 'logs/retention',
     });
     expect(root.querySelector('[aria-selected=true]')?.getAttribute('data-node')).toBe('retention');
+  });
+});
+
+describe('the reports in the Logs & Analytics panel (EP-41.4)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.resetTestingModule();
+  });
+
+  it('activity needs ops:read, the reports analytics:read; they fold as one group', () => {
+    const t = setup();
+    signIn(['ops:read']);
+    const fixture = TestBed.createComponent(LogsPanel);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const nodes = () =>
+      [...root.querySelectorAll('[role=treeitem]')].map(
+        (n) => `${n.getAttribute('aria-level')} ${n.getAttribute('data-node')}`,
+      );
+    expect(nodes()).toEqual(['1 activity']);
+
+    signIn(['logs:read', 'analytics:read']);
+    fixture.detectChanges();
+    expect(nodes()).toEqual([
+      '1 log',
+      '1 reports',
+      '2 ingest-volume',
+      '2 transcode-throughput',
+      '2 restore-times',
+      '2 user-activity',
+    ]);
+    (root.querySelector('[data-node="restore-times"]') as HTMLElement).click();
+    expect(t.editors.activeTab()).toMatchObject({ resourceId: 'logs/restore-times' });
+  });
+
+  it('the panel and its route open for any view’s permission, and for no other', () => {
+    expect([...LOGS_PERMISSIONS].sort()).toEqual(
+      [...new Set(LOGS_VIEWS.flatMap((v) => v.permissions))].sort(),
+    );
   });
 });
 

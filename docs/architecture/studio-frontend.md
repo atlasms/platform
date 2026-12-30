@@ -69,9 +69,8 @@ Each Activity-Bar icon opens a container; views inside are collapsible sub-panel
 | **People & Taxonomy** | People register, Categories, Subjects, Tags — ✅ 2026-11-30 READ: the category tree (each category's policies and media defaults, terms named by label), the vocabularies' terms, the people register (`taxonomy:read`, `people:read`). Editing is Admin's (`taxonomy:admin`, `people:admin`) | Person / vocabulary editor (in Admin) |
 | **Feeds & Integration** | Inbound feeds, Outbound APIs, Connectors — ✅ EP-32.7: the channel's inbound feeds (`feed:read`; **New feed** to `feed:admin`, created disabled) | Feed / connector editor — ✅ EP-32.7: an inbound feed as an editor tab — its definition and schedule, the **mapping table** (items path, item key, a row per target with one transform and only that transform's parameters; the three targets every mapping needs suggested; Integration's 422 under the ROW it names), a **preview** of the mapping as edited over a pasted sample, its **runs** (Run now, `feed:run`) and its **delivery log** (by run and status, counts, a created item opening its asset) ([integration-feeds §13.6](services/integration-feeds.md#136-as-built--ep-327-studio-inbound-feed-authoring)) |
 | **Admin** | Users, Groups, Roles/Rules, Transcode profiles, Categories, Vocabularies, People, **Settings** (✅ EP-33.3: every owner's Tier-3 settings GENERATED from their descriptors — what each resolves to and where from, an editor per level the owner says the caller may write, validated in the browser by the same `@atlas/reference` rules, compare-and-set save, Reset to inherited; revealed by `config:read`/`config:admin`), **Registries** (✅ EP-33.4: every Tier-1 registry an owner serves at `/registries/<name>`, rendered generically — today MAM's media types: built-ins and the channel's own, a new entry labelled in the interface's language, an entry tab for its labels per language, icon, enabled and order, its key and kind never edited; `config:read`/`config:admin`), Field schemas (✅ EP-27.4: a schema per media type / branch as an editor tab — fields added, reordered, removed; type-dependent controls; MAM's 422 under each control; a rename warned of; revealed by `metadata:admin` since 2026-11-06), Theme — each view revealed by its own permission, the panel by any of them. An inline rule granted from a user, group or role editor can be narrowed to **category subtrees** (`scope.categoryPaths`, picked from the channel's live tree; none chosen = the whole channel) | Admin editors |
-| **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** — ✅ (2026-11-30) the **Log** view (`logs:read`: the channel's log newest first, filtered by event type, correlation id, actor and time, each entry opening to its payload, an audit record to its entity's history, a correlation id to everything its request caused) and **Retention** (`compliance:admin`, EP-19.4). Reports and statistics wait for EP-41 — logging does not serve them yet | Report / **diff** viewer (✅ the `history` tab) |
+| **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** — ✅ (2026-11-30) the **Log** view (`logs:read`: the channel's log newest first, filtered by event type, correlation id, actor and time, each entry opening to its payload, an audit record to its entity's history, a correlation id to everything its request caused), **Retention** (`compliance:admin`, EP-19.4), and since EP-41.4 the **Activity** statistics (`ops:read`) and the four **Reports** (`analytics:read`): [§6.2](#62-as-built--the-reports-ep-414) | Report / **diff** viewer (✅ the `history` tab) |
 | **Admin** | Users, Groups, Roles/Rules, Transcode profiles, Categories, Vocabularies, People, **Notifications** (✅ 2026-11-30: the notification-type registry — the event and recipients shown, a channel's title per language (en/ar/fa, slots checked), severity, on/on-by-default/mandatory; `config:admin`), **Storage** (✅ 2026-11-30: HSM's storage targets — the channel's and the platform's, per tier, fs or S3 with a credential NAME only, disabled never deleted, compare-and-set; `storage:admin`), **Maintenance** (✅ 2026-11-30: rebuild the search index, pressed twice; `taxonomy:admin`), **Settings** (✅ EP-33.3: every owner's Tier-3 settings GENERATED from their descriptors — what each resolves to and where from, an editor per level the owner says the caller may write, validated in the browser by the same `@atlas/reference` rules, compare-and-set save, Reset to inherited; revealed by `config:read`/`config:admin`), **Registries** (✅ EP-33.4: every Tier-1 registry an owner serves at `/registries/<name>`, rendered generically — today MAM's media types: built-ins and the channel's own, a new entry labelled in the interface's language, an entry tab for its labels per language, icon, enabled and order, its key and kind never edited; `config:read`/`config:admin`), Field schemas (✅ EP-27.4: a schema per media type / branch as an editor tab — fields added, reordered, removed; type-dependent controls; MAM's 422 under each control; a rename warned of; revealed by `metadata:admin` since 2026-11-06), Theme — each view revealed by its own permission, the panel by any of them. An inline rule granted from a user, group or role editor can be narrowed to **category subtrees** (`scope.categoryPaths`, picked from the channel's live tree; none chosen = the whole channel) | Admin editors |
-| **Logs & Analytics** | Audit log, Reports, Statistics, **History/Diff** | Report / **diff** viewer |
 
 ### 2.0 As built — navigation trees and collection tabs (#768, decided 2026-12-25)
 
@@ -412,11 +411,50 @@ sequenceDiagram
 The History view (`history-view.ts`) reads logging's `GET /history/{entityType}/{id}`: revisions
 newest first, each with who (or the service), when, the operation and the request it came from, and
 a **field-level** table — before struck through, after inserted, a created field with only an after,
-a removed one with only a before. Values are shown whole (strings bare, the rest as JSON); a
-line-by-line diff of long text is not built yet. It opens as an editor tab (`history:<type>/<id>`)
+a removed one with only a before. Values are shown whole (strings bare, the rest as JSON);
+[§6.3](#63-as-built--comparing-revisions-ep-415) compares them line by line. It opens as an editor tab (`history:<type>/<id>`)
 from any audit record in the Log view and from the retention policy, and is the asset editor's
 **History** section (shown with `logs:read`). Logging enforces `logs:read` plus the entity's own
 read rule, so an empty history is "nothing yet, or nothing you may read" — and a 403 says so.
+
+### 6.2 As built — the reports (EP-41.4)
+
+The Logs & Analytics panel lists **Activity** (logging's `GET /metrics`, under `ops:read`) and a
+**Reports** group (`GET /reports/{name}`, under `analytics:read`): ingest volume, transcode
+throughput, restore times, user activity. Each opens as a page (`report-view.ts`): one period chosen
+above everything it scopes — 24 hours, 7, 30 or 90 days, in whole hours or days of the browser's zone
+—, a chart for each measure, the breakdown as a table with its bars, and every number again as a
+table. While another period loads the last one stays, faded; the last one chosen is the one shown,
+whichever answer comes first.
+
+**One measure is one chart, in one colour** (`measure-chart.ts`, `color-chart-blue`). Measures differ
+in unit, and an axis has one; the chart's title says what it shows, so there is no legend and nothing
+is told by colour alone. It is also what the kit's palette allows: as a set, `color-chart-yellow` and
+`color-chart-red` cannot be told apart in High Contrast Light (a difference of 1.1, where 8 is the
+least), so two series on one plot would need another way to be told apart.
+
+A chart is one tab stop: a slider over its hours or days, whose spoken value is the reading the
+pointer gets, so ninety days are not ninety stops. It is laid out in the text's direction: in Arabic
+and Persian time runs from the right, and the arrow keys move the way they point. Under forced
+colours the columns are drawn in the system's text colour. Charts are HTML and CSS; there is no
+charting dependency.
+
+### 6.3 As built — comparing revisions (EP-41.5)
+
+Above the timeline the History view compares **any two revisions** (`history-compare.ts`, logging's
+`GET /history/{entityType}/{id}/diff`): from *Compare revisions*, which starts at the latest change,
+or from a revision's own button, against the one before it. "Before it was made" is one of the
+choices, and each list offers only what makes a pair in order. Every field that differs is shown as a
+version-control diff: long text, lists and structures line by line, with the unchanged lines between
+counted; a short value as the one line it is. A line's `+` or `−` says which side it is on and the
+colour only repeats it; each line takes its own direction, so a Persian line in an English item reads
+from the right. When a revision between the two is missing from the log, the view says a change may be
+missing.
+
+A history open in its own tab also **opens the item** it is of, by the name its history last gave it,
+for the entity types whose editor is opened by the entity's own id (`entity-link.ts`). A `feed` has
+no such link: its audit does not say whether it is an inbound or an outbound one, and those are two
+editors. Whether the item can be read is the owning service's answer, as for any other way in.
 
 ## 7. Cross-cutting behavior
 

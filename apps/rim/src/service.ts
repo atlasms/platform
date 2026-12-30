@@ -517,6 +517,7 @@ export class RimService {
           this.record(origin, job.channelId, 'ingest.rejected', {
             ingestJobId: job.id,
             source: job.source,
+            sourceKind: job.sourceKind,
             reason: verdict.reason ?? 'refused by an acceptance rule',
             ...(verdict.ruleId !== undefined ? { ruleId: verdict.ruleId } : {}),
             quarantined: verdict.outcome === 'quarantined',
@@ -728,6 +729,7 @@ export class RimService {
         this.record(origin, job.channelId, 'ingest.rejected', {
           ingestJobId: job.id,
           source: job.source,
+          sourceKind: job.sourceKind,
           reason: text,
           quarantined: false,
         } satisfies EventPayloads['ingest.rejected']),

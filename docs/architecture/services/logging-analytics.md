@@ -224,6 +224,37 @@ policy (audit never sampled); PII-field tagging.
   and a guarded purge are the follow-up, and a compliance decision. A policy write is audited into
   the log itself, in the transaction of the change.
 
+- **As built (EP-41.1, EP-41.3):** `GET /reports/{name}` and `GET /metrics` count over the audit log
+  **in Postgres**, in one text of SQL that runs on both stores (`report-queries.ts`) and is held to
+  the same numbers by the conformance suite. §6.2 puts the aggregation in the engine, not in Node,
+  and it is; the engine is Postgres rather than the search index because the index cannot answer:
+  its payloads are not indexed ([ADR-0005](../../adr/0005-audit-log-storage.md)) and it holds the
+  hot window only, while a report may ask about last quarter. There is no metrics store of business
+  events to read instead. An index on `(channel_id, occurred_at, type)` carries them. A period is
+  cut at the **local** hours or midnights of the zone asked for, so a day the clocks change on is 23
+  or 25 hours; an empty bucket is present, and a measure nothing said is `null`, not zero.
+  - A held file says `ingest.rejected` twice when a person then refuses it, so the ingest report
+    counts `quarantined` apart from `rejected`. The way in is `sourceKind`, which `ingest.rejected`
+    carries since this story; a refusal from before it is under `unknown`.
+  - A transcode's time is from its LAST start before it ended: an attempt that failed is not part of
+    the one that finished. A job whose start is not in the log counts, and is left out of the times.
+  - Restore times and sizes are read from `restore.completed`'s `durationSeconds` and `sizeBytes`,
+    which HSM says from EP-36.1 on; until then the report has counts and no times.
+  - A report shows counts and never an entry, so `analytics:read` alone opens it. `/metrics` is
+    `ops:read` and counts only the entries its caller could read in the log (`typeRule`): the number
+    of changes to roles is not for someone who may not know there were any.
+
+- **As built (EP-41.2):** `GET /history/{entityType}/{id}/diff?from&to` (§6.4) folds the deltas after
+  `from`, up to and including `to`, into one difference: each field's first `before` and last
+  `after`, and nothing for a field changed and changed back (`diff.ts`). It is read under exactly the
+  history's rules, a task's participants included, because it is the same read. By default it is the
+  latest change; `from=0` is before the entity was made. Structured fields are compared key by key;
+  lists and text of more than one line come as **lines** (the shortest edit, Myers 1986), three
+  unchanged ones kept around each change and the rest counted. Two texts more than 1,000 lines apart
+  are shown as one removal and one addition: correct, and bounded work. No snapshots are kept: the
+  deltas between two revisions are the difference, and no full state is needed to say it. A revision
+  missing from the log makes the answer `complete: false` rather than quietly short.
+
 ## 14. Open questions / future
 
 - SIEM export / external audit forwarding for enterprise compliance.

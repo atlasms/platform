@@ -32,6 +32,7 @@ import { buildEnvelope, delta, type EventPayloads } from '@atlas/contracts';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import {
   Forbidden,
+  NotFound,
   Unauthorized,
   ValidationError,
   type AccessLogPolicy,
@@ -50,7 +51,9 @@ import {
 } from './retention.ts';
 import { appendEnvelope } from './sink.ts';
 import type { AuditStore, LogBrowser, LogFilter, RetentionPolicy } from './store.ts';
-import { entityRule, taskParticipants, visible } from './visibility.ts';
+import { diffRevisions, hasEvery } from './diff.ts';
+import { parsePeriod, REPORT_NAMES, runReport, runStatistics, type ReportName } from './reports.ts';
+import { entityRule, satisfies, taskParticipants, typeRule, visible } from './visibility.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported because tests and the
 // service's public surface have always reached them from here.
@@ -173,15 +176,59 @@ export class LoggingService {
    * but the request cannot satisfy is a refusal, never a widening.
    */
   async history(caller: Caller, entityType: string, id: string) {
+    return {
+      entityType,
+      entityId: id,
+      revisions: await this.readHistory(caller, entityType, id),
+    };
+  }
+
+  /**
+   * What changed between two of an entity's revisions (EP-41.2): the same read as its history,
+   * behind the same rules, folded into one difference. The latest revision against the one before
+   * it, unless the query says which; revision 0 is before the entity was made.
+   */
+  async historyDiff(
+    caller: Caller,
+    entityType: string,
+    id: string,
+    query: Record<string, unknown>,
+  ) {
+    // Read before the query is judged: whoever may not read the entity is refused for that alone.
+    const entries = await this.readHistory(caller, entityType, id);
+    const latest = entries.reduce((n, e) => Math.max(n, e.revision), 0);
+    const revision = (key: string, fallback: number): number => {
+      const v = query[key];
+      if (v === undefined || v === '') return fallback;
+      if (typeof v !== 'string' || !/^\d{1,9}$/.test(v)) {
+        throw new ValidationError(`${key} must be a revision: a whole number, 0 or more`);
+      }
+      return Number(v);
+    };
+    const to = revision('to', latest);
+    const from = revision('from', Math.max(0, to - 1));
+    const about = { entityType, entityId: id, from, to };
+    // The difference of nothing is nothing, for the reason its history is empty and not missing.
+    if (entries.length === 0) return { ...about, complete: true, fields: [] };
+    if (from >= to) throw new ValidationError('from must be an earlier revision than to');
+    if (to > latest)
+      throw new ValidationError(`there is no revision ${to}; the latest is ${latest}`);
+    return {
+      ...about,
+      complete: hasEvery(entries, from, to),
+      fields: diffRevisions(entries, from, to),
+    };
+  }
+
+  /** An entity's revisions, if the caller may read them: {@link history}'s rules, for each reader. */
+  private async readHistory(caller: Caller, entityType: string, id: string) {
     const policy = await this.policyOf(caller);
     // A task's own participants read its history without logs:read or task:audit (EP-25.2,
     // decided 2026-10-16). Read first, decided after — and a stranger gets the same 403 whether
     // or not the task exists, so the refusal says nothing about it.
     if (entityType === 'task') {
       const entries = await this.options.store.history(caller.channelId, entityType, id);
-      if (taskParticipants(entries).has(caller.userId)) {
-        return { entityType, entityId: id, revisions: entries };
-      }
+      if (taskParticipants(entries).has(caller.userId)) return entries;
     }
     const rule = entityRule(entityType);
     for (const [permission, context] of [
@@ -199,8 +246,7 @@ export class LoggingService {
     }
     // The history of nothing is empty, not missing: a 404 here would tell a caller who may read
     // the channel that no such entity ever existed there, which is itself information.
-    const entries = await this.options.store.history(caller.channelId, entityType, id);
-    return { entityType, entityId: id, revisions: entries };
+    return this.options.store.history(caller.channelId, entityType, id);
   }
 
   /**
@@ -223,6 +269,43 @@ export class LoggingService {
     // A cursor only when the store's page was full: a short page means the log ran out.
     const nextCursor = page.length === filter.limit && last ? last.seq : undefined;
     return { items, ...(nextCursor !== undefined ? { nextCursor } : {}) };
+  }
+
+  /**
+   * A report on the caller's channel over a period (EP-41.1): `analytics:read`, and nothing more —
+   * it counts, and shows no entry. Who changed how much is in one of them, so the permission is its
+   * own and no reader of the log has it by reading the log.
+   */
+  async report(caller: Caller, name: string, query: Record<string, unknown>) {
+    const policy = await this.policyOf(caller);
+    const decision = canEnforce(policy, 'analytics:read', { channelId: caller.channelId });
+    if (!decision.allowed) throw new Forbidden(decision.reason ?? 'missing analytics:read');
+    if (!(REPORT_NAMES as readonly string[]).includes(name)) {
+      throw new NotFound(`no report "${name}"; there are ${REPORT_NAMES.join(', ')}`);
+    }
+    return runReport(
+      this.options.store.reports,
+      name as ReportName,
+      caller.channelId,
+      parsePeriod(query, this.now()),
+    );
+  }
+
+  /**
+   * The channel's activity as counts (EP-41.3): `ops:read`, and then only over the entries this
+   * caller could read in the log, by the browse's own rule. A count is information too: the number
+   * of changes to roles is not for someone who may not know there were any.
+   */
+  async statistics(caller: Caller, query: Record<string, unknown>) {
+    const policy = await this.policyOf(caller);
+    const decision = canEnforce(policy, 'ops:read', { channelId: caller.channelId });
+    if (!decision.allowed) throw new Forbidden(decision.reason ?? 'missing ops:read');
+    return runStatistics(
+      this.options.store.reports,
+      caller.channelId,
+      parsePeriod(query, this.now()),
+      (type, entityType) => satisfies(policy, caller.channelId, typeRule(type, entityType)),
+    );
   }
 
   /**
@@ -304,6 +387,20 @@ export class LogsController {
     return this.logging.history(caller, entityType, id);
   }
 
+  @Get('history/:entityType/:id/diff')
+  @ApiOperation({
+    operationId: 'getHistoryDiff',
+    summary: 'What changed between two revisions of one entity',
+  })
+  historyDiff(
+    @CallerOf() caller: Caller,
+    @Param('entityType') entityType: string,
+    @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.logging.historyDiff(caller, entityType, id, query);
+  }
+
   // `GET /logs` takes its filter from the query string; `POST /logs/query` takes the same filter
   // as JSON, which is where a list of types fits (EP-19.3).
   @Get('logs')
@@ -317,6 +414,31 @@ export class LogsController {
   @ApiOperation({ operationId: 'queryLogs', summary: 'The log browse, with its filter as JSON' })
   query(@CallerOf() caller: Caller, @Body() body: Record<string, unknown> | null | undefined) {
     return this.logging.browse(caller, parseFilter(body ?? {}));
+  }
+}
+
+@ApiTags('reports')
+@Controller('api/v1')
+export class ReportsController {
+  constructor(private readonly logging: LoggingService) {}
+
+  @Get('reports/:name')
+  @ApiOperation({ operationId: 'getReport', summary: 'A report on the channel over a period' })
+  report(
+    @CallerOf() caller: Caller,
+    @Param('name') name: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    return this.logging.report(caller, name, query);
+  }
+
+  @Get('metrics')
+  @ApiOperation({
+    operationId: 'getMetrics',
+    summary: "The channel's activity as counts, over what the caller may read",
+  })
+  statistics(@CallerOf() caller: Caller, @Query() query: Record<string, unknown>) {
+    return this.logging.statistics(caller, query);
   }
 }
 
@@ -346,7 +468,7 @@ export class LoggingModule {
   static forRoot(options: LoggingAppOptions): DynamicModule {
     return {
       module: LoggingModule,
-      controllers: [LogsController, RetentionController],
+      controllers: [LogsController, ReportsController, RetentionController],
       providers: [{ provide: LOGGING_OPTIONS, useValue: options }, LoggingService],
     };
   }
