@@ -309,8 +309,8 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
 - **The path rewrite** is the playout host's view of the destination's root and whose separator
   joins it to a file's path under it — nothing evaluated. `windows`: a share (`\\host\share[\dir]`)
   or a drive (`D:\dir`); `posix`: an absolute path. No `.`/`..` segment, no trailing separator,
-  at most 260 characters, refused at the wire. Applying it to each file is EP-31.8 (◆); validating
-  that the result resolves on the playout host (§9) is 31.9 (◆).
+  at most 260 characters, refused at the wire. HSM applies it to each file, because HSM decides where
+  the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is 31.9's (◆).
 
 **Not here:** Studio's editor for profiles (the API is complete; the send-to-air UI that picks one
 comes with the ◆ stories), and the copy itself (31.7, ◆).

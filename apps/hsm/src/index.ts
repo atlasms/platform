@@ -15,6 +15,14 @@ export {
   type ExportDestination,
   type ExportDestinationView,
 } from './export-destinations.ts';
+export {
+  exportKey,
+  parsePlayoutFiles,
+  playoutPath,
+  type PathRewrite,
+  type PlayoutFile,
+  type PlayoutFilesRequest,
+} from './playout.ts';
 export { HSM_SETTINGS_AREA, hsmSettings, hsmSettingsAdmin } from './settings.ts';
 export { loggablePath, parseRange, SANDBOX_CSP, type RangeAnswer } from './media.ts';
 export { fsDriver } from './driver-fs.ts';

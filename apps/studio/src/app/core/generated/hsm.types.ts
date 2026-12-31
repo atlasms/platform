@@ -6,6 +6,30 @@
 
 export type Ulid = string;
 
+/** The destination's root as the playout host sees it, as the export profile holds it. */
+export interface PathRewrite {
+  playoutRoot: string;
+  pathStyle: 'windows' | 'posix';
+}
+
+export interface PlayoutFile {
+  assetId: Ulid;
+  kind: FileKind;
+  variant?: string;
+  found: boolean;
+  fileId?: Ulid;
+  tier?: Tier;
+  status?: 'available' | 'restoring' | 'missing' | 'quarantined';
+  /** Where the copy will be, from the playout host's side. Absent when the file's type was never recorded. */
+  path?: string;
+  /** The copy's modification time. */
+  modifiedAt?: string;
+  sha256?: string;
+  sizeBytes?: number;
+  /** common.schema.json TechnicalMetadata. */
+  technical?: Record<string, unknown>;
+}
+
 /** Tier 0 — common.schema.json RenditionKind. */
 export type FileKind =
   'original' | 'proxy' | 'broadcast' | 'thumbnail' | 'vtt-filmstrip' | 'hover-preview';

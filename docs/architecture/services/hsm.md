@@ -476,6 +476,32 @@ order in `commitPlace`; what makes a sweep quarantine a master (`checkCopy`), an
 copy by its size; `usedUp` applying when there is no `keepDuration`, where FR-HSM-6 could be read to
 keep such media online.
 
+## 13e. As built — EP-31.8 ◆, the playout's side of a path
+
+A playlist names each file by the path the **playout host** opens, and HSM copies the file to where
+that path leads. If the two disagree the channel airs nothing, so both come from one function
+(`playout.ts`):
+
+- **`exportKey`** says where a file goes under a destination:
+  `<channel>/<asset>-<kind>[.<variant>]-<first 16 of its SHA-256>.<type>`. HSM writes there.
+- **`playoutPath`** says the same place from the playout host: the profile's `playoutRoot`, then that
+  key in the profile's separator. The playlist carries it.
+
+- **A file is named by its content.** A rendition made again is another file beside the old one. So a
+  copy never replaces bytes that a playlist already on air is reading, and a schedule sent twice finds
+  its files already there.
+- **The type** is the one MTS records of every rendition it writes (`technical.fileType`). A file
+  without one has no path, because a playout tells a file by its extension: transcode it again.
+- **A path Windows cannot open** (over 259 characters) is refused, before a playlist names it.
+
+`POST /internal/v1/playout/files` answers it for a reel's files, with what MTS measured of each, its
+hash and the time the copy will carry. Signed; a READ key is enough, because it changes nothing. The
+destination must be one of the channel's on the allow-list (§13b), and another channel's file is not
+found. The directory HSM writes to is never in the answer.
+
+**For the paired review:** that a playlist's path and the copy's place can only come from the one key;
+16 digits of the hash as the name (the whole hash is what the export checks).
+
 ## 14. Open questions / future
 
 - Partial-file/growing-file operations for edit-while-ingest.

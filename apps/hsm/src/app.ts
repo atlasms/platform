@@ -67,6 +67,7 @@ import {
   type FileKind,
 } from './file.ts';
 import { destinationViews } from './export-destinations.ts';
+import { parsePlayoutFiles } from './playout.ts';
 import { loggablePath, parseRange, SANDBOX_CSP } from './media.ts';
 import { operationView, OPERATION_KINDS, type OperationKind } from './operation.ts';
 import { acceptedView, restoreView, RESTORE_STATES, type RestoreState } from './restore.ts';
@@ -86,7 +87,8 @@ export interface HsmAppOptions {
   internalKeys?: readonly string[];
   /**
    * Keys a READER signs with (EP-31: Scheduling asking what is online). Accepted on the read-only
-   * routes ONLY — availability and the export destinations — alongside `internalKeys`, so a
+   * routes ONLY — availability, the export destinations, a playout's files — alongside
+   * `internalKeys`, so a
    * reader's leaked key places, moves and deletes nothing.
    */
   readKeys?: readonly string[];
@@ -577,6 +579,19 @@ export class InternalController {
   async exportDestinations(@Req() req: FastifyRequest) {
     this.api.verifySmall(req, this.api.availabilityKeys);
     return { destinations: destinationViews(await this.api.service.exportDestinations()) };
+  }
+
+  /**
+   * What a playlist may say of each file (EP-31.8): its path from the playout host's side, under
+   * the profile's rewrite, and what MTS measured. Read-only, so a READ key is enough. The path is
+   * the playout's; the directory HSM writes to stays here.
+   */
+  @Post('playout/files')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'playoutFiles', summary: 'Files as a playout will find them' })
+  async playoutFiles(@Req() req: FastifyRequest, @Body() body: unknown) {
+    this.api.verifySmall(req, this.api.availabilityKeys);
+    return { files: await this.api.service.playoutFiles(parsePlayoutFiles(body)) };
   }
 
   /** Copy, move or delete (EP-14.3), queued; the caller's `id` makes a retry the same request. */
