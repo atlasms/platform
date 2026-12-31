@@ -73,6 +73,14 @@ spec:
                   name: hsm-read-keys
                   key: keys
                   optional: true
+            # What a schedule is sent to air with (EP-31.7): HSM accepts it on its export route only.
+            # Optional: without it nothing can be sent to air.
+            - name: ATLAS_HSM_EXPORT_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: hsm-export-keys
+                  key: keys
+                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

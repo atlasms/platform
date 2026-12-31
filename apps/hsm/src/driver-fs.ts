@@ -10,7 +10,17 @@
 // root's real path, so a symlink planted in the tree cannot carry a write out of it.
 
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, constants, mkdir, open, realpath, rename, rm, stat } from 'node:fs/promises';
+import {
+  access,
+  constants,
+  mkdir,
+  open,
+  realpath,
+  rename,
+  rm,
+  stat,
+  utimes,
+} from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -24,7 +34,21 @@ import {
   type Written,
 } from './driver.ts';
 
-export function fsDriver(root: string): StorageDriver {
+/** What a filesystem can do beyond the port, which an export destination needs (EP-31.7). */
+export interface FsDriver extends StorageDriver {
+  /**
+   * With `modifiedAt`, the file carries that time. With `sha256`, bytes that hash to anything else are
+   * never put in place: whatever was at `key` stays, and what is returned says what they were.
+   */
+  write(
+    key: string,
+    source: Readable,
+    options?: { modifiedAt?: Date; sha256?: string },
+  ): Promise<Written>;
+  stat(key: string): Promise<{ sizeBytes: number; modifiedAt: Date } | undefined>;
+}
+
+export function fsDriver(root: string): FsDriver {
   const base = resolve(root);
 
   const pathOf = (key: string): string => {
@@ -42,24 +66,32 @@ export function fsDriver(root: string): StorageDriver {
   return {
     kind: 'fs',
 
-    async write(key: string, source: Readable): Promise<Written> {
+    async write(key, source, { modifiedAt, sha256: wanted } = {}): Promise<Written> {
       const target = pathOf(key);
       const dir = dirname(target);
       await mkdir(dir, { recursive: true });
       await inside(dir);
       const part = `${target}.part-${ulid()}`;
       const hashing = new Hashing();
+      let sha256: string;
       try {
         // `wx`: the part file is ours alone; `flush`: fsync before close, so a rename below never
         // publishes bytes still in the page cache.
         await pipeline(source, hashing, createWriteStream(part, { flags: 'wx', flush: true }));
+        sha256 = hashing.digest();
+        if (wanted !== undefined && sha256 !== wanted) {
+          await rm(part, { force: true });
+          return { sizeBytes: hashing.bytes, sha256 };
+        }
+        // Before the rename, so nobody sees the file with another time.
+        if (modifiedAt) await utimes(part, modifiedAt, modifiedAt);
         await rename(part, target);
       } catch (err) {
         await rm(part, { force: true });
         throw err;
       }
       await syncDir(dir);
-      return { sizeBytes: hashing.bytes, sha256: hashing.digest() };
+      return { sizeBytes: hashing.bytes, sha256 };
     },
 
     async read(key: string, range?: ByteRange): Promise<Readable> {
@@ -83,7 +115,7 @@ export function fsDriver(root: string): StorageDriver {
     async stat(key: string) {
       try {
         const s = await stat(pathOf(key));
-        return s.isFile() ? { sizeBytes: s.size } : undefined;
+        return s.isFile() ? { sizeBytes: s.size, modifiedAt: s.mtime } : undefined;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
         throw err;

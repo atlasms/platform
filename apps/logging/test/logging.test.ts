@@ -361,6 +361,15 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     requiredRule({ ...base, type: 'audit.recorded', payload: { entityType: 'file-operation' } }),
     { permission: 'asset:read', fieldGroup: 'files' },
   );
+  // Send-to-air (EP-31.7) reads as the schedule does: the profile, the export, and how it ended.
+  for (const entityType of ['export-profile', 'playout-export']) {
+    assert.deepEqual(requiredRule({ ...base, type: 'audit.recorded', payload: { entityType } }), {
+      permission: 'schedule:read',
+    });
+  }
+  assert.deepEqual(requiredRule({ ...base, type: 'playout.export.failed' }), {
+    permission: 'schedule:read',
+  });
   // An alert is operations' (EP-39's recording holes are its first producer).
   assert.deepEqual(requiredRule({ ...base, type: 'alert.raised' }), { permission: 'ops:read' });
   // An ingest JOB is not administration: it stays under ingest:read.

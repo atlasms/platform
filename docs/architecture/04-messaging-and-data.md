@@ -166,7 +166,8 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `restore.completed` | HSM | assetId, restoreRequestId, requestedBy, estimate and actual time | Scheduling, Notifications |
 | `checksum.verified` | HSM | assetId, rendition, which copy | Logging |
 | `checksum.mismatch` | HSM | assetId, rendition, which copy, what was found | Logging (HSM raises the alert itself) |
-| `playout.export.completed` | HSM | scheduleId, destination | Scheduling, Logging |
+| `playout.export.completed` | HSM | scheduleId, exportId, destination | Scheduling, Logging |
+| `playout.export.failed` | HSM | scheduleId, exportId, destination, reason | Scheduling, Logging |
 
 ### Workflow / scheduling / people
 | Event | Emitter | Key payload | Consumers |
@@ -179,7 +180,7 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `editor.render.requested` (cmd) | MAM (the editor's render) | editProjectId, sourceAssetId, outputAssetId, targetAssetId?, timeline, outputProfile | MTS — answered `transcode.completed`/`failed` with `editProjectId`, which MAM consumes |
 | `schedule.updated` | Scheduling | scheduleId, items | Integration (EPG), WebSocket |
 | `schedule.validated` | Scheduling | scheduleId, valid, issues[] | WebSocket, Logging |
-| `schedule.sent-to-air` | Scheduling | scheduleId | HSM, Logging |
+| `schedule.sent-to-air` | Scheduling | scheduleId, exportId | Integration, Logging |
 | `permissions.changed` | IAM | userId | Gateway/cache, WebSocket |
 | `ai.enrichment.completed` | AI | assetId, results | MAM, Notifications |
 

@@ -615,11 +615,29 @@ export interface PersonLinkedPayload {
 /** Emitted by HSM when hi-res files + playlist are delivered to the control-room destination. Consumed by Scheduling, Logging. */
 export interface PlayoutExportCompletedPayload {
   scheduleId: Ulid;
-  /** Control-room network destination. */
+  /** EP-31.7: the export, as Scheduling named it when it asked. */
+  exportId?: Ulid;
+  /** The destination's name on HSM's allow-list. */
   destination: string;
   /** Serialized playlist format. */
   format?: string;
   fileCount?: number;
+  /** EP-31.7: the files' total size. */
+  sizeBytes?: number;
+  /** EP-31.7: how long it took, from the request to the playlist in place. */
+  durationSeconds?: number;
+}
+
+/** Emitted by HSM when a schedule did not reach the control-room destination, which keeps the playlist it had before (EP-31.7). A critical alert.raised goes with it, unless a newer export took its place. Consumed by Scheduling, Logging. */
+export interface PlayoutExportFailedPayload {
+  scheduleId: Ulid;
+  /** The export, as Scheduling named it when it asked. */
+  exportId: Ulid;
+  /** The destination's name on HSM's allow-list. */
+  destination: string;
+  /** Serialized playlist format. */
+  format?: string;
+  reason: string;
 }
 
 /** Emitted by Integration/Feeds when an outbound publish/connector delivery succeeds (EPG, HbbTV, social, web). Consumed by Logging. */
@@ -704,10 +722,14 @@ export interface RundownUpdatedPayload {
   at: string;
 }
 
-/** Emitted by Scheduling to trigger HSM delivery of hi-res files + playlist. Consumed by HSM, Logging. */
+/** Emitted by Scheduling when a schedule is sent to a control room: its playlist is written and HSM is asked to deliver it with its files, over a signed request (EP-31.7). Whether it arrived is playout.export.completed or playout.export.failed. Consumed by Integration, Logging. */
 export interface ScheduleSentToAirPayload {
   scheduleId: Ulid;
-  /** Control-room network destination. */
+  /** EP-31.7: this sending, named again by the playout.export.* that ends it. */
+  exportId?: Ulid;
+  /** EP-31.7: the version of the schedule that was sent. */
+  version?: number;
+  /** The destination's name on HSM's allow-list. */
   destination?: string;
   format?: string;
   /** Rule ensuring src_path resolves on the playout host (FR-SCH-5a). */
@@ -1055,6 +1077,7 @@ export interface EventPayloads {
   'person.created': PersonCreatedPayload;
   'person.linked': PersonLinkedPayload;
   'playout.export.completed': PlayoutExportCompletedPayload;
+  'playout.export.failed': PlayoutExportFailedPayload;
   'publish.completed': PublishCompletedPayload;
   'publish.failed': PublishFailedPayload;
   'recording.segment.completed': RecordingSegmentCompletedPayload;

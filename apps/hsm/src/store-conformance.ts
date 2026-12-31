@@ -16,7 +16,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -29,8 +29,10 @@ import {
 } from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type OutboxStore } from '@atlas/messaging';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
+import { fsDriver } from './driver-fs.ts';
 import { StorageArchived, type StorageDriver } from './driver.ts';
-import type { PlacementInput } from './file.ts';
+import type { ExportRequest } from './export.ts';
+import type { FileEntry, PlacementInput } from './file.ts';
 import { HsmService, type Caller } from './service.ts';
 import type { HsmStore } from './store.ts';
 import { driverFactory, type DriverFactory, type StorageTarget } from './targets.ts';
@@ -94,7 +96,11 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       onRead?: (target: StorageTarget, key: string) => Readable | void | Promise<Readable | void>;
       /** A target whose readiness check fails. */
       down?: string;
+      /** Runs once a file, or a playlist, is written at an export destination. */
+      afterExportWrite?: (key: string) => Promise<void>;
     };
+    /** Where export destinations are: `mcr-a` and `mcr-b`, for ch12. Made by `shares`. */
+    share: (name: string) => string;
   }
 
   async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
@@ -133,11 +139,23 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       };
       return wrapped;
     };
+    const share = (at: string): string => join(base, 'export', at);
     const service = new HsmService({
       store,
       drivers,
       now: () => new Date(clock.now),
       leaseMs: 30_000,
+      exportDrivers: (destination) => {
+        const d = fsDriver(share(destination.name));
+        return {
+          ...d,
+          write: async (key, source, options) => {
+            const written = await d.write(key, source, options);
+            await faults.afterExportWrite?.(key);
+            return written;
+          },
+        };
+      },
     });
     await mkdir(join(base, 'online'), { recursive: true });
     const online = (await service.bootstrapTarget(join(base, 'online')))!;
@@ -165,7 +183,7 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       );
     };
     try {
-      await fn({ service, store, base, online, clock, drain, second, faults });
+      await fn({ service, store, base, online, clock, drain, second, faults, share });
     } finally {
       await cleanup?.();
       await store.close().catch(() => undefined);
@@ -1629,6 +1647,340 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       clock.now += 30_000;
       await service.work('w1', 10);
       assert.equal((await service.operation(op2.id)).state, 'completed');
+    });
+  });
+
+  // --- EP-31.7 ◆: playout exports -----------------------------------------------------------------------
+
+  const REWRITE = { playoutRoot: '\\\\playout\\media', pathStyle: 'windows' as const };
+  const admin = caller([{ id: 'cfg', permissions: ['config:admin'] }]);
+
+  /** Two destinations, their shares mounted, and `count` broadcast files in storage. */
+  async function readyToSend(f: Fixture, count = 2): Promise<FileEntry[]> {
+    for (const at of ['mcr-a', 'mcr-b']) await mkdir(f.share(at), { recursive: true });
+    await f.service.putSetting(
+      admin,
+      'export.destinations',
+      {
+        level: 'deployment',
+        value: 'mcr-a /storage/export/mcr-a ch12\nmcr-b /storage/export/mcr-b ch12',
+      },
+      undefined,
+    );
+    const files: FileEntry[] = [];
+    for (let i = 0; i < count; i++) {
+      const { file } = await f.service.place(
+        placement({ kind: 'broadcast', technical: { fileType: 'mxf', durationSec: 10 } }),
+        bytes(`programme ${i}`),
+        () => true,
+      );
+      files.push(file);
+    }
+    await f.drain();
+    return files;
+  }
+
+  /** What Scheduling asks for once HSM has said where each file will be. */
+  async function exportOf(
+    f: Fixture,
+    files: FileEntry[],
+    over: Partial<ExportRequest> = {},
+  ): Promise<ExportRequest> {
+    const answers = await f.service.playoutFiles({
+      channelId: CH,
+      destination: 'mcr-a',
+      pathRewrite: REWRITE,
+      files: files.map(({ assetId, kind }) => ({ assetId, kind })),
+    });
+    return {
+      id: ulid(),
+      channelId: CH,
+      scheduleId: ulid(),
+      destination: 'mcr-a',
+      format: 'mcrlist',
+      pathRewrite: REWRITE,
+      playlist: { name: 'ch12-2026-10-02.MCRlist', text: '<mcrs_playlist/>\n' },
+      files: answers.map((a) => ({
+        assetId: a.assetId,
+        kind: a.kind,
+        sha256: a.sha256!,
+        path: a.path!,
+      })),
+      ...over,
+    };
+  }
+
+  /** Run what is due and settle, until neither has anything to do. */
+  async function runExports(f: Fixture): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+      const ran = await f.service.work('w1', 50, 'export');
+      const { completed, failed } = await f.service.settleExports();
+      const due = await f.store.operationsDue(new Date(f.clock.now).toISOString(), 1, 'export');
+      if (ran + completed + failed + due.length === 0) return;
+    }
+    assert.fail('the exports never came to rest');
+  }
+
+  const PLAYLIST = join('ch12', 'ch12-2026-10-02.MCRlist');
+
+  test(`[${name}] EXPORT (EP-31.7 ◆): every file is there, with the time the playlist states, before the playlist is`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f);
+      const request = await exportOf(f, files);
+      const order: string[] = [];
+      f.faults.afterExportWrite = async (key) => void order.push(key);
+      const accepted = await f.service.requestExport(request, ulid());
+      assert.equal(accepted.state, 'copying');
+      assert.deepEqual(await f.service.requestExport(request), accepted, 'asked again: the same');
+      await assert.rejects(
+        f.service.requestExport({ ...request, scheduleId: ulid() }),
+        (err: unknown) => (err as { status?: number }).status === 409,
+      );
+
+      // A lane of its own: neither of the other loops takes it.
+      assert.equal(await f.service.work('w1', 50, 'restore'), 0);
+      assert.equal(await f.service.work('w1', 50, 'other'), 0);
+      assert.equal(await f.service.work('w1', 1, 'export'), 1);
+      assert.deepEqual(await f.service.settleExports(), { completed: 0, failed: 0 });
+      assert.equal((await f.store.playoutExport(request.id))!.state, 'copying', 'one is not all');
+      f.clock.now += 90_000;
+      await runExports(f);
+
+      assert.equal(order.at(-1), 'ch12/ch12-2026-10-02.MCRlist', 'the playlist is last');
+      assert.equal(order.length, files.length + 1);
+      assert.equal(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), '<mcrs_playlist/>\n');
+      for (const [i, asked] of request.files.entries()) {
+        // The path the playlist carries, walked from the playout's root on the share itself.
+        assert.ok(asked.path.startsWith('\\\\playout\\media\\'));
+        const place = asked.path.slice('\\\\playout\\media\\'.length).split('\\');
+        const there = join(f.share('mcr-a'), ...place);
+        assert.equal(await readFile(there, 'utf8'), `programme ${i}`);
+        assert.equal((await stat(there)).mtime.toISOString(), files[i]!.createdAt);
+      }
+      const done = (await f.store.playoutExport(request.id))!;
+      assert.equal(done.state, 'completed');
+
+      const events = await f.drain();
+      for (const e of events)
+        assert.deepEqual(validatePayload(e.type, e.payload).errors, [], e.type);
+      const completed = events.filter((e) => e.type === 'playout.export.completed');
+      assert.equal(completed.length, 1);
+      assert.deepEqual(completed[0]!.payload, {
+        scheduleId: request.scheduleId,
+        exportId: request.id,
+        destination: 'mcr-a',
+        format: 'mcrlist',
+        fileCount: 2,
+        sizeBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0),
+        durationSeconds: 90,
+      });
+      const actions = events
+        .filter((e) => e.type === 'audit.recorded')
+        .map((e) => e.payload as { entityType: string; action: string })
+        .filter((p) => p.entityType === 'playout-export')
+        .map((p) => p.action);
+      assert.deepEqual(actions, ['playout-export.requested', 'playout-export.completed']);
+      assert.ok(!types(events).includes('file.moved'), 'the ledger did not change');
+      for (const file of files) assert.deepEqual(await f.store.file(file.id), file);
+    });
+  });
+
+  test(`[${name}] EXPORT: sent again, a file that is there is read and not copied; a damaged one is copied over`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f);
+      const first = await exportOf(f, files);
+      await f.service.requestExport(first);
+      await runExports(f);
+      const keys = (await f.store.playoutExport(first.id))!.files.map((x) => x.key);
+      const damaged = join(f.share('mcr-a'), ...keys[1]!.split('/'));
+      const { mtime } = await stat(damaged);
+      await writeFile(damaged, 'PROGRAMME 1'); // the same size and time, other bytes
+      await utimes(damaged, mtime, mtime);
+
+      const order: string[] = [];
+      f.faults.afterExportWrite = async (key) => void order.push(key);
+      const again = await exportOf(f, files, {
+        playlist: { name: 'ch12-2026-10-02.MCRlist', text: '<mcrs_playlist version="2"/>\n' },
+      });
+      await f.service.requestExport(again);
+      await runExports(f);
+      assert.deepEqual(order, [keys[1], 'ch12/ch12-2026-10-02.MCRlist']);
+      assert.equal(await readFile(damaged, 'utf8'), 'programme 1');
+      assert.match(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), /version="2"/);
+    });
+  });
+
+  test(`[${name}] EXPORT: refused whole when a file is not the one the playlist means, or not where it says`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f);
+      const good = await exportOf(f, files);
+      const [one, two] = good.files as [ExportRequest['files'][0], ExportRequest['files'][0]];
+      const refused = async (over: Partial<ExportRequest>, reason: RegExp, status = 409) => {
+        await assert.rejects(f.service.requestExport({ ...good, ...over }), (err: unknown) => {
+          assert.match((err as Error).message, reason);
+          assert.equal((err as { status?: number }).status, status);
+          return true;
+        });
+      };
+      await refused({ files: [one, { ...two, sha256: 'f'.repeat(64) }] }, /was replaced/);
+      await refused({ files: [{ ...one, path: `${one.path}x` }, two] }, /would be at/);
+      await refused({ files: [one, { ...two, assetId: ulid() }] }, /is not in storage/);
+      await refused({ channelId: 'ch99' }, /not an export destination for channel ch99/, 422);
+      await refused({ destination: 'mcr-z' }, /mcr-z is not an export destination/, 422);
+      const near = await f.second();
+      await f.service.requestOperation(
+        { kind: 'move', fileId: files[1]!.id, toTargetId: near.id },
+        'test',
+      );
+      await f.service.work('w1', 10, 'other');
+      await refused({}, new RegExp(`${two.assetId} is available on near-line storage`));
+      assert.equal(await f.store.playoutExport(good.id), undefined);
+      assert.deepEqual(await filesUnder(join(f.base, 'export')), [], 'nothing was copied');
+    });
+  });
+
+  test(`[${name}] EXPORT: one file that cannot be sent fails it: the old playlist stays, and an alert says why`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f);
+      await f.service.requestExport(await exportOf(f, files));
+      await runExports(f);
+      await f.drain();
+      const second = await exportOf(f, files, {
+        destination: 'mcr-a',
+        playlist: { name: 'ch12-2026-10-02.MCRlist', text: 'never to be seen' },
+      });
+      await f.service.requestExport(second);
+      // Replaced between the request and the copy: not the bytes the playlist was written from.
+      await f.service.place(
+        placement({
+          assetId: files[0]!.assetId,
+          kind: 'broadcast',
+          technical: { fileType: 'mxf' },
+        }),
+        bytes('another cut'),
+        () => true,
+      );
+      await runExports(f);
+      const failed = (await f.store.playoutExport(second.id))!;
+      assert.equal(failed.state, 'failed');
+      assert.match(failed.error!, new RegExp(`${files[0]!.assetId}: the file was replaced`));
+      assert.equal(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), '<mcrs_playlist/>\n');
+      const events = await f.drain();
+      for (const e of events)
+        assert.deepEqual(validatePayload(e.type, e.payload).errors, [], e.type);
+      const event = events.find((e) => e.type === 'playout.export.failed')!;
+      assert.equal((event.payload as { exportId: string }).exportId, second.id);
+      const alert = events.find((e) => e.type === 'alert.raised')!.payload as {
+        kind: string;
+        severity: string;
+      };
+      assert.deepEqual([alert.kind, alert.severity], ['playout-export-failed', 'critical']);
+    });
+  });
+
+  test(`[${name}] EXPORT: a corrupt source is quarantined, and its bytes are never put in place`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f);
+      const request = await exportOf(f, files);
+      await f.service.requestExport(request);
+      f.faults.onRead = (_target, key) =>
+        key === files[0]!.storage.path ? bytes('something else') : undefined;
+      await runExports(f);
+      assert.equal((await f.store.playoutExport(request.id))!.state, 'failed');
+      assert.equal((await f.store.file(files[0]!.id))!.storage.status, 'quarantined');
+      const sent = (await filesUnder(f.share('mcr-a'))).map((p) => p.split(/[\\/]/).at(-1)!);
+      assert.equal(sent.length, 1, 'the other file alone, and no playlist');
+      assert.ok(sent[0]!.startsWith(files[1]!.assetId));
+    });
+  });
+
+  test(`[${name}] EXPORT: a share that is not mounted is retried, never made; a destination taken away is refused`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f, 1);
+      const request = await exportOf(f, files, { destination: 'mcr-b' });
+      await rm(f.share('mcr-b'), { recursive: true });
+      await f.service.requestExport(request);
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        assert.equal(await f.service.work('w1', 5, 'export'), 1, `attempt ${attempt}`);
+        f.clock.now += 11 * 60_000;
+      }
+      assert.deepEqual(await f.service.settleExports(), { completed: 0, failed: 1 });
+      await assert.rejects(stat(f.share('mcr-b')), /ENOENT/);
+
+      const other = await exportOf(f, files);
+      await f.service.requestExport(other);
+      const { version } = (await f.store.setting('export.destinations', 'deployment', ''))!;
+      await f.service.putSetting(
+        admin,
+        'export.destinations',
+        { level: 'deployment', value: 'mcr-b /storage/export/mcr-b ch12' },
+        version,
+      );
+      await runExports(f);
+      const refused = (await f.store.playoutExport(other.id))!;
+      assert.equal(refused.state, 'failed');
+      assert.match(refused.error!, /mcr-a is not an export destination/);
+      assert.deepEqual(await filesUnder(f.share('mcr-a')), []);
+    });
+  });
+
+  test(`[${name}] EXPORT: a newer one takes over the playlist, and waits for the older one's writer to stop`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f, 1);
+      const older = await exportOf(f, files, {
+        playlist: { name: 'ch12-2026-10-02.MCRlist', text: 'older' },
+      });
+      const newer = await exportOf(f, files, {
+        playlist: { name: 'ch12-2026-10-02.MCRlist', text: 'newer' },
+      });
+      await f.service.requestExport(older);
+      await f.service.work('w1', 1, 'export');
+      await f.service.settleExports();
+      assert.equal((await f.store.playoutExport(older.id))!.state, 'publishing');
+      await f.drain();
+
+      // The older playlist is on its way when the newer export comes: its write ends late.
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let arrived: () => void = () => undefined;
+      const writing = new Promise<void>((resolve) => (arrived = resolve));
+      f.faults.afterExportWrite = async () => {
+        arrived();
+        await held;
+      };
+      const late = f.service.work('w-old', 1, 'export');
+      await writing;
+      f.faults.afterExportWrite = undefined as never;
+      await f.service.requestExport(newer);
+      assert.equal(await f.service.work('w-new', 1, 'export'), 1, 'its file, there already');
+      await f.service.settleExports();
+      assert.equal((await f.store.playoutExport(newer.id))!.state, 'copying', 'still waiting');
+      release();
+      await late;
+      await runExports(f);
+
+      assert.equal((await f.store.playoutExport(newer.id))!.state, 'completed');
+      assert.equal(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), 'newer');
+      const old = (await f.store.playoutExport(older.id))!;
+      assert.equal(old.state, 'failed');
+      assert.match(old.error!, new RegExp(`a newer export, ${newer.id}`));
+      const events = await f.drain();
+      assert.equal(events.filter((e) => e.type === 'playout.export.failed').length, 1);
+      assert.ok(!types(events).includes('alert.raised'), 'no one is waiting for the older one');
+    });
+  });
+
+  test(`[${name}] EXPORT: two asked for one playlist at once leave one open`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f, 1);
+      const both = [await exportOf(f, files), await exportOf(f, files)];
+      await Promise.all(both.map((request) => f.service.requestExport(request)));
+      const open = await f.store.openPlayoutExports();
+      assert.equal(open.length, 1);
+      await runExports(f);
+      const states = [];
+      for (const { id } of both) states.push((await f.store.playoutExport(id))!.state);
+      assert.deepEqual(states.sort(), ['completed', 'failed']);
     });
   });
 

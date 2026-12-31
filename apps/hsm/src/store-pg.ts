@@ -13,7 +13,8 @@ import {
   type PgPool,
 } from '@atlas/data-pg';
 import type { FileEntry, Replica } from './file.ts';
-import type { Operation } from './operation.ts';
+import type { PlayoutExport } from './export.ts';
+import { kindsOf, type Operation } from './operation.ts';
 import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
@@ -158,6 +159,24 @@ export const pgMigrations: Migration[] = [
            ADD COLUMN IF NOT EXISTS checked_at timestamptz NOT NULL DEFAULT now();
          UPDATE file_replicas SET checked_at = (data->>'createdAt')::timestamptz;
          CREATE INDEX IF NOT EXISTS file_replicas_checked_idx ON file_replicas (checked_at);`,
+  },
+  {
+    // EP-31.7: schedules sent to control rooms.
+    id: 'hsm_playout_exports',
+    up: `CREATE TABLE IF NOT EXISTS playout_exports (
+           id           text PRIMARY KEY,
+           channel_id   text NOT NULL,
+           destination  text NOT NULL,
+           playlist_key text NOT NULL,
+           state        text NOT NULL,
+           version      integer NOT NULL,
+           created_at   timestamptz NOT NULL,
+           data         jsonb NOT NULL,
+           playlist     text NOT NULL
+         );
+         -- One open export writes a playlist at a destination.
+         CREATE UNIQUE INDEX IF NOT EXISTS playout_exports_open_idx
+           ON playout_exports (destination, playlist_key) WHERE state IN ('copying', 'publishing');`,
   },
 ];
 
@@ -344,6 +363,33 @@ export function pgHsmStore(pool: PgPool): HsmStore {
                   );
             return result.rowCount === 1;
           },
+          async insertPlayoutExport(e, playlist) {
+            const r = await client.query(
+              `INSERT INTO playout_exports
+                 (id, channel_id, destination, playlist_key, state, version, created_at, data, playlist)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+              [
+                e.id,
+                e.channelId,
+                e.destination,
+                e.playlistKey,
+                e.state,
+                e.version,
+                e.createdAt,
+                JSON.stringify(e),
+                playlist,
+              ],
+            );
+            return r.rowCount === 1;
+          },
+          async putPlayoutExport(e, ifVersion) {
+            const r = await client.query(
+              `UPDATE playout_exports SET state = $1, version = $2, data = $3
+                WHERE id = $4 AND version = $5`,
+              [e.state, e.version, JSON.stringify(e), e.id, ifVersion],
+            );
+            return r.rowCount === 1;
+          },
           async putTarget(t, ifVersion) {
             const params = [
               t.channelId ?? null,
@@ -469,15 +515,46 @@ export function pgHsmStore(pool: PgPool): HsmStore {
       );
       return rows[0]?.data;
     },
+    async operationsOf(ids) {
+      const { rows } = await pool.query<{ data: Operation }>(
+        'SELECT data FROM operations WHERE id = ANY($1)',
+        [[...ids]],
+      );
+      return rows.map((r) => r.data);
+    },
     async operationsDue(now, limit, lane) {
       const { rows } = await pool.query<{ data: Operation }>(
         `SELECT data FROM operations
           WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= $1))
-            AND ($3::text IS NULL OR (data->>'kind' IN ('restore', 'repair')) = ($3 = 'restore'))
+            AND data->>'kind' = ANY($3)
           ORDER BY (data->>'kind' IN ('restore', 'repair')) DESC, created_at, id LIMIT $2`,
-        [now, limit, lane ?? null],
+        [now, limit, kindsOf(lane)],
       );
       return rows.map((r) => r.data);
+    },
+    async playoutExport(id) {
+      const { rows } = await pool.query<{ data: PlayoutExport }>(
+        'SELECT data FROM playout_exports WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async openPlayoutExports(writing) {
+      const { rows } = await pool.query<{ data: PlayoutExport }>(
+        `SELECT data FROM playout_exports
+          WHERE state IN ('copying', 'publishing')
+            AND ($1::text IS NULL OR (destination = $1 AND playlist_key = $2))
+          ORDER BY created_at, id`,
+        [writing?.destination ?? null, writing?.playlistKey ?? null],
+      );
+      return rows.map((r) => r.data);
+    },
+    async playlistOf(exportId) {
+      const { rows } = await pool.query<{ playlist: string }>(
+        'SELECT playlist FROM playout_exports WHERE id = $1',
+        [exportId],
+      );
+      return rows[0]?.playlist;
     },
     async restore(id) {
       const { rows } = await pool.query<{ data: RestoreRequest }>(

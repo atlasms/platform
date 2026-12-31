@@ -254,8 +254,9 @@ a data import:
 - **On a site** (post-install/upgrade/restore): `npm run acceptance` — one real file from upload through
   transcode, search and approval to a validated schedule, with its audit history and live events
   ([deployment guide §9](deployment-guide.md#9-configure-the-site)). It leaves a test asset behind.
-- **On the dev cluster:** `npm run smoke` and the other suites, which need its seeded accounts. Checking
-  a send-to-air export at the destination joins them when the export is built (EP-31.7–31.9).
+- **On the dev cluster:** `npm run smoke` and the other suites, which need its seeded accounts. None of
+  them sends a schedule to air: a destination takes a deployment-wide administrator, which the seeded
+  account is not. Check it by hand ([deployment guide §9](deployment-guide.md#9-configure-the-site)).
 - **Golden signals** per service (latency, error rate, saturation) + Atlas specifics: **DLQ depth,
   restore-ETA accuracy, checksum-mismatch count, export duration** ([HSM §12](../architecture/services/hsm.md#12-observability)).
 
@@ -268,7 +269,7 @@ triage runs daily during pilot weeks.
 | Task | How |
 |------|-----|
 | Add a channel/tenant | Create its first user with the new `channelId`, then its categories and grants ([deployment guide §9](deployment-guide.md#9-configure-the-site)). There is no channel registry. |
-| Rotate a secret/credential | Update the Kubernetes Secret and restart the services that mount it. **The database password:** `ALTER ROLE` in Postgres first, then the Secret, then restart every service and Temporal — Postgres ignores a changed Secret. Storage creds live only in HSM ([NFR-SEC-4](../requirements/06-non-functional-requirements.md#security--privacy)). The internal signing keys (`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys`, `iam-read-keys`, `mam-read-keys`, `media-url-keys` — [ADR-0008](../adr/0008-internal-signed-calls.md)) rotate without downtime: each Secret's `keys` is a list the verifier accepts whole and the signer reads from the front — put the new key FIRST, roll the services that mount it, then remove the old one ([helm README](../../infra/helm/README.md#the-internal-signing-keys--create-them-before-the-first-install)). |
+| Rotate a secret/credential | Update the Kubernetes Secret and restart the services that mount it. **The database password:** `ALTER ROLE` in Postgres first, then the Secret, then restart every service and Temporal — Postgres ignores a changed Secret. Storage creds live only in HSM ([NFR-SEC-4](../requirements/06-non-functional-requirements.md#security--privacy)). The internal signing keys (`hsm-internal-keys`, `rim-internal-keys`, `hsm-read-keys`, `hsm-export-keys`, `iam-read-keys`, `mam-read-keys`, `media-url-keys` — [ADR-0008](../adr/0008-internal-signed-calls.md)) rotate without downtime: each Secret's `keys` is a list the verifier accepts whole and the signer reads from the front — put the new key FIRST, roll the services that mount it, then remove the old one ([helm README](../../infra/helm/README.md#the-internal-signing-keys--create-them-before-the-first-install)). |
 | Change reference data | Admin UI or `npm run ref -- import` → emits `config.changed`; no redeploy. |
 | Scale MTS for a spike | Raise `replicas.mts`, or let [KEDA](../../infra/helm/README.md#autoscaling-mts) follow the queue; a removed worker's job goes back on the queue. |
 | Drain a node | `kubectl drain --ignore-daemonsets --delete-emptydir-data`. Two-replica services stay up; a single-replica one (IAM, HSM, Postgres, …) is down while it moves, and cannot move if its volume is node-local. |

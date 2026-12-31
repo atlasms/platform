@@ -117,7 +117,7 @@ kubectl -n atlas create secret generic postgres-credentials \
   --from-literal=username=atlas --from-literal=password="$(openssl rand -hex 24)"
 
 # The keys services sign internal calls and media URLs with.
-for s in hsm-internal-keys rim-internal-keys hsm-read-keys iam-read-keys mam-read-keys media-url-keys; do
+for s in hsm-internal-keys rim-internal-keys hsm-read-keys hsm-export-keys iam-read-keys mam-read-keys media-url-keys; do
   kubectl -n atlas create secret generic "$s" --from-literal=keys="$(openssl rand -hex 32)"
 done
 
@@ -365,6 +365,18 @@ In this order, in Studio's **Admin** panel unless noted:
    `POST /api/v1/feeds/out/<id>/push/secret` shows once; give it to the partner, and allow their host
    in `feeds.egressAllowlist` or nothing leaves.
 7. **Retention** of the audit log, per channel.
+8. **Send-to-air**, if a control room plays from Atlas. These have no screens yet, so call the API:
+   - Mount the control room's share into HSM's pod under `/storage/export/<name>`, writable, and so
+     that a pod without the share does not start: HSM cannot tell an empty mount point from a share.
+   - Allow it, with an unscoped `config:admin`: `PUT /api/v1/settings/hsm/export.destinations`
+     `{"level":"deployment","value":"mcr-a /storage/export/mcr-a ch1"}`, one line per destination.
+   - Say what each channel's playout is: `PUT /api/v1/settings/scheduling/playout.tvFormat`
+     `{"level":"channel","value":"1920x1080 16:9 25i"}`, exactly as the playout names it.
+   - Create an export profile, `POST /api/v1/export-profiles`, with the share's path **as the playout
+     host sees it**.
+   - Grant `send-to-air` to whoever may put a schedule on air.
+   - **Send a test day and load it in the playout before relying on it.** Atlas has rebuilt a real
+     Cinegy playlist exactly, but no Cinegy has loaded one that Atlas made.
 
 Now prove it. This runs one real file from upload to a validated schedule. It leaves a test asset and
 schedule behind, so run it before the site goes live. It signs in to one channel and needs a broad
@@ -651,8 +663,10 @@ follow §4 onwards, with `dist/atlas-0.1.0.tgz` in place of `infra/helm/atlas`.
 
 Not available today, whatever a design document says:
 
-- **Send-to-air export.** Schedules are built and validated; copying media and the playlist to the
-  control room (EP-31.6–31.9) is not built.
+- **Send-to-air has limits.** A schedule with a live item cannot be sent: no sample shows how Cinegy
+  writes one. Nothing removes old files from the control room's share. Renditions made before this
+  release lack what a playlist states of a file, and must be transcoded again. There is no screen for
+  it (§9 step 8).
 - **High availability.** IAM, HSM, RIM, Postgres, NATS, OpenSearch and Temporal run as one instance. A
   lost node means an outage until they restart elsewhere, which node-local storage prevents (EP-42).
 - **Point-in-time recovery**, **email or push notifications**, **single sign-on** with an external

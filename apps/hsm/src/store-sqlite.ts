@@ -15,7 +15,8 @@ import {
   type Migration,
 } from '@atlas/data';
 import type { FileEntry, Replica } from './file.ts';
-import type { Operation } from './operation.ts';
+import type { PlayoutExport } from './export.ts';
+import { kindsOf, type Operation } from './operation.ts';
 import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
@@ -161,6 +162,24 @@ export const sqliteMigrations: Migration[] = [
          ALTER TABLE file_replicas ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
          UPDATE file_replicas SET checked_at = json_extract(data, '$.createdAt');
          CREATE INDEX IF NOT EXISTS file_replicas_checked_idx ON file_replicas (checked_at);`,
+  },
+  {
+    // EP-31.7: schedules sent to control rooms.
+    id: 'hsm_playout_exports',
+    up: `CREATE TABLE IF NOT EXISTS playout_exports (
+           id           TEXT PRIMARY KEY,
+           channel_id   TEXT NOT NULL,
+           destination  TEXT NOT NULL,
+           playlist_key TEXT NOT NULL,
+           state        TEXT NOT NULL,
+           version      INTEGER NOT NULL,
+           created_at   TEXT NOT NULL,
+           data         TEXT NOT NULL,
+           playlist     TEXT NOT NULL
+         );
+         -- One open export writes a playlist at a destination.
+         CREATE UNIQUE INDEX IF NOT EXISTS playout_exports_open_idx
+           ON playout_exports (destination, playlist_key) WHERE state IN ('copying', 'publishing');`,
   },
 ];
 
@@ -365,6 +384,34 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
               .run(...params, ifVersion);
       return Number(result.changes) === 1;
     },
+    async insertPlayoutExport(e, playlist) {
+      const r = db
+        .prepare(
+          `INSERT INTO playout_exports
+             (id, channel_id, destination, playlist_key, state, version, created_at, data, playlist)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        )
+        .run(
+          e.id,
+          e.channelId,
+          e.destination,
+          e.playlistKey,
+          e.state,
+          e.version,
+          e.createdAt,
+          JSON.stringify(e),
+          playlist,
+        );
+      return Number(r.changes) === 1;
+    },
+    async putPlayoutExport(e, ifVersion) {
+      const r = db
+        .prepare(
+          `UPDATE playout_exports SET state = ?, version = ?, data = ? WHERE id = ? AND version = ?`,
+        )
+        .run(e.state, e.version, JSON.stringify(e), e.id, ifVersion);
+      return Number(r.changes) === 1;
+    },
     async putTarget(t, ifVersion) {
       const params = [
         t.channelId ?? null,
@@ -499,22 +546,50 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           { data: string } | undefined,
       );
     },
+    async operationsOf(ids) {
+      const rows = db
+        .prepare(`SELECT data FROM operations WHERE id IN (${marks(ids)})`)
+        .all(...ids) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as Operation);
+    },
     async operationsDue(now, limit, lane) {
-      const isRestore = `json_extract(data, '$.kind') IN ('restore', 'repair')`;
-      const inLane =
-        lane === undefined
-          ? ''
-          : lane === 'restore'
-            ? `AND ${isRestore}`
-            : `AND NOT (${isRestore})`;
+      const kinds = kindsOf(lane);
       const rows = db
         .prepare(
           `SELECT data FROM operations
-            WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= ?)) ${inLane}
-            ORDER BY ${isRestore} DESC, created_at, id LIMIT ?`,
+            WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= ?))
+              AND json_extract(data, '$.kind') IN (${marks(kinds)})
+            ORDER BY json_extract(data, '$.kind') IN ('restore', 'repair') DESC, created_at, id
+            LIMIT ?`,
         )
-        .all(now, limit) as { data: string }[];
+        .all(now, ...kinds, limit) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as Operation);
+    },
+    async playoutExport(id) {
+      return parse<PlayoutExport>(
+        db.prepare('SELECT data FROM playout_exports WHERE id = ?').get(id) as
+          { data: string } | undefined,
+      );
+    },
+    async openPlayoutExports(writing) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM playout_exports
+            WHERE state IN ('copying', 'publishing')
+              AND (? IS NULL OR (destination = ? AND playlist_key = ?))
+            ORDER BY created_at, id`,
+        )
+        .all(
+          writing?.destination ?? null,
+          writing?.destination ?? null,
+          writing?.playlistKey ?? null,
+        ) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as PlayoutExport);
+    },
+    async playlistOf(exportId) {
+      const row = db.prepare('SELECT playlist FROM playout_exports WHERE id = ?').get(exportId) as
+        { playlist: string } | undefined;
+      return row?.playlist;
     },
     async restore(id) {
       return parse<RestoreRequest>(

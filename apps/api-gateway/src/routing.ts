@@ -156,7 +156,13 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/metrics',
     ]),
     // Scheduling (EP-18, EP-31): the program table, rights windows, export profiles.
-    ...to('scheduling', ['/api/v1/schedules', '/api/v1/rights-windows', '/api/v1/export-profiles']),
+    ...to('scheduling', [
+      '/api/v1/schedules',
+      '/api/v1/rights-windows',
+      '/api/v1/export-profiles',
+      // EP-31.7: what the channel's playout is.
+      '/api/v1/settings/scheduling',
+    ]),
     // RIM (EP-15.1): the chunked upload. Its parts are the one body on this platform larger than
     // the JSON cap, so this prefix carries its own.
     { service: 'rim', origin: o.rim, prefix: '/api/v1/uploads', bodyLimit: o.uploadBodyLimit },

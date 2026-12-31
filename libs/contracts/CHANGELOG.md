@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **`playout.export.failed`** (EP-31.7; hsm.md §13f): a schedule did not reach its control room, with
+  the reason. `playout.export.completed` carries `exportId`, `sizeBytes` and `durationSeconds`, and
+  `schedule.sent-to-air` carries `exportId` and `version`. All new fields are optional.
 - **What a playlist needs to know of a file** (EP-31.6; doc 14 §4): `TechnicalMetadata` declares
   `audioTracks`, the channels of each audio track, `progressive`, and `fileType`, the container as a
   file extension. MTS records them, with the picture's size and aspect, on every moving rendition.

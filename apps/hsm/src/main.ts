@@ -30,6 +30,7 @@ import {
   pgMigrations,
   startPurgeConsumer,
   startUsageConsumer,
+  type WorkLane,
 } from './index.ts';
 
 const config = loadConfig({
@@ -60,6 +61,8 @@ const config = loadConfig({
   internalKeys: { env: 'ATLAS_HSM_INTERNAL_KEYS', type: 'string', default: '' },
   // The keys READERS sign with (hsm-read-keys; EP-31): accepted on the availability route only.
   readKeys: { env: 'ATLAS_HSM_READ_KEYS', type: 'string', default: '' },
+  // The keys Scheduling signs a playout export with (hsm-export-keys; EP-31.7). Unset: none is taken.
+  exportKeys: { env: 'ATLAS_HSM_EXPORT_KEYS', type: 'string', default: '' },
   // The keys MAM signs media URLs with (media-url-keys; ADR-0012). Unset: /media/ refuses everything.
   mediaUrlKeys: { env: 'ATLAS_MEDIA_URL_KEYS', type: 'string', default: '' },
   workerIntervalMs: { env: 'ATLAS_HSM_WORKER_INTERVAL_MS', type: 'number', default: 1_000 },
@@ -183,6 +186,7 @@ const app = await buildHsmApp({
   policyFor: (userId) => policies.policyFor(userId),
   internalKeys: internalKeys(config.internalKeys),
   readKeys: internalKeys(config.readKeys),
+  exportKeys: internalKeys(config.exportKeys),
   mediaKeys: internalKeys(config.mediaUrlKeys),
   onMediaRefused: (reason, ctx) => log.warn('media URL refused', { ...ctx, reason }),
   onInternalRefused: (reason, ctx) => log.warn('internal request refused', { ...ctx, reason }),
@@ -273,7 +277,7 @@ void startBroker();
 
 //
 // Restores run in loops of their own, `restore.concurrency` of them (EP-36.1): a file someone is
-// waiting for is never behind a long move.
+// waiting for is never behind a long move. So do exports to control rooms (EP-31.7).
 
 const workerId = process.env['HOSTNAME'] ?? hostname();
 const loopTimers = new Set<NodeJS.Timeout>();
@@ -303,15 +307,38 @@ every(config.workerIntervalMs, 'operation worker', async () => {
   }
 });
 
-every(config.workerIntervalMs, 'restore worker', async () => {
-  const loops = await service.restoreConcurrency();
+/** Drain one lane with several loops at once, as many as its setting says now. */
+const drainLane = (lane: WorkLane, concurrency: () => Promise<number>) => async () => {
   await Promise.all(
-    Array.from({ length: loops }, async () => {
-      while (!stopping && (await service.work(workerId, 1, 'restore')) > 0) {
-        // The same, for restores alone.
+    Array.from({ length: await concurrency() }, async () => {
+      while (!stopping && (await service.work(workerId, 1, lane)) > 0) {
+        // The same, for this lane alone.
       }
     }),
   );
+};
+every(
+  config.workerIntervalMs,
+  'restore worker',
+  drainLane('restore', () => service.restoreConcurrency()),
+);
+every(
+  config.workerIntervalMs,
+  'export worker',
+  drainLane('export', () => service.exportConcurrency()),
+);
+
+const exportsSettled = metrics.counter({
+  name: 'atlas_hsm_playout_exports_total',
+  help: 'Schedules sent to control rooms, by outcome (completed, failed).',
+  labelNames: ['outcome'],
+});
+every(config.workerIntervalMs, 'export settling', async () => {
+  const tally = await service.settleExports();
+  for (const [outcome, count] of Object.entries(tally)) {
+    if (count > 0) exportsSettled.inc({ outcome }, count);
+  }
+  if (tally.failed > 0) log.error('a schedule did not reach its control room', { ...tally });
 });
 
 const restoresSettled = metrics.counter({

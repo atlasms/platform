@@ -27,9 +27,9 @@ Storage credentials never leave HSM — other services request ops, never touch 
    (internal, permissioned); stream-based, resumable, with **worker-threads** for hashing and large copies.
 4. **Checksums** — compute on placement, store records; emit `checksum.verified` / `checksum.mismatch`
    (alert + quarantine on mismatch).
-5. **Send-to-air export (v1.5)** — consume `schedule.sent-to-air`; copy hi-res renditions + the exported
+5. **Send-to-air export (v1.5)** — on Scheduling's signed request, copy hi-res renditions + the exported
    playlist to the control-room destination with **path rewrite** so `src_path` resolves on the playout
-   host; emit `playout.export.completed`.
+   host; emit `playout.export.completed` or `playout.export.failed`.
 6. **Tiering + restore (v2)** — tier policies (age/usage/schedule-proximity); move online↔near-line↔
    offline (tape/archive gateway); on-demand `POST /assets/{id}/restore` with **ETA**; emit
    `restore.completed`.
@@ -51,10 +51,10 @@ Storage credentials never leave HSM — other services request ops, never touch 
 ## 5. APIs & events
 
 - REST: [`hsm.yaml`](../../architecture/openapi/hsm.yaml) — `/assets/{id}/restore`,
-  `/assets/{id}/location`, `/files/operations`, `/playout/exports`.
+  `/assets/{id}/location`, `/files/operations`, `/internal/v1/playout/exports`.
 - **Emits:** `file.placed`, `file.moved`, `restore.completed`, `checksum.verified`,
-  `checksum.mismatch`, `playout.export.completed`. **Consumes:** `transcode.completed`,
-  `schedule.sent-to-air`, `asset.deleted`.
+  `checksum.mismatch`, `playout.export.completed`, `playout.export.failed`. **Consumes:**
+  `transcode.completed`, `asset.deleted`.
 
 ## 6. Dependencies & integration points
 

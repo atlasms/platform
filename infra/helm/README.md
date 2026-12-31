@@ -68,6 +68,7 @@ one exception is `rim-internal-keys`, which the recorder pods require:
 | `hsm-internal-keys` | `hsm`, `mts`, `rim`               | nothing is placed in storage: no originals from ingest, no renditions      |
 | `rim-internal-keys` | `rim`, `rim-recorder`             | `rim-recorder` does not start (`CreateContainerConfigError`)                    |
 | `hsm-read-keys`     | `hsm`, `scheduling`               | schedule validation reports availability as `unchecked`                    |
+| `hsm-export-keys`   | `hsm`, `scheduling`               | no schedule can be sent to air: the request is a 503 (EP-31.7)             |
 | `iam-read-keys`     | `iam`, `notifications`            | inboxes show only tasks assigned by name (`partial: true`), and a task offered to a role cannot be claimed |
 | `mam-read-keys`     | `mam`, `rim`                      | an upload, watch folder or recorder that names a category is a 503 (EP-34.2) |
 | `media-url-keys`    | `mam`, `hsm`                      | Studio plays no media: a media URL is a 503, and HSM refuses every `/media/` request (ADR-0012) |
@@ -77,7 +78,7 @@ of them and the signer uses the first, so a key rotates without downtime — put
 roll the services, then drop the old one.
 
 ```sh
-for s in hsm-internal-keys rim-internal-keys hsm-read-keys iam-read-keys mam-read-keys media-url-keys; do
+for s in hsm-internal-keys rim-internal-keys hsm-read-keys hsm-export-keys iam-read-keys mam-read-keys media-url-keys; do
   kubectl -n atlas create secret generic "$s" --from-literal=keys="$(openssl rand -hex 32)"
 done
 ```

@@ -48,6 +48,7 @@ import { callerOf, Correlation, createServiceApp } from '@atlas/service-nest';
 import { parseCopyRequest } from './copy.ts';
 import { parseExportProfileInput } from './export-profiles.ts';
 import { parseRightsWindowInput } from './rights.ts';
+import { exportRecordView, parseSendToAir } from './sending.ts';
 import {
   parseCreateSchedule,
   parseItemInput,
@@ -95,6 +96,14 @@ const versionOf = (query: Q): number => {
     );
   }
   return v;
+};
+
+/** A settings row's version: none for the first write of a level. */
+const settingVersion = (query: Q): number | undefined => {
+  const v = query['version'];
+  if (v === undefined) return undefined;
+  if (!/^[1-9]\d*$/.test(v)) throw new ValidationError('version must be a positive integer');
+  return Number(v);
 };
 
 /**
@@ -283,6 +292,76 @@ export class SchedulesController {
     for (const issue of report.issues) this.api.validationIssues.inc({ kind: issue.kind });
     return report;
   }
+
+  /** EP-31.7 ◆: the schedule, at the version named, to a control room. 202: HSM delivers it. */
+  @Post(':id/send-to-air')
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'sendToAir', summary: 'Send a schedule to a control room' })
+  async sendToAir(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return exportRecordView(await this.api.service.sendToAir(caller, id, parseSendToAir(body)));
+  }
+
+  @Get(':id/exports')
+  @ApiOperation({ operationId: 'listScheduleExports', summary: "A schedule's sendings" })
+  async exports(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    const records = await this.api.service.exportsOf(await this.api.caller(h, cid), id);
+    return records.map(exportRecordView);
+  }
+}
+
+// --- settings (EP-33.2's machinery): what the channel's playout is ---------------------------------
+
+@ApiTags('settings')
+@Controller('api/v1/settings/scheduling')
+export class SettingsController {
+  constructor(private readonly api: SchedulingApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'getSchedulingSettings', summary: "Scheduling's settings" })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.settingsView(await this.api.caller(h, cid));
+  }
+
+  @Put(':key')
+  @ApiOperation({ operationId: 'putSchedulingSetting', summary: 'Set a setting at a level' })
+  async put(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new ValidationError('the body is { level, scopeId?, value }');
+    }
+    return await this.api.service.putSetting(
+      caller,
+      key,
+      body as Record<string, unknown>,
+      settingVersion(query),
+    );
+  }
+
+  @Delete(':key')
+  @ApiOperation({ operationId: 'resetSchedulingSetting', summary: 'Reset a setting at a level' })
+  async reset(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const level = query['level'];
+    if (level === undefined) throw new ValidationError('level is required');
+    return await this.api.service.resetSetting(caller, key, level, settingVersion(query));
+  }
 }
 
 // --- rights windows (EP-31): when the channel may air an asset or a category ---------------------
@@ -410,7 +489,12 @@ export class SchedulingModule {
   static forRoot(options: SchedulingAppOptions & { metrics: MetricRegistry }): DynamicModule {
     return {
       module: SchedulingModule,
-      controllers: [SchedulesController, RightsWindowsController, ExportProfilesController],
+      controllers: [
+        SchedulesController,
+        RightsWindowsController,
+        ExportProfilesController,
+        SettingsController,
+      ],
       providers: [{ provide: SCHEDULING_OPTIONS, useValue: options }, SchedulingApi],
     };
   }

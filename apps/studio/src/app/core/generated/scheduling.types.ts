@@ -232,6 +232,36 @@ export type ExportProfile = ExportProfileInput & {
   updatedAt: string;
 };
 
+/** One sending of a schedule to a control room (EP-31.7), kept for good. */
+export interface ExportRecord {
+  id: Ulid;
+  channelId: string;
+  scheduleId: Ulid;
+  /** The schedule's version as this sending last wrote it. A schedule at another version was edited, or sent again, since. */
+  scheduleVersion: number;
+  profileId: Ulid;
+  /** As it was then, as are the format and the destination. */
+  profileName: string;
+  format: string;
+  destination: string;
+  /** The playlist's file name at the destination. */
+  playlist: string;
+  /** Items in the reel, without the sub-schedules. */
+  itemCount: number;
+  /** Files the playlist airs, each counted once. */
+  fileCount: number;
+  state: 'sending' | 'sent' | 'failed';
+  /** When HSM took it. Absent while HSM is still to be reached. */
+  acceptedAt?: string;
+  /** Why it failed, for an operator. */
+  error?: string;
+  requestedBy: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
 export interface SchedulePage {
   items: Schedule[];
   nextCursor?: Ulid;

@@ -97,6 +97,7 @@ schemas/
 | `checksum.verified` | HSM | [checksum.verified](events/checksum.verified.payload.schema.json) |
 | `checksum.mismatch` | HSM | [checksum.mismatch](events/checksum.mismatch.payload.schema.json) |
 | `playout.export.completed` | HSM | [playout.export.completed](events/playout.export.completed.payload.schema.json) |
+| `playout.export.failed` | HSM | [playout.export.failed](events/playout.export.failed.payload.schema.json) |
 | `workflow.step.requested` | BMS | [workflow.step.requested](events/workflow.step.requested.payload.schema.json) |
 | `workflow.task.created` | BMS | [workflow.task.created](events/workflow.task.created.payload.schema.json) |
 | `workflow.task.resolved` | BMS | [workflow.task.resolved](events/workflow.task.resolved.payload.schema.json) |

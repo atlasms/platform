@@ -84,7 +84,36 @@ export {
   type PathRewrite,
   type PathStyle,
 } from './export-profiles.ts';
-export { ASSET_EVENTS_PATTERN, startApprovalConsumer } from './consumer.ts';
+export {
+  fakePlayout,
+  hsmPlayout,
+  playoutMedia,
+  PlayoutRefusal,
+  type PlayoutExportRequest,
+  type PlayoutFile,
+  type PlayoutFilesRequest,
+  type PlayoutTransport,
+} from './playout.ts';
+export {
+  exportRecordView,
+  HAND_OVER_GRACE_MS,
+  HAND_OVER_LIMIT_MS,
+  parseSendToAir,
+  type ExportRecord,
+  type ExportRecordState,
+  type SendToAirInput,
+} from './sending.ts';
+export {
+  SCHEDULING_SETTINGS_AREA,
+  schedulingSettings,
+  schedulingSettingsAdmin,
+} from './settings.ts';
+export {
+  ASSET_EVENTS_PATTERN,
+  PLAYOUT_EVENTS_PATTERN,
+  startApprovalConsumer,
+  startPlayoutConsumer,
+} from './consumer.ts';
 export {
   parseCopyRequest,
   planCopy,

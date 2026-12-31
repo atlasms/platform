@@ -128,6 +128,9 @@ export function parseTvFormat(text: string): TvFormat | undefined {
   };
 }
 
+/** What is known of a file before it is held to what a playlist needs. */
+export type KnownMedia = Partial<PlayoutMedia>;
+
 /**
  * The reel as clips: each top-level item with the file it airs.
  *
@@ -137,7 +140,7 @@ export function parseTvFormat(text: string): TvFormat | undefined {
  */
 export function playlistClips(
   items: readonly ScheduleItem[],
-  media: ReadonlyMap<string, PlayoutMedia>,
+  media: ReadonlyMap<string, KnownMedia>,
 ): PlaylistClip[] {
   const problems: PlaylistProblem[] = [];
   const clips: PlaylistClip[] = [];
@@ -162,6 +165,15 @@ export function playlistClips(
       });
       continue;
     }
+    const { path, modifiedAt } = file;
+    if (path === undefined || modifiedAt === undefined) {
+      problems.push({
+        itemId: item.id,
+        reason: 'metadata-missing',
+        message: `${title} at ${item.start}: the type of its ${kind} file was never recorded; transcode it again`,
+      });
+      continue;
+    }
     clips.push({
       itemId: item.id,
       title,
@@ -170,7 +182,7 @@ export function playlistClips(
       fixed: item.fixed,
       ...(item.mediaIn !== undefined ? { mediaIn: item.mediaIn } : {}),
       ...(item.mediaOut !== undefined ? { mediaOut: item.mediaOut } : {}),
-      media: file,
+      media: { ...file, path, modifiedAt },
     });
   }
   if (problems.length > 0) throw new PlaylistRefusal(problems);

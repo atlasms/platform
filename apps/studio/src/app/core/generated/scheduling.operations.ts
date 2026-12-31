@@ -41,6 +41,22 @@ export const SchedulingOperations = {
   validateSchedule: { method: 'POST', path: '/api/v1/schedules/{id}/validate', params: ['id'] },
   /** Serialize the playlist and trigger HSM delivery (scope schedule:send; audited) */
   sendToAir: { method: 'POST', path: '/api/v1/schedules/{id}/send-to-air', params: ['id'] },
+  /** Each time the schedule was sent to a control room, newest first (scope schedule:read) */
+  listScheduleExports: { method: 'GET', path: '/api/v1/schedules/{id}/exports', params: ['id'] },
+  /** Every Scheduling setting, resolved for the caller, with the rows behind it (config:read or config:admin) */
+  getSchedulingSettings: { method: 'GET', path: '/api/v1/settings/scheduling', params: [] },
+  /** Set one level — compare-and-set on version, validated from the descriptor, audited and announced (config.changed) in one transaction (config:admin at that level) */
+  putSchedulingSetting: {
+    method: 'PUT',
+    path: '/api/v1/settings/scheduling/{key}',
+    params: ['key'],
+  },
+  /** Reset one level to inherited — the same permission and compare-and-set as a write */
+  resetSchedulingSetting: {
+    method: 'DELETE',
+    path: '/api/v1/settings/scheduling/{key}',
+    params: ['key'],
+  },
   /** The channel's rights windows, by validFrom (asset:read on the rights field group) */
   listRightsWindows: { method: 'GET', path: '/api/v1/rights-windows', params: [] },
   /** License an asset or a category for a period (asset:write on the rights field group; audited) */

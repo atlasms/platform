@@ -78,6 +78,12 @@ secretGenerator:
       - keys=dev-only-hsm-read-signing-key-000000000000000
     options:
       disableNameSuffixHash: true
+  # HSM's EXPORT key (EP-31.7): what Scheduling sends a schedule to air with. Dev only.
+  - name: hsm-export-keys
+    literals:
+      - keys=dev-only-hsm-export-signing-key-0000000000000
+    options:
+      disableNameSuffixHash: true
   # ADR-0012: what MAM signs a browser's media URL with, and HSM verifies. Dev only.
   - name: media-url-keys
     literals:

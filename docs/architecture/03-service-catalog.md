@@ -33,11 +33,12 @@ operations on them across **online / near-line / offline** tiers.
 - `POST /assets/{id}/restore` — request restore to online.
 - `GET /assets/{id}/location` — current tier/status of each rendition.
 - `POST /files/operations` — copy/move/delete (internal, permissioned).
-- `POST /playout/exports` — copy schedule outputs to a network destination.
+- `POST /internal/v1/playout/exports` — copy schedule outputs to a network destination (signed; from
+  Scheduling).
 
 **Events.** Emits `file.placed`, `file.moved`, `restore.completed`, `checksum.verified`,
-`checksum.mismatch`, `playout.export.completed`. Consumes `transcode.completed`,
-`schedule.sent-to-air`, `asset.deleted`.
+`checksum.mismatch`, `playout.export.completed`, `playout.export.failed`. Consumes
+`transcode.completed`, `asset.deleted`.
 
 **Owned data.** File location ledger (relational), tier policy config, checksum records.
 **Scaling.** Horizontally scalable workers for file ops; throughput-bound. **Deps.** Object
@@ -204,7 +205,8 @@ send-to-air hand-off.
 - `POST /schedules/{id}/send-to-air` (permissioned).
 
 **Events.** Emits `schedule.updated`, `schedule.validated`, `schedule.sent-to-air`.
-Consumes `asset.approved`, `asset.replaced`, `restore.completed`.
+Consumes `asset.approved`, `asset.replaced`, `restore.completed`, `playout.export.completed`,
+`playout.export.failed`.
 
 **Owned data.** Schedules, items, rights windows (relational). **Scaling.** Moderate;
 channel-partitioned. **Deps.** MAM (assets), HSM (export), Integration (EPG).

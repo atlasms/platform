@@ -8,8 +8,18 @@
   "additionalProperties": false,
   "properties": {
     "scheduleId": { "$ref": "../common.schema.json#/$defs/Ulid" },
-    "destination": { "type": "string", "description": "Control-room network destination." },
+    "exportId": {
+      "$ref": "../common.schema.json#/$defs/Ulid",
+      "description": "EP-31.7: the export, as Scheduling named it when it asked."
+    },
+    "destination": { "type": "string", "description": "The destination's name on HSM's allow-list." },
     "format": { "type": "string", "examples": ["mcrlist"], "description": "Serialized playlist format." },
-    "fileCount": { "type": "integer", "minimum": 0 }
+    "fileCount": { "type": "integer", "minimum": 0 },
+    "sizeBytes": { "type": "integer", "minimum": 0, "description": "EP-31.7: the files' total size." },
+    "durationSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "EP-31.7: how long it took, from the request to the playlist in place."
+    }
   }
 }

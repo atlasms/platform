@@ -11,6 +11,9 @@ import type { ApprovalOutcome, SchedulingService } from './service.ts';
 /** Every channel's asset events — `*` is the channel token, the last `*` the action. */
 export const ASSET_EVENTS_PATTERN = 'atlas.*.asset.*';
 
+/** How HSM says a playlist's export ended (EP-31.7): `completed` and `failed`, one cursor. */
+export const PLAYOUT_EVENTS_PATTERN = 'atlas.*.playout.export.*';
+
 export interface ApprovalConsumerOptions {
   broker: Broker;
   service: SchedulingService;
@@ -29,6 +32,32 @@ export function startApprovalConsumer(options: ApprovalConsumerOptions): Subscri
         const outcome = await options.service.applyAssetEvent(msg);
         if (outcome === 'applied') options.onApplied?.(msg.subject);
         else options.onSkipped?.(msg.subject, outcome);
+      } catch (err) {
+        options.onError?.(err, msg);
+        throw err;
+      }
+    },
+    { maxAttempts: options.maxAttempts ?? 5 },
+  );
+}
+
+/** What became of each sending. As above: refused is thrown, and dead-lettered in the end. */
+export function startPlayoutConsumer(options: {
+  broker: Broker;
+  service: SchedulingService;
+  maxAttempts?: number;
+  onHandled?: (
+    subject: string,
+    outcome: Awaited<ReturnType<SchedulingService['applyPlayoutEvent']>>,
+  ) => void;
+  onError?: (err: unknown, msg: Message) => void;
+}): Subscription {
+  return options.broker.subscribe(
+    PLAYOUT_EVENTS_PATTERN,
+    async (msg) => {
+      try {
+        const outcome = await options.service.applyPlayoutEvent(msg);
+        options.onHandled?.(msg.subject, outcome);
       } catch (err) {
         options.onError?.(err, msg);
         throw err;

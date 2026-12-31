@@ -87,6 +87,10 @@ export function entityRule(entityType: string): ReadRule {
   // field group does, the grant Scheduling enforces on the window itself. Under the default it was
   // `rights-window:read`, which no catalogue defines and no role holds.
   if (entityType === 'rights-window') return { permission: 'asset:read', fieldGroup: 'rights' };
+  // Send-to-air (EP-31.10, EP-31.7): a channel's export profiles, HSM's export of a playlist
+  // (`playout-export`) and how it ended (`playout.export.*`) are read by whoever reads the schedule,
+  // as Scheduling serves them. `export-profile:read` and `playout:read` exist nowhere.
+  if (PLAYOUT.has(entityType)) return { permission: 'schedule:read' };
   // A category (#260) is a term of the taxonomy, which `taxonomy:read` governs (authorization-model
   // §3). Under the default it was `category:read`, which no catalogue defines and no role holds.
   if (entityType === 'category') return { permission: 'taxonomy:read' };
@@ -135,6 +139,7 @@ const CONFIG_REGISTRIES: ReadonlySet<string> = new Set([
   'config',
 ]);
 const STORAGE_ADMINISTRATION: ReadonlySet<string> = new Set(['storage-target', 'tier-policy']);
+const PLAYOUT: ReadonlySet<string> = new Set(['export-profile', 'playout', 'playout-export']);
 const INGEST_ADMINISTRATION: ReadonlySet<string> = new Set([
   'acceptance-rule-set',
   'watcher',

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Atlas Scheduling API
-  version: 0.2.0
+  version: 0.3.0
   description: >-
     Scheduling — program tables (v0, EP-18: the reel model and its CRUD), validation, send-to-air
     and export profiles (v1). See ../services/scheduling.md and data-model.md §3.
@@ -163,14 +163,88 @@ paths:
       tags: [schedules]
       summary: Serialize the playlist and trigger HSM delivery (scope schedule:send; audited)
       description: >-
-        Not built yet (EP-31.6/31.7). Its first step is the air gate (EP-24.8, scheduling.md §13d):
-        every item carrying media must be approved and stay approved until the item finishes airing,
-        or the request is a 409 naming every blocked item, and nothing is serialized or sent.
+        The schedule exactly as it is at `version`, to the control room the profile names (EP-31.7,
+        scheduling.md §13f). It must have been validated and not edited since. It is validated again
+        here, HSM is asked for every file, and the air gate (EP-24.8, scheduling.md §13d) runs
+        immediately before the playlist is written: every item carrying media must be approved and
+        stay approved until it finishes airing. Whatever cannot be stated exactly is a 409 that names
+        every item at fault, and nothing is stored or sent. 202: the schedule is `sending`, and HSM
+        delivers the files and then the playlist; the record ends `sent` or `failed`, and
+        `GET /schedules/{id}/exports` says which. A record already `failed` in this answer is one HSM
+        refused.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profileId, version]
+              additionalProperties: false
+              properties:
+                profileId: { $ref: '#/components/schemas/Ulid' }
+                version: { type: integer, minimum: 1, description: The version of the schedule you read. }
+      responses:
+        '202': { description: Sending, content: { application/json: { schema: { $ref: '#/components/schemas/ExportRecord' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409':
+          description: >-
+            Not at that version, not validated, being sent already, not ready for air, or the
+            playout's format was never set
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '422': { $ref: '#/components/responses/Error' }
+        '503':
+          description: 'HSM cannot be asked, or this deployment has no key for it'
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /schedules/{id}/exports:
+    get:
+      operationId: listScheduleExports
+      tags: [schedules]
+      summary: 'Each time the schedule was sent to a control room, newest first (scope schedule:read)'
+      description: At most the latest 100. The playlist itself is not in it.
       parameters:
         - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
       responses:
-        '202': { description: Sending }
-        '409': { $ref: '#/components/responses/Error' }
+        '200': { description: Sendings, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ExportRecord' } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /settings/scheduling:
+    # EP-31.7: what the channel's playout is, through EP-33.2's machinery (the shapes are MAM's).
+    # Two keys, channel scope: playout.tvFormat (no default - nothing is sent to air until it is
+    # set) and playout.audioOutputs.
+    get:
+      operationId: getSchedulingSettings
+      tags: [settings]
+      summary: Every Scheduling setting, resolved for the caller, with the rows behind it (config:read or config:admin)
+      responses:
+        '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /settings/scheduling/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: 'The setting key, e.g. playout.tvFormat.' }
+    put:
+      operationId: putSchedulingSetting
+      tags: [settings]
+      summary: >-
+        Set one level — compare-and-set on version, validated from the descriptor, audited and
+        announced (config.changed) in one transaction (config:admin at that level)
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingWriteInput' } } } }
+      responses:
+        '200': { description: The setting after the write, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: resetSchedulingSetting
+      tags: [settings]
+      summary: Reset one level to inherited — the same permission and compare-and-set as a write
+      parameters:
+        - { name: level, in: query, required: true, schema: { $ref: './mam.yaml#/components/schemas/SettingLevel' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /rights-windows:
     get:
       operationId: listRightsWindows
@@ -524,6 +598,30 @@ components:
             createdBy: { type: string }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
+    ExportRecord:
+      type: object
+      description: One sending of a schedule to a control room (EP-31.7), kept for good.
+      required: [id, channelId, scheduleId, scheduleVersion, profileId, profileName, format, destination, playlist, itemCount, fileCount, state, requestedBy, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        scheduleId: { $ref: '#/components/schemas/Ulid' }
+        scheduleVersion: { type: integer, minimum: 1, description: "The schedule's version as this sending last wrote it. A schedule at another version was edited, or sent again, since." }
+        profileId: { $ref: '#/components/schemas/Ulid' }
+        profileName: { type: string, description: 'As it was then, as are the format and the destination.' }
+        format: { type: string }
+        destination: { type: string }
+        playlist: { type: string, description: "The playlist's file name at the destination.", example: ch12-2027-01-15.MCRlist }
+        itemCount: { type: integer, minimum: 0, description: 'Items in the reel, without the sub-schedules.' }
+        fileCount: { type: integer, minimum: 0, description: 'Files the playlist airs, each counted once.' }
+        state: { type: string, enum: [sending, sent, failed] }
+        acceptedAt: { type: string, format: date-time, description: 'When HSM took it. Absent while HSM is still to be reached.' }
+        error: { type: string, description: 'Why it failed, for an operator.' }
+        requestedBy: { type: string }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
     SchedulePage:
       type: object
       required: [items]
