@@ -64,7 +64,9 @@ paths:
         Projected from the owning service's `audit.recorded` events, one entry per revision, with the
         field-level before/after delta the diff viewer renders. Channel-scoped to the caller. The
         history of an unknown entity is an EMPTY timeline, not a 404 — a 404 would confirm to anyone
-        who may read the channel that no such entity ever existed there.
+        who may read the channel that no such entity ever existed there. A few types are read under
+        their administration's permission instead of `<entityType>:read`; a setting written for the
+        platform (`<area>.<key>@deployment`) takes an unscoped `config:admin`.
       parameters:
         - { name: entityType, in: path, required: true, schema: { type: string }, example: asset }
         - { name: id, in: path, required: true, schema: { type: string } }

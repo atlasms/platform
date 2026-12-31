@@ -124,6 +124,36 @@ test('export.destinations: an unscoped config:admin writes it, audited; a root o
   }
 });
 
+test('export.destinations: a channel sees that the list is set, and none of what is on it', async () => {
+  const h = await harness();
+  try {
+    const value = 'mcr-a /storage/export/mcr-a ch12\nmcr-b /storage/export/mcr-b ch99';
+    await h.service.putSetting(
+      h.operator(),
+      'export.destinations',
+      { level: 'deployment', value },
+      undefined,
+    );
+    const list = async (caller: ReturnType<typeof h.operator>) =>
+      (await h.service.settingsView(caller)).settings.find((s) => s.key === 'export.destinations')!;
+
+    const channel = await list(h.operator(['ch12']));
+    assert.equal(channel.resolved.redacted, true);
+    assert.equal(channel.levels.deployment?.redacted, true);
+    assert.deepEqual(channel.writable, []);
+    assert.doesNotMatch(
+      JSON.stringify({ resolved: channel.resolved, levels: channel.levels }),
+      /mcr-|storage/,
+    );
+
+    const platform = await list(h.operator());
+    assert.equal(platform.resolved.value, value);
+    assert.equal(platform.levels.deployment?.value, value);
+  } finally {
+    await h.close();
+  }
+});
+
 test('GET /internal/v1/export-destinations: a reader key sees names and channels, never a root', async () => {
   const h = await harness();
   try {

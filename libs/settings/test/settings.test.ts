@@ -304,6 +304,82 @@ test('the view: what each setting resolves to, from where, the rows behind it, w
   assert.equal(JSON.stringify(view).includes('s3cr3t'), false);
 });
 
+test('a writersOnly value is shown to whoever may write its level, and to no other reader', () => {
+  const routes = new SettingsAdmin(
+    defineSettings('hsm', {
+      routes: { type: 'text', scope: 'channel', default: 'none', writersOnly: true },
+    }),
+  );
+  const row = (over: Partial<StoredSetting>): StoredSetting =>
+    stored({ area: 'hsm', key: 'routes', ...over });
+  const platformRow = row({
+    level: 'deployment',
+    scopeId: '',
+    channelId: null,
+    value: 'a ch12\nb ch99',
+    version: 4,
+  });
+  const read = (caller: SettingsCaller, rows: StoredSetting[]) =>
+    routes.view(caller, rows, 1).settings[0]!;
+
+  // A channel's readers and its administrator see that it is set, where, and at which version.
+  for (const caller of [reader, channelAdmin]) {
+    const seen = read(caller, [platformRow]);
+    assert.deepEqual(seen.resolved, { origin: 'deployment', overridable: true, redacted: true });
+    assert.deepEqual(seen.levels.deployment, {
+      set: true,
+      version: 4,
+      updatedBy: USER,
+      updatedAt: NOW.toISOString(),
+      redacted: true,
+    });
+    assert.doesNotMatch(JSON.stringify(seen), /ch99/);
+  }
+  // Whoever may write it reads it back: it is edited, not replaced blind.
+  const own = read(platformAdmin, [platformRow]);
+  assert.equal(own.resolved.value, 'a ch12\nb ch99');
+  assert.equal(own.levels.deployment?.value, 'a ch12\nb ch99');
+  assert.equal('redacted' in own.resolved, false);
+
+  // By level: a channel's own value is its administrator's to read, the platform's behind it is not.
+  const both = [platformRow, row({ value: 'c ch12' })];
+  const admins = read(channelAdmin, both);
+  assert.equal(admins.resolved.value, 'c ch12');
+  assert.equal(admins.levels.channel?.value, 'c ch12');
+  assert.equal(admins.levels.deployment?.redacted, true);
+  assert.doesNotMatch(JSON.stringify(read(reader, both)), /c ch12|ch99/);
+
+  // The code's default is in the descriptor, and a reset row holds nothing to hide.
+  assert.equal(read(reader, []).resolved.value, 'none');
+  const reset = read(reader, [
+    row({ level: 'deployment', scopeId: '', channelId: null, set: false }),
+  ]);
+  assert.equal(reset.resolved.value, 'none');
+  assert.equal('redacted' in reset.levels.deployment!, false);
+
+  // Its audit keeps the values: who may read them is the log's rule, not a hole in the record.
+  const w = routes.planSet(
+    platformAdmin,
+    'routes',
+    routes.scopeOf(platformAdmin, 'deployment'),
+    'a ch12',
+    platformRow,
+    4,
+    NOW,
+  );
+  assert.deepEqual(w.audit.delta, { value: { before: 'a ch12\nb ch99', after: 'a ch12' } });
+
+  // And an area anyone may read cannot hold one, as it cannot hold a sensitive one.
+  assert.throws(
+    () =>
+      new SettingsAdmin(
+        defineSettings('studio', { routes: { type: 'text', scope: 'channel', writersOnly: true } }),
+        { openRead: true },
+      ),
+    /studio\.routes is writersOnly/,
+  );
+});
+
 test('a reset row is not a value: resolution falls through to the next level', () => {
   const rows = [
     stored({ level: 'deployment', scopeId: '', channelId: null, value: 'P365D' }),

@@ -11,7 +11,9 @@ package is the part between them that each owning service would otherwise write 
   and needs no permission. A descriptor's `permission` replaces `config:admin` for its key, and
   `category` is refused until an owner of categories wires the subtree check;
 - **what a reader sees**: each descriptor, what it resolves to for the caller and from which level,
-  the rows behind it, and the levels the caller may write. A sensitive value is never shown;
+  the rows behind it, and the levels the caller may write. A `sensitive` value is never shown; a
+  `writersOnly` one is shown only to whoever may write the level it is stored at (a `deployment` list
+  with every channel's entries on it), and is `redacted` to the rest;
 - **what a write commits**: the row (compare-and-set on its `version`), the `audit.recorded`
   (entity `setting`, id `<area>.<key>@<level>[:<scopeId>]`, sensitive values `(changed)`), and the
   `config.changed`.
@@ -48,4 +50,4 @@ MAM is the first owner: [`apps/mam/src/settings.ts`](../../apps/mam/src/settings
 **An open area** (`new SettingsAdmin(registry, { openRead: true })`) is read by anyone signed in —
 any policy, no `config:read` — for values that are presentation everyone needs (Studio's theme,
 IAM's `studio` area, EP-30.5). Writing is unchanged. The constructor refuses an open area holding a
-`sensitive` descriptor.
+`sensitive` or a `writersOnly` descriptor.

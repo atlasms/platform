@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **A setting descriptor may be `writersOnly`** (#829; configuration §2.4, §8): a stored value is
+  shown only to a caller who may write the level it is stored at, and is `redacted` to the rest.
+  Optional, additive.
 - **`playout.export.failed`** (EP-31.7; hsm.md §13f): a schedule did not reach its control room, with
   the reason. `playout.export.completed` carries `exportId`, `sizeBytes` and `durationSeconds`, and
   `schedule.sent-to-air` carries `exportId` and `version`. All new fields are optional.

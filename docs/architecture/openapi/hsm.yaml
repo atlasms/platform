@@ -334,7 +334,8 @@ paths:
   /settings/hsm:
     # EP-31.10 — HSM's settings, through EP-33.2's machinery (the same shapes as MAM's, referenced
     # from mam.yaml). Today one key - export.destinations, deployment scope, written only by an
-    # UNSCOPED config:admin; a root outside HSM's storage mount is refused at the write (422).
+    # UNSCOPED config:admin; a root outside HSM's storage mount is refused at the write (422). It is
+    # writersOnly: it lists every channel's destinations, so only whoever may write it is shown it.
     get:
       operationId: getHsmSettings
       tags: [settings]

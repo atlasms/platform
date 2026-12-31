@@ -129,7 +129,10 @@ projection Logging builds from the audit stream ([FR-AUD](../../requirements/05-
   `task:audit` — or by its own **participants**, with no permission at all: every user its audit
   deltas name in `participants` (assigned by name, its maker, whoever claimed or acted on it). The
   answer is read from the task's own records (`taskParticipants`), so no service is asked; a
-  stranger's refusal is the same 403 whether or not the task exists.
+  stranger's refusal is the same 403 whether or not the task exists. A **setting written for the
+  platform** (`<area>.<key>@deployment`) is read by whoever may write one, an unscoped
+  `config:admin`, in the history, the difference and the browse alike (`historyRule`,
+  [configuration §8](../configuration-and-reference-data.md#8-permissions)).
 - **Coverage.** Works uniformly for entities that already version in their owning service (assets,
   workflow definitions, schedules — the diff aligns to their version chain) and for those that don't
   (a tag rename, a permission change — reconstructed from the audit deltas).
