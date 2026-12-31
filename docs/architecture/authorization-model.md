@@ -50,6 +50,7 @@ A permission is `resource:action` — flat, greppable, and stable.
 | `people` | `read`, `admin` |
 | `metadata` | `admin` (field schemas — what extra fields an asset carries). Decided 2026-11-06: MAM writes field schemas under `metadata:admin` (it was `taxonomy:admin` until then), held by the Librarian and the Administrator (`*:*`); reading them is unchanged |
 | `feed` | `read`, `run` (start an inbound feed's run now — EP-32.4), `admin` (define feeds and connectors — Integration, EP-32) |
+| `news` | `read`, `write`, `approve` (pass a story from Review to Ready), `send` (hand a rundown to Scheduling) — Newsroom, EP-38, decided 2026-12-31 |
 | `user` | `read`, `admin` |
 | `config` | `read`, `admin` (registries + settings — scoped by level; see [Configuration & Reference Data §8](configuration-and-reference-data.md#8-permissions)) |
 | `logs` | `read` · `analytics` | `read` · `ops` | `read` |
@@ -252,8 +253,9 @@ Ship these as defaults; operators clone and adjust ([FR-IAM-1](../requirements/0
 | Role | Grants (sketch) |
 |------|-----------------|
 | **Viewer** | `asset:read`, `schedule:read`, `taxonomy:read`, `people:read`, `message:send` |
-| **Journalist / Editor** | Viewer + `asset:write` (`core`,`taxonomy`,`cast`,`shotlist`), `workflow:act`, `task:assign` |
-| **Approver** | Editor + `asset:approve` (scoped to a category subtree) |
+| **Journalist / Editor** | Viewer + `asset:write` (`core`,`taxonomy`,`cast`,`shotlist`), `workflow:act`, `task:assign`, `news:read`, `news:write` (EP-38) |
+| **News producer** | `news:read`, `news:write`, `news:approve`, `news:send`, `asset:read`, `schedule:read`, `people:read`, `message:send` (EP-38, decided 2026-12-31) |
+| **Approver** | Editor without `news:*`, + `asset:approve` (scoped to a category subtree) |
 | **Scheduler** | Viewer + `schedule:write`; `schedule:send` usually a **separate** role (privileged, audited) |
 | **Librarian** | `asset:write` (`files`,`rights`), `asset:restore`, `taxonomy:admin`, `metadata:admin` (field schemas, decided 2026-11-06), `people:admin`, `message:send` |
 | **Ops** | `ops:read`, `logs:read`, `storage:admin`, `message:send` |
