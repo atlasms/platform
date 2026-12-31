@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **What Newsroom says of a rundown and a story** (EP-38.1; newsroom.md §5): `rundown.updated` and
+  `story.updated` carry `version` and, when it is gone, `deleted`. `rundown.updated`'s `state` is the
+  closed set `draft`, `ready`, `onair`, `done`. Nothing emitted either event before this story.
 - **`playout.export.failed`** (EP-31.7; hsm.md §13f): a schedule did not reach its control room, with
   the reason. `playout.export.completed` carries `exportId`, `sizeBytes` and `durationSeconds`, and
   `schedule.sent-to-air` carries `exportId` and `version`. All new fields are optional.

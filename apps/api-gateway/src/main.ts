@@ -39,6 +39,7 @@ const config = loadConfig({
     type: 'string',
     default: 'http://integration:3000',
   },
+  newsroomOrigin: { env: 'ATLAS_NEWSROOM_ORIGIN', type: 'string', default: 'http://newsroom:3000' },
   notificationsOrigin: {
     env: 'ATLAS_NOTIFICATIONS_ORIGIN',
     type: 'string',
@@ -93,6 +94,7 @@ const routes = productionRoutes({
   bms: config.bmsOrigin,
   notifications: config.notificationsOrigin,
   integration: config.integrationOrigin,
+  newsroom: config.newsroomOrigin,
   uploadBodyLimit: config.uploadBodyLimit,
 });
 

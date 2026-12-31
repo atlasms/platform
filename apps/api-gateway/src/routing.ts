@@ -94,6 +94,7 @@ export interface ProductionOrigins {
   bms: string;
   notifications: string;
   integration: string;
+  newsroom: string;
   /** The upload prefix's body cap (a chunked upload's part; EP-15.1). */
   uploadBodyLimit: number;
 }
@@ -234,6 +235,15 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/connectors',
       // EP-32.4: Integration's settings (the egress allowlist) — each owner its own prefix.
       '/api/v1/settings/integration',
+    ]),
+    // Newsroom (EP-38): the running orders, the stories and their scripts, the wires. The paths a
+    // later story serves are its own already; until then it answers its own 404.
+    ...to('newsroom', [
+      '/api/v1/rundowns',
+      '/api/v1/rundown-templates',
+      '/api/v1/stories',
+      '/api/v1/scripts',
+      '/api/v1/wires',
     ]),
   ];
 }

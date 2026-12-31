@@ -1,0 +1,35 @@
+{
+  "name": "@atlas/newsroom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "News production: rundowns, stories, scripts, wires, and the hand-off of a bulletin to Scheduling.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-service.mjs",
+    "test": "node --no-warnings --import @swc-node/register/esm-register --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test"
+  },
+  "dependencies": {
+    "@atlas/contracts": "*",
+    "@atlas/data": "*",
+    "@atlas/data-pg": "*",
+    "@atlas/messaging": "*",
+    "@atlas/messaging-nats": "*",
+    "@atlas/policy": "*",
+    "@atlas/service-kit": "*",
+    "@atlas/service-nest": "*",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-fastify": "^12.7.6",
+    "@nestjs/swagger": "^12.2.0",
+    "reflect-metadata": "^0.2.2"
+  },
+  "devDependencies": {
+    "@swc-node/register": "^1.12.1",
+    "@swc/core": "^1.16.32"
+  }
+}

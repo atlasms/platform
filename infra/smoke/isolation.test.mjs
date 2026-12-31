@@ -658,6 +658,63 @@ test('isolation: Scheduling — another channel’s schedule and rights windows 
   assert.ok(kinds.has('approval'), `another channel’s asset judged approved: ${report.text}`);
 });
 
+// --- Newsroom ----------------------------------------------------------------------------------------
+
+test('isolation: Newsroom — another channel’s rundown and stories are not found, listed, written or named', async (t) => {
+  if (!present(t)) return;
+  const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const bulletin = {
+    title: `isolation ${run}`,
+    date: day,
+    slotStart: `${day}T18:00:00.000Z`,
+    plannedSec: 1800,
+  };
+  const rundown = await owner.post('/api/v1/rundowns', bulletin);
+  assert.equal(rundown.status, 201, rundown.text);
+  made.entityIds.add(rundown.body.id);
+  const story = await owner.post('/api/v1/stories', { slug: `isolation ${run}` });
+  assert.equal(story.status, 201, story.text);
+  made.entityIds.add(story.body.id);
+  const [rundownUrl, storyUrl] = [
+    `/api/v1/rundowns/${rundown.body.id}`,
+    `/api/v1/stories/${story.body.id}`,
+  ];
+  assert.equal((await owner.get(rundownUrl)).status, 200, 'control');
+  assert.equal((await owner.get(storyUrl)).status, 200, 'control');
+
+  hidden(await rival.get(rundownUrl), 'a rundown');
+  hidden(await rival.patch(rundownUrl, { version: 1, title: 'x' }), 'a rundown, changed');
+  hidden(
+    await rival.patch(`${rundownUrl}/order`, { version: 1, orderedStoryIds: [] }),
+    'a rundown, ordered',
+  );
+  hidden(await rival.del(`${rundownUrl}?version=1`), 'a rundown, deleted');
+  hidden(
+    await rival.post('/api/v1/stories', { slug: 'x', rundownId: rundown.body.id }),
+    'a story put into another channel’s rundown',
+  );
+  hidden(await rival.get(storyUrl), 'a story');
+  hidden(await rival.patch(storyUrl, { version: 1, slug: 'x' }), 'a story, changed');
+  hidden(await rival.del(`${storyUrl}?version=1`), 'a story, deleted');
+
+  // The rival's own rundown, naming the owner's story: told what an id nobody made is told.
+  const theirs = await rival.post('/api/v1/rundowns', bulletin);
+  assert.equal(theirs.status, 201, theirs.text);
+  const taken = await rival.patch(`/api/v1/rundowns/${theirs.body.id}/order`, {
+    version: 1,
+    orderedStoryIds: [story.body.id],
+  });
+  assert.equal(taken.status, 422, taken.text);
+  assert.match(taken.body.message, /does not exist/);
+  assert.equal((await owner.get(storyUrl)).body.rundownId, undefined, 'the owner’s story moved');
+
+  const rundowns = await rival.get(`/api/v1/rundowns?date=${day}&limit=200`);
+  assert.equal(rundowns.status, 200, rundowns.text);
+  assert.ok(!idsOf(rundowns.body).has(rundown.body.id), 'the list carries another channel’s');
+  const stories = await rival.get(`/api/v1/stories?q=${encodeURIComponent(`isolation ${run}`)}`);
+  assert.deepEqual(stories.body, { items: [] }, 'the search carries another channel’s');
+});
+
 // --- BMS -------------------------------------------------------------------------------------------
 
 test('isolation: BMS — another channel’s workflow and instance are not found, started, signalled or in the catalog', async (t) => {

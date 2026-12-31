@@ -210,6 +210,31 @@ assignment/status vocabularies; script formatting/prompter options.
   a `node:sqlite` double held to one suite. Live collaboration goes over the WebSocket service. MOS
   integration is a protocol adapter (Post-v1.0).
 
+### 13a. As built — EP-38.1: the service, rundowns and stories
+
+[`apps/newsroom`](../../../apps/newsroom/), behind the gateway under `/rundowns`, `/rundown-templates`,
+`/stories`, `/scripts` and `/wires`. The first and third are served; the rest is settled in the
+[stub](../openapi/newsroom.yaml) and marked there with its story.
+
+- **The order and the stories say the same.** A rundown's `orderedStoryIds` is the running order and a
+  story's `rundownId` names its rundown. Both are written in one transaction, whichever way a story
+  comes in or leaves: `PATCH …/order` (the whole order as it should be), a story made in a rundown, a
+  story or a rundown deleted. A story in another rundown is a `409` that names it, not a move.
+- **Two kinds of version.** The one the caller read is theirs: a `409`, with the current version in
+  `details`. A row the service read on the side (the rundown a new story goes to the end of, a story an
+  order brings in) can move too, and that is nobody's mistake: the operation is read again and repeated,
+  five times at most. So two people adding a story to one rundown at once both succeed.
+- **A save that changes nothing** writes nothing: no version, no event, no audit record.
+- **A deletion is a revision.** `rundown.updated` and `story.updated` carry `deleted`, and the audit
+  record holds every field as it was. Only a draft rundown can be deleted; its stories stay, in none.
+- **A slot belongs to its broadcast day**, give or take the time zone and a day that starts late: from
+  14 hours before the date's midnight UTC to 48 after it. Outside that it is a `422`, since a slot left
+  on last week's date would be handed to the wrong day's schedule.
+- **Timing** counts the stories that have a length and says how many have none, so that a bulletin does
+  not seem to fit because half of it is unknown.
+- **Text is found without SQL's case rules.** The lowered slug and title are a column of their own,
+  because the two databases lower letters past ASCII differently.
+
 ## 14. Open questions / future
 
 - Depth of MOS integration (which devices/objects) — currently Could/Post

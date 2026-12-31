@@ -146,7 +146,11 @@ test('scaffolds the service and wires it into the build, the images and the clus
   );
   const manifest = read(tree, 'infra/k8s/base/audit-log.yaml');
   assert.match(manifest, /image: atlas\/audit-log:dev/);
-  assert.match(manifest, /ATLAS_PG_URL/, '--db: the pod gets the database url');
+  assert.match(
+    manifest,
+    /name: ATLAS_PG_URL\n\s+value: postgres:\/\/postgres:5432\/atlas\n/,
+    '--db: the pod gets the database url, with no credential in it (#712; k8s:check refuses one)',
+  );
   assert.match(manifest, /ATLAS_NATS_URL/, '--broker: the pod gets the broker url');
 
   const base = read(tree, 'infra/k8s/base/kustomization.yaml');

@@ -357,6 +357,26 @@ test("EP-31.7: how an export to the control room ended is the schedule's news, i
   assert.equal(mayReceive(as('schedule:read'), elsewhere).allowed, false);
 });
 
+test('EP-38.1: rundowns and stories are the newsroom’s news, in its channel', () => {
+  const as = (permission: string) => ({
+    userId: 'u',
+    channelId: 'ch12',
+    policy: compile({
+      subjectId: 'u',
+      permVersion: 1,
+      rules: [{ id: 'r', permissions: [permission] }],
+    }),
+  });
+  for (const noun of ['rundown', 'story']) {
+    const subject = `atlas.ch12.${noun}.updated`;
+    assert.equal(mayReceive(as('news:read'), subject).allowed, true, subject);
+    assert.equal(maySubscribe(as('news:read'), `atlas.ch12.${noun}.>`).allowed, true, noun);
+    for (const other of ['schedule:read', 'asset:read', `${noun}:read`])
+      assert.equal(mayReceive(as(other), subject).allowed, false, `${subject} with ${other}`);
+    assert.equal(mayReceive(as('news:read'), `atlas.ch99.${noun}.updated`).allowed, false);
+  }
+});
+
 test('the bridge relays progress from live.> to an eligible socket — once, and it is kept by nothing', async () => {
   const broker = new InMemoryBroker();
   const reg = new ConnectionRegistry();

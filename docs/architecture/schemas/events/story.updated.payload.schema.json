@@ -2,14 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/story.updated.payload.schema.json",
   "title": "story.updated payload",
-  "description": "Emitted by Newsroom when a story changes (status, assignment, script/media). Consumed by the WebSocket service (collaborative editing) and Logging.",
+  "description": "Emitted by Newsroom when a story is made, changed (its fields, its rundown, status, assignment, script) or deleted. Consumed by the WebSocket service (an open story or rundown reads again) and Logging; read under news:read.",
   "type": "object",
   "required": ["storyId", "status", "at"],
   "additionalProperties": false,
   "properties": {
     "storyId": { "$ref": "../common.schema.json#/$defs/Ulid" },
-    "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The rundown this story belongs to, if any." },
+    "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The rundown this story is in after the change, if any." },
     "status": { "enum": ["assigned", "writing", "review", "ready", "onair"] },
+    "version": { "type": "integer", "minimum": 1, "description": "The story's version after the change." },
+    "deleted": { "type": "boolean", "description": "True when the story is gone; absent otherwise." },
     "changed": { "type": "array", "items": { "type": "string" }, "description": "Names of changed fields." },
     "by": { "type": "string" },
     "at": { "type": "string", "format": "date-time" }

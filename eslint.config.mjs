@@ -15,6 +15,7 @@ const NEST_SERVICES = [
   'iam',
   'mam',
   'hsm',
+  'newsroom',
 ];
 
 export default tseslint.config(

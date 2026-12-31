@@ -91,6 +91,9 @@ export function entityRule(entityType: string): ReadRule {
   // (`playout-export`) and how it ended (`playout.export.*`) are read by whoever reads the schedule,
   // as Scheduling serves them. `export-profile:read` and `playout:read` exist nowhere.
   if (PLAYOUT.has(entityType)) return { permission: 'schedule:read' };
+  // The newsroom's nouns (EP-38) are read under `news:read`, the one permission Newsroom enforces
+  // for them and the socket applies to their events.
+  if (NEWSROOM.has(entityType)) return { permission: 'news:read' };
   // A category (#260) is a term of the taxonomy, which `taxonomy:read` governs (authorization-model
   // §3). Under the default it was `category:read`, which no catalogue defines and no role holds.
   if (entityType === 'category') return { permission: 'taxonomy:read' };
@@ -140,6 +143,7 @@ const CONFIG_REGISTRIES: ReadonlySet<string> = new Set([
 ]);
 const STORAGE_ADMINISTRATION: ReadonlySet<string> = new Set(['storage-target', 'tier-policy']);
 const PLAYOUT: ReadonlySet<string> = new Set(['export-profile', 'playout', 'playout-export']);
+const NEWSROOM: ReadonlySet<string> = new Set(['rundown', 'story']);
 const INGEST_ADMINISTRATION: ReadonlySet<string> = new Set([
   'acceptance-rule-set',
   'watcher',

@@ -710,13 +710,17 @@ export interface RundownReadyPayload {
   by?: string;
 }
 
-/** Emitted by Newsroom when a rundown changes (story order, timing, state). Consumed by the WebSocket service and Logging. */
+/** Emitted by Newsroom when a rundown is made, changed (title, slot, length, story order, state) or deleted. Consumed by the WebSocket service and Logging; read under news:read. */
 export interface RundownUpdatedPayload {
   rundownId: Ulid;
   /** The rundown's broadcast date/slot. */
   date?: string;
-  /** Rundown state, e.g. draft/ready/onair/done. */
-  state?: string;
+  state?: 'draft' | 'ready' | 'onair' | 'done';
+  /** The rundown's version after the change. */
+  version?: number;
+  /** True when the rundown is gone; absent otherwise. */
+  deleted?: boolean;
+  /** Names of changed fields. */
   changed?: string[];
   by?: string;
   at: string;
@@ -792,12 +796,16 @@ export interface ScheduleValidatedPayload {
   version?: number;
 }
 
-/** Emitted by Newsroom when a story changes (status, assignment, script/media). Consumed by the WebSocket service (collaborative editing) and Logging. */
+/** Emitted by Newsroom when a story is made, changed (its fields, its rundown, status, assignment, script) or deleted. Consumed by the WebSocket service (an open story or rundown reads again) and Logging; read under news:read. */
 export interface StoryUpdatedPayload {
   storyId: Ulid;
-  /** The rundown this story belongs to, if any. */
+  /** The rundown this story is in after the change, if any. */
   rundownId?: Ulid;
   status: 'assigned' | 'writing' | 'review' | 'ready' | 'onair';
+  /** The story's version after the change. */
+  version?: number;
+  /** True when the story is gone; absent otherwise. */
+  deleted?: boolean;
   /** Names of changed fields. */
   changed?: string[];
   by?: string;

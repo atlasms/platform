@@ -233,6 +233,9 @@ async function seedAccount(
           // EP-31.10: the channel's export profiles, so the smoke suite can be refused a
           // destination HSM does not allow-list for the channel.
           'schedule:admin',
+          // EP-38.1: the newsroom, so the smoke suite can make a rundown and its stories.
+          'news:read',
+          'news:write',
         ],
         scope: { channelIds: [channelId] },
       },
