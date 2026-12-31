@@ -540,9 +540,11 @@ Studio is the one project that **emits**, and it ships its own toolchain:
   unaffected.
 - **vitest**, not `node:test`, because component tests need a DOM. **All spec files share that
   DOM**: the builder defaults `isolate: false`, so `localStorage` carries between files, and
-  `EditorStore` persists the workspace there. `src/test-setup.ts` clears storage before every test
-  — the leak it closes passed on every PR and failed on `main`, depending on which files shared a
-  worker.
+  `EditorStore` persists the workspace there. `src/test-setup.ts` is the boundary between files: it
+  clears storage and the page's `dir` and `lang` before every test, and ends every file by waiting
+  for the chunks it left loading. The leaks it closes passed on every PR and failed on `main`,
+  depending on which files shared a worker
+  ([traps](../../docs/engineering/traps-studio.md#studios-specs-share-one-jsdom-one-localstorage-and-one-module-cache)).
 - **Its own `tsconfig.json`**, not `tsconfig.base.json`: Angular needs `module: preserve` and its
   own compiler options. The workspace's _strictness_ is reproduced explicitly there instead, so
   Studio is held to the same bar.
