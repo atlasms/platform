@@ -17,6 +17,7 @@ import type { StorageDriver } from './driver.ts';
 import { fsDriver } from './driver-fs.ts';
 import { s3Driver } from './driver-s3.ts';
 import { TIERS, type Tier } from './file.ts';
+import type { ReadSpeed } from './restore.ts';
 
 export interface StorageTarget {
   id: string;
@@ -37,6 +38,8 @@ export interface StorageTarget {
   };
   /** s3: the NAME of the credentials directory in HSM's Secret. Never the credential. */
   credentialRef?: string;
+  /** near-line/offline: how fast files come back — what a restore's ETA is worked out from. */
+  restore?: ReadSpeed;
   /** Receives new placements of its tier, for its scope. At most one per (scope, tier). */
   isDefault: boolean;
   enabled: boolean;
@@ -48,8 +51,12 @@ export interface StorageTarget {
 
 export type StorageTargetInput = Pick<
   StorageTarget,
-  'name' | 'tier' | 'kind' | 'root' | 's3' | 'credentialRef' | 'isDefault' | 'enabled'
+  'name' | 'tier' | 'kind' | 'root' | 's3' | 'credentialRef' | 'restore' | 'isDefault' | 'enabled'
 >;
+
+/** A week: longer than any archive's retrieval, short enough that a typo in seconds is refused. */
+const MAX_DELAY_SEC = 604_800;
+const MAX_MB_PER_SEC = 100_000;
 
 const REF = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
@@ -69,6 +76,7 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
     'root',
     's3',
     'credentialRef',
+    'restore',
     'isDefault',
     'enabled',
   ]);
@@ -87,6 +95,32 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
   const enabled = body['enabled'] ?? true;
   if (typeof isDefault !== 'boolean') errors.push('isDefault must be a boolean');
   if (typeof enabled !== 'boolean') errors.push('enabled must be a boolean');
+
+  let restore: ReadSpeed | undefined;
+  if (body['restore'] !== undefined) {
+    const r = body['restore'];
+    if (tier === 'online') errors.push('restore belongs to a near-line or offline target');
+    else if (!isRecord(r)) errors.push('restore must be an object: delaySec and mbPerSec');
+    else {
+      const { delaySec, mbPerSec, ...rest } = r;
+      for (const k of Object.keys(rest)) errors.push(`restore.${k} is not a restore field`);
+      if (
+        typeof delaySec !== 'number' ||
+        !Number.isInteger(delaySec) ||
+        delaySec < 0 ||
+        delaySec > MAX_DELAY_SEC
+      ) {
+        errors.push(`restore.delaySec must be whole seconds from 0 to ${MAX_DELAY_SEC}`);
+      } else if (
+        typeof mbPerSec !== 'number' ||
+        !Number.isFinite(mbPerSec) ||
+        mbPerSec <= 0 ||
+        mbPerSec > MAX_MB_PER_SEC
+      ) {
+        errors.push(`restore.mbPerSec must be above 0 and at most ${MAX_MB_PER_SEC}`);
+      } else restore = { delaySec, mbPerSec };
+    }
+  }
 
   let root: string | undefined;
   let s3: StorageTarget['s3'] | undefined;
@@ -154,6 +188,7 @@ export function parseTargetInput(body: unknown, fsBase: string): StorageTargetIn
     ...(root !== undefined ? { root } : {}),
     ...(s3 !== undefined ? { s3 } : {}),
     ...(credentialRef !== undefined ? { credentialRef } : {}),
+    ...(restore !== undefined ? { restore } : {}),
     isDefault: isDefault as boolean,
     enabled: enabled as boolean,
   };

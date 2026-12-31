@@ -174,7 +174,8 @@ access.
 - Renditions available: proxy, broadcast, thumbnail, VTT filmstrip, hover preview
   ([Media profiles](../01-technical-brief.md#7-media-profiles-default-set)). Request the one
   matching your bandwidth/use.
-- Offline/near-line assets may need a **restore** first (`POST /assets/{id}/restore`); poll
+- Offline/near-line assets may need a **restore** first (`POST /assets/{id}/restore`, which answers
+  with an ETA and a `restoreRequestId`); poll `GET /restores/{restoreRequestId}`
   or subscribe to `restore.completed`.
 
 ## 9. Versioning, deprecation & support

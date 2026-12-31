@@ -74,7 +74,8 @@ stateDiagram-v2
 |--------|------|---------|-------|
 | `GET` | `/assets/{id}/location` | Current tier/status/checksum of each rendition. | `asset:read` |
 | `GET` | `/media/v1/{assetId}/{kind}?ch&v&ct&exp&sig` | A file's bytes for a **browser**, through a URL MAM signed ([ADR-0012](../../adr/0012-signed-media-urls.md)): verified and re-checked against the ledger on every request (live, in the signed channel, online), `Accept-Ranges: bytes` (206 / 200 / 416), `nosniff` + a sandboxing CSP. Reached through the gateway's public, streaming `/media/` route. ✅ EP-26.4 | the signed URL (`media-url-keys`) |
-| `POST` | `/assets/{id}/restore` | Request restore to online; returns ETA. | `asset:restore` |
+| `POST` | `/assets/{id}/restore` | Request restore to online; returns ETA. ✅ EP-36.1 (§13d) | `asset:restore` |
+| `GET` | `/restores`, `/restores/{id}` | The channel's restore requests; one, to poll. ✅ EP-36.1 | `asset:read` |
 | `POST` | `/files/operations` | Copy/move/delete (internal, permissioned; not user-facing). | Service |
 | `POST` | `/playout/exports` | Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite. | Service (from Scheduling) |
 | `GET` | `/operations/{id}` | Progress of a long-running op. | `asset:read` / service |
@@ -244,7 +245,7 @@ follows from them. In short:
   storage volume or reads the storage credentials. RIM's staging stays until an accepted file has an
   asset to belong to (15.5). MAM mirrors `file.placed` (size, variant) and now `file.moved`.
 
-Not yet: restore, tiering policy, integrity sweeps (EP-36); send-to-air export (EP-31); a separate
+Not yet: tiering policy, integrity sweeps (EP-36); send-to-air export (EP-31); a separate
 worker deployment; worker-threads for hashing (only if profiling asks); more than one replica on a
 ReadWriteOnce volume.
 
@@ -305,6 +306,46 @@ nothing. The envelope and payload are validated; what is thrown is retried, then
 - `place` does not refuse a purged asset's files.
 
 ◆ Correctness-critical (HSM deletion): two reviewers and pairing.
+
+## 13d. As built — EP-36 ◆, tiering ([ADR-0015](../../adr/0015-hsm-tiering-restore-sweeps.md))
+
+### EP-36.1 — restore with ETA
+
+`POST /api/v1/assets/{id}/restore` (`asset:restore`, strict on the files group, like the other file
+routes) brings an asset's files that are below online back, or only the `kinds` named.
+
+- **A request, and an operation per file** (`restore.ts`). In one transaction each file becomes
+  `restoring` (compare-and-set), its `restore` operation is queued, and the `restore_requests` row is
+  written, with the audit. Asking again while a request covers the files returns that request. A file
+  another request is already restoring joins the new one with the same operation, so each request
+  ends when every file it named is online. Nothing below online: `200`, nothing queued. Every file
+  quarantined or missing: `409`.
+- **The operation** copies the bytes to the channel's online target, verifies them against the
+  ledger, and points the ledger there. The lower copy stays, as a replica. `file.moved` is emitted as
+  for a move, so MAM's mirror follows. A `move` down later finds that replica, **reads and hashes
+  it**, and points the ledger at it without writing anything; if it is not the file any more, the
+  bytes are copied afresh and the bad copy released.
+- **ETA** — for each target read from: its `restore.delaySec`, then the bytes already waiting to be
+  read there plus these, at its `restore.mbPerSec`. The slowest target decides. A target that says
+  nothing is taken to read 100 MB/s, at once when near-line and after 300 s when offline.
+- **Ending** — a pass each replica runs every worker tick closes a request once all its operations
+  have ended: `completed` with one `restore.completed` (who asked, files, bytes, estimate and actual
+  time), or `failed` with an alert (`restore-failed`). It is a pass because two files ending at once
+  would each see the other unfinished. Past its ETA and unfinished, a request alerts once
+  (`restore-eta-breach`). A restore given up leaves its file `available` where it was.
+- **Lanes** — restores run in `restore.concurrency` loops per replica (settings, deployment scope,
+  default 2), apart from every other operation.
+- **Who sees it** — `restore.*` and `checksum.*` events and history read under `asset:read` on
+  `files`, in the log and on the socket. Under the `<domain>:read` default nobody could.
+- **Metric** — `atlas_hsm_restores_total{outcome}`: completed, failed, overdue.
+
+**A defect found on the way, fixed here:** an operation's destination key was made from its id
+alone. A worker that stalled past its lease, finished its copy and failed to commit then removed
+"its" bytes, which were by then the ones the next worker had committed, after the source had been
+released. The key now carries the attempt, and each attempt first removes what earlier ones left.
+
+**For the paired review:** that race and its test (`LEASE: a worker that outlived its lease…`); the
+order in `commitPlace`; whether two copies of restored media is what sites want.
 
 ## 14. Open questions / future
 

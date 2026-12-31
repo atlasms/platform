@@ -2,13 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/restore.completed.payload.schema.json",
   "title": "restore.completed payload",
-  "description": "Emitted by HSM when a near-line/offline asset is back online. Consumed by Scheduling, Notifications.",
+  "description": "Emitted by HSM once per restore request, when every file it asked for is back online. Consumed by Scheduling, Notifications.",
   "type": "object",
   "required": ["assetId"],
   "additionalProperties": false,
   "properties": {
     "assetId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "renditionKind": { "$ref": "../common.schema.json#/$defs/RenditionKind" },
-    "restoreRequestId": { "$ref": "../common.schema.json#/$defs/Ulid" }
+    "restoreRequestId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "requestedBy": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "EP-36.1: who asked for the restore: a user id, or a service's name when no person did."
+    },
+    "fileCount": { "type": "integer", "minimum": 1, "description": "EP-36.1: files restored." },
+    "sizeBytes": { "type": "integer", "minimum": 0, "description": "EP-36.1: their total size." },
+    "etaSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "EP-36.1: the estimate given when the restore was accepted."
+    },
+    "durationSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "EP-36.1: how long it took, from the request to the last file online."
+    }
   }
 }

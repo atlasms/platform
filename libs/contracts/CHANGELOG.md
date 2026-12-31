@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **A restore's facts** (EP-36.1; hsm.md §13d): `restore.completed` carries `requestedBy`,
+  `fileCount`, `sizeBytes`, `etaSeconds` and `durationSeconds`. It is emitted once per restore
+  request, when every file asked for is online. All optional, all additive.
 - **`ingest.rejected` carries `sourceKind`** (EP-41.1; logging-analytics §6.2), as
   `ingest.accepted` does, so the ingest report can say which way in the refused files came.
   Optional, additive.

@@ -5193,7 +5193,7 @@ test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-lis
   assert.equal(settings.status, 200, settings.text);
   assert.deepEqual(
     json(settings).settings.map((v) => v.key),
-    ['export.destinations'],
+    ['export.destinations', 'restore.concurrency'],
   );
   const added = await get('/api/v1/settings/hsm/export.destinations', {
     method: 'PUT',

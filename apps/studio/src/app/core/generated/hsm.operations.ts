@@ -11,8 +11,12 @@
 export const HsmOperations = {
   /** Where an asset's files are, with their replicas (asset:read on the files group) */
   getAssetLocation: { method: 'GET', path: '/api/v1/assets/{id}/location', params: ['id'] },
-  /** Request restore to online; returns an ETA (scope asset:restore) — EP-36, not built */
+  /** Bring an asset's files back online; returns an ETA (asset:restore on the files group) */
   requestRestore: { method: 'POST', path: '/api/v1/assets/{id}/restore', params: ['id'] },
+  /** The channel's restore requests, newest first (asset:read on files) */
+  listRestores: { method: 'GET', path: '/api/v1/restores', params: [] },
+  /** One restore request, in the caller's channel (asset:read on files) */
+  getRestore: { method: 'GET', path: '/api/v1/restores/{id}', params: ['id'] },
   /** An operation's state and progress, in the caller's channel (asset:read on files) */
   getOperation: { method: 'GET', path: '/api/v1/operations/{id}', params: ['id'] },
   /** The channel's storage targets and the platform-wide ones (storage:admin) */

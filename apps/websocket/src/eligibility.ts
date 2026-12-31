@@ -29,6 +29,9 @@ const DOMAIN_READ: Readonly<Record<string, { permission: string; fieldGroup?: st
   // `GET /assets/{id}/files` and the audit log's `file` history are. Under the default it was
   // `file:read` — in no role, in no catalogue — so every file event reached nobody (#384).
   file: { permission: 'asset:read', fieldGroup: 'files' },
+  // EP-36: `restore.completed` and `checksum.*` are about the same file set, as the log reads them.
+  restore: { permission: 'asset:read', fieldGroup: 'files' },
+  checksum: { permission: 'asset:read', fieldGroup: 'files' },
 };
 
 /**

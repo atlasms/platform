@@ -27,6 +27,21 @@ export const hsmSettings = defineSettings('hsm', {
     maxLength: 8000,
     pattern: DESTINATIONS_PATTERN,
   },
+  /**
+   * EP-36.1: how many restores one HSM replica runs at once. DEPLOYMENT scope — the storage they
+   * read from is the platform's. Read at every tick, so a change applies without a restart.
+   */
+  'restore.concurrency': {
+    type: 'int',
+    scope: 'deployment',
+    group: 'restore',
+    label: 'Restores at once',
+    description:
+      'How many files each HSM replica brings back online at the same time. More finish sooner only while the near-line and offline storage can feed them; a tape library with one drive wants 1.',
+    min: 1,
+    max: 16,
+    default: 2,
+  },
 });
 
 export const hsmSettingsAdmin = new SettingsAdmin(hsmSettings, { service: 'hsm' });

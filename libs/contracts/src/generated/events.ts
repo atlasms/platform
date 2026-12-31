@@ -640,11 +640,21 @@ export interface RecordingSegmentCompletedPayload {
   tcOut?: string;
 }
 
-/** Emitted by HSM when a near-line/offline asset is back online. Consumed by Scheduling, Notifications. */
+/** Emitted by HSM once per restore request, when every file it asked for is back online. Consumed by Scheduling, Notifications. */
 export interface RestoreCompletedPayload {
   assetId: Ulid;
   renditionKind?: RenditionKind;
   restoreRequestId?: Ulid;
+  /** EP-36.1: who asked for the restore: a user id, or a service's name when no person did. */
+  requestedBy?: string;
+  /** EP-36.1: files restored. */
+  fileCount?: number;
+  /** EP-36.1: their total size. */
+  sizeBytes?: number;
+  /** EP-36.1: the estimate given when the restore was accepted. */
+  etaSeconds?: number;
+  /** EP-36.1: how long it took, from the request to the last file online. */
+  durationSeconds?: number;
 }
 
 /** Emitted by Newsroom when a rundown is marked ready for air. Consumed by Scheduling (bulletin hand-off), Notifications and Logging. */

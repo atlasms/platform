@@ -248,20 +248,61 @@ void startBroker();
 // In-process for v1: one loop per replica, the lease making any number of them safe (ADR-0009 §5).
 // The pod name is the lease holder, so a lapsed lease names the pod that died holding it.
 
+//
+// Restores run in loops of their own, `restore.concurrency` of them (EP-36.1): a file someone is
+// waiting for is never behind a long move.
+
 const workerId = process.env['HOSTNAME'] ?? hostname();
-let workerTimer: NodeJS.Timeout | undefined;
+const loopTimers = new Set<NodeJS.Timeout>();
 let stopping = false;
-const work = async (): Promise<void> => {
-  try {
-    while (!stopping && (await service.work(workerId, 1)) > 0) {
-      // Drain what is due, one at a time; each one is its own lease.
+
+/** Run `tick` now and again `intervalMs` after each run ends, until the pod is told to stop. */
+function every(intervalMs: number, name: string, tick: () => Promise<void>): void {
+  const run = async (): Promise<void> => {
+    try {
+      await tick();
+    } catch (err) {
+      log.error(`${name} tick failed`, { error: (err as Error).message });
     }
-  } catch (err) {
-    log.error('operation worker tick failed', { error: (err as Error).message });
+    if (stopping) return;
+    const timer = setTimeout(() => {
+      loopTimers.delete(timer);
+      void run();
+    }, intervalMs);
+    loopTimers.add(timer);
+  };
+  void run();
+}
+
+every(config.workerIntervalMs, 'operation worker', async () => {
+  while (!stopping && (await service.work(workerId, 1, 'other')) > 0) {
+    // Drain what is due, one at a time; each one is its own lease.
   }
-  if (!stopping) workerTimer = setTimeout(() => void work(), config.workerIntervalMs);
-};
-void work();
+});
+
+every(config.workerIntervalMs, 'restore worker', async () => {
+  const loops = await service.restoreConcurrency();
+  await Promise.all(
+    Array.from({ length: loops }, async () => {
+      while (!stopping && (await service.work(workerId, 1, 'restore')) > 0) {
+        // The same, for restores alone.
+      }
+    }),
+  );
+});
+
+const restoresSettled = metrics.counter({
+  name: 'atlas_hsm_restores_total',
+  help: 'Restore requests by outcome (completed, failed) and those that passed their ETA (overdue).',
+  labelNames: ['outcome'],
+});
+every(config.workerIntervalMs, 'restore settling', async () => {
+  const tally = await service.settleRestores();
+  for (const [outcome, count] of Object.entries(tally)) {
+    if (count > 0) restoresSettled.inc({ outcome }, count);
+  }
+  if (tally.failed + tally.overdue > 0) log.warn('restores failed or overdue', { ...tally });
+});
 
 await app.listen({ port: config.port, host: config.host });
 log.info('hsm listening', { port: config.port, host: config.host });
@@ -274,7 +315,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     log.info(`${signal} received, draining`);
     if (retryTimer) clearTimeout(retryTimer);
     stopping = true;
-    if (workerTimer) clearTimeout(workerTimer);
+    for (const timer of loopTimers) clearTimeout(timer);
     void app
       .close()
       // After Fastify closes, so spans for in-flight requests make the final batch.

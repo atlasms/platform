@@ -47,10 +47,12 @@ export interface File {
 export interface Operation {
   id: Ulid;
   channelId: string;
-  /** Tier 0. release: HSM removing bytes nothing references — queued in the transaction that made them unreferenced. */
-  kind: 'copy' | 'move' | 'delete' | 'release';
+  /** Tier 0. release: HSM removing bytes nothing references, queued in the transaction that made them unreferenced. restore: a file brought back online, its lower copy kept (EP-36.1). */
+  kind: 'copy' | 'move' | 'delete' | 'release' | 'restore';
   fileId?: Ulid;
   assetId?: Ulid;
+  /** restore: the target its bytes are read from. */
+  fromTargetId?: string;
   toTargetId?: string;
   /** Tier 0 — the lease's state machine. */
   state: 'queued' | 'running' | 'completed' | 'failed' | 'dead-letter';
@@ -61,6 +63,46 @@ export interface Operation {
   progress: number;
   error?: string;
   requestedBy: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+/** Tier 0 (EP-36.1). failed: at least one file could not be brought back; it stays where it was. */
+export type RestoreState = 'restoring' | 'completed' | 'failed';
+
+export interface RestoreAccepted {
+  restoreRequestId?: Ulid;
+  /** Seconds from now until every file should be online; 0 when they are. */
+  etaSeconds: number;
+  etaAt?: string;
+  files: RestoreFile[];
+}
+
+export interface RestoreFile {
+  fileId: Ulid;
+  kind: FileKind;
+  variant?: string;
+  operationId: Ulid;
+  fromTargetId?: string;
+  fromTier: Tier;
+  sizeBytes: number;
+}
+
+/** One request to bring an asset's files online. The ETA is worked out when it is accepted, from each source target's read speed and delay and the restores already ahead of it there; `overdueAt` is set, and an alert raised, when it passes unfinished. */
+export interface RestoreRequest {
+  id: Ulid;
+  channelId: string;
+  assetId: Ulid;
+  state: RestoreState;
+  files: RestoreFile[];
+  etaSeconds: number;
+  etaAt: string;
+  overdueAt?: string;
+  error?: string;
+  /** A user id, or a service's name when no person asked. */
+  requestedBy: string;
+  version: number;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
@@ -82,6 +124,8 @@ export interface StorageTargetInput {
   };
   /** s3: the NAME of an entry in HSM's credentials Secret. Never the credential. */
   credentialRef?: string;
+  /** How fast files come back from here; what a restore's ETA is worked out from (EP-36.1). Only on a near-line or offline target. Unset: near-line 100 MB/s with no delay, offline 100 MB/s after 300 s. */
+  restore?: { delaySec: number; mbPerSec: number };
   /** New files of this tier go here, for this target's scope. */
   isDefault?: boolean;
   enabled?: boolean;

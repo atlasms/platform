@@ -69,6 +69,7 @@ import {
 import { destinationViews } from './export-destinations.ts';
 import { loggablePath, parseRange, SANDBOX_CSP } from './media.ts';
 import { operationView, OPERATION_KINDS, type OperationKind } from './operation.ts';
+import { acceptedView, restoreView, RESTORE_STATES, type RestoreState } from './restore.ts';
 import type { Caller as ServiceCaller, HsmService } from './service.ts';
 import { parseTargetInput } from './targets.ts';
 
@@ -135,6 +136,38 @@ const settingVersion = (q: Q): number | undefined => {
   if (v === undefined) return undefined;
   if (!/^[1-9]\d*$/.test(v)) throw new ValidationError('version must be a positive integer');
   return Number(v);
+};
+
+/** The body of a restore request: nothing, or `{ kinds }`. */
+const restoreKinds = (body: unknown): FileKind[] | undefined => {
+  if (body === undefined || body === null || body === '') return undefined;
+  if (typeof body !== 'object' || Array.isArray(body)) {
+    throw new ValidationError('the body is { kinds? }');
+  }
+  const { kinds, ...rest } = body as Record<string, unknown>;
+  const unknown = Object.keys(rest);
+  if (unknown.length > 0) throw new ValidationError(`${unknown.join(', ')} is not a restore field`);
+  if (kinds === undefined) return undefined;
+  if (
+    !Array.isArray(kinds) ||
+    kinds.length === 0 ||
+    !kinds.every((k) => (FILE_KINDS as readonly unknown[]).includes(k))
+  ) {
+    throw new ValidationError(`kinds must be a non-empty list of ${FILE_KINDS.join(', ')}`);
+  }
+  return kinds as FileKind[];
+};
+
+const restoreFilter = (q: Q): { state?: RestoreState; limit: number } => {
+  const state = q['state'];
+  if (state !== undefined && !(RESTORE_STATES as readonly string[]).includes(state)) {
+    throw new ValidationError(`state must be one of ${RESTORE_STATES.join(', ')}`);
+  }
+  const limit = q['limit'] === undefined ? 50 : Number(q['limit']);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new ValidationError('limit must be a whole number from 1 to 200');
+  }
+  return { ...(state !== undefined ? { state: state as RestoreState } : {}), limit };
 };
 
 const signatureOf = (req: FastifyRequest): string | undefined => {
@@ -236,6 +269,41 @@ export class HsmController {
     return (await this.api.service.location(caller, id)).map(({ file, replicas }) =>
       fileView(file, replicas),
     );
+  }
+
+  /**
+   * Restore (EP-36.1): the asset's files below online, back online. 202 with the ETA; 200 when there
+   * is nothing to restore. The gateway sends `/api/v1/assets/{id}/restore` here (a suffix route).
+   */
+  @Post('assets/:id/restore')
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'requestRestore', summary: "Bring an asset's files back online" })
+  async requestRestore(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const kinds = restoreKinds(body);
+    const caller = await this.api.caller(h, cid);
+    const request = await this.api.service.requestRestore(caller, id, kinds);
+    if (!request) reply.status(200);
+    return acceptedView(request, this.api.now());
+  }
+
+  @Get('restores')
+  @ApiOperation({ operationId: 'listRestores', summary: "The channel's restore requests" })
+  async restores(@Headers() h: HeaderMap, @Correlation() cid: string, @Query() query: Q) {
+    const caller = await this.api.caller(h, cid);
+    return (await this.api.service.restores(caller, restoreFilter(query))).map(restoreView);
+  }
+
+  @Get('restores/:id')
+  @ApiOperation({ operationId: 'getRestore', summary: 'One restore request' })
+  async restore(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    const caller = await this.api.caller(h, cid);
+    return restoreView(await this.api.service.restoreFor(caller, id));
   }
 
   @Get('operations/:id')

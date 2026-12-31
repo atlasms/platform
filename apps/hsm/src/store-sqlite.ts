@@ -16,6 +16,7 @@ import {
 } from '@atlas/data';
 import type { FileEntry, Replica } from './file.ts';
 import type { Operation } from './operation.ts';
+import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
@@ -83,6 +84,22 @@ export const sqliteMigrations: Migration[] = [
   },
   // EP-24.6: the dedup marks of HSM's first broker consumer (`asset.deleted`).
   seenMigration,
+  {
+    id: 'hsm_restore_requests',
+    up: `CREATE TABLE IF NOT EXISTS restore_requests (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           asset_id   TEXT NOT NULL,
+           state      TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           created_at TEXT NOT NULL,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS restore_requests_open_idx
+           ON restore_requests (asset_id, created_at) WHERE state = 'restoring';
+         CREATE INDEX IF NOT EXISTS restore_requests_channel_idx
+           ON restore_requests (channel_id, created_at);`,
+  },
 ];
 
 const parse = <T>(row: { data: string } | undefined): T | undefined =>
@@ -157,6 +174,38 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
     },
     async deleteReplicas(fileId) {
       db.prepare('DELETE FROM file_replicas WHERE file_id = ?').run(fileId);
+    },
+    async deleteReplica(fileId, targetId) {
+      db.prepare('DELETE FROM file_replicas WHERE file_id = ? AND target_id = ?').run(
+        fileId,
+        targetId,
+      );
+    },
+    async putRestore(r, ifVersion) {
+      const params = [
+        r.channelId,
+        r.assetId,
+        r.state,
+        r.version,
+        r.createdAt,
+        JSON.stringify(r),
+        r.id,
+      ];
+      const result =
+        ifVersion === undefined
+          ? db
+              .prepare(
+                `INSERT INTO restore_requests (channel_id, asset_id, state, version, created_at, data, id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+              )
+              .run(...params)
+          : db
+              .prepare(
+                `UPDATE restore_requests SET channel_id = ?, asset_id = ?, state = ?, version = ?,
+                   created_at = ?, data = ? WHERE id = ? AND version = ?`,
+              )
+              .run(...params, ifVersion);
+      return Number(result.changes) === 1;
     },
     async putTarget(t, ifVersion) {
       const params = [
@@ -292,15 +341,56 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           { data: string } | undefined,
       );
     },
-    async operationsDue(now, limit) {
+    async operationsDue(now, limit, lane) {
+      const isRestore = `json_extract(data, '$.kind') = 'restore'`;
+      const inLane =
+        lane === undefined ? '' : lane === 'restore' ? `AND ${isRestore}` : `AND NOT ${isRestore}`;
       const rows = db
         .prepare(
           `SELECT data FROM operations
-            WHERE state = 'queued' OR (state = 'failed' AND retry_at <= ?)
-            ORDER BY created_at, id LIMIT ?`,
+            WHERE (state = 'queued' OR (state = 'failed' AND retry_at <= ?)) ${inLane}
+            ORDER BY ${isRestore} DESC, created_at, id LIMIT ?`,
         )
         .all(now, limit) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as Operation);
+    },
+    async restore(id) {
+      return parse<RestoreRequest>(
+        db.prepare('SELECT data FROM restore_requests WHERE id = ?').get(id) as
+          { data: string } | undefined,
+      );
+    },
+    async openRestores(assetId) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM restore_requests
+            WHERE state = 'restoring' AND (? IS NULL OR asset_id = ?)
+            ORDER BY created_at, id`,
+        )
+        .all(assetId ?? null, assetId ?? null) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as RestoreRequest);
+    },
+    async restores({ channelId, state, limit }) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM restore_requests
+            WHERE channel_id = ? AND (? IS NULL OR state = ?)
+            ORDER BY created_at DESC, id DESC LIMIT ?`,
+        )
+        .all(channelId, state ?? null, state ?? null, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as RestoreRequest);
+    },
+    async restoreBacklog() {
+      const rows = db
+        .prepare(
+          `SELECT json_extract(data, '$.fromTargetId') AS target_id,
+                  SUM(MAX(0, json_extract(data, '$.bytesTotal') - json_extract(data, '$.bytesDone'))) AS bytes
+             FROM operations
+            WHERE state IN ('queued', 'running', 'failed') AND json_extract(data, '$.kind') = 'restore'
+            GROUP BY 1`,
+        )
+        .all() as { target_id: string; bytes: number }[];
+      return new Map(rows.map((r) => [r.target_id, Number(r.bytes)]));
     },
     async operationsLapsed(now) {
       const rows = db
