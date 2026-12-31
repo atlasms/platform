@@ -53,7 +53,14 @@ import { appendEnvelope } from './sink.ts';
 import type { AuditStore, LogBrowser, LogFilter, RetentionPolicy } from './store.ts';
 import { diffRevisions, hasEvery } from './diff.ts';
 import { parsePeriod, REPORT_NAMES, runReport, runStatistics, type ReportName } from './reports.ts';
-import { entityRule, satisfies, taskParticipants, typeRule, visible } from './visibility.ts';
+import {
+  contextOf,
+  historyRule,
+  satisfies,
+  taskParticipants,
+  typeRule,
+  visible,
+} from './visibility.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported because tests and the
 // service's public surface have always reached them from here.
@@ -230,16 +237,10 @@ export class LoggingService {
       const entries = await this.options.store.history(caller.channelId, entityType, id);
       if (taskParticipants(entries).has(caller.userId)) return entries;
     }
-    const rule = entityRule(entityType);
+    const rule = historyRule(entityType, id);
     for (const [permission, context] of [
       ['logs:read', { channelId: caller.channelId }],
-      [
-        rule.permission,
-        {
-          channelId: caller.channelId,
-          ...(rule.fieldGroup !== undefined ? { fieldGroup: rule.fieldGroup } : {}),
-        },
-      ],
+      [rule.permission, contextOf(caller.channelId, rule)],
     ] as const) {
       const decision = canEnforce(policy, permission, context);
       if (!decision.allowed) throw new Forbidden(decision.reason ?? `missing ${permission}`);

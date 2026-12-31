@@ -3321,12 +3321,12 @@ export class MamService {
         })),
         ...vocabularyTerms,
       },
-      // Resolved for the channel, qualified by area (configuration §5 step 1). Never a sensitive
-      // one — the snapshot is cached and handed to every reader of the channel.
+      // Resolved for the channel, qualified by area (configuration §5 step 1). Never a sensitive or
+      // a writersOnly one — the snapshot is cached and handed to every reader of the channel.
       settings: Object.fromEntries(
         mamSettingsAdmin
           .list()
-          .filter((d) => d.sensitive !== true)
+          .filter((d) => d.sensitive !== true && d.writersOnly !== true)
           .map((d) => [
             `mam.${d.key}`,
             mamSettingsAdmin.resolve(d.key, settingRows, { channel: caller.channelId }).value,

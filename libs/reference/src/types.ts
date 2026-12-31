@@ -60,6 +60,12 @@ export interface SettingDescriptor {
   refTarget?: string;
   /** Stored via vault reference; redacted in APIs, masked in UI and in audit diffs. */
   sensitive?: boolean;
+  /**
+   * A stored value is shown only to a caller who may write the level it is stored at; everyone else
+   * sees that it is set. For a deployment value that is kept per channel. Unlike `sensitive`, its
+   * writers read it back and its audit diffs keep the values.
+   */
+  writersOnly?: boolean;
   /** Change takes effect only after the owning service restarts. */
   restart?: boolean;
   /** Overrides the default `config:admin` grant required to write this key. */

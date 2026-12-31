@@ -71,6 +71,11 @@ area's name in the three languages: **HSM** (`/settings/hsm`: export destination
 concurrency, the integrity sweep), **Integration** (`/settings/integration`) and **Scheduling**
 (`/settings/scheduling`: the playout's picture format and audio outputs).
 
+Two things HSM's and Integration's lists need first. They are `text`, one entry per line, and the
+screen edits text in a one-line box, which drops the line breaks. And the export destinations are
+shown only to whoever may write them (`writersOnly`): for everyone else the value is `redacted`, as a
+sensitive one is, so the screen should say that it is set and who sees it.
+
 ## Still owed from earlier work
 
 Nothing. EP-26.4's player was walked in a real browser (headless Edge, driven by a script) against the

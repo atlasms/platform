@@ -76,6 +76,11 @@
       "default": false,
       "description": "Value is stored as a vault reference, redacted in API responses, masked in the UI, and shown only as `changed` in audit diffs."
     },
+    "writersOnly": {
+      "type": "boolean",
+      "default": false,
+      "description": "A stored value is shown only to a caller who may write the level it is stored at; everyone else sees that it is set, redacted. For a deployment value that is kept per channel, so that one channel does not read another's. Unlike `sensitive`, its writers read it back and its audit diffs keep the values."
+    },
     "restart": {
       "type": "boolean",
       "default": false,
