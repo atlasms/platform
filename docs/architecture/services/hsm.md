@@ -79,7 +79,7 @@ stateDiagram-v2
 | `POST` | `/files/operations` | Copy/move/delete (internal, permissioned; not user-facing). | Service |
 | `POST` | `/playout/exports` | Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite. | Service (from Scheduling) |
 | `GET` | `/operations/{id}` | Progress of a long-running op. | `asset:read` / service |
-| `GET/POST` | `/tier-policies`, `/storage-targets` | Administration. | `storage:admin` |
+| `GET/POST/PUT` | `/tier-policies`, `/storage-targets` | Administration. ✅ policies EP-36.3 (§13d) | `storage:admin` |
 
 ## 5. Messaging
 
@@ -245,7 +245,7 @@ follows from them. In short:
   storage volume or reads the storage credentials. RIM's staging stays until an accepted file has an
   asset to belong to (15.5). MAM mirrors `file.placed` (size, variant) and now `file.moved`.
 
-Not yet: tiering policy, integrity sweeps (EP-36); send-to-air export (EP-31); a separate
+Not yet: integrity sweeps (EP-36); send-to-air export (EP-31); a separate
 worker deployment; worker-threads for hashing (only if profiling asks); more than one replica on a
 ReadWriteOnce volume.
 
@@ -368,9 +368,48 @@ that read at once (`STANDARD`, `STANDARD_IA`, `GLACIER_IR`) are allowed on any t
 **Not tested against a real archive.** No server CI can run has one. `test/archive.test.ts` holds the
 driver to a stand-in that answers as S3 documents, through the real SDK.
 
+### EP-36.3 — tier policies
+
+A policy (`/tier-policies`, `storage:admin` in the channel; compare-and-set, audited, disabled never
+deleted) sends a channel's files **down** to its tier when a rule is met. With no enabled policy
+nothing moves. It never deletes and never brings a file up.
+
+| Rule | Met when |
+|------|----------|
+| `unusedDays` | that many days since the file was placed or last aired, whichever is later |
+| `keepDurationOver` | the category's `keepDuration` has passed since the last airing, and none is scheduled. No `keepDuration`: never, the media stays online (FR-HSM-6) |
+| `usedUp` | the airings `allowedBroadcastCount` allows are done and none is scheduled; where there is a `keepDuration` too, once it has passed (data-model §2.5's example) |
+
+Whatever the rules say, a file stays when it airs within `aheadHours` (48), arrived less than
+`minDays` (7) ago, is not `available`, or is not one of the policy's `kinds` (originals and broadcast
+masters). Several policies: the deepest tier whose rule is met.
+
+- **The decision** is one pure function (`tiering.ts`, `tierDecision`).
+- **What it knows of use** is HSM's own read model (`usage-consumer.ts`): `asset.approved` and
+  `asset.updated` say `keepDuration` and `allowedBroadcastCount`, and `schedule.updated`'s new
+  `media` says every item that airs a media, at any level. An airing is a placement whose end has
+  passed, in any state of its schedule: the data model counts every placement, and there is no as-run
+  log. A schedule's airings are replaced by version, a retention field by the moment it was said, so
+  messages out of order do no harm. A new durable reads the stream from its start, so an upgrade
+  learns what was approved and scheduled before it.
+- **The plan** runs every 15 minutes (`ATLAS_HSM_TIERING_INTERVAL_MS`), on one replica at a time (a
+  task lease). It queues ordinary `move` operations carrying the policy and the reason, which the
+  audit keeps. At most 100 of a channel's planned moves are unfinished at once. One that was given up
+  is not planned again for a day.
+- **Asked twice more.** The same decision is made again when the move starts, and after its bytes are
+  copied, before the ledger changes: media scheduled in between stays online, the copy is removed, and
+  the operation completes with a `note`.
+- **Metric** — `atlas_hsm_tiering_planned_total`. An enabled policy whose tier has lost its default
+  target is a warning in the log at each pass.
+
+**Limits.** `keepDuration` is the value at approval; a category edited later is not heard until the
+asset is approved again. The use of media whose schedules were never announced (made outside Atlas)
+is unknown, so for those only `unusedDays` means anything.
+
 **For the paired review:** that race and its test (`LEASE: a worker that outlived its lease…`); the
 order in `commitPlace`; whether two copies of restored media is what sites want; taking an archived
-copy by its size.
+copy by its size; `usedUp` applying when there is no `keepDuration`, where FR-HSM-6 could be read to
+keep such media online.
 
 ## 14. Open questions / future
 

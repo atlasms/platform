@@ -764,6 +764,262 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     });
   });
 
+  /** A message as the broker hands it to a consumer. */
+  const said = (type: string, payload: object, occurredAt: string, channelId = CH) => {
+    const envelope = { ...buildEnvelope({ type, channelId, payload: { ...payload } }), occurredAt };
+    return { id: envelope.messageId, subject: `atlas.${channelId}.${type}`, body: envelope };
+  };
+  const DAY = 86_400_000;
+  const airing = (mediaId: string, startMs: number) => ({
+    mediaId,
+    start: new Date(startMs).toISOString(),
+    end: new Date(startMs + 3_600_000).toISOString(),
+  });
+
+  test(`[${name}] TIERING (EP-36.3): a policy sends what is unused down, says why, and leaves the rest`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain } = f;
+      const near = await f.second();
+      const place = async (kind: 'original' | 'proxy', assetId = ulid()) =>
+        (await service.place(placement({ assetId, kind }), bytes(kind + assetId), () => true)).file;
+      const old = await place('original');
+      const proxy = await place('proxy', old.assetId);
+      const soon = await place('original');
+      const admin = caller();
+      const input = {
+        name: 'cold',
+        toTier: 'near-line' as const,
+        kinds: ['original' as const],
+        rules: { unusedDays: 30 },
+        aheadHours: 48,
+        minDays: 7,
+        enabled: true,
+      };
+      await assert.rejects(service.createTierPolicy(admin, input), /no default storage target/);
+      const {
+        id,
+        version,
+        channelId: _c,
+        createdBy: _b,
+        createdAt: _a,
+        updatedAt: _u,
+        ...t
+      } = near;
+      void [_c, _b, _a, _u];
+      await service.updateTarget(admin, id, version, { ...t, isDefault: true });
+      await assert.rejects(
+        service.createTierPolicy(caller([{ id: 'r', permissions: ['asset:read'] }]), input),
+        { name: 'Forbidden' },
+      );
+      const policy = await service.createTierPolicy(admin, input);
+
+      assert.deepEqual(await service.planTiering('p'), { planned: 0, withoutTarget: 0 });
+      clock.now += 31 * DAY;
+      const fresh = await place('original');
+      await service.recordUse(
+        said(
+          'schedule.updated',
+          { scheduleId: ulid(), version: 1, media: [airing(soon.assetId, clock.now + DAY)] },
+          new Date(clock.now).toISOString(),
+        ),
+      );
+      await drain();
+      assert.deepEqual(await service.planTiering('p'), { planned: 1, withoutTarget: 0 });
+      assert.deepEqual(await service.planTiering('p'), { planned: 0, withoutTarget: 0 }, 'once');
+      assert.equal(await store.plannedMoves(CH), 1);
+      await service.work('w1', 5);
+      await service.work('w1', 5);
+      const tiers = async (...files: { id: string }[]) =>
+        Promise.all(files.map(async (x) => (await store.file(x.id))!.storage.tier));
+      assert.deepEqual(await tiers(old, proxy, soon, fresh), [
+        'near-line',
+        'online',
+        'online',
+        'online',
+      ]);
+      const queued = (await drain()).find(
+        (e) =>
+          e.type === 'audit.recorded' &&
+          (e.payload as { action?: string }).action === 'file-operation.queued',
+      )!;
+      assert.match(JSON.stringify(queued.payload), /cold: not used for 30 days, since/);
+
+      const off = await service.updateTierPolicy(admin, policy.id, 1, { ...input, enabled: false });
+      assert.equal(off.version, 2);
+      await assert.rejects(service.updateTierPolicy(admin, policy.id, 1, input), {
+        name: 'Conflict',
+      });
+      const rival = caller([{ id: 'r', permissions: ['storage:admin'] }], 'ch99');
+      await assert.rejects(service.tierPolicy(rival, policy.id), { name: 'NotFound' });
+      assert.deepEqual(await service.tierPolicies(rival), []);
+    });
+  });
+
+  test(`[${name}] TIERING: a planned move is asked again before the bytes leave, and after they are copied`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, base, faults } = f;
+      const near = await f.second();
+      const {
+        id,
+        version,
+        channelId: _c,
+        createdBy: _b,
+        createdAt: _a,
+        updatedAt: _u,
+        ...t
+      } = near;
+      void [_c, _b, _a, _u];
+      await service.updateTarget(caller(), id, version, { ...t, isDefault: true });
+      await service.createTierPolicy(caller(), {
+        name: 'cold',
+        toTier: 'near-line',
+        kinds: ['original'],
+        rules: { unusedDays: 30 },
+        aheadHours: 48,
+        minDays: 7,
+        enabled: true,
+      });
+      const { file } = await service.place(
+        placement({ kind: 'original' }),
+        bytes('the master'),
+        () => true,
+      );
+      const scheduleId = ulid();
+      let v = 0;
+      const schedule = (media: object[]) =>
+        service.recordUse(
+          said(
+            'schedule.updated',
+            { scheduleId, version: ++v, media },
+            new Date(clock.now).toISOString(),
+          ),
+        );
+      const stayedOnline = async (): Promise<void> => {
+        assert.equal((await store.file(file.id))!.storage.tier, 'online');
+        assert.deepEqual(await filesUnder(join(base, 'second')), [], 'nothing left there');
+        assert.equal((await filesUnder(join(base, 'online'))).length, 1);
+      };
+      clock.now += 31 * DAY;
+
+      // Scheduled for tomorrow after it was planned.
+      assert.equal(((await service.planTiering('p')) as { planned: number }).planned, 1);
+      await schedule([airing(file.assetId, clock.now + DAY)]);
+      let writes = 0;
+      faults.onWrite = () => void writes++;
+      await service.work('w1', 5);
+      await stayedOnline();
+      assert.equal(writes, 0, 'not even copied');
+      assert.equal(await store.plannedMoves(CH), 0, 'and the plan is closed');
+
+      // Scheduled while its bytes were being copied.
+      await schedule([]);
+      assert.equal(((await service.planTiering('p')) as { planned: number }).planned, 1);
+      faults.afterWrite = async () => {
+        delete faults.afterWrite;
+        await schedule([airing(file.assetId, clock.now + DAY)]);
+      };
+      await service.work('w1', 5);
+      assert.equal(writes, 1);
+      await stayedOnline();
+
+      await schedule([]);
+      assert.equal(((await service.planTiering('p')) as { planned: number }).planned, 1);
+      await service.work('w1', 5);
+      assert.equal((await store.file(file.id))!.storage.tier, 'near-line');
+    });
+  });
+
+  test(`[${name}] USE: a schedule's airings follow its latest version, a retention its latest word, each message once`, async () => {
+    await withFixture(async (f) => {
+      const { service, store } = f;
+      const [a, b] = [ulid(), ulid()];
+      const scheduleId = ulid();
+      const t0 = Date.parse('2026-09-01T00:00:00.000Z');
+      const at = (minutes: number) => new Date(t0 + minutes * 60_000).toISOString();
+      const v = (version: number, media: string[], minutes = version) =>
+        said(
+          'schedule.updated',
+          { scheduleId, version, media: media.map((m, i) => airing(m, t0 + i * 3_600_000)) },
+          at(minutes),
+        );
+      const count = async (...ids: string[]) => (await store.airingsOf(CH, ids)).length;
+
+      assert.equal(await service.recordUse(v(2, [a, b, a])), 'applied');
+      assert.deepEqual([await count(a), await count(b)], [2, 1], 'every placement is an airing');
+      await service.recordUse(v(1, [b, b, b]));
+      assert.deepEqual(
+        [await count(a), await count(b)],
+        [2, 1],
+        'an older version changes nothing',
+      );
+      const third = v(3, [b]);
+      await service.recordUse(third);
+      assert.deepEqual([await count(a), await count(b)], [0, 1]);
+      assert.equal(await service.recordUse(third), 'duplicate');
+      assert.deepEqual(await store.airingsOf('ch99', [b]), [], 'its channel only');
+      const before = said(
+        'schedule.updated',
+        {
+          scheduleId: ulid(),
+          version: 1,
+          items: [
+            { itemId: ulid(), ...airing(a, t0) },
+            { itemId: ulid(), start: at(0), end: at(60), live: true },
+          ],
+        },
+        at(1),
+      );
+      await service.recordUse(before);
+      assert.equal(await count(a), 1, 'an event from before `media` still says its programmes');
+
+      const approve = (minutes: number, payload: object) =>
+        service.recordUse(
+          said('asset.approved', { assetId: a, approver: 'u', ...payload }, at(minutes)),
+        );
+      const rights = (minutes: number, allowedBroadcastCount: number | null) =>
+        service.recordUse(
+          said(
+            'asset.updated',
+            { assetId: a, changedFields: ['allowedBroadcastCount'], allowedBroadcastCount },
+            at(minutes),
+          ),
+        );
+      await rights(20, 5);
+      await approve(10, { keepDuration: 'P30D', allowedBroadcastCount: 3 });
+      assert.deepEqual(
+        await store.retentionOf([a]),
+        [{ assetId: a, keepDuration: 'P30D', allowedBroadcastCount: 5 }],
+        'the approval is older than the edit, and says the keepDuration first',
+      );
+      await rights(30, null);
+      await approve(40, {});
+      assert.deepEqual(await store.retentionOf([a]), [{ assetId: a }], 'cleared is cleared');
+      assert.equal(
+        await service.recordUse(
+          said('asset.updated', { assetId: a, changedFields: ['title'] }, at(50)),
+        ),
+        'ignored',
+      );
+      await assert.rejects(
+        service.recordUse(said('schedule.updated', { version: 1 }, at(1))),
+        /does not match its schema/,
+      );
+    });
+  });
+
+  test(`[${name}] TASK LEASE: one replica at a time; its own renews; a dead one's is taken`, async () => {
+    await withFixture(async ({ service, store, clock }) => {
+      const at = (ms: number) => new Date(clock.now + ms).toISOString();
+      assert.equal(await store.takeLease('t', 'a', at(0), at(1000)), true);
+      assert.equal(await store.takeLease('t', 'b', at(500), at(1500)), false);
+      assert.equal(await store.takeLease('t', 'a', at(900), at(1900)), true);
+      assert.equal(await store.takeLease('t', 'b', at(1500), at(2500)), false);
+      assert.equal(await store.takeLease('t', 'b', at(1901), at(2900)), true);
+      assert.notEqual(await service.planTiering('a'), 'busy');
+      assert.equal(await service.planTiering('b'), 'busy');
+    });
+  });
+
   test(`[${name}] LEASE: a worker that outlived its lease cannot remove what the next one committed`, async () => {
     await withFixture(async (f) => {
       const { service, store, clock, base, faults } = f;

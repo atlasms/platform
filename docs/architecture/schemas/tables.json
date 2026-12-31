@@ -1,6 +1,7 @@
 {
   "$comment": "EP-07.6 — the tables that do NOT carry `channel_id … NOT NULL`, each with the reason. AGENTS.md §5 rule 3 says channelId on every row; this is the list of rows that are the exception, held to the migrations by `npm run schema:check` (scripts/check-schema-conventions.mjs): a table listed here must exist in that state, and a table in that state must be listed here. Every service owns ONE Postgres schema named after it (ATLAS_PG_SCHEMA), so a table name is unique per owner, not per database.",
   "withoutChannelId": {
+    "task_leases": "Which HSM replica runs a periodic task (the tiering plan, EP-36.3): one row per task, and a task covers every channel. It holds no channel's data, only a pod's name and a time.",
     "_migrations": "The migration ledger of a schema — infrastructure, not data. One per service schema, so it is already scoped by owner.",
     "outbox": "Transport, not data: the row is an envelope whose subject is atlas.<channelId>.<domain>.<action>, and the channel is inside it. The relay reads every unsent row of ITS OWN schema regardless of channel.",
     "seen": "A consumer's dedup mark keyed by message id (EP-03.3). The message it marks carried the channel; the mark is about the id, not the row.",

@@ -134,7 +134,7 @@ const CONFIG_REGISTRIES: ReadonlySet<string> = new Set([
   'setting',
   'config',
 ]);
-const STORAGE_ADMINISTRATION: ReadonlySet<string> = new Set(['storage-target']);
+const STORAGE_ADMINISTRATION: ReadonlySet<string> = new Set(['storage-target', 'tier-policy']);
 const INGEST_ADMINISTRATION: ReadonlySet<string> = new Set([
   'acceptance-rule-set',
   'watcher',

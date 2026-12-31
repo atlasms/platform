@@ -209,6 +209,8 @@ export interface AssetApprovedPayload {
   expiresAt?: string;
   /** EP-28.7: the asset's keepDuration as its category chain resolves it at approval (an ISO-8601 duration: how long the media stays ONLINE after use). Handed to HSM, whose tiering (EP-36) acts on it; absent when the chain sets none. */
   keepDuration?: string;
+  /** EP-36.3: how many airings the asset's rights allow, when it says. HSM may send its files down a tier once they are used up (FR-HSM-6). */
+  allowedBroadcastCount?: number;
   /** Optional id of the workflow review step that produced this verdict (FR-APP-5). */
   reviewPointId?: string;
 }
@@ -302,6 +304,8 @@ export interface AssetUpdatedPayload {
   changedFields: string[];
   /** Provenance of the change (FR-MAM-8): `user` for a person's write, `technical` for a value MAM measured from the media (EP-27.5). */
   source?: MetadataSource;
+  /** Present exactly when `changedFields` names `allowedBroadcastCount`: the new value, or null when it was cleared. EP-36.3: how many airings the asset's rights allow; HSM keeps it to know when media is used up. */
+  allowedBroadcastCount?: number | null;
   /** Present exactly when `changedFields` names `expiresAt`: the new value, or null when the expiry was cleared. The one lifecycle value a metadata edit changes, carried so a consumer keeping approvals (Scheduling) never has to read it back from MAM. */
   expiresAt?: string | null;
 }
@@ -715,6 +719,8 @@ export interface ScheduleUpdatedPayload {
     webSummary?: string;
     webDescription?: string;
   }[];
+  /** EP-36.3: EVERY item of the schedule that airs a media, at any level, as they are after this change: programmes, fillers, breaks and a live item's sub-schedule. The list replaces what was known. HSM reads use from it (which media has aired, and what airs next); `items` leaves these out because they are not programmes. */
+  media?: { mediaId: string; start: string; end: string; renditionKind?: string }[];
 }
 
 /** Emitted by Scheduling after an on-demand validation run (editor request or send-to-air pre-flight; FR-SCH-2). Consumed by the WebSocket service (surface results in the editor) and Logging. Validation is advisory and never a per-write gate. */

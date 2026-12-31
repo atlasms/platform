@@ -71,6 +71,12 @@ export interface Operation {
   bytesTotal?: number;
   error?: string;
   requestedBy: string;
+  /** The tier policy that planned it (EP-36.3): asked again before the bytes leave. */
+  policyId?: string;
+  /** Why HSM queued it itself. */
+  reason?: string;
+  /** completed without moving anything: why. */
+  note?: string;
   correlationId?: string;
   createdAt: string;
   updatedAt: string;

@@ -18,6 +18,7 @@ import type { RestoreRequest } from './restore.ts';
 import { HSM_SETTINGS_AREA } from './settings.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import type { StorageTarget } from './targets.ts';
+import type { TierPolicy } from './tiering.ts';
 
 export const pgMigrations: Migration[] = [
   outboxMigration,
@@ -96,6 +97,46 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS restore_requests_channel_idx
            ON restore_requests (channel_id, created_at);`,
   },
+  {
+    // EP-36.3: the policies, and what HSM knows of use — kept from what MAM and Scheduling announce.
+    id: 'hsm_tiering',
+    up: `CREATE TABLE IF NOT EXISTS tier_policies (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS tier_policies_channel_idx ON tier_policies (channel_id);
+         CREATE TABLE IF NOT EXISTS known_schedules (
+           schedule_id text PRIMARY KEY,
+           channel_id  text NOT NULL,
+           version     integer NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS airings (
+           schedule_id text NOT NULL,
+           position    integer NOT NULL,
+           channel_id  text NOT NULL,
+           asset_id    text NOT NULL,
+           starts_at   timestamptz NOT NULL,
+           ends_at     timestamptz NOT NULL,
+           PRIMARY KEY (schedule_id, position)
+         );
+         CREATE INDEX IF NOT EXISTS airings_asset_idx ON airings (channel_id, asset_id);
+         CREATE TABLE IF NOT EXISTS asset_retention (
+           asset_id      text PRIMARY KEY,
+           channel_id    text NOT NULL,
+           keep_duration text,
+           keep_at       timestamptz,
+           allowed_count integer,
+           allowed_at    timestamptz
+         );
+         CREATE TABLE IF NOT EXISTS task_leases (
+           name        text PRIMARY KEY,
+           holder      text NOT NULL,
+           lease_until timestamptz NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS operations_file_idx ON operations ((data->>'fileId'));`,
+  },
 ];
 
 export function pgHsmStore(pool: PgPool): HsmStore {
@@ -162,6 +203,71 @@ export function pgHsmStore(pool: PgPool): HsmStore {
               fileId,
               targetId,
             ]);
+          },
+          async putTierPolicy(p, ifVersion) {
+            const params = [p.channelId, p.version, JSON.stringify(p), p.id];
+            const r =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO tier_policies (channel_id, version, data, id) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE tier_policies SET channel_id = $1, version = $2, data = $3
+                      WHERE id = $4 AND version = $5`,
+                    [...params, ifVersion],
+                  );
+            return r.rowCount === 1;
+          },
+          async putAirings(schedule, airings) {
+            const newer = await client.query(
+              `INSERT INTO known_schedules (schedule_id, channel_id, version) VALUES ($1, $2, $3)
+               ON CONFLICT (schedule_id) DO UPDATE SET version = EXCLUDED.version
+                 WHERE known_schedules.version < EXCLUDED.version`,
+              [schedule.id, schedule.channelId, schedule.version],
+            );
+            if (newer.rowCount !== 1) return;
+            await client.query('DELETE FROM airings WHERE schedule_id = $1', [schedule.id]);
+            if (airings.length === 0) return;
+            await client.query(
+              `INSERT INTO airings (schedule_id, channel_id, position, asset_id, starts_at, ends_at)
+               SELECT $1, $2, t.n, t.asset_id, t.starts_at, t.ends_at
+                 FROM unnest($3::text[], $4::timestamptz[], $5::timestamptz[])
+                      WITH ORDINALITY AS t(asset_id, starts_at, ends_at, n)`,
+              [
+                schedule.id,
+                schedule.channelId,
+                airings.map((a) => a.assetId),
+                airings.map((a) => a.start),
+                airings.map((a) => a.end),
+              ],
+            );
+          },
+          async putRetention({ assetId, channelId, at, keepDuration, allowedBroadcastCount }) {
+            await client.query(
+              `INSERT INTO asset_retention AS r
+                 (asset_id, channel_id, keep_duration, keep_at, allowed_count, allowed_at)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (asset_id) DO UPDATE SET
+                 keep_duration = CASE WHEN EXCLUDED.keep_at > COALESCE(r.keep_at, '-infinity')
+                   THEN EXCLUDED.keep_duration ELSE r.keep_duration END,
+                 keep_at = GREATEST(r.keep_at, EXCLUDED.keep_at),
+                 allowed_count = CASE WHEN EXCLUDED.allowed_at > COALESCE(r.allowed_at, '-infinity')
+                   THEN EXCLUDED.allowed_count ELSE r.allowed_count END,
+                 allowed_at = GREATEST(r.allowed_at, EXCLUDED.allowed_at)`,
+              [
+                assetId,
+                channelId,
+                keepDuration?.value ?? null,
+                keepDuration ? at : null,
+                allowedBroadcastCount?.value ?? null,
+                allowedBroadcastCount ? at : null,
+              ],
+            );
+          },
+          async deleteRetention(assetId) {
+            await client.query('DELETE FROM asset_retention WHERE asset_id = $1', [assetId]);
           },
           async putRestore(r, ifVersion) {
             const params = [
@@ -373,6 +479,82 @@ export function pgHsmStore(pool: PgPool): HsmStore {
         // The lease twice: once as the column's timestamptz, once as the ISO string the document
         // keeps — one parameter would be inferred as timestamptz and cast back to a non-ISO text.
         [leaseUntil, bytesDone, id, holder, leaseUntil],
+      );
+      return r.rowCount === 1;
+    },
+    async tierPolicy(id) {
+      const { rows } = await pool.query<{ data: TierPolicy }>(
+        'SELECT data FROM tier_policies WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async tierPolicies(channelId) {
+      const { rows } = await pool.query<{ data: TierPolicy }>(
+        `SELECT data FROM tier_policies WHERE $1::text IS NULL OR channel_id = $1
+          ORDER BY channel_id, data->>'name', id`,
+        [channelId ?? null],
+      );
+      return rows.map((r) => r.data);
+    },
+    async tierCandidates({ channelId, kinds, tiers, after, givenUpSince, limit }) {
+      const { rows } = await pool.query<{ data: FileEntry }>(
+        `SELECT f.data FROM files f
+          WHERE f.channel_id = $1 AND f.deleted_at IS NULL AND f.kind = ANY($2) AND f.id > $3
+            AND f.data->'storage'->>'tier' = ANY($4)
+            AND f.data->'storage'->>'status' = 'available'
+            AND NOT EXISTS (
+              SELECT 1 FROM operations o
+               WHERE o.data->>'fileId' = f.id
+                 AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                      OR (o.state = 'dead-letter' AND o.data->>'updatedAt' > $5)))
+          ORDER BY f.id LIMIT $6`,
+        [channelId, [...kinds], after ?? '', [...tiers], givenUpSince, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async plannedMoves(channelId) {
+      const { rows } = await pool.query<{ n: string }>(
+        `SELECT count(*) AS n FROM operations
+          WHERE state IN ('queued', 'running', 'waiting', 'failed') AND channel_id = $1
+            AND data ? 'policyId'`,
+        [channelId],
+      );
+      return Number(rows[0]?.n ?? 0);
+    },
+    async airingsOf(channelId, assetIds) {
+      const { rows } = await pool.query<{ asset_id: string; starts_at: Date; ends_at: Date }>(
+        `SELECT asset_id, starts_at, ends_at FROM airings
+          WHERE channel_id = $1 AND asset_id = ANY($2) ORDER BY starts_at, schedule_id, position`,
+        [channelId, [...assetIds]],
+      );
+      return rows.map((r) => ({
+        assetId: r.asset_id,
+        start: r.starts_at.toISOString(),
+        end: r.ends_at.toISOString(),
+      }));
+    },
+    async retentionOf(assetIds) {
+      const { rows } = await pool.query<{
+        asset_id: string;
+        keep_duration: string | null;
+        allowed_count: number | null;
+      }>(
+        'SELECT asset_id, keep_duration, allowed_count FROM asset_retention WHERE asset_id = ANY($1)',
+        [[...assetIds]],
+      );
+      return rows.map((r) => ({
+        assetId: r.asset_id,
+        ...(r.keep_duration !== null ? { keepDuration: r.keep_duration } : {}),
+        ...(r.allowed_count !== null ? { allowedBroadcastCount: r.allowed_count } : {}),
+      }));
+    },
+    async takeLease(name, holder, now, until) {
+      const r = await pool.query(
+        `INSERT INTO task_leases (name, holder, lease_until) VALUES ($1, $2, $3)
+         ON CONFLICT (name) DO UPDATE SET holder = EXCLUDED.holder, lease_until = EXCLUDED.lease_until
+           WHERE task_leases.holder = EXCLUDED.holder OR task_leases.lease_until < $4`,
+        [name, holder, until, now],
       );
       return r.rowCount === 1;
     },

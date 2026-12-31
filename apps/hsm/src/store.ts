@@ -12,6 +12,7 @@ import type { FileEntry, FileKind, Replica, Tier } from './file.ts';
 import type { Operation, OperationState, WorkLane } from './operation.ts';
 import type { RestoreRequest, RestoreState } from './restore.ts';
 import type { StorageTarget } from './targets.ts';
+import type { Airing, Retention, TierPolicy } from './tiering.ts';
 
 export interface HsmStore {
   transaction<T>(fn: (tx: HsmTx) => Promise<T>): Promise<T>;
@@ -56,6 +57,31 @@ export interface HsmStore {
   }): Promise<RestoreRequest[]>;
   /** Bytes still to be read by unfinished restores, by the target they are read from. */
   restoreBacklog(): Promise<Map<string, number>>;
+  tierPolicy(id: string): Promise<TierPolicy | undefined>;
+  /** One channel's policies, or every channel's, by channel then name. */
+  tierPolicies(channelId?: string): Promise<TierPolicy[]>;
+  /**
+   * A channel's live, available files of these kinds and tiers, by id after `after`, leaving out one
+   * with an unfinished operation, or whose last operation was given up after `givenUpSince`.
+   */
+  tierCandidates(filter: {
+    channelId: string;
+    kinds: readonly FileKind[];
+    tiers: readonly Tier[];
+    after?: string;
+    givenUpSince: string;
+    limit: number;
+  }): Promise<FileEntry[]>;
+  /** Moves the channel's policies planned that have not ended. */
+  plannedMoves(channelId: string): Promise<number>;
+  /** The channel's airings of these assets, past and ahead. */
+  airingsOf(channelId: string, assetIds: readonly string[]): Promise<Airing[]>;
+  retentionOf(assetIds: readonly string[]): Promise<Retention[]>;
+  /**
+   * Take, or renew, the lease on a task one replica runs at a time (the planner). `false`: another
+   * holds it.
+   */
+  takeLease(name: string, holder: string, now: string, until: string): Promise<boolean>;
   /** HSM's settings rows (EP-33.2's table) that reach a caller in this channel. */
   settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
   setting(key: string, level: string, scopeId: string): Promise<StoredSetting | undefined>;
@@ -74,6 +100,26 @@ export interface HsmTx {
   deleteReplicas(fileId: string): Promise<void>;
   /** The replica of a file on one target. */
   deleteReplica(fileId: string, targetId: string): Promise<void>;
+  /** Insert a policy (no `ifVersion`) or replace it at a version. */
+  putTierPolicy(policy: TierPolicy, ifVersion?: number): Promise<boolean>;
+  /** A schedule's airings, replacing what was known — unless a later version of it is already here. */
+  putAirings(
+    schedule: { id: string; channelId: string; version: number },
+    airings: readonly Airing[],
+  ): Promise<void>;
+  /**
+   * What MAM said of an asset at a moment. A field that is named, even as undefined, replaces what
+   * was said before that moment; one that is not named is left.
+   */
+  putRetention(change: {
+    assetId: string;
+    channelId: string;
+    at: string;
+    keepDuration?: { value: string | undefined };
+    allowedBroadcastCount?: { value: number | undefined };
+  }): Promise<void>;
+  /** A purged asset's retention goes with its files. */
+  deleteRetention(assetId: string): Promise<void>;
   /** Insert a restore request (no `ifVersion`) or replace it at a version. */
   putRestore(request: RestoreRequest, ifVersion?: number): Promise<boolean>;
   /** Insert (no `ifVersion`; `false` if the id exists) or replace at a version. */

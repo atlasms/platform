@@ -453,6 +453,15 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
           episode: 4,
         },
       ]);
+      // EP-36.3: what AIRS a media is more than the programmes — the break's clip is an airing too.
+      assert.deepEqual(
+        updated?.media,
+        [byType('media'), byType('break')].map((i) => ({
+          mediaId: i.mediaId,
+          start: i.start,
+          end: i.end,
+        })),
+      );
     });
   });
 

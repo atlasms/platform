@@ -144,6 +144,50 @@ paths:
         '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/StorageTarget' } } } }
         '409': { $ref: '#/components/responses/Error' }
         '422': { $ref: '#/components/responses/Error' }
+  /tier-policies:
+    get:
+      operationId: listTierPolicies
+      tags: [admin]
+      summary: The channel's tier policies (storage:admin)
+      responses:
+        '200': { description: Policies, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/TierPolicy' } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createTierPolicy
+      tags: [admin]
+      summary: A new tier policy for the channel (storage:admin; audited)
+      description: >-
+        A policy sends files DOWN to `toTier` when one of its rules is met; it never deletes, and
+        never brings a file up. With no enabled policy nothing moves. Refused (422) when the channel
+        has no default storage target on that tier to receive the files.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TierPolicyInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/TierPolicy' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /tier-policies/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getTierPolicy
+      tags: [admin]
+      summary: One tier policy (storage:admin)
+      responses:
+        '200': { description: The policy, content: { application/json: { schema: { $ref: '#/components/schemas/TierPolicy' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: updateTierPolicy
+      tags: [admin]
+      summary: Replace a policy over the version read (compare-and-set; audited)
+      description: Disabled, never deleted. A move already queued is checked again before its bytes move.
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TierPolicyInput' } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/TierPolicy' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /internal/v1/assets/{assetId}/files/{kind}:
     servers:
       - url: http://hsm:3000
@@ -442,6 +486,7 @@ components:
           properties:
             targetId: { type: string }
             path: { type: string, description: The key on the target. Never reused by another placement. }
+            since: { type: string, format: date-time, description: 'When the bytes came to this target: placed, moved or restored (EP-36.3).' }
             tier: { $ref: '#/components/schemas/Tier' }
             status: { type: string, enum: [available, restoring, missing, quarantined], description: "Tier 0 — file.schema.json. quarantined: the bytes did not match the checksum." }
         checksum:
@@ -496,9 +541,48 @@ components:
         progress: { type: number, minimum: 0, maximum: 1 }
         error: { type: string }
         requestedBy: { type: string }
+        policyId: { $ref: '#/components/schemas/Ulid' }
+        reason: { type: string, description: 'Why HSM queued it itself, for example the policy rule that was met (EP-36.3).' }
+        note: { type: string, description: 'completed without moving anything: why.' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         completedAt: { type: string, format: date-time }
+    TierPolicyInput:
+      type: object
+      required: [name, toTier, rules]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        toTier: { type: string, enum: [near-line, offline] }
+        kinds:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/FileKind' }
+          default: [original, broadcast]
+          description: 'Which files it moves. By default proxies and thumbnails stay online, so the asset can still be browsed.'
+        rules:
+          type: object
+          description: 'At least one. A file goes down when any of them is met.'
+          additionalProperties: false
+          properties:
+            unusedDays: { type: integer, minimum: 1, maximum: 36500, description: 'Days since it was placed or last aired, whichever is later.' }
+            keepDurationOver: { type: boolean, description: "The asset's category keepDuration has passed since its last airing, and none is scheduled. Without a keepDuration it never applies: the media stays online." }
+            usedUp: { type: boolean, description: "The asset's allowedBroadcastCount airings are done and none is scheduled; where it has a keepDuration, once that has passed too." }
+        aheadHours: { type: integer, minimum: 0, maximum: 8760, default: 48, description: 'Media scheduled to air within this many hours stays online, whatever the rules say.' }
+        minDays: { type: integer, minimum: 0, maximum: 3650, default: 7, description: 'A file stays at least this long where it arrived, so one that was just restored is not sent straight back.' }
+        enabled: { type: boolean, default: true }
+    TierPolicy:
+      allOf:
+        - $ref: '#/components/schemas/TierPolicyInput'
+        - type: object
+          required: [id, channelId, kinds, aheadHours, minDays, enabled, version, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1 }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
     RestoreState:
       type: string
       description: 'Tier 0 (EP-36.1). failed: at least one file could not be brought back; it stays where it was.'

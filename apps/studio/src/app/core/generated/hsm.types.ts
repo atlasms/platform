@@ -23,6 +23,7 @@ export interface File {
   storage: {
     targetId: string;
     path: string;
+    since?: string;
     tier: Tier;
     status: 'available' | 'restoring' | 'missing' | 'quarantined';
   };
@@ -65,10 +66,38 @@ export interface Operation {
   progress: number;
   error?: string;
   requestedBy: string;
+  policyId?: Ulid;
+  /** Why HSM queued it itself, for example the policy rule that was met (EP-36.3). */
+  reason?: string;
+  /** completed without moving anything: why. */
+  note?: string;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
 }
+
+export interface TierPolicyInput {
+  name: string;
+  toTier: 'near-line' | 'offline';
+  /** Which files it moves. By default proxies and thumbnails stay online, so the asset can still be browsed. */
+  kinds?: FileKind[];
+  /** At least one. A file goes down when any of them is met. */
+  rules: { unusedDays?: number; keepDurationOver?: boolean; usedUp?: boolean };
+  /** Media scheduled to air within this many hours stays online, whatever the rules say. */
+  aheadHours?: number;
+  /** A file stays at least this long where it arrived, so one that was just restored is not sent straight back. */
+  minDays?: number;
+  enabled?: boolean;
+}
+
+export type TierPolicy = TierPolicyInput & {
+  id: Ulid;
+  channelId: string;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+};
 
 /** Tier 0 (EP-36.1). failed: at least one file could not be brought back; it stays where it was. */
 export type RestoreState = 'restoring' | 'completed' | 'failed';

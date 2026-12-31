@@ -27,6 +27,14 @@ export const HsmOperations = {
   getStorageTarget: { method: 'GET', path: '/api/v1/storage-targets/{id}', params: ['id'] },
   /** Replace a target's settings over the version read (compare-and-set; audited) */
   updateStorageTarget: { method: 'PUT', path: '/api/v1/storage-targets/{id}', params: ['id'] },
+  /** The channel's tier policies (storage:admin) */
+  listTierPolicies: { method: 'GET', path: '/api/v1/tier-policies', params: [] },
+  /** A new tier policy for the channel (storage:admin; audited) */
+  createTierPolicy: { method: 'POST', path: '/api/v1/tier-policies', params: [] },
+  /** One tier policy (storage:admin) */
+  getTierPolicy: { method: 'GET', path: '/api/v1/tier-policies/{id}', params: ['id'] },
+  /** Replace a policy over the version read (compare-and-set; audited) */
+  updateTierPolicy: { method: 'PUT', path: '/api/v1/tier-policies/{id}', params: ['id'] },
   /** A producer places a file's bytes (signed over the body's SHA-256; streamed) */
   placeFile: {
     method: 'PUT',
