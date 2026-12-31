@@ -1623,6 +1623,29 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
     );
   });
 
+  test(`[${name}] SEND TO AIR: edited and sent again, the older sending's end says nothing of the newer`, async () => {
+    await withFixture(
+      async (f) => {
+        const { service } = f;
+        const { id, version, profileId } = await ready(f);
+        const older = await service.sendToAir(sender(), id, { profileId, version });
+        await service.update(caller(), id, { notes: 'a late change' });
+        const { version: now } = await service.validate(caller(), id);
+        const newer = await service.sendToAir(sender(), id, { profileId, version: now });
+
+        // HSM ends the older export when the newer one takes over its playlist: both are `sending`.
+        assert.equal(await service.applyPlayoutEvent(exportEnded(older, 'failed')), 'applied');
+        assert.equal((await service.get(caller(), id)).state, 'sending');
+        const states = async () => (await service.exportsOf(caller(), id)).map((r) => r.state);
+        assert.deepEqual(await states(), ['sending', 'failed']);
+        assert.equal(await service.applyPlayoutEvent(exportEnded(newer, 'completed')), 'applied');
+        assert.equal((await service.get(caller(), id)).state, 'sent');
+        assert.deepEqual(await states(), ['sent', 'failed']);
+      },
+      { playout: fakePlayout(), availability: everythingOnline },
+    );
+  });
+
   test(`[${name}] an edit, and a send, land only over the version they were made from`, async () => {
     await withFixture(
       async (f) => {
