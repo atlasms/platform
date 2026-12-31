@@ -117,7 +117,7 @@ kubectl -n atlas create secret generic postgres-credentials \
   --from-literal=username=atlas --from-literal=password="$(openssl rand -hex 24)"
 
 # The keys services sign internal calls and media URLs with.
-for s in hsm-internal-keys rim-internal-keys hsm-read-keys iam-read-keys mam-read-keys media-url-keys; do
+for s in hsm-internal-keys rim-internal-keys hsm-read-keys hsm-export-keys iam-read-keys mam-read-keys media-url-keys; do
   kubectl -n atlas create secret generic "$s" --from-literal=keys="$(openssl rand -hex 32)"
 done
 

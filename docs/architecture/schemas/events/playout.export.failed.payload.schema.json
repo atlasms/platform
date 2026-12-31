@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.example/schemas/events/playout.export.failed.payload.schema.json",
+  "title": "playout.export.failed payload",
+  "description": "Emitted by HSM when a schedule did not reach the control-room destination, which keeps the playlist it had before (EP-31.7). A critical alert.raised goes with it, unless a newer export took its place. Consumed by Scheduling, Logging.",
+  "type": "object",
+  "required": ["scheduleId", "exportId", "destination", "reason"],
+  "additionalProperties": false,
+  "properties": {
+    "scheduleId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "exportId": {
+      "$ref": "../common.schema.json#/$defs/Ulid",
+      "description": "The export, as Scheduling named it when it asked."
+    },
+    "destination": { "type": "string", "description": "The destination's name on HSM's allow-list." },
+    "format": { "type": "string", "examples": ["mcrlist"], "description": "Serialized playlist format." },
+    "reason": { "type": "string", "maxLength": 2000 }
+  }
+}

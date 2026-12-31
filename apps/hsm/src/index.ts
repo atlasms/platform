@@ -16,6 +16,15 @@ export {
   type ExportDestinationView,
 } from './export-destinations.ts';
 export {
+  EXPORT_STATES,
+  exportView,
+  parseExportRequest,
+  type ExportFile,
+  type ExportRequest,
+  type ExportState,
+  type PlayoutExport,
+} from './export.ts';
+export {
   exportKey,
   parsePlayoutFiles,
   playoutPath,
@@ -50,6 +59,7 @@ export {
   type Operation,
   type OperationKind,
   type OperationState,
+  type WorkLane,
 } from './operation.ts';
 export {
   acceptedView,

@@ -65,8 +65,8 @@ export const HsmOperations = {
   requestFileOperation: { method: 'POST', path: '/internal/v1/files/operations', params: [] },
   /** An operation's state and progress (signed) */
   getOperationInternal: { method: 'GET', path: '/internal/v1/operations/{id}', params: ['id'] },
-  /** Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite — EP-31, not built */
-  createPlayoutExport: { method: 'POST', path: '/api/v1/playout/exports', params: [] },
+  /** Carry a schedule's playlist, and every file it names, to a control room (signed with an export key; idempotent by the caller's id) */
+  createPlayoutExport: { method: 'POST', path: '/internal/v1/playout/exports', params: [] },
 } as const;
 
 export type HsmOperation = keyof typeof HsmOperations;

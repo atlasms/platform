@@ -11,6 +11,9 @@
 //            request (restore.ts), which is what a caller asks for
 //   repair   a quarantined file's bytes written again, from a replica that still matches the ledger
 //            (EP-36.5). INTERNAL: queued for any quarantined file that has a replica
+//   export   a file copied to a control-room destination (EP-31.7; export.ts), which is not a storage
+//            target: the ledger does not change. INTERNAL: queued by a playout export
+//   publish  that export's playlist written, once every file of it is there. INTERNAL
 //   release  remove bytes nothing references any more. INTERNAL: queued in the same transaction
 //            that made the bytes unreferenced (a replacement, a move, a delete) — the only way
 //            bytes are ever removed, so a crash can leak bytes but never lose referenced ones
@@ -18,7 +21,16 @@
 // A retry is an idempotent restart: a copy's destination key is derived from the operation id, so a
 // second attempt overwrites its own partial work and nothing else.
 
-export const OPERATION_KINDS = ['copy', 'move', 'delete', 'release', 'restore', 'repair'] as const;
+export const OPERATION_KINDS = [
+  'copy',
+  'move',
+  'delete',
+  'release',
+  'restore',
+  'repair',
+  'export',
+  'publish',
+] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
 /** What a service may ask for; the others are HSM's own. */
 export const REQUESTABLE_KINDS = ['copy', 'move', 'delete'] as const;
@@ -37,9 +49,25 @@ export type OperationState = (typeof OPERATION_STATES)[number];
 /**
  * Which operations a worker loop takes. Restores have their own, so a person waiting for a file is
  * never behind a day of moves; each loop is one operation at a time. A repair goes with them: its
- * file cannot be used until it is done.
+ * file cannot be used until it is done. Exports have theirs: a channel is waiting to go on air, and
+ * a slow control-room share holds up nothing else.
  */
-export type WorkLane = 'restore' | 'other';
+export type WorkLane = 'restore' | 'export' | 'other';
+
+const LANE_OF: Record<OperationKind, WorkLane> = {
+  restore: 'restore',
+  repair: 'restore',
+  export: 'export',
+  publish: 'export',
+  copy: 'other',
+  move: 'other',
+  delete: 'other',
+  release: 'other',
+};
+
+/** The kinds a lane takes; without one, every kind. */
+export const kindsOf = (lane?: WorkLane): OperationKind[] =>
+  OPERATION_KINDS.filter((kind) => lane === undefined || LANE_OF[kind] === lane);
 
 /** How often a thaw is checked. An archive takes minutes to days; its answer is one request. */
 export const THAW_POLL_MS = 5 * 60_000;
@@ -61,6 +89,8 @@ export interface Operation {
   toTargetId?: string;
   /** release: the bytes. */
   release?: { targetId: string; path: string };
+  /** export/publish: the playout export it is part of. */
+  exportId?: string;
   state: OperationState;
   attempts: number;
   /** The worker holding the lease, and until when. */

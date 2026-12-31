@@ -48,7 +48,7 @@ delivers); playlist **format** ([Scheduling](scheduling.md) serializes; HSM tran
 | **TierPolicy** | id, channelId, rules (age / **usage (broadcast count, category keep-duration)** / schedule-proximity → target tier) | Relational |
 | **Operation** | id, kind (copy/move/delete/restore/export), state, progress, retries | Relational (queue) |
 | **RestoreRequest** | id, assetId, requestedBy, eta, state | Relational |
-| **ExportJob** | id, scheduleId, destination, files[], pathRewriteRule, state | Relational |
+| **PlayoutExport** | id, channelId, scheduleId, destination, playlistKey, files[], state | Relational |
 
 **The ledger is authoritative** for physical location; MAM references assets, HSM answers
 "where are its bytes and are they intact?".
@@ -77,7 +77,7 @@ stateDiagram-v2
 | `POST` | `/assets/{id}/restore` | Request restore to online; returns ETA. ✅ EP-36.1 (§13d) | `asset:restore` |
 | `GET` | `/restores`, `/restores/{id}` | The channel's restore requests; one, to poll. ✅ EP-36.1 | `asset:read` |
 | `POST` | `/files/operations` | Copy/move/delete (internal, permissioned; not user-facing). | Service |
-| `POST` | `/playout/exports` | Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite. | Service (from Scheduling) |
+| `POST` | `/internal/v1/playout/exports` | Copy schedule outputs (hi-res + playlist) to a network destination ([§13f](#13f-as-built--ep-317--send-to-airs-copy)). | Service (from Scheduling) |
 | `GET` | `/operations/{id}` | Progress of a long-running op. | `asset:read` / service |
 | `GET/POST/PUT` | `/tier-policies`, `/storage-targets` | Administration. ✅ policies EP-36.3 (§13d) | `storage:admin` |
 
@@ -85,9 +85,12 @@ stateDiagram-v2
 
 - **Emits:** `file.placed` (assetId, tier, path), `file.moved` (from→to tier),
   `restore.completed` (assetId), `checksum.verified`, `checksum.mismatch` (assetId, rendition —
-  **alert**), `playout.export.completed` (scheduleId, destination).
+  **alert**), `playout.export.completed` and `playout.export.failed` (scheduleId, exportId,
+  destination).
 - **Consumes:** `transcode.completed` (place new renditions + record checksums),
-  `schedule.sent-to-air` (trigger export), `asset.deleted` (remove bytes per policy).
+  `asset.deleted` (remove bytes per policy). An export is asked for by a signed request, not by
+  `schedule.sent-to-air`: the playlist goes with it, and a day's list is larger than a broker message
+  may be.
 
 See [Messaging §Storage](../04-messaging-and-data.md#storage).
 
@@ -100,17 +103,21 @@ sequenceDiagram
     participant SCH as Scheduling
     participant HSM
     participant CR as Control-room destination
-    SCH->>HSM: POST /playout/exports (scheduleId, items, dest, rewriteRule)
-    HSM->>HSM: Resolve approved renditions from ledger
+    SCH->>HSM: Where will each file be? (files, dest, rewrite)
+    HSM-->>SCH: its path on the playout host, hash, technical metadata
+    SCH->>SCH: Serialize the playlist from the answer
+    SCH->>HSM: POST playout/exports (scheduleId, dest, playlist, files)
+    HSM->>HSM: Hold every file to the ledger: online, those bytes, that path
     loop each hi-res file
-        HSM->>HSM: Restore if not online (ETA-aware)
         HSM->>CR: Copy file to destination path
         HSM->>HSM: Verify checksum at destination
     end
-    HSM->>HSM: Rewrite src_path → resolves on playout host
-    HSM->>CR: Write playlist (from Scheduling's serializer)
-    HSM->>SCH: emit playout.export.completed
+    HSM->>CR: Write playlist (from Scheduling's serializer), last
+    HSM->>SCH: emit playout.export.completed, or playout.export.failed
 ```
+
+A file that is not online stops the export instead of being restored in the middle of it: HSM brings
+back what a schedule airs ahead of time (§13d), and Scheduling's pre-flight says what is still missing.
 
 The **path rewrite** ([FR-SCH-5a](../../requirements/05-functional-requirements.md#scheduling))
 is HSM's responsibility: the `src_path` written into the
@@ -501,6 +508,45 @@ found. The directory HSM writes to is never in the answer.
 
 **For the paired review:** that a playlist's path and the copy's place can only come from the one key;
 16 digits of the hash as the name (the whole hash is what the export checks).
+
+## 13f. As built — EP-31.7 ◆, send-to-air's copy
+
+`POST /internal/v1/playout/exports` (`export.ts`): Scheduling writes the playlist, and HSM carries it
+with every file it names. Signed with a key from `hsm-export-keys`, which opens this route and no other
+([ADR-0009 §3](../../adr/0009-hsm-storage-and-placement.md)). Idempotent by the caller's id.
+
+- **Held to the ledger first.** Every file must be online, be the very bytes the playlist was written
+  from, and end up where the playlist says. Otherwise the export is refused whole, a 409 that names
+  every file at fault, and nothing is copied.
+- **One operation per file** (`export`), on the ordinary queue: leased, retried with backoff, given up
+  after three attempts. They have worker loops of their own, `export.concurrency` of them per replica
+  (default 4), so a slow share holds up nothing else and nothing else holds up a channel going to air.
+- **The playlist is written last** (`publish`), once every file is there, and renamed into place. A
+  playout reads the old list or the whole new one, and one that fails leaves the old list where it was.
+- **What is there already is not sent again.** A file whose size, time and hash are right is left. The
+  hash is read from the share, so sending a day again costs reading it.
+- **Bytes that are not the ledger's are never put in place.** They mean the stored file is corrupt: it is
+  quarantined, as any transfer would, and the export fails.
+- **The copy carries the time the playlist states** for it. A share that does not let HSM set a
+  file's time fails the export, and says so.
+- **A share that is not mounted** fails the copy: HSM never makes a destination's directory. An empty
+  mount point looks like a mounted share, though, so mount shares so that a pod without one does not
+  start.
+- **A newer export for the same playlist ends an older one**, and does not write while the older one's
+  writer still runs.
+
+**It ends** in `playout.export.completed`, or in `playout.export.failed` with the reason and a
+**critical** alert (`playout-export-failed`). The first file given up ends the export at once. Every
+step is audited (`playout-export`). Messages name the destination, never HSM's directory.
+
+**Metric** — `atlas_hsm_playout_exports_total{outcome}`. **Setting** — `export.concurrency`.
+
+**Limits.** Nothing removes files from a destination: old copies stay until the control room clears
+them. Exports are taken in the order they came, whatever the channel.
+
+**For the paired review:** the order in `settleExports` (files, then the older writer, then the
+playlist); `atDestination`, which asks again for the destination at every attempt; that a leased
+writer which stopped renewing could still finish its rename after the next one's.
 
 ## 14. Open questions / future
 

@@ -5195,6 +5195,7 @@ test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-lis
     json(settings).settings.map((v) => v.key),
     [
       'export.destinations',
+      'export.concurrency',
       'restore.concurrency',
       'sweep.cron',
       'sweep.everyDays',

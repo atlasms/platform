@@ -10,7 +10,7 @@
 //   4. Every write the ledger sees is a compare-and-set: two replicas cannot both win.
 // Streams never sit inside a transaction: bytes move first, the ledger commits after.
 
-import { pipeline, Transform, type Readable } from 'node:stream';
+import { pipeline, Readable, Transform } from 'node:stream';
 import {
   buildEnvelope,
   delta,
@@ -27,6 +27,7 @@ import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
+import { fsDriver, type FsDriver } from './driver-fs.ts';
 import {
   digestOf,
   StorageArchived,
@@ -61,6 +62,7 @@ import {
   type RestoreRequest,
   type RestoreState,
 } from './restore.ts';
+import type { ExportFile, ExportRequest, PlayoutExport } from './export.ts';
 import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
 import { exportKey, playoutPath, type PlayoutFile, type PlayoutFilesRequest } from './playout.ts';
 import { hsmSettingsAdmin } from './settings.ts';
@@ -112,6 +114,8 @@ export interface HsmServiceOptions {
    * lie under it (EP-31.10). Default `/storage`.
    */
   fsBase?: string;
+  /** Reaches an export destination (EP-31.7). Default: the directory it names. */
+  exportDrivers?: (destination: ExportDestination) => FsDriver;
 }
 
 export interface OperationRequest {
@@ -166,6 +170,8 @@ const SWEEP_LEASE_MS = 2 * 60_000;
 /** A storage target that did not answer is left alone this long. */
 const TARGET_DOWN_REST_MS = 10 * 60_000;
 const REPAIRS_AT_ONCE = 100;
+/** A copy's time is the one the playlist states, as far as a share keeps it: FAT keeps two seconds. */
+const SAME_TIME_MS = 2000;
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -174,6 +180,7 @@ export class HsmService {
   private readonly leaseMs: number;
   private readonly traceHeaders: () => Record<string, string> | undefined;
   private readonly fsBase: string;
+  private readonly exportDrivers: (destination: ExportDestination) => FsDriver;
   /** The sweep's speed limit, over every copy this replica reads. */
   private readonly pace = new Pace();
   /** Targets the sweep found unreachable, and until when it leaves them. */
@@ -186,6 +193,7 @@ export class HsmService {
     this.leaseMs = options.leaseMs ?? 60_000;
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
     this.fsBase = options.fsBase ?? '/storage';
+    this.exportDrivers = options.exportDrivers ?? (({ root }) => fsDriver(root));
   }
 
   // --- export destinations (EP-31.10; export-destinations.ts) -------------------------------------
@@ -241,6 +249,394 @@ export class HsmService {
       });
     }
     return answers;
+  }
+
+  // --- playout exports (EP-31.7 ◆; export.ts) -------------------------------------------------------
+
+  /**
+   * Carry a playlist and every file it names to a control room. Idempotent by the caller's id: the
+   * same id again is the same export, as it now is. Refused whole, before anything is copied, when a
+   * file is not the one the playlist was written from, or would not be where the playlist says.
+   */
+  async requestExport(request: ExportRequest, correlationId?: string): Promise<PlayoutExport> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const known = await this.store.playoutExport(request.id);
+      if (known) {
+        if (known.channelId !== request.channelId || known.scheduleId !== request.scheduleId) {
+          throw new Conflict(`export ${request.id} is of another schedule`);
+        }
+        return known;
+      }
+      const started = await this.startExport(request, correlationId);
+      if (started) return started;
+    }
+    throw new Conflict(`the exports to ${request.destination} are changing; try again`);
+  }
+
+  /** `undefined`: another export got in between, and the caller looks again. */
+  private async startExport(
+    request: ExportRequest,
+    correlationId?: string,
+  ): Promise<PlayoutExport | undefined> {
+    const { id, channelId, scheduleId, destination, format, playlist } = request;
+    await this.exportDestination(destination, channelId);
+    const files = await this.filesToExport(request);
+    const at = this.now().toISOString();
+    const operation = (of: ExportFile): Operation => ({
+      id: of.operationId,
+      channelId,
+      kind: 'export',
+      exportId: id,
+      fileId: of.fileId,
+      assetId: of.assetId,
+      state: 'queued',
+      attempts: 0,
+      bytesDone: 0,
+      bytesTotal: of.sizeBytes,
+      requestedBy: 'scheduling',
+      ...(correlationId !== undefined ? { correlationId } : {}),
+      createdAt: at,
+      updatedAt: at,
+    });
+    const playlistKey = `${channelId}/${playlist.name}`;
+    const older = await this.store.openPlayoutExports({ destination, playlistKey });
+    const waitsFor = older.flatMap((e) => [
+      ...(e.waitsFor ?? []),
+      ...(e.publishOperationId !== undefined ? [e.publishOperationId] : []),
+    ]);
+    const started: PlayoutExport = {
+      id,
+      channelId,
+      scheduleId,
+      destination,
+      format,
+      playlistKey,
+      files,
+      state: 'copying',
+      ...(waitsFor.length > 0 ? { waitsFor } : {}),
+      ...(correlationId !== undefined ? { correlationId } : {}),
+      version: 1,
+      createdAt: at,
+      updatedAt: at,
+    };
+    try {
+      await this.store.transaction(async (tx) => {
+        for (const e of older) {
+          const ended = this.exportEnded(e, `a newer export, ${id}, writes the same playlist`);
+          if (!(await tx.putPlayoutExport(ended, e.version))) throw new ChangedUnderneath();
+          await tx.enqueue(this.exportAudit(ended, e, 'playout-export.superseded'));
+          await tx.enqueue(this.exportFailedEvent(ended));
+        }
+        if (!(await tx.insertPlayoutExport(started, playlist.text))) throw new ChangedUnderneath();
+        for (const file of files) {
+          const op = operation(file);
+          await tx.insertOperation(op);
+          await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+        }
+        await tx.enqueue(this.exportAudit(started, undefined, 'playout-export.requested'));
+      });
+    } catch (err) {
+      if (err instanceof ChangedUnderneath) return undefined;
+      throw err;
+    }
+    return started;
+  }
+
+  /** Each file once, held to what the playlist says of it: its bytes, and where they will be. */
+  private async filesToExport(request: ExportRequest): Promise<ExportFile[]> {
+    const files = new Map<string, ExportFile>();
+    const problems: string[] = [];
+    for (const asked of request.files) {
+      const name = `the ${asked.kind} file of asset ${asked.assetId}`;
+      const file = await this.store.liveFile(asked.assetId, asked.kind);
+      if (!file || file.channelId !== request.channelId) {
+        problems.push(`${name} is not in storage`);
+        continue;
+      }
+      if (file.checksum.value !== asked.sha256) {
+        problems.push(`${name} was replaced after the playlist was written`);
+        continue;
+      }
+      const { tier, status } = file.storage;
+      if (tier !== 'online' || status !== 'available') {
+        problems.push(`${name} is ${status} on ${tier} storage`);
+        continue;
+      }
+      const key = exportKey(file);
+      const path = key === undefined ? undefined : playoutPath(request.pathRewrite, key);
+      if (key === undefined || path !== asked.path) {
+        problems.push(`${name} would be at ${path ?? 'no path'}, not at ${asked.path}`);
+        continue;
+      }
+      files.set(file.id, {
+        fileId: file.id,
+        assetId: file.assetId,
+        kind: file.kind,
+        sha256: file.checksum.value,
+        sizeBytes: file.sizeBytes,
+        modifiedAt: file.createdAt,
+        key,
+        operationId: ulid(),
+      });
+    }
+    if (problems.length > 0) throw new Conflict(`cannot be exported: ${problems.join('; ')}`);
+    return [...files.values()];
+  }
+
+  /** How many files a replica sends to control rooms at once: `export.concurrency`, read fresh. */
+  async exportConcurrency(): Promise<number> {
+    const rows = await this.store.settings({ channelId: '' });
+    return Number(hsmSettingsAdmin.resolve('export.concurrency', rows, {}).value);
+  }
+
+  /**
+   * Move every open export on from what its operations have come to: the playlist queued once every
+   * file is there, the export completed once the playlist is. A pass, as `settleRestores` is, and
+   * safe on every replica at once: each step is a compare-and-set.
+   */
+  async settleExports(): Promise<{ completed: number; failed: number }> {
+    const tally = { completed: 0, failed: 0 };
+    for (const e of await this.store.openPlayoutExports()) {
+      const wanted =
+        e.state === 'copying' ? e.files.map((f) => f.operationId) : [e.publishOperationId!];
+      const ops = new Map((await this.store.operationsOf(wanted)).map((op) => [op.id, op]));
+      const lost = wanted.filter((id) => {
+        const state = ops.get(id)?.state;
+        return state === undefined || state === 'dead-letter';
+      });
+      if (lost.length > 0) {
+        const reasons = lost.map((id) => {
+          const op = ops.get(id);
+          const what = op?.assetId !== undefined ? `asset ${op.assetId}` : 'the playlist';
+          return `${what}: ${op?.error ?? 'its operation is gone'}`;
+        });
+        if (await this.failExport(e, reasons.join('; '))) tally.failed++;
+        continue;
+      }
+      if (![...ops.values()].every((op) => op.state === 'completed')) continue;
+      if (e.state === 'copying') await this.publishExport(e);
+      else if (await this.completeExport(e)) tally.completed++;
+    }
+    return tally;
+  }
+
+  /** Every file is there: queue the playlist. */
+  private async publishExport(e: PlayoutExport): Promise<void> {
+    // The writer of an export this one replaced may still be at it, and would write over ours.
+    const writers = await this.store.operationsOf(e.waitsFor ?? []);
+    if (writers.some((op) => op.state === 'running')) return;
+    const at = this.now().toISOString();
+    const op: Operation = {
+      id: ulid(),
+      channelId: e.channelId,
+      kind: 'publish',
+      exportId: e.id,
+      state: 'queued',
+      attempts: 0,
+      bytesDone: 0,
+      requestedBy: 'scheduling',
+      ...(e.correlationId !== undefined ? { correlationId: e.correlationId } : {}),
+      createdAt: at,
+      updatedAt: at,
+    };
+    const next: PlayoutExport = {
+      ...e,
+      state: 'publishing',
+      publishOperationId: op.id,
+      version: e.version + 1,
+      updatedAt: at,
+    };
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putPlayoutExport(next, e.version))) return; // another replica's
+      await tx.insertOperation(op);
+      await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+    });
+  }
+
+  private async completeExport(e: PlayoutExport): Promise<boolean> {
+    const at = this.now().toISOString();
+    const done: PlayoutExport = {
+      ...e,
+      state: 'completed',
+      version: e.version + 1,
+      updatedAt: at,
+      completedAt: at,
+    };
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.putPlayoutExport(done, e.version))) return false;
+      await tx.enqueue(this.exportAudit(done, e, 'playout-export.completed'));
+      await tx.enqueue(
+        this.record('playout.export.completed', e.channelId, e.correlationId, {
+          scheduleId: e.scheduleId,
+          exportId: e.id,
+          destination: e.destination,
+          format: e.format,
+          fileCount: e.files.length,
+          sizeBytes: e.files.reduce((sum, f) => sum + f.sizeBytes, 0),
+          durationSeconds: Math.max(
+            0,
+            Math.round((Date.parse(at) - Date.parse(e.createdAt)) / 1000),
+          ),
+        } satisfies EventPayloads['playout.export.completed']),
+      );
+      return true;
+    });
+  }
+
+  private async failExport(e: PlayoutExport, reason: string): Promise<boolean> {
+    const failed = this.exportEnded(e, reason);
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.putPlayoutExport(failed, e.version))) return false;
+      await tx.enqueue(this.exportAudit(failed, e, 'playout-export.failed'));
+      await tx.enqueue(this.exportFailedEvent(failed));
+      await tx.enqueue(
+        this.record('alert.raised', e.channelId, e.correlationId, {
+          alertId: ulid(),
+          source: 'hsm',
+          kind: 'playout-export-failed',
+          severity: 'critical',
+          subjectRef: { entityType: 'schedule', entityId: e.scheduleId },
+          message:
+            `A schedule did not reach ${e.destination}, which still has the playlist it had before. The reason: ${failed.error}`.slice(
+              0,
+              1000,
+            ),
+          raisedAt: failed.updatedAt,
+        } satisfies EventPayloads['alert.raised']),
+      );
+      return true;
+    });
+  }
+
+  private exportEnded(e: PlayoutExport, reason: string): PlayoutExport {
+    const at = this.now().toISOString();
+    return {
+      ...e,
+      state: 'failed',
+      error: reason.slice(0, 2000),
+      version: e.version + 1,
+      updatedAt: at,
+      completedAt: at,
+    };
+  }
+
+  private exportFailedEvent(e: PlayoutExport): OutboxRecord {
+    return this.record('playout.export.failed', e.channelId, e.correlationId, {
+      scheduleId: e.scheduleId,
+      exportId: e.id,
+      destination: e.destination,
+      format: e.format,
+      reason: e.error!,
+    } satisfies EventPayloads['playout.export.failed']);
+  }
+
+  private exportAudit(
+    after: PlayoutExport,
+    before: PlayoutExport | undefined,
+    action: string,
+  ): OutboxRecord {
+    return this.record('audit.recorded', after.channelId, after.correlationId, {
+      entityType: 'playout-export',
+      entityId: after.id,
+      revision: after.version,
+      action,
+      origin: { service: 'hsm' },
+      delta: delta(
+        before as unknown as Record<string, unknown> | undefined,
+        after as unknown as Record<string, unknown>,
+      ),
+    } satisfies EventPayloads['audit.recorded']);
+  }
+
+  /**
+   * The export an operation is part of, and the way to its destination, asked again now: the export
+   * may have ended, and an operator may have taken the destination away. What the destination says
+   * of an error is told with its name in place of the directory, which stays in HSM.
+   */
+  private async atDestination<T>(
+    op: Operation,
+    state: PlayoutExport['state'],
+    fn: (e: PlayoutExport, dest: FsDriver) => Promise<T>,
+  ): Promise<T> {
+    const e = await this.store.playoutExport(op.exportId!);
+    if (!e || e.state !== state) throw new NothingToDo(`the export is ${e?.state ?? 'gone'}`);
+    const destination = await this.exportDestination(e.destination, e.channelId).catch((err) => {
+      if (err instanceof ValidationError) throw new OperationRefusal(err.message);
+      throw err;
+    });
+    const dest = this.exportDrivers(destination);
+    try {
+      // Not made here: a share that is not mounted must not become a directory on HSM's own disk.
+      await dest.probe();
+      return await fn(e, dest);
+    } catch (err) {
+      const message = (err as Error).message;
+      if (message.includes(destination.root)) {
+        (err as Error).message = message.replaceAll(destination.root, `${destination.name}:`);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * One file to the control room, under the name its content gives it. Hashed as it is written, and
+   * put in place only if it matches the ledger: what does not is a corrupt SOURCE, quarantined as a
+   * transfer's would be. A file that is there already, read and found right, is not sent again.
+   */
+  private async executeExport(op: Operation): Promise<void> {
+    await this.atDestination(op, 'copying', async (e, dest) => {
+      const wanted = e.files.find((f) => f.operationId === op.id)!;
+      const file = await this.store.file(wanted.fileId);
+      if (!file || file.deletedAt !== undefined || file.checksum.value !== wanted.sha256) {
+        throw new OperationRefusal('the file was replaced or deleted after the schedule was sent');
+      }
+      const modifiedAt = new Date(wanted.modifiedAt);
+      const there = await dest.stat(wanted.key);
+      if (
+        there?.sizeBytes === wanted.sizeBytes &&
+        Math.abs(there.modifiedAt.getTime() - modifiedAt.getTime()) < SAME_TIME_MS
+      ) {
+        const found = await this.withProgress(op, await dest.read(wanted.key), digestOf);
+        if (found.sha256 === wanted.sha256) {
+          await this.complete({ ...op, note: 'it was there already' }, async () => undefined);
+          return;
+        }
+      }
+      const source = await this.drivers(await this.requireTarget(file.storage.targetId));
+      let stream: Readable;
+      try {
+        stream = await source.read(file.storage.path);
+      } catch (err) {
+        if (err instanceof StorageArchived) throw new OperationRefusal('the file was archived');
+        if (!(err instanceof StorageMissing)) throw err;
+        await this.quarantine(file, { reason: 'its bytes are missing' }, op.correlationId);
+        throw new OperationRefusal('its bytes are missing from storage');
+      }
+      const written = await this.withProgress(op, stream, (s) =>
+        dest.write(wanted.key, s, { modifiedAt, sha256: wanted.sha256 }),
+      );
+      if (written.sha256 !== wanted.sha256) {
+        await this.quarantine(
+          file,
+          {
+            reason: `its bytes hash to ${written.sha256}, not the ledger's ${wanted.sha256}`,
+            actual: written.sha256,
+          },
+          op.correlationId,
+        );
+        throw new OperationRefusal('the stored file does not match its checksum');
+      }
+      await this.complete(op, async () => undefined);
+    });
+  }
+
+  /** The playlist, last. Renamed into place, so the playout reads the old list or the whole new one. */
+  private async executePublish(op: Operation): Promise<void> {
+    await this.atDestination(op, 'publishing', async (e, dest) => {
+      const text = Buffer.from((await this.store.playlistOf(e.id))!, 'utf8');
+      await this.withProgress(op, Readable.from([text]), (s) => dest.write(e.playlistKey, s));
+      await this.complete(op, async () => undefined);
+    });
   }
 
   // --- settings (EP-33.2's machinery) --------------------------------------------------------------
@@ -1083,14 +1479,22 @@ export class HsmService {
       case 'copy':
       case 'move':
       case 'restore':
-        try {
-          return await this.executeTransfer(op);
-        } catch (err) {
-          if (!(err instanceof NothingToDo)) throw err;
-          return this.complete({ ...op, note: err.message }, async () => undefined);
-        }
+        return this.unlessNothingToDo(op, () => this.executeTransfer(op));
       case 'repair':
         return this.executeRepair(op);
+      case 'export':
+        return this.unlessNothingToDo(op, () => this.executeExport(op));
+      case 'publish':
+        return this.unlessNothingToDo(op, () => this.executePublish(op));
+    }
+  }
+
+  private async unlessNothingToDo(op: Operation, run: () => Promise<void>): Promise<void> {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof NothingToDo)) throw err;
+      return this.complete({ ...op, note: err.message }, async () => undefined);
     }
   }
 

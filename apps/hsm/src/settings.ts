@@ -28,6 +28,21 @@ export const hsmSettings = defineSettings('hsm', {
     pattern: DESTINATIONS_PATTERN,
   },
   /**
+   * EP-31.7: how many files one HSM replica copies to control rooms at once. DEPLOYMENT scope: the
+   * network and the shares are the platform's. Read at every tick.
+   */
+  'export.concurrency': {
+    type: 'int',
+    scope: 'deployment',
+    group: 'export',
+    label: 'Files sent to control rooms at once',
+    description:
+      'How many files each HSM replica copies to a control-room destination at the same time, over all channels. More finish sooner only while the storage and the share can keep up.',
+    min: 1,
+    max: 16,
+    default: 4,
+  },
+  /**
    * EP-36.1: how many restores one HSM replica runs at once. DEPLOYMENT scope — the storage they
    * read from is the platform's. Read at every tick, so a change applies without a restart.
    */

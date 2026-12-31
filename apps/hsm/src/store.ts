@@ -9,6 +9,7 @@
 import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { FileEntry, FileKind, Replica, Tier } from './file.ts';
+import type { PlayoutExport } from './export.ts';
 import type { Operation, OperationState, WorkLane } from './operation.ts';
 import type { RestoreRequest, RestoreState } from './restore.ts';
 import type { StoredCopy } from './sweep.ts';
@@ -41,6 +42,8 @@ export interface HsmStore {
   /** Where a channel's new files of a tier go: its own enabled default, else the platform's. */
   defaultTarget(channelId: string, tier: Tier): Promise<StorageTarget | undefined>;
   operation(id: string): Promise<Operation | undefined>;
+  /** Those of these operations that exist, in no order. */
+  operationsOf(ids: readonly string[]): Promise<Operation[]>;
   /**
    * Operations a worker may take now: queued, or failed or waiting with `retryAt` passed. Restores
    * first, then oldest first; with a `lane`, only that lane's.
@@ -64,6 +67,14 @@ export interface HsmStore {
   }): Promise<RestoreRequest[]>;
   /** Bytes still to be read by unfinished restores, by the target they are read from. */
   restoreBacklog(): Promise<Map<string, number>>;
+  playoutExport(id: string): Promise<PlayoutExport | undefined>;
+  /** Every export not ended, oldest first; or the one writing this playlist, if there is one. */
+  openPlayoutExports(writing?: {
+    destination: string;
+    playlistKey: string;
+  }): Promise<PlayoutExport[]>;
+  /** The playlist an export writes. Apart from the record, which is read every second. */
+  playlistOf(exportId: string): Promise<string | undefined>;
   tierPolicy(id: string): Promise<TierPolicy | undefined>;
   /** One channel's policies, or every channel's, by channel then name. */
   tierPolicies(channelId?: string): Promise<TierPolicy[]>;
@@ -162,6 +173,13 @@ export interface HsmTx {
   deleteRetention(assetId: string): Promise<void>;
   /** Insert a restore request (no `ifVersion`) or replace it at a version. */
   putRestore(request: RestoreRequest, ifVersion?: number): Promise<boolean>;
+  /**
+   * Insert an export with its playlist: `false` if its id exists, or an open export already writes
+   * that playlist there.
+   */
+  insertPlayoutExport(e: PlayoutExport, playlist: string): Promise<boolean>;
+  /** Replace an export at a version. */
+  putPlayoutExport(e: PlayoutExport, ifVersion: number): Promise<boolean>;
   /** Insert (no `ifVersion`; `false` if the id exists) or replace at a version. */
   putTarget(target: StorageTarget, ifVersion?: number): Promise<boolean>;
   /** `false` if an operation with this id exists — the caller's retry, which is fine. */

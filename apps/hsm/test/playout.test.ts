@@ -23,7 +23,9 @@ import {
 
 const KEY = 'k'.repeat(40);
 const READ_KEY = 'r'.repeat(40);
+const EXPORT_KEY = 'e'.repeat(40);
 const PATH = '/internal/v1/playout/files';
+const EXPORTS = '/internal/v1/playout/exports';
 
 const SHA = 'ab12cd34ef56ab78'.repeat(4);
 const file = (over: object = {}) => ({
@@ -110,6 +112,7 @@ async function harness() {
     policyFor: () => policy,
     internalKeys: [KEY],
     readKeys: [READ_KEY],
+    exportKeys: [EXPORT_KEY],
     fsBase: base,
   });
   const place = async (
@@ -125,14 +128,14 @@ async function harness() {
         () => true,
       )
     ).file;
-  const ask = (body: object, key = READ_KEY) => {
+  const ask = (body: object, key = READ_KEY, path = PATH) => {
     const payload = JSON.stringify(body);
     return app.inject({
       method: 'POST',
-      url: PATH,
+      url: path,
       headers: {
         'content-type': 'application/json',
-        'x-atlas-internal': signInternal(key, { method: 'POST', path: PATH, body: payload }),
+        'x-atlas-internal': signInternal(key, { method: 'POST', path, body: payload }),
       },
       payload,
     });
@@ -212,6 +215,91 @@ test('refused: a destination that is not the channel’s, a rewrite that is no p
     }
     assert.equal((await h.ask(request(files), 'x'.repeat(40))).statusCode, 401);
     assert.equal((await h.ask(request(files), KEY)).statusCode, 200, 'a producer key reads it too');
+  } finally {
+    await h.close();
+  }
+});
+
+// --- EP-31.7 ◆: the export route -----------------------------------------------------------------------
+
+test('an export is taken with an export key alone, and that key opens nothing else', async () => {
+  const h = await harness();
+  try {
+    const film = ulid();
+    await h.place(film, 'broadcast', { fileType: 'mxf' });
+    const { files } = (await h.ask(request([{ assetId: film, kind: 'broadcast' }]))).json() as {
+      files: PlayoutFile[];
+    };
+    const body = {
+      id: ulid(),
+      channelId: 'ch12',
+      scheduleId: ulid(),
+      destination: 'mcr-a',
+      format: 'mcrlist',
+      pathRewrite: { playoutRoot: '\\\\playout\\media', pathStyle: 'windows' },
+      // Over a megabyte: more than a route takes unless it says so.
+      playlist: { name: 'ch12-2026-10-02.MCRlist', text: `<a>${'x'.repeat(2_000_000)}</a>` },
+      files: files.map(({ assetId, kind, sha256, path }) => ({ assetId, kind, sha256, path })),
+    };
+    for (const key of [KEY, READ_KEY]) {
+      assert.equal((await h.ask(body, key, EXPORTS)).statusCode, 401, 'neither of the others');
+    }
+    const accepted = await h.ask(body, EXPORT_KEY, EXPORTS);
+    assert.equal(accepted.statusCode, 202, accepted.body);
+    const view = accepted.json() as Record<string, unknown>;
+    assert.equal(view['state'], 'copying');
+    assert.equal(view['playlistKey'], 'ch12/ch12-2026-10-02.MCRlist');
+    assert.equal((view['files'] as object[]).length, 1);
+    assert.doesNotMatch(accepted.body, /\/storage|xxx/, 'neither the directory nor the playlist');
+    const again = await h.ask(body, EXPORT_KEY, EXPORTS);
+    assert.deepEqual([again.statusCode, again.json()], [202, view], 'asked again: the same export');
+
+    const elsewhere: [string, object][] = [
+      [PATH, request([{ assetId: film, kind: 'broadcast' }])],
+      ['/internal/v1/availability', { files: [{ assetId: film, kind: 'broadcast' }] }],
+      ['/internal/v1/files/operations', { kind: 'delete', fileId: ulid() }],
+    ];
+    for (const [path, asked] of elsewhere) {
+      assert.equal((await h.ask(asked, EXPORT_KEY, path)).statusCode, 401, path);
+    }
+  } finally {
+    await h.close();
+  }
+});
+
+test('an export that says nothing usable is a 422, and one too large a 413', async () => {
+  const h = await harness();
+  try {
+    const good = {
+      id: ulid(),
+      channelId: 'ch12',
+      scheduleId: ulid(),
+      destination: 'mcr-a',
+      format: 'mcrlist',
+      pathRewrite: { playoutRoot: 'D:\\atlas', pathStyle: 'windows' },
+      playlist: { name: 'a.MCRlist', text: '<a/>' },
+      files: [{ assetId: ulid(), kind: 'broadcast', sha256: 'a'.repeat(64), path: 'D:\\x' }],
+    };
+    const refused: [object, RegExp][] = [
+      [{ id: 'x' }, /id must be a ULID/],
+      [{ scheduleId: undefined }, /scheduleId/],
+      [{ playlist: { name: '..\\a.MCRlist', text: 'x' } }, /playlist must be/],
+      [{ playlist: { name: '.hidden', text: 'x' } }, /playlist must be/],
+      [{ playlist: { name: 'a.MCRlist', text: '' } }, /playlist must be/],
+      [{ files: [] }, /files must be/],
+      [{ files: [{ ...good.files[0], sha256: 'A'.repeat(64) }] }, /sha256/],
+      [{ files: [{ ...good.files[0], kind: 'film' }] }, /kind/],
+      [{ format: 'MCR List' }, /format/],
+      [{ pathRewrite: { playoutRoot: 'D:\\atlas' } }, /pathStyle/],
+    ];
+    for (const [over, reason] of refused) {
+      const res = await h.ask({ ...good, ...over }, EXPORT_KEY, EXPORTS);
+      assert.equal(res.statusCode, 422, `${reason} — ${res.body}`);
+      assert.match(res.body, reason);
+    }
+    const large = { ...good, playlist: { name: 'a.MCRlist', text: 'x'.repeat(17 * 1024 * 1024) } };
+    assert.equal((await h.ask(large, EXPORT_KEY, EXPORTS)).statusCode, 413);
+    assert.equal((await h.ask(good, EXPORT_KEY, EXPORTS)).statusCode, 409, 'no such file');
   } finally {
     await h.close();
   }

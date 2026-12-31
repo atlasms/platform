@@ -484,24 +484,58 @@ paths:
       responses:
         '200': { description: Operation, content: { application/json: { schema: { $ref: '#/components/schemas/Operation' } } } }
         '404': { $ref: '#/components/responses/Error' }
-  /playout/exports:
+  /internal/v1/playout/exports:
+    servers:
+      - url: http://hsm:3000
     post:
       operationId: createPlayoutExport
       tags: [internal]
-      summary: Copy schedule outputs (hi-res + playlist) to a network destination with path rewrite — EP-31, not built
+      summary: "Carry a schedule's playlist, and every file it names, to a control room (signed with an export key; idempotent by the caller's id)"
+      description: >-
+        Send-to-air's copy (EP-31.7). Every file is copied first and the playlist is written last, so
+        a playout that sees the new list finds everything it names. Refused whole (409) when a file is
+        not the one the playlist was written from, is not online, or would not be at the path the
+        playlist gives it. How it ends is told by playout.export.completed or playout.export.failed.
+        An export to a playlist that an open export is still writing ends that one. Signed with a key
+        from `hsm-export-keys`, which no other route accepts and which accepts no other key.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [scheduleId, destination]
+              required: [id, channelId, scheduleId, destination, format, pathRewrite, playlist, files]
               properties:
+                id: { $ref: '#/components/schemas/Ulid' }
+                channelId: { type: string }
                 scheduleId: { $ref: '#/components/schemas/Ulid' }
-                destination: { type: string }
-                pathRewriteRuleId: { type: string }
+                destination: { type: string, description: A name on the export allow-list. }
+                format: { type: string, pattern: '^[a-z0-9-]{1,40}$', example: mcrlist }
+                pathRewrite: { $ref: '#/components/schemas/PathRewrite' }
+                playlist:
+                  type: object
+                  required: [name, text]
+                  properties:
+                    name: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$', description: 'The file name; it is written under the channel''s directory.' }
+                    text: { type: string, description: 'The whole file, at most 8 MiB as UTF-8.' }
+                files:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items:
+                    type: object
+                    required: [assetId, kind, sha256, path]
+                    properties:
+                      assetId: { $ref: '#/components/schemas/Ulid' }
+                      kind: { $ref: '#/components/schemas/FileKind' }
+                      sha256: { type: string, description: 'As playoutFiles gave it: the bytes the playlist is about.' }
+                      path: { type: string, description: What the playlist calls it. }
       responses:
-        '202': { description: Export accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Operation' } } } }
+        '202': { description: 'Accepted, or already under way or ended: the export as it now is', content: { application/json: { schema: { $ref: '#/components/schemas/PlayoutExport' } } } }
+        '401': { description: Not a correctly signed request }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -514,6 +548,37 @@ components:
       properties:
         playoutRoot: { type: string, minLength: 1, maxLength: 260 }
         pathStyle: { type: string, enum: [windows, posix] }
+    PlayoutExport:
+      type: object
+      required: [id, channelId, scheduleId, destination, format, playlistKey, files, state, version, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        scheduleId: { $ref: '#/components/schemas/Ulid' }
+        destination: { type: string }
+        format: { type: string }
+        playlistKey: { type: string, description: 'The playlist''s place under the destination''s root.' }
+        files:
+          type: array
+          items:
+            type: object
+            required: [fileId, assetId, kind, sha256, sizeBytes, modifiedAt, key, operationId]
+            properties:
+              fileId: { $ref: '#/components/schemas/Ulid' }
+              assetId: { $ref: '#/components/schemas/Ulid' }
+              kind: { $ref: '#/components/schemas/FileKind' }
+              sha256: { type: string }
+              sizeBytes: { type: integer, minimum: 0 }
+              modifiedAt: { type: string, format: date-time }
+              key: { type: string, description: 'Its place under the destination''s root.' }
+              operationId: { $ref: '#/components/schemas/Ulid' }
+        state: { type: string, enum: [copying, publishing, completed, failed] }
+        publishOperationId: { $ref: '#/components/schemas/Ulid' }
+        error: { type: string }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
     PlayoutFile:
       type: object
       required: [assetId, kind, found]

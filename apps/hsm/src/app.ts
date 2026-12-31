@@ -66,6 +66,7 @@ import {
   parsePlacement,
   type FileKind,
 } from './file.ts';
+import { EXPORT_BODY_LIMIT, exportView, parseExportRequest } from './export.ts';
 import { destinationViews } from './export-destinations.ts';
 import { parsePlayoutFiles } from './playout.ts';
 import { loggablePath, parseRange, SANDBOX_CSP } from './media.ts';
@@ -88,10 +89,15 @@ export interface HsmAppOptions {
   /**
    * Keys a READER signs with (EP-31: Scheduling asking what is online). Accepted on the read-only
    * routes ONLY — availability, the export destinations, a playout's files — alongside
-   * `internalKeys`, so a
-   * reader's leaked key places, moves and deletes nothing.
+   * `internalKeys`, so a reader's leaked key places, moves and deletes nothing.
    */
   readKeys?: readonly string[];
+  /**
+   * Keys Scheduling signs an export with (`hsm-export-keys`; EP-31.7). Accepted on that one route,
+   * and nothing else is: a producer's key puts no playlist in front of a playout, and this one
+   * places, moves and deletes nothing. None: every export is refused.
+   */
+  exportKeys?: readonly string[];
   /**
    * Keys a media URL is signed with (`media-url-keys`; ADR-0012) — MAM signs, HSM verifies. None:
    * every `/media/` request is refused.
@@ -120,6 +126,8 @@ export interface HsmAppOptions {
 type Resolved = HsmAppOptions & { metrics: MetricRegistry };
 
 export const HSM_OPTIONS = Symbol('HsmAppOptions');
+
+const EXPORTS_ROUTE = 'playout/exports';
 
 type HeaderMap = Record<string, string | string[] | undefined>;
 type Q = Record<string, string | undefined>;
@@ -186,6 +194,7 @@ export class HsmApi {
   readonly internalKeys: readonly string[];
   /** The internal keys and the READ keys: the read-only routes accept either. */
   readonly availabilityKeys: readonly string[];
+  readonly exportKeys: readonly string[];
   readonly mediaKeys: readonly string[];
   readonly refused: Counter;
   readonly placements: Counter;
@@ -198,6 +207,7 @@ export class HsmApi {
     this.options = options;
     this.internalKeys = options.internalKeys ?? [];
     this.availabilityKeys = [...this.internalKeys, ...(options.readKeys ?? [])];
+    this.exportKeys = options.exportKeys ?? [];
     this.mediaKeys = options.mediaKeys ?? [];
     const { metrics } = options;
     this.refused = metrics.counter({
@@ -594,6 +604,20 @@ export class InternalController {
     return { files: await this.api.service.playoutFiles(parsePlayoutFiles(body)) };
   }
 
+  /**
+   * Carry a schedule's playlist and files to a control room (EP-31.7). The caller's `id` makes a
+   * retry the same export. Signed with an export key, which nothing else accepts.
+   */
+  @Post(EXPORTS_ROUTE)
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'createPlayoutExport', summary: 'Send a playlist and its files' })
+  async createPlayoutExport(@Req() req: FastifyRequest, @Body() body: unknown) {
+    this.api.verifySmall(req, this.api.exportKeys);
+    return exportView(
+      await this.api.service.requestExport(parseExportRequest(body), req.correlationId),
+    );
+  }
+
   /** Copy, move or delete (EP-14.3), queued; the caller's `id` makes a retry the same request. */
   @Post('files/operations')
   @HttpCode(202)
@@ -758,10 +782,15 @@ export async function buildHsmApp(options: HsmAppOptions): Promise<NestFastifyAp
     metrics,
     // A file's bytes (ADR-0009 §3): handed to the route AS THE STREAM, never read into memory — a
     // master is gigabytes. No body limit applies to a parser that does not read.
-    configure: (fastify) =>
+    configure: (fastify) => {
       fastify.addContentTypeParser('application/octet-stream', (_req, payload, done) =>
         done(null, payload),
-      ),
+      );
+      // A day's playlist is about Fastify's default limit, a megabyte. This route alone takes more.
+      fastify.addHook('onRoute', (route) => {
+        if (route.url.endsWith(`/${EXPORTS_ROUTE}`)) route.bodyLimit = EXPORT_BODY_LIMIT;
+      });
+    },
     // A media URL's query is its signature: a 5xx report carries the path, never the query.
     loggableUrl: loggablePath,
     ...(options.health ? { health: options.health } : {}),

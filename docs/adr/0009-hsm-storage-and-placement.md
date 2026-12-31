@@ -101,6 +101,14 @@ no byte read and no operation, so a leaked Scheduling key tells someone where fi
 more. The request names assets and kinds, never a channel; the answer carries each file's channel
 and Scheduling holds it to the schedule's. Flagged for review with the rest.
 
+**And for send-to-air (EP-31.7, 2026-12-31 — for the product owner to confirm in its review).**
+Scheduling asks HSM to carry a schedule to a control room: `POST /internal/v1/playout/exports`. It
+signs with a key from a third Secret, `hsm-export-keys`, which HSM accepts on that route alone, and
+which accepts no other key. Scheduling is not given the producers' key, which would let it replace
+and delete files; and a producer's leaked key puts no playlist in front of a playout. What a leaked
+export key can do is bounded by the allow-list: write a playlist, and files already in storage, to a
+destination an operator named for that channel.
+
 ### 4. The ledger
 
 `files`: the [File record](../architecture/schemas/file.schema.json) as the system of record — one

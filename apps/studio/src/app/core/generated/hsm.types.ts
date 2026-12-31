@@ -12,6 +12,33 @@ export interface PathRewrite {
   pathStyle: 'windows' | 'posix';
 }
 
+export interface PlayoutExport {
+  id: Ulid;
+  channelId: string;
+  scheduleId: Ulid;
+  destination: string;
+  format: string;
+  /** The playlist's place under the destination's root. */
+  playlistKey: string;
+  files: {
+    fileId: Ulid;
+    assetId: Ulid;
+    kind: FileKind;
+    sha256: string;
+    sizeBytes: number;
+    modifiedAt: string;
+    key: string;
+    operationId: Ulid;
+  }[];
+  state: 'copying' | 'publishing' | 'completed' | 'failed';
+  publishOperationId?: Ulid;
+  error?: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
 export interface PlayoutFile {
   assetId: Ulid;
   kind: FileKind;
