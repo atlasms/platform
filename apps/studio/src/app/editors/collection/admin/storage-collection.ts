@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { map, type Observable } from 'rxjs';
 import type { StorageTarget, Tier } from '../../../core/generated/hsm.types.ts';
@@ -14,7 +14,7 @@ const TIERS: readonly Tier[] = ['online', 'near-line', 'offline'];
 /**
  * Admin › Media processing › Storage targets (ADR-0009): where HSM keeps each tier's files, for
  * this channel and the platform. A target is edited in the pane over the version read — a 409
- * re-reads and keeps nothing. Disabled, never deleted: files may still live there.
+ * re-reads it into the form and keeps nothing. Disabled, never deleted: files may still live there.
  */
 @Component({
   selector: 'atlas-storage-collection',
@@ -31,7 +31,7 @@ const TIERS: readonly Tier[] = ['online', 'near-line', 'offline'];
       [canCreate]="true"
       [createLabel]="locale.t('storage.new')"
       [paneOpen]="paneOpen()"
-      [paneTitle]="creating() ? locale.t('storage.new') : (chosen()?.name ?? '')"
+      [paneTitle]="creating() ? locale.t('storage.new') : (formRow()?.name ?? '')"
       [(filter)]="filter"
       (create)="startNew()"
       (refresh)="load()"
@@ -45,7 +45,7 @@ const TIERS: readonly Tier[] = ['online', 'near-line', 'offline'];
         [selected]="selected()"
         [filter]="filter()"
         [empty]="locale.t('storage.none')"
-        (chosen)="pick($event)"
+        (chosen)="choose($event)"
       />
       @if (creating()) {
         <form detail class="create-form" (submit)="$event.preventDefault(); create()">
@@ -64,7 +64,7 @@ const TIERS: readonly Tier[] = ['online', 'near-line', 'offline'];
             {{ locale.t('admin.create') }}
           </button>
         </form>
-      } @else if (chosen(); as t) {
+      } @else if (formRow(); as t) {
         <form detail class="create-form" (submit)="$event.preventDefault(); save(t)">
           <ng-container *ngTemplateOutlet="form; context: { d: editDraft }" />
           @if (writeError()) {
@@ -74,7 +74,7 @@ const TIERS: readonly Tier[] = ['online', 'near-line', 'offline'];
             <button class="primary save" type="submit" [disabled]="busy() || !complete(editDraft)">
               {{ locale.t('admin.save') }}
             </button>
-            <button type="button" class="link" (click)="pick(t)">
+            <button type="button" class="link" (click)="revertForm()">
               {{ locale.t('admin.revert') }}
             </button>
           </div>
@@ -179,8 +179,6 @@ export class StorageCollection extends CollectionBase<StorageTarget> {
   readonly rowId = (t: StorageTarget): string => t.id;
 
   protected readonly tiers = TIERS;
-  protected readonly writeError = signal<string | null>(null);
-  protected readonly chosen = computed(() => this.rows().find((t) => t.id === this.selected()));
   protected draft: TargetDraft = emptyDraft();
   protected editDraft: TargetDraft = emptyDraft();
   protected scope: 'channel' | 'platform' = 'channel';
@@ -238,16 +236,15 @@ export class StorageCollection extends CollectionBase<StorageTarget> {
       );
   }
 
+  /** Already on a new form: what is typed there stays. */
   protected startNew(): void {
-    this.draft = emptyDraft();
+    if (this.creating()) return;
     this.startCreate();
+    if (this.creating()) this.draft = emptyDraft();
   }
 
-  /** The pane's form starts from the target chosen (and Revert starts it again). */
-  protected pick(t: StorageTarget): void {
-    this.choose(t);
+  protected override fillForm(t: StorageTarget): void {
     this.editDraft = draftOf(t);
-    this.writeError.set(null);
   }
 
   protected create(): void {
@@ -257,7 +254,6 @@ export class StorageCollection extends CollectionBase<StorageTarget> {
     this.api.create(inputOf(this.draft), this.scope).subscribe({
       next: (target) => {
         this.created(target);
-        this.pick(target);
         this.load();
       },
       error: (err: { error?: { message?: string } }) =>
@@ -269,22 +265,20 @@ export class StorageCollection extends CollectionBase<StorageTarget> {
     if (this.busy() || !draftComplete(this.editDraft)) return;
     this.busy.set(true);
     this.writeError.set(null);
-    this.api.update(t.id, t.version, inputOf(this.editDraft)).subscribe({
+    this.api.update(t.id, t.version, inputOf(this.editDraft, t)).subscribe({
       next: (saved) => {
         this.busy.set(false);
-        this.rows.update((rows) => rows.map((r) => (r.id === saved.id ? saved : r)));
-        this.editDraft = draftOf(saved);
-        this.formSettled();
+        this.formSaved(saved);
         this.load();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
-        if (err.status === 409) {
-          this.writeError.set(this.locale.t('storage.conflict'));
-          this.load();
-          return;
-        }
-        this.writeError.set(err.error?.message ?? this.locale.t('admin.writeError'));
+        const message = err.error?.message;
+        // HSM's other 409 is about another target (the tier's default until now): nothing to read
+        // again here, so what is typed stays and Save is there to try again.
+        if (err.status === 409 && !/changed; retry/.test(message ?? '')) {
+          this.formConflict(this.locale.t('storage.conflict'));
+        } else this.writeError.set(message ?? this.locale.t('admin.writeError'));
       },
     });
   }

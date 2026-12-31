@@ -42,10 +42,11 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
       (closePane)="closePane()"
     >
       <select
+        #picker
         tools
         [attr.aria-label]="locale.t('vocab.vocabulary')"
         [ngModel]="vocabulary()"
-        (ngModelChange)="pickVocabulary($event)"
+        (ngModelChange)="pickVocabulary($event, picker)"
       >
         @for (v of names; track v) {
           <option [value]="v">{{ locale.t('vocab.name.' + v) }}</option>
@@ -67,7 +68,7 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
         [selected]="selected()"
         [filter]="filter()"
         [empty]="locale.t('vocab.none')"
-        (chosen)="pick($event)"
+        (chosen)="choose($event)"
       />
       @if (creating()) {
         <form detail class="create-form" (ngSubmit)="create()">
@@ -109,7 +110,7 @@ const KEY = /^[a-z0-9][a-z0-9-]*$/;
             {{ locale.t('admin.create') }}
           </button>
         </form>
-      } @else if (chosen(); as t) {
+      } @else if (formRow(); as t) {
         <form detail class="create-form" (ngSubmit)="rename(t)">
           <p class="muted">
             <code>{{ t.key }}</code>
@@ -197,12 +198,10 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
   protected readonly names = VOCABULARY_NAMES;
   protected readonly vocabulary = signal<VocabularyName>('genre');
   protected readonly showDeprecated = signal(false);
-  protected readonly writeError = signal<string | null>(null);
   /** Every term, merged included — to name a merge's survivor even when it is hidden. */
   private readonly everything = signal<VocabularyTerm[]>([]);
   /** UX only — MAM enforces `taxonomy:admin` in the channel. */
   protected readonly canWrite = computed(() => this.permissions.can('taxonomy:admin'));
-  protected readonly chosen = computed(() => this.rows().find((t) => t.id === this.selected()));
 
   protected key = '';
   protected roleClass: 'on-screen' | 'crew' = 'on-screen';
@@ -252,7 +251,7 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
   }
 
   protected chosenLabel(): string {
-    const t = this.chosen();
+    const t = this.formRow();
     return t ? this.label(t) : '';
   }
 
@@ -260,9 +259,12 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
     return this.everything().filter((o) => o.id !== t.id && !o.deprecatedAt);
   }
 
-  protected pickVocabulary(v: VocabularyName): void {
+  protected pickVocabulary(v: VocabularyName, picker: HTMLSelectElement): void {
+    if (!this.closePane()) {
+      picker.value = this.vocabulary(); // staying with the unsaved edits, so with their vocabulary
+      return;
+    }
     this.vocabulary.set(v);
-    this.closePane();
     this.load();
   }
 
@@ -274,15 +276,12 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
     );
   }
 
-  /** The pane's form starts from the term chosen. */
-  protected pick(t: VocabularyTerm): void {
-    this.choose(t);
+  protected override fillForm(t: VocabularyTerm): void {
     const labels = t.labels as Record<string, string>;
     this.editEn = labels['en'] ?? '';
     this.editAr = labels['ar'] ?? '';
     this.editFa = labels['fa'] ?? '';
     this.mergeInto = '';
-    this.writeError.set(null);
   }
 
   protected create(): void {
@@ -302,7 +301,6 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
           this.ar = '';
           this.fa = '';
           this.created(term);
-          this.pick(term);
           this.load();
         },
         error: (err: { error?: { message?: string } }) =>
@@ -313,16 +311,22 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
   protected rename(t: VocabularyTerm): void {
     const labels = this.labels(this.editEn, this.editAr, this.editFa);
     if (Object.keys(labels).length === 0) return;
-    this.write(this.api.update(this.vocabulary(), t.id, t.version, { labels }));
+    this.write(this.api.update(this.vocabulary(), t.id, t.version, { labels }), (saved) =>
+      this.formSaved(saved),
+    );
   }
 
   protected deprecate(t: VocabularyTerm, deprecated: boolean): void {
-    this.write(this.api.update(this.vocabulary(), t.id, t.version, { deprecated }));
+    this.write(this.api.update(this.vocabulary(), t.id, t.version, { deprecated }), (saved) =>
+      this.rowWritten(saved),
+    );
   }
 
   protected merge(t: VocabularyTerm): void {
     if (!this.mergeInto) return;
-    this.write(this.api.merge(this.vocabulary(), t.id, this.mergeInto, t.version));
+    this.write(this.api.merge(this.vocabulary(), t.id, this.mergeInto, t.version), (merged) =>
+      this.formSaved(merged),
+    );
   }
 
   private labels(en: string, ar: string, fa: string): Record<string, string> {
@@ -333,22 +337,20 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
     return labels;
   }
 
-  private write(request: Observable<VocabularyTerm>): void {
+  private write(request: Observable<VocabularyTerm>, done: (term: VocabularyTerm) => void): void {
     this.busy.set(true);
     this.writeError.set(null);
     request.subscribe({
-      next: () => {
+      next: (term) => {
         this.busy.set(false);
-        this.formSettled();
+        done(term);
         this.load();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
-        this.writeError.set(
-          err.status === 409 && /changed since version/.test(err.error?.message ?? '')
-            ? this.locale.t('vocab.conflict')
-            : (err.error?.message ?? this.locale.t('admin.writeError')),
-        );
+        if (err.status === 409 && /changed since version/.test(err.error?.message ?? '')) {
+          this.formConflict(this.locale.t('vocab.conflict'));
+        } else this.writeError.set(err.error?.message ?? this.locale.t('admin.writeError'));
       },
     });
   }

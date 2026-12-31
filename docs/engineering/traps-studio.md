@@ -110,3 +110,9 @@ A data-grid column with `width: '10rem'` was a fixed `10rem` track with `text-ov
 ## An id from a module counter collides with one the workspace restored
 
 `let groupCounter = 0` handed out `g1`, `g2`, … from page load, and every spec passed, because every spec starts from an empty layout. A restored workspace (EP-30.7) keeps the ids it was saved with, so after a reload Split made a second group with the first one's id. From then on `groupById` found the first group for both, a move between them was a move within "both", and the two groups showed the same tabs, saved that way for the next reload. An id that must be unique within saved state comes from that state (`freshGroupId(layout)`). State that crossed the network is repaired where it is read: `fromDoc` keeps each tab and each group id once.
+
+## A form saves over the row it was FILLED from, and sends what it does not show
+
+`save(chosen())`, with `chosen` looked up in the grid's rows, takes its version from the last read, not from the read the form was filled from. After a 409 and a reload, or a press of Refresh, the old edits went out with the new version, passed the compare-and-set and wrote over the other person's change. Three screens did it, each saying "It has been reloaded" (#830). A form in a collection's pane fills itself in `fillForm(row)`, saves over `formRow()`, and hands the outcome to `formSaved`, `rowWritten` or `formConflict` (`collection-base.ts`). Its row is chosen with `choose($event)` alone: filling the form after `choose()` also fills it when the person answered "no" to "discard the changes?".
+
+A save REPLACES the entity in most services, so a field the form has no control for must be carried over from the row. `storage.model.ts` was written before a target had a storage class, and from then on renaming a cloud archive took the class away. When an input type gains a field, look for the form that sends it.

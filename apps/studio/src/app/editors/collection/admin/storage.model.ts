@@ -50,19 +50,27 @@ export function draftOf(t: StorageTarget): TargetDraft {
   };
 }
 
-/** The input HSM takes: only the fields of the target's own kind, blanks left out. */
-export function inputOf(d: TargetDraft): StorageTargetInput {
+/**
+ * The input HSM takes: only the fields of the target's own kind, blanks left out. A save REPLACES the
+ * target, so what the form does not show is carried over from the target it was filled from: without
+ * it, renaming a cloud archive would drop its storage class, and new files would go to an ordinary
+ * bucket.
+ */
+export function inputOf(d: TargetDraft, from?: StorageTarget): StorageTargetInput {
   const base = {
     name: d.name.trim(),
     tier: d.tier,
     kind: d.kind,
     isDefault: d.isDefault,
     enabled: d.enabled,
+    ...(from?.restore ? { restore: from.restore } : {}),
   };
   if (d.kind === 'fs') return { ...base, root: d.root.trim() };
   return {
     ...base,
     s3: {
+      ...(from?.s3?.storageClass ? { storageClass: from.s3.storageClass } : {}),
+      ...(from?.s3?.retrieval ? { retrieval: from.s3.retrieval } : {}),
       bucket: d.bucket.trim(),
       ...(d.endpoint.trim() ? { endpoint: d.endpoint.trim() } : {}),
       ...(d.region.trim() ? { region: d.region.trim() } : {}),

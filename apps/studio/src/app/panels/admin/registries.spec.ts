@@ -134,7 +134,7 @@ describe('storage targets', () => {
       draft: ReturnType<typeof emptyDraft>;
       scope: 'channel' | 'platform';
       create(): void;
-      pick(t: StorageTarget): void;
+      choose(t: StorageTarget): void;
       editDraft: ReturnType<typeof emptyDraft>;
       save(t: StorageTarget): void;
     };
@@ -144,11 +144,12 @@ describe('storage targets', () => {
     expect(creates[0]?.scope).toBe('platform');
     expect(creates[0]?.input.root).toBe('/mnt/new');
 
-    view.pick(target());
+    view.choose(target());
     view.editDraft.enabled = false;
     view.save(target());
     expect(updates[0]).toMatchObject({ id: 't1', version: 3 });
-    // Someone saved in between: say so and reload, never overwrite.
+    // Someone saved in between: say so and reload, never overwrite (what the form then holds is
+    // pane-forms.spec.ts's).
     updates[0]!.result.error({ status: 409 });
     fixture.detectChanges();
     expect(root.querySelector('.error')?.textContent).toContain('storage.conflict');

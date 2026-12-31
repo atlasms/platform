@@ -27,7 +27,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
       [canCreate]="canWrite()"
       [createLabel]="locale.t('people.new')"
       [paneOpen]="paneOpen()"
-      [paneTitle]="creating() ? locale.t('people.new') : (chosen()?.name ?? '')"
+      [paneTitle]="creating() ? locale.t('people.new') : (formRow()?.name ?? '')"
       [(filter)]="filter"
       (create)="startCreate()"
       (refresh)="load()"
@@ -49,7 +49,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
         [selected]="selected()"
         [filter]="filter()"
         [empty]="locale.t('people.none')"
-        (chosen)="pick($event)"
+        (chosen)="choose($event)"
       />
       @if (creating()) {
         <form detail class="create-form" (ngSubmit)="create()">
@@ -69,7 +69,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
             {{ locale.t('admin.create') }}
           </button>
         </form>
-      } @else if (chosen(); as p) {
+      } @else if (formRow(); as p) {
         <form detail class="create-form" (ngSubmit)="save(p)">
           <label>
             <span>{{ locale.t('people.name') }}</span>
@@ -111,10 +111,8 @@ export class PeopleCollection extends CollectionBase<Person> {
   readonly rowId = (p: Person): string => p.id;
 
   protected readonly showDeprecated = signal(false);
-  protected readonly writeError = signal<string | null>(null);
   /** UX only — MAM enforces `people:admin` in the channel. */
   protected readonly canWrite = computed(() => this.permissions.can('people:admin'));
-  protected readonly chosen = computed(() => this.rows().find((p) => p.id === this.selected()));
   protected name = '';
   protected imageRef = '';
   protected editName = '';
@@ -143,12 +141,9 @@ export class PeopleCollection extends CollectionBase<Person> {
     return this.api.list(this.showDeprecated());
   }
 
-  /** The pane's form starts from the person chosen. */
-  protected pick(p: Person): void {
-    this.choose(p);
+  protected override fillForm(p: Person): void {
     this.editName = p.name;
     this.editImage = p.imageRef ?? '';
-    this.writeError.set(null);
   }
 
   protected create(): void {
@@ -162,7 +157,6 @@ export class PeopleCollection extends CollectionBase<Person> {
         this.name = '';
         this.imageRef = '';
         this.created(person);
-        this.pick(person);
       },
       error: (err: { error?: { message?: string } }) =>
         this.createFailed(err.error?.message ?? this.locale.t('admin.writeError')),
@@ -176,32 +170,30 @@ export class PeopleCollection extends CollectionBase<Person> {
         name: this.editName.trim(),
         ...(imageRef !== (p.imageRef ?? '') ? { imageRef } : {}),
       }),
+      (saved) => this.formSaved(saved),
     );
   }
 
   protected deprecate(p: Person): void {
-    this.write(this.api.update(p.id, p.version, { deprecated: !p.deprecatedAt }));
+    this.write(this.api.update(p.id, p.version, { deprecated: !p.deprecatedAt }), (saved) =>
+      this.rowWritten(saved),
+    );
   }
 
   /** Over the version read: a 409 means someone changed it since — read again, keep nothing. */
-  private write(request: Observable<Person>): void {
+  private write(request: Observable<Person>, done: (saved: Person) => void): void {
     this.busy.set(true);
     this.writeError.set(null);
     request.subscribe({
       next: (person) => {
         this.busy.set(false);
-        this.rows.update((rows) => rows.map((r) => (r.id === person.id ? person : r)));
-        this.formSettled();
+        done(person);
         this.load();
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
-        this.writeError.set(
-          err.status === 409
-            ? this.locale.t('vocab.conflict')
-            : (err.error?.message ?? this.locale.t('admin.writeError')),
-        );
-        if (err.status === 409) this.load();
+        if (err.status === 409) this.formConflict(this.locale.t('vocab.conflict'));
+        else this.writeError.set(err.error?.message ?? this.locale.t('admin.writeError'));
       },
     });
   }
