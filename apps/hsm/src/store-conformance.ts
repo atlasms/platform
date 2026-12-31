@@ -98,6 +98,8 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       down?: string;
       /** Runs once a file, or a playlist, is written at an export destination. */
       afterExportWrite?: (key: string) => Promise<void>;
+      /** What an export destination gives back of what was just written: other bytes, or as it is. */
+      onReadBack?: (key: string) => Readable | undefined;
     };
     /** Where export destinations are: `mcr-a` and `mcr-b`, for ch12. Made by `shares`. */
     share: (name: string) => string;
@@ -149,8 +151,19 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
         const d = fsDriver(share(destination.name));
         return {
           ...d,
-          write: async (key, source, options) => {
-            const written = await d.write(key, source, options);
+          write: async (key, source, { readBack, ...options } = {}) => {
+            const written = await d.write(key, source, {
+              ...options,
+              ...(readBack
+                ? {
+                    readBack: (back) => {
+                      const other = faults.onReadBack?.(key);
+                      if (other) back.destroy();
+                      return readBack(other ?? back);
+                    },
+                  }
+                : {}),
+            });
             await faults.afterExportWrite?.(key);
             return written;
           },
@@ -1680,6 +1693,17 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     return files;
   }
 
+  /** One more broadcast file, the destinations being set. */
+  async function readyToSendMore(f: Fixture): Promise<FileEntry[]> {
+    const technical = { fileType: 'mxf', durationSec: 10 };
+    const { file } = await f.service.place(
+      placement({ kind: 'broadcast', technical }),
+      bytes('one more programme'),
+      () => true,
+    );
+    return [file];
+  }
+
   /** What Scheduling asks for once HSM has said where each file will be. */
   async function exportOf(
     f: Fixture,
@@ -1891,6 +1915,93 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
       const sent = (await filesUnder(f.share('mcr-a'))).map((p) => p.split(/[\\/]/).at(-1)!);
       assert.equal(sent.length, 1, 'the other file alone, and no playlist');
       assert.ok(sent[0]!.startsWith(files[1]!.assetId));
+    });
+  });
+
+  test(`[${name}] EXPORT VERIFIED (EP-31.9 ◆): a copy that reads back wrong is never put in place, and is tried again`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f, 1);
+      const request = await exportOf(f, files);
+      const [key] = [`ch12/${request.files[0]!.path.split('\\').at(-1)!}`];
+      let bad = 1;
+      const read: string[] = [];
+      f.faults.onReadBack = (at) => {
+        read.push(at);
+        return bad-- > 0 ? bytes('a flipped bit') : undefined;
+      };
+      await f.service.requestExport(request);
+      assert.equal(await f.service.work('w1', 5, 'export'), 1);
+      const op = (await f.store.playoutExport(request.id))!.files[0]!.operationId;
+      assert.match((await f.service.operation(op)).error!, /reads back as/);
+      assert.deepEqual(await filesUnder(f.share('mcr-a')), [], 'not there, nor a part of it');
+      assert.equal(
+        (await f.store.file(files[0]!.id))!.storage.status,
+        'available',
+        'the stored file is not to blame',
+      );
+      f.clock.now += 11 * 60_000;
+      await runExports(f);
+      assert.equal((await f.store.playoutExport(request.id))!.state, 'completed');
+      assert.deepEqual(read, [key, key, 'ch12/ch12-2026-10-02.MCRlist'], 'the playlist too');
+
+      // A share that always gives back something else: the export fails, and the old list stays.
+      const again = await exportOf(f, await readyToSendMore(f), {
+        playlist: { name: 'ch12-2026-10-02.MCRlist', text: 'never to be seen' },
+      });
+      f.faults.onReadBack = () => bytes('a flipped bit');
+      await f.service.requestExport(again);
+      for (let i = 0; i < 3; i++) {
+        await f.service.work('w1', 5, 'export');
+        f.clock.now += 11 * 60_000;
+      }
+      assert.deepEqual(await f.service.settleExports(), { completed: 0, failed: 1 });
+      assert.match((await f.store.playoutExport(again.id))!.error!, /reads back as/);
+      assert.equal(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), '<mcrs_playlist/>\n');
+    });
+  });
+
+  test(`[${name}] EXPORT VERIFIED: a file gone from the share, or not keeping its time, stops the playlist that names it`, async () => {
+    await withFixture(async (f) => {
+      const files = await readyToSend(f, 3);
+      const send = async (over: Partial<ExportRequest> = {}) => {
+        const request = await exportOf(f, files, over);
+        await f.service.requestExport(request);
+        return request;
+      };
+      const first = await send();
+      const there = (await f.store.playoutExport(first.id))!.files.map((x) =>
+        join(f.share('mcr-a'), ...x.key.split('/')),
+      );
+      await f.service.work('w1', 5, 'export');
+      await f.service.settleExports();
+      // Copied, and the playlist queued: now somebody tidies the share, and touches another file.
+      await rm(there[0]!);
+      await writeFile(there[1]!, 'cut short');
+      await runExports(f);
+      const failed = (await f.store.playoutExport(first.id))!;
+      assert.equal(failed.state, 'failed');
+      assert.match(failed.error!, /^the playlist: 2 of its files were removed or changed/);
+      for (const file of files.slice(0, 2)) assert.ok(failed.error!.includes(file.assetId));
+      assert.ok(!failed.error!.includes(files[2]!.assetId));
+      await assert.rejects(stat(join(f.share('mcr-a'), PLAYLIST)), /ENOENT/);
+      const events = await f.drain();
+      assert.equal(events.filter((e) => e.type === 'alert.raised').length, 1);
+
+      // Sent again, what is missing is copied and what is damaged is copied over.
+      const second = await send();
+      await runExports(f);
+      assert.equal((await f.store.playoutExport(second.id))!.state, 'completed');
+
+      // A share that takes the time it is given and keeps its own.
+      await rm(there[2]!);
+      f.faults.afterExportWrite = async (key) => {
+        await utimes(join(f.share('mcr-a'), ...key.split('/')), new Date(0), new Date(0));
+      };
+      const third = await send({ playlist: { name: 'ch12-2026-10-02.MCRlist', text: 'unseen' } });
+      await runExports(f);
+      const refused = (await f.store.playoutExport(third.id))!;
+      assert.match(refused.error!, /did not keep the size and time/);
+      assert.equal(await readFile(join(f.share('mcr-a'), PLAYLIST), 'utf8'), '<mcrs_playlist/>\n');
     });
   });
 

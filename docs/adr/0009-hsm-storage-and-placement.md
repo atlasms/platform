@@ -132,7 +132,9 @@ retried with backoff and dead-lettered after three. Ranged/multipart resume is a
 not a correctness property.
 
 **Verification at the destination** is the hash of the bytes as they were written there, compared to
-the ledger's; re-reading a written file (a second full read) is the integrity sweep's, EP-36.
+the ledger's; re-reading a written file (a second full read) is the integrity sweep's, EP-36. A
+control room's share is the exception (EP-31.9): no sweep reads it, so an export's copy is read back
+before it is put in place.
 
 ### 6. Enforcement (14.7)
 

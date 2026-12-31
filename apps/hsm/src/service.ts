@@ -172,6 +172,7 @@ const TARGET_DOWN_REST_MS = 10 * 60_000;
 const REPAIRS_AT_ONCE = 100;
 /** A copy's time is the one the playlist states, as far as a share keeps it: FAT keeps two seconds. */
 const SAME_TIME_MS = 2000;
+const LOOKUPS_AT_ONCE = 32;
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -578,10 +579,22 @@ export class HsmService {
     }
   }
 
+  /** The size and the time the playlist's file has, as the destination tells them. */
+  private async isThere(dest: FsDriver, wanted: PlayoutExport['files'][number]): Promise<boolean> {
+    const found = await dest.stat(wanted.key);
+    return (
+      found?.sizeBytes === wanted.sizeBytes &&
+      Math.abs(found.modifiedAt.getTime() - Date.parse(wanted.modifiedAt)) < SAME_TIME_MS
+    );
+  }
+
   /**
    * One file to the control room, under the name its content gives it. Hashed as it is written, and
    * put in place only if it matches the ledger: what does not is a corrupt SOURCE, quarantined as a
-   * transfer's would be. A file that is there already, read and found right, is not sent again.
+   * transfer's would be. Then (EP-31.9) it is read back from the destination and hashed again: what
+   * does not match now is the destination's doing, and is tried again. No sweep will ever read it
+   * there, so this is the one time anyone does before it airs. A file that is there already, read and
+   * found right, is not sent again.
    */
   private async executeExport(op: Operation): Promise<void> {
     await this.atDestination(op, 'copying', async (e, dest) => {
@@ -590,12 +603,7 @@ export class HsmService {
       if (!file || file.deletedAt !== undefined || file.checksum.value !== wanted.sha256) {
         throw new OperationRefusal('the file was replaced or deleted after the schedule was sent');
       }
-      const modifiedAt = new Date(wanted.modifiedAt);
-      const there = await dest.stat(wanted.key);
-      if (
-        there?.sizeBytes === wanted.sizeBytes &&
-        Math.abs(there.modifiedAt.getTime() - modifiedAt.getTime()) < SAME_TIME_MS
-      ) {
+      if (await this.isThere(dest, wanted)) {
         const found = await this.withProgress(op, await dest.read(wanted.key), digestOf);
         if (found.sha256 === wanted.sha256) {
           await this.complete({ ...op, note: 'it was there already' }, async () => undefined);
@@ -613,7 +621,11 @@ export class HsmService {
         throw new OperationRefusal('its bytes are missing from storage');
       }
       const written = await this.withProgress(op, stream, (s) =>
-        dest.write(wanted.key, s, { modifiedAt, sha256: wanted.sha256 }),
+        dest.write(wanted.key, s, {
+          modifiedAt: new Date(wanted.modifiedAt),
+          sha256: wanted.sha256,
+          readBack: (back) => this.withProgress(op, back, digestOf, wanted.sizeBytes),
+        }),
       );
       if (written.sha256 !== wanted.sha256) {
         await this.quarantine(
@@ -626,15 +638,39 @@ export class HsmService {
         );
         throw new OperationRefusal('the stored file does not match its checksum');
       }
+      // The playlist states the file's time, and a share may take it without a word and keep its own.
+      if (!(await this.isThere(dest, wanted))) {
+        throw new OperationRefusal('the destination did not keep the size and time it was given');
+      }
       await this.complete(op, async () => undefined);
     });
   }
 
-  /** The playlist, last. Renamed into place, so the playout reads the old list or the whole new one. */
+  /**
+   * The playlist, last. Every file it names is looked for once more (EP-31.9): the first was copied
+   * long before the last, and the share is not HSM's alone. Then it is read back as the files were, and
+   * renamed into place, so the playout reads the old list or the whole new one.
+   */
   private async executePublish(op: Operation): Promise<void> {
     await this.atDestination(op, 'publishing', async (e, dest) => {
+      const gone: string[] = [];
+      for (let i = 0; i < e.files.length; i += LOOKUPS_AT_ONCE) {
+        const some = e.files.slice(i, i + LOOKUPS_AT_ONCE);
+        const there = await Promise.all(some.map((file) => this.isThere(dest, file)));
+        gone.push(...some.filter((_, n) => !there[n]).map((file) => file.assetId));
+      }
+      if (gone.length > 0) {
+        const named = gone.slice(0, 20).join(', ') + (gone.length > 20 ? ', …' : '');
+        throw new OperationRefusal(
+          `${gone.length} of its files were removed or changed at the destination since they were copied (asset ${named})`,
+        );
+      }
       const text = Buffer.from((await this.store.playlistOf(e.id))!, 'utf8');
-      await this.withProgress(op, Readable.from([text]), (s) => dest.write(e.playlistKey, s));
+      await this.withProgress(op, Readable.from([text]), (s) =>
+        dest.write(e.playlistKey, s, {
+          readBack: (back) => this.withProgress(op, back, digestOf, text.length),
+        }),
+      );
       await this.complete(op, async () => undefined);
     });
   }
@@ -1781,11 +1817,15 @@ export class HsmService {
     });
   }
 
-  /** Stream through a progress counter that renews the lease; stop if the lease is lost. */
+  /**
+   * Stream through a progress counter that renews the lease; stop if the lease is lost. With `done`,
+   * the operation's bytes are all counted already and this is a second look at them.
+   */
   private async withProgress<T>(
     op: Operation,
     stream: Readable,
     sink: (s: Readable) => Promise<T>,
+    done?: number,
   ): Promise<T> {
     // A counting stage IN the pipeline — a 'data' listener on the source would start it flowing
     // before the sink is attached, and those bytes would be lost.
@@ -1793,19 +1833,19 @@ export class HsmService {
     let lastReport = Date.now();
     let lost = false;
     const counter = new Transform({
-      transform: (chunk: Buffer, _enc, done) => {
+      transform: (chunk: Buffer, _enc, next) => {
         bytes += chunk.length;
         if (Date.now() - lastReport >= 1_000) {
           lastReport = Date.now();
           const leaseUntil = new Date(this.now().getTime() + this.leaseMs).toISOString();
-          void this.store.progress(op.id, op.holder!, bytes, leaseUntil).then((held) => {
+          void this.store.progress(op.id, op.holder!, done ?? bytes, leaseUntil).then((held) => {
             if (!held && !lost) {
               lost = true;
               counter.destroy(new Error('the lease was lost to another worker'));
             }
           });
         }
-        done(null, chunk);
+        next(null, chunk);
       },
     });
     // A source error destroys the counter, which fails the sink's write — and so the attempt.
