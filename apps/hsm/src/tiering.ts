@@ -28,7 +28,10 @@ export interface TierPolicy {
   toTier: Exclude<Tier, 'online'>;
   kinds: FileKind[];
   rules: TierRules;
-  /** Media airing within this many hours stays where it is, whatever the rules say. */
+  /**
+   * How near to air media must be online, in hours. The channel's largest counts, for every policy
+   * and for the restore ahead of air (`nearAirHours`).
+   */
   aheadHours: number;
   /** A file stays at least this long where it arrived: one just restored is not sent back. */
   minDays: number;
@@ -49,6 +52,8 @@ export interface Airing {
   assetId: string;
   start: string;
   end: string;
+  /** The rendition the item names; absent: the broadcast one. */
+  rendition?: string;
 }
 
 /** What MAM said of an asset that bears on how long it stays online. */
@@ -76,6 +81,19 @@ const DAY = 24 * HOUR;
 /** 0 online, 1 near-line, 2 offline: down is a higher number. */
 export const depthOf = (tier: Tier): number => TIERS.indexOf(tier);
 
+/** Near air for a channel whose policies say nothing of it: two days. */
+export const DEFAULT_AHEAD_HOURS = 48;
+
+/**
+ * How many hours before its airing a channel's media must be online: the largest any enabled policy
+ * asks for. One number for both directions, so no policy sends down what the restore ahead of air
+ * (EP-36.4) would bring straight back.
+ */
+export function nearAirHours(policies: readonly TierPolicy[], channelId: string): number {
+  const asked = policies.filter((p) => p.enabled && p.channelId === channelId);
+  return asked.length > 0 ? Math.max(...asked.map((p) => p.aheadHours)) : DEFAULT_AHEAD_HOURS;
+}
+
 /**
  * Where a file should go down to now, by the deepest policy that applies; `undefined`: it stays.
  * Only an `available` file, only downward, and never one that airs soon.
@@ -93,6 +111,7 @@ export function tierDecision(
   const nextStart = Math.min(...ahead.map((a) => Date.parse(a.start)));
   const lastEnd = ended.length > 0 ? Math.max(...ended.map((a) => Date.parse(a.end))) : undefined;
   const arrived = Date.parse(file.storage.since ?? file.createdAt);
+  if (nextStart <= at + nearAirHours(policies, file.channelId) * HOUR) return undefined;
 
   let best: TierDecision | undefined;
   for (const policy of policies) {
@@ -100,7 +119,7 @@ export function tierDecision(
     if (!policy.kinds.includes(file.kind)) continue;
     if (depthOf(policy.toTier) <= depthOf(best?.toTier ?? file.storage.tier)) continue;
     if (at - arrived < policy.minDays * DAY) continue;
-    if (nextStart <= at + policy.aheadHours * HOUR) continue;
+
     const reason = ruleMet(policy.rules, {
       now,
       arrived,
@@ -190,7 +209,7 @@ export function parseTierPolicyInput(body: unknown): TierPolicyInput {
     return fallback;
   };
   const input = {
-    aheadHours: whole(aheadHours, 'aheadHours', 48, 8760),
+    aheadHours: whole(aheadHours, 'aheadHours', DEFAULT_AHEAD_HOURS, 8760),
     minDays: whole(minDays, 'minDays', 7, 3650),
   };
   const parsed: TierRules = {};

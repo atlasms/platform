@@ -568,7 +568,7 @@ components:
             unusedDays: { type: integer, minimum: 1, maximum: 36500, description: 'Days since it was placed or last aired, whichever is later.' }
             keepDurationOver: { type: boolean, description: "The asset's category keepDuration has passed since its last airing, and none is scheduled. Without a keepDuration it never applies: the media stays online." }
             usedUp: { type: boolean, description: "The asset's allowedBroadcastCount airings are done and none is scheduled; where it has a keepDuration, once that has passed too." }
-        aheadHours: { type: integer, minimum: 0, maximum: 8760, default: 48, description: 'Media scheduled to air within this many hours stays online, whatever the rules say.' }
+        aheadHours: { type: integer, minimum: 0, maximum: 8760, default: 48, description: "How near to air media must be online, in hours. It is not sent down inside that time, and HSM restores it ahead of it (EP-36.4). The largest of the channel's enabled policies counts for the whole channel; with none, 48." }
         minDays: { type: integer, minimum: 0, maximum: 3650, default: 7, description: 'A file stays at least this long where it arrived, so one that was just restored is not sent straight back.' }
         enabled: { type: boolean, default: true }
     TierPolicy:
@@ -611,7 +611,8 @@ components:
       description: >-
         One request to bring an asset's files online. The ETA is worked out when it is accepted, from
         each source target's read speed and delay and the restores already ahead of it there;
-        `overdueAt` is set, and an alert raised, when it passes unfinished.
+        `overdueAt` is set, and an alert raised, when it passes unfinished. HSM asks by itself for media
+        that airs soon (EP-36.4): `requestedBy` is then `hsm`, and `airsAt` the airing it is for.
       required: [id, channelId, assetId, state, files, etaSeconds, etaAt, requestedBy, version, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
@@ -624,6 +625,7 @@ components:
         overdueAt: { type: string, format: date-time }
         error: { type: string }
         requestedBy: { type: string, description: "A user id, or a service's name when no person asked." }
+        airsAt: { type: string, format: date-time, description: 'Set when HSM asked by itself: the start of the airing it is for.' }
         version: { type: integer, minimum: 1 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }

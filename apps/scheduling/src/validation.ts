@@ -56,7 +56,9 @@ function unavailable(state: RenditionState | undefined, channelId: string): stri
   if (state.status === 'quarantined') return 'failed its checksum and is quarantined';
   if (state.status === 'missing') return 'is missing from storage';
   if (state.status === 'restoring') return 'is being restored and is not online yet';
-  if (state.tier !== 'online') return `is on ${state.tier} storage and must be restored before air`;
+  if (state.tier !== 'online') {
+    return `is on ${state.tier} storage and must be restored before air (HSM starts that by itself as air nears)`;
+  }
   return undefined;
 }
 

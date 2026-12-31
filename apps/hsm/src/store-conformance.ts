@@ -1007,6 +1007,117 @@ export function hsmStoreConformance(name: string, harness: HsmStoreHarness): voi
     });
   });
 
+  test(`[${name}] PRE-RESTORE (EP-36.4): the rendition that airs comes back once near air and its own ETA say so, once`, async () => {
+    await withFixture(async (f) => {
+      const { service, store, clock, drain } = f;
+      const { near, assetId, fileId } = await nearLined(f);
+      const nothing = { started: 0, late: 0, withoutTarget: 0 };
+      const scheduleId = ulid();
+      let v = 0;
+      const schedule = (...media: object[]) =>
+        service.recordUse(
+          said(
+            'schedule.updated',
+            { scheduleId, version: ++v, media },
+            new Date(clock.now).toISOString(),
+          ),
+        );
+      const HOUR = DAY / 24;
+      const original = (start: number) => ({
+        ...airing(assetId, start),
+        renditionKind: 'original',
+      });
+
+      assert.deepEqual(await service.preRestore(), nothing, 'nothing airs');
+      await schedule(airing(assetId, clock.now + HOUR));
+      assert.deepEqual(
+        await service.preRestore(),
+        nothing,
+        'the broadcast airs, not this original',
+      );
+      await schedule(original(clock.now - HOUR / 2));
+      assert.deepEqual(await service.preRestore(), nothing, 'on air already');
+
+      // An hour of delay on its target: due 49 hours before air, not 48.
+      const { version, channelId: _c, createdBy: _b, createdAt: _a, updatedAt: _u, ...t } = near;
+      void [_c, _b, _a, _u];
+      await service.updateTarget(caller(), near.id, version, {
+        ...t,
+        restore: { delaySec: 3600, mbPerSec: 100 },
+      });
+      const start = clock.now + 50 * HOUR;
+      await schedule(original(start));
+      assert.deepEqual(await service.preRestore(), nothing, 'an hour too soon');
+      clock.now += HOUR;
+      await drain();
+      const passes = await Promise.all([service.preRestore(), service.preRestore()]);
+      assert.equal(passes[0]!.started + passes[1]!.started, 1, 'two replicas, one restore');
+      assert.deepEqual(await service.preRestore(), nothing, 'once');
+
+      const [request] = await store.openRestores(assetId);
+      assert.equal(request!.requestedBy, 'hsm');
+      assert.equal(request!.airsAt, new Date(start).toISOString());
+      assert.deepEqual(
+        request!.files.map((x) => x.fileId),
+        [fileId],
+      );
+      assert.ok(!types(await drain()).includes('alert.raised'), 'in time: nobody is told');
+      await service.work('w1', 1);
+      assert.equal((await store.file(fileId))!.storage.tier, 'online');
+    });
+  });
+
+  test(`[${name}] PRE-RESTORE: too late to make it is a critical alert; one given up is tried again in an hour`, async () => {
+    await withFixture(async (f) => {
+      const { service, clock, drain, faults } = f;
+      const { near, assetId } = await nearLined(f);
+      const { version, channelId: _c, createdBy: _b, createdAt: _a, updatedAt: _u, ...t } = near;
+      void [_c, _b, _a, _u];
+      await service.updateTarget(caller(), near.id, version, {
+        ...t,
+        restore: { delaySec: 7200, mbPerSec: 100 },
+      });
+      const start = clock.now + DAY / 24;
+      await service.recordUse(
+        said(
+          'schedule.updated',
+          {
+            scheduleId: ulid(),
+            version: 1,
+            media: [
+              { ...airing(assetId, start), renditionKind: 'original' },
+              { ...airing(assetId, start + DAY), renditionKind: 'original' },
+            ],
+          },
+          new Date(clock.now).toISOString(),
+        ),
+      );
+      await drain();
+      assert.deepEqual(await service.preRestore(), { started: 1, late: 1, withoutTarget: 0 });
+      const alert = (await drain()).find((e) => e.type === 'alert.raised')!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.equal(alert.kind, 'restore-late-for-air');
+      assert.equal(alert.severity, 'critical');
+      assert.match(alert.message, new RegExp(`after it airs at ${new Date(start).toISOString()}`));
+
+      faults.onWrite = () => {
+        throw new Error('the disk is gone');
+      };
+      for (let i = 0; i < 3; i++) {
+        assert.equal(await service.work('w1', 1), 1);
+        clock.now += 11 * 60_000;
+      }
+      delete faults.onWrite;
+      assert.equal((await service.settleRestores()).failed, 1);
+      const failed = (await drain()).filter((e) => e.type === 'alert.raised').at(-1)!
+        .payload as unknown as EventPayloads['alert.raised'];
+      assert.match(failed.message, /failed\. It airs at .* The reason: the disk is gone/);
+      assert.equal((await service.preRestore()).started, 0, 'it rests');
+      clock.now += DAY / 24;
+      assert.deepEqual(await service.preRestore(), { started: 1, late: 0, withoutTarget: 0 });
+    });
+  });
+
   test(`[${name}] TASK LEASE: one replica at a time; its own renews; a dead one's is taken`, async () => {
     await withFixture(async ({ service, store, clock }) => {
       const at = (ms: number) => new Date(clock.now + ms).toISOString();

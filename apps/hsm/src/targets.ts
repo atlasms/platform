@@ -67,7 +67,7 @@ export type StorageTargetInput = Pick<
 >;
 
 /** A week: longer than any archive's retrieval, short enough that a typo in seconds is refused. */
-const MAX_DELAY_SEC = 604_800;
+export const MAX_DELAY_SEC = 604_800;
 const MAX_MB_PER_SEC = 100_000;
 
 const REF = /^[a-z0-9][a-z0-9-]{0,62}$/;

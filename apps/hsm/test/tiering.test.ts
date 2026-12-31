@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  nearAirHours,
   parseTierPolicyInput,
   tierDecision,
   type FileEntry,
@@ -120,6 +121,18 @@ test('what stays whatever the rules say: airing soon, on air, just arrived, not 
   assert.equal(goes(file({ kind: 'proxy' }), p, use([])), undefined);
   assert.equal(goes(file(), policy({ unusedDays: 1 }, { enabled: false }), use([])), undefined);
   assert.equal(goes(file(), policy({ unusedDays: 1 }, { channelId: 'ch99' }), use([])), undefined);
+});
+
+test('near air is one number per channel: the largest an enabled policy asks for, else two days', () => {
+  const long = policy({ unusedDays: 1 }, { id: 'p2', aheadHours: 96 });
+  const short = policy({ unusedDays: 1 }, { aheadHours: 24 });
+  assert.equal(nearAirHours([], 'ch12'), 48);
+  assert.equal(nearAirHours([short, long], 'ch12'), 96);
+  assert.equal(nearAirHours([short, { ...long, enabled: false }], 'ch12'), 24);
+  assert.equal(nearAirHours([long], 'ch99'), 48, 'another channel’s policy');
+  // Airing in three days: the short policy alone would send it down, and the long one bring it back.
+  assert.equal(tierDecision(file(), [short], use([3]), NOW)?.toTier, 'near-line');
+  assert.equal(tierDecision(file(), [short, long], use([3]), NOW), undefined);
 });
 
 test('only ever down, and to the deepest tier a policy names', () => {

@@ -142,6 +142,12 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS operations_file_idx
            ON operations (json_extract(data, '$.fileId'));`,
   },
+  {
+    // EP-36.4: which file an item airs (null: the broadcast rendition), and finding what airs next.
+    id: 'hsm_airing_rendition',
+    up: `ALTER TABLE airings ADD COLUMN rendition TEXT;
+         CREATE INDEX IF NOT EXISTS airings_start_idx ON airings (starts_at);`,
+  },
 ];
 
 /** `?, ?, ?` for an IN list. */
@@ -255,8 +261,9 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
       if (Number(newer.changes) !== 1) return;
       db.prepare('DELETE FROM airings WHERE schedule_id = ?').run(schedule.id);
       const insert = db.prepare(
-        `INSERT INTO airings (schedule_id, position, channel_id, asset_id, starts_at, ends_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO airings
+           (schedule_id, position, channel_id, asset_id, starts_at, ends_at, rendition)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       );
       airings.forEach((a, i) =>
         insert.run(
@@ -266,6 +273,7 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           a.assetId,
           new Date(a.start).toISOString(),
           new Date(a.end).toISOString(),
+          a.rendition ?? null,
         ),
       );
     },
@@ -573,12 +581,44 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
     async airingsOf(channelId, assetIds) {
       const rows = db
         .prepare(
-          `SELECT asset_id, starts_at, ends_at FROM airings
+          `SELECT asset_id, starts_at, ends_at, rendition FROM airings
             WHERE channel_id = ? AND asset_id IN (${marks(assetIds)})
             ORDER BY starts_at, schedule_id, position`,
         )
-        .all(channelId, ...assetIds) as { asset_id: string; starts_at: string; ends_at: string }[];
-      return rows.map((r) => ({ assetId: r.asset_id, start: r.starts_at, end: r.ends_at }));
+        .all(channelId, ...assetIds) as {
+        asset_id: string;
+        starts_at: string;
+        ends_at: string;
+        rendition: string | null;
+      }[];
+      return rows.map((r) => ({
+        assetId: r.asset_id,
+        start: r.starts_at,
+        end: r.ends_at,
+        ...(r.rendition !== null ? { rendition: r.rendition } : {}),
+      }));
+    },
+    async filesToAir({ now, until, givenUpSince, limit }) {
+      const rows = db
+        .prepare(
+          `SELECT f.data, min(a.starts_at) AS airs_at
+             FROM airings a
+             JOIN files f ON f.channel_id = a.channel_id AND f.asset_id = a.asset_id
+               AND f.kind = COALESCE(a.rendition, 'broadcast') AND f.variant = ''
+               AND f.deleted_at IS NULL
+            WHERE a.starts_at > ? AND a.starts_at <= ?
+              AND json_extract(f.data, '$.storage.tier') <> 'online'
+              AND json_extract(f.data, '$.storage.status') = 'available'
+              AND NOT EXISTS (
+                SELECT 1 FROM operations o
+                 WHERE json_extract(o.data, '$.fileId') = f.id
+                   AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                        OR (o.state = 'dead-letter' AND json_extract(o.data, '$.kind') = 'restore'
+                            AND json_extract(o.data, '$.updatedAt') > ?)))
+            GROUP BY f.id ORDER BY airs_at, f.id LIMIT ?`,
+        )
+        .all(now, until, givenUpSince, limit) as { data: string; airs_at: string }[];
+      return rows.map((r) => ({ file: JSON.parse(r.data) as FileEntry, airsAt: r.airs_at }));
     },
     async retentionOf(assetIds) {
       const rows = db

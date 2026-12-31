@@ -193,7 +193,10 @@ test('availability: the rendition an item airs must be online, intact and this c
       i.message.replace(/^.* rendition of \S+ /, ''),
     ]),
     [
-      [1, 'is on near-line storage and must be restored before air'],
+      [
+        1,
+        'is on near-line storage and must be restored before air (HSM starts that by itself as air nears)',
+      ],
       [2, 'failed its checksum and is quarantined'],
       [3, 'is being restored and is not online yet'],
       [4, 'is not in storage'],

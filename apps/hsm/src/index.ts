@@ -67,6 +67,7 @@ export {
 } from './purge-consumer.ts';
 export { startUsageConsumer, USAGE_PATTERNS, type UsageConsumerOptions } from './usage-consumer.ts';
 export {
+  nearAirHours,
   parseTierPolicyInput,
   tierDecision,
   type Airing,
