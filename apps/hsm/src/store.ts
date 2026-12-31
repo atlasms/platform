@@ -11,6 +11,7 @@ import type { OutboxRecord } from '@atlas/messaging';
 import type { FileEntry, FileKind, Replica, Tier } from './file.ts';
 import type { Operation, OperationState, WorkLane } from './operation.ts';
 import type { RestoreRequest, RestoreState } from './restore.ts';
+import type { StoredCopy } from './sweep.ts';
 import type { StorageTarget } from './targets.ts';
 import type { Airing, Retention, TierPolicy } from './tiering.ts';
 
@@ -95,6 +96,16 @@ export interface HsmStore {
     limit: number;
   }): Promise<FileToAir[]>;
   /**
+   * The stored copy whose last check is the oldest, if that was at or before `before`: a live,
+   * available file's primary, or any live file's replica; none on `exceptTargets`.
+   */
+  copyToCheck(before: string, exceptTargets: readonly string[]): Promise<StoredCopy | undefined>;
+  /**
+   * Live quarantined files with a replica to repair from, no unfinished operation, and no repair
+   * given up after `givenUpSince`.
+   */
+  repairable(givenUpSince: string, limit: number): Promise<FileEntry[]>;
+  /**
    * Take, or renew, the lease on a task one replica runs at a time (the planner). `false`: another
    * holds it.
    */
@@ -115,6 +126,18 @@ export interface HsmTx {
   putFile(file: FileEntry, ifVersion?: number): Promise<boolean>;
   putReplica(replica: Replica): Promise<void>;
   deleteReplicas(fileId: string): Promise<void>;
+  /**
+   * A copy was checked at `at`: the file's primary, or its replica on `replicaOn`. Only if it is still
+   * at `path`; `false`: it is not. `verified` also says so in the record. The file's version does not
+   * change: nothing about the file did, and an operation under way must not lose its compare-and-set.
+   */
+  markChecked(check: {
+    fileId: string;
+    replicaOn?: string;
+    path: string;
+    at: string;
+    verified: boolean;
+  }): Promise<boolean>;
   /** The replica of a file on one target. */
   deleteReplica(fileId: string, targetId: string): Promise<void>;
   /** Insert a policy (no `ifVersion`) or replace it at a version. */

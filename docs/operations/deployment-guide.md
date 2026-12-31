@@ -655,14 +655,18 @@ Not available today, whatever a design document says:
   control room (EP-31.6–31.9) is not built.
 - **High availability.** IAM, HSM, RIM, Postgres, NATS, OpenSearch and Temporal run as one instance. A
   lost node means an outage until they restart elsewhere, which node-local storage prevents (EP-42).
-- **Point-in-time recovery, near-line and offline storage tiers** (EP-36), **email or push
-  notifications**, **single sign-on** with an external identity provider.
+- **Point-in-time recovery**, **email or push notifications**, **single sign-on** with an external
+  identity provider.
+- **Storage tiers have no screens yet.** Near-line and offline targets, tier policies and restores
+  work through the API ([hsm.md §13d](../architecture/services/hsm.md)). With no policy nothing
+  moves. Integrity sweeps are on by default, at up to 200 MB/s from 03:00 UTC: lower
+  `sweep.throughputMBps` in Admin → Settings if the storage or its network cannot spare that.
 - **An IAM restart invalidates access tokens.** Its signing key lives in memory. Studio refreshes by
   itself; a script holding a token must sign in again.
 - **HSM's storage code still owes its human review** ([STATUS](../roadmap/STATUS.md)). Do not make
   Atlas the only copy of a master until that is done.
 
-Not rehearsed: more than one node, a real NAS or S3 target, an external PostgreSQL, the pilot profile at
+Not rehearsed: more than one node, a real NAS or S3 target, near-line, tape-gateway or archive storage, an external PostgreSQL, the pilot profile at
 full size, resizing a volume, the air-gapped transfer, ingress-nginx, real encoders. Prove the ones you
 depend on in staging.
 

@@ -231,7 +231,7 @@ restored with `atlas`, and it is stopped with the services during the quiesce (t
 | **Data-plane node loss** | *Today:* each component is one instance. Kubernetes restarts it on another node if its volume can move there; with node-local storage, restore from backup. *Target (EP-42):* automatic failover (Postgres replica promote, JetStream re-replicate). |
 | **Zone/site loss** | Fail over to the standby target: restore data plane from PITR + replicated object storage, redeploy the stateless tier from the registry/bundle, repoint the edge. Budget the hour: ~min restore + redeploy + smoke. |
 | **Corruption / bad migration** | §4.3 data rollback: restore to the last good PITR, replay events forward. |
-| **Checksum mismatch on a master** | HSM quarantines and restores from a replica/near-line copy ([HSM §6.2](../architecture/services/hsm.md#62-integrity-sweep)); no full-DR needed. |
+| **Checksum mismatch on a master** | HSM quarantines it and repairs it from another copy by itself, within minutes; the alert says when there is none, and `repair-failed` when none would do ([HSM §6.2](../architecture/services/hsm.md#62-integrity-sweep)); no full-DR needed. |
 
 DR runbook per deployment names the standby location, the restore order (data plane → services →
 edge, §2), and the owner. **Chaos/failover drills** are scheduled in

@@ -9,6 +9,8 @@
 //   restore  a file below online brought back (EP-36.1): copy, verify, compare-and-set the ledger to
 //            the online place, and KEEP the lower copy as a replica. INTERNAL: queued by a restore
 //            request (restore.ts), which is what a caller asks for
+//   repair   a quarantined file's bytes written again, from a replica that still matches the ledger
+//            (EP-36.5). INTERNAL: queued for any quarantined file that has a replica
 //   release  remove bytes nothing references any more. INTERNAL: queued in the same transaction
 //            that made the bytes unreferenced (a replacement, a move, a delete) — the only way
 //            bytes are ever removed, so a crash can leak bytes but never lose referenced ones
@@ -16,9 +18,9 @@
 // A retry is an idempotent restart: a copy's destination key is derived from the operation id, so a
 // second attempt overwrites its own partial work and nothing else.
 
-export const OPERATION_KINDS = ['copy', 'move', 'delete', 'release', 'restore'] as const;
+export const OPERATION_KINDS = ['copy', 'move', 'delete', 'release', 'restore', 'repair'] as const;
 export type OperationKind = (typeof OPERATION_KINDS)[number];
-/** What a service may ask for; `release` and `restore` are HSM's own. */
+/** What a service may ask for; the others are HSM's own. */
 export const REQUESTABLE_KINDS = ['copy', 'move', 'delete'] as const;
 export const OPERATION_STATES = [
   'queued',
@@ -34,7 +36,8 @@ export type OperationState = (typeof OPERATION_STATES)[number];
 
 /**
  * Which operations a worker loop takes. Restores have their own, so a person waiting for a file is
- * never behind a day of moves; each loop is one operation at a time.
+ * never behind a day of moves; each loop is one operation at a time. A repair goes with them: its
+ * file cannot be used until it is done.
  */
 export type WorkLane = 'restore' | 'other';
 

@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **Which copy a checksum event is about** (EP-36.5; hsm.md §13d): `checksum.verified` and
+  `checksum.mismatch` carry `fileId`, `variant`, `targetId`, `tier` and `replica`. Both are emitted
+  from now on; until this story HSM only raised the alert. All optional, all additive.
 - **What tiering reads** (EP-36.3; hsm.md §13d): `schedule.updated` carries `media`, every item that
   airs a media at any level; `asset.approved` and `asset.updated` carry `allowedBroadcastCount`; the
   File's `storage` has `since`, when its bytes came to where they are. All optional, all additive.

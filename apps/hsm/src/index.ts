@@ -78,6 +78,8 @@ export {
   type TierRules,
   type UseFacts,
 } from './tiering.ts';
+export { lastFiring, parseCron } from './cron.ts';
+export { Pace, type StoredCopy, type SweepOutcome, type SweepStep } from './sweep.ts';
 export type { HsmStore, HsmTx } from './store.ts';
 export { sqliteHsmStore, sqliteMigrations } from './store-sqlite.ts';
 export { pgHsmStore, pgMigrations } from './store-pg.ts';

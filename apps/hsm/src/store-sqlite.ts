@@ -148,6 +148,20 @@ export const sqliteMigrations: Migration[] = [
     up: `ALTER TABLE airings ADD COLUMN rendition TEXT;
          CREATE INDEX IF NOT EXISTS airings_start_idx ON airings (starts_at);`,
   },
+  {
+    // EP-36.5: when each stored copy was last checked, or came to where it is.
+    id: 'hsm_sweeps',
+    up: `ALTER TABLE files ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
+         UPDATE files SET checked_at =
+           COALESCE(json_extract(data, '$.storage.since'), json_extract(data, '$.createdAt'));
+         CREATE INDEX IF NOT EXISTS files_checked_idx ON files (checked_at)
+           WHERE deleted_at IS NULL AND json_extract(data, '$.storage.status') = 'available';
+         CREATE INDEX IF NOT EXISTS files_quarantined_idx ON files (id)
+           WHERE deleted_at IS NULL AND json_extract(data, '$.storage.status') = 'quarantined';
+         ALTER TABLE file_replicas ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
+         UPDATE file_replicas SET checked_at = json_extract(data, '$.createdAt');
+         CREATE INDEX IF NOT EXISTS file_replicas_checked_idx ON file_replicas (checked_at);`,
+  },
 ];
 
 /** `?, ?, ?` for an IN list. */
@@ -193,14 +207,16 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
         f.version,
         f.deletedAt ?? null,
         JSON.stringify(f),
+        f.lastVerifiedAt ?? f.storage.since ?? f.createdAt,
         f.id,
       ];
       if (ifVersion === undefined) {
         try {
           const r = db
             .prepare(
-              `INSERT INTO files (channel_id, asset_id, kind, variant, target_id, version, deleted_at, data, id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              `INSERT INTO files
+                 (channel_id, asset_id, kind, variant, target_id, version, deleted_at, data, checked_at, id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(...(params as (string | number | null)[]));
           return Number(r.changes) === 1;
@@ -212,16 +228,36 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
       const r = db
         .prepare(
           `UPDATE files SET channel_id = ?, asset_id = ?, kind = ?, variant = ?, target_id = ?, version = ?,
-             deleted_at = ?, data = ? WHERE id = ? AND version = ?`,
+             deleted_at = ?, data = ?, checked_at = ? WHERE id = ? AND version = ?`,
         )
         .run(...(params as (string | number | null)[]), ifVersion);
       return Number(r.changes) === 1;
     },
     async putReplica(r) {
       db.prepare(
-        `INSERT INTO file_replicas (file_id, target_id, channel_id, data) VALUES (?, ?, ?, ?)
-         ON CONFLICT (file_id, target_id) DO UPDATE SET data = excluded.data`,
-      ).run(r.fileId, r.targetId, r.channelId, JSON.stringify(r));
+        `INSERT INTO file_replicas (file_id, target_id, channel_id, data, checked_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (file_id, target_id) DO UPDATE
+           SET data = excluded.data, checked_at = excluded.checked_at`,
+      ).run(r.fileId, r.targetId, r.channelId, JSON.stringify(r), r.lastVerifiedAt ?? r.createdAt);
+    },
+    async markChecked({ fileId, replicaOn, path, at, verified }) {
+      const verdict = JSON.stringify(verified ? { lastVerifiedAt: at } : {});
+      const r =
+        replicaOn === undefined
+          ? db
+              .prepare(
+                `UPDATE files SET checked_at = ?, data = json_patch(data, ?)
+                  WHERE id = ? AND json_extract(data, '$.storage.path') = ? AND deleted_at IS NULL`,
+              )
+              .run(at, verdict, fileId, path)
+          : db
+              .prepare(
+                `UPDATE file_replicas SET checked_at = ?, data = json_patch(data, ?)
+                  WHERE file_id = ? AND json_extract(data, '$.path') = ? AND target_id = ?`,
+              )
+              .run(at, verdict, fileId, path, replicaOn);
+      return Number(r.changes) === 1;
     },
     async deleteReplicas(fileId) {
       db.prepare('DELETE FROM file_replicas WHERE file_id = ?').run(fileId);
@@ -464,9 +500,13 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
       );
     },
     async operationsDue(now, limit, lane) {
-      const isRestore = `json_extract(data, '$.kind') = 'restore'`;
+      const isRestore = `json_extract(data, '$.kind') IN ('restore', 'repair')`;
       const inLane =
-        lane === undefined ? '' : lane === 'restore' ? `AND ${isRestore}` : `AND NOT ${isRestore}`;
+        lane === undefined
+          ? ''
+          : lane === 'restore'
+            ? `AND ${isRestore}`
+            : `AND NOT (${isRestore})`;
       const rows = db
         .prepare(
           `SELECT data FROM operations
@@ -597,6 +637,50 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
         end: r.ends_at,
         ...(r.rendition !== null ? { rendition: r.rendition } : {}),
       }));
+    },
+    async copyToCheck(before, exceptTargets) {
+      const skip = marks(exceptTargets);
+      const row = db
+        .prepare(
+          `SELECT * FROM (
+             SELECT * FROM (
+               SELECT f.data AS file, NULL AS replica, f.checked_at FROM files f
+                WHERE f.deleted_at IS NULL AND json_extract(f.data, '$.storage.status') = 'available'
+                  AND f.checked_at <= ? AND f.target_id NOT IN (${skip})
+                ORDER BY f.checked_at LIMIT 1)
+             UNION ALL
+             SELECT * FROM (
+               SELECT f.data, r.data, r.checked_at FROM file_replicas r
+                 JOIN files f ON f.id = r.file_id AND f.deleted_at IS NULL
+                WHERE r.checked_at <= ? AND r.target_id NOT IN (${skip})
+                ORDER BY r.checked_at LIMIT 1))
+           ORDER BY checked_at LIMIT 1`,
+        )
+        .get(before, ...exceptTargets, before, ...exceptTargets) as
+        { file: string; replica: string | null } | undefined;
+      return (
+        row && {
+          file: JSON.parse(row.file) as FileEntry,
+          ...(row.replica !== null ? { replica: JSON.parse(row.replica) as Replica } : {}),
+        }
+      );
+    },
+    async repairable(givenUpSince, limit) {
+      const rows = db
+        .prepare(
+          `SELECT f.data FROM files f
+            WHERE f.deleted_at IS NULL AND json_extract(f.data, '$.storage.status') = 'quarantined'
+              AND EXISTS (SELECT 1 FROM file_replicas r WHERE r.file_id = f.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM operations o
+                 WHERE json_extract(o.data, '$.fileId') = f.id
+                   AND (o.state IN ('queued', 'running', 'waiting', 'failed')
+                        OR (o.state = 'dead-letter' AND json_extract(o.data, '$.kind') = 'repair'
+                            AND json_extract(o.data, '$.updatedAt') > ?)))
+            ORDER BY f.id LIMIT ?`,
+        )
+        .all(givenUpSince, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as FileEntry);
     },
     async filesToAir({ now, until, givenUpSince, limit }) {
       const rows = db

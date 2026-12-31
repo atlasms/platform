@@ -164,7 +164,8 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `file.placed` | HSM | assetId, tier, path | MAM, Logging |
 | `file.moved` | HSM | assetId, from→to tier | MAM, Logging |
 | `restore.completed` | HSM | assetId, restoreRequestId, requestedBy, estimate and actual time | Scheduling, Notifications |
-| `checksum.mismatch` | HSM | assetId, rendition | Notifications, Logging (alert) |
+| `checksum.verified` | HSM | assetId, rendition, which copy | Logging |
+| `checksum.mismatch` | HSM | assetId, rendition, which copy, what was found | Logging (HSM raises the alert itself) |
 | `playout.export.completed` | HSM | scheduleId, destination | Scheduling, Logging |
 
 ### Workflow / scheduling / people

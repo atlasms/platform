@@ -27,7 +27,13 @@ import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
-import { digestOf, StorageArchived, StorageMissing, type ByteRange } from './driver.ts';
+import {
+  digestOf,
+  StorageArchived,
+  StorageMissing,
+  type ByteRange,
+  type StorageDriver,
+} from './driver.ts';
 import {
   keyFor,
   type Availability,
@@ -57,6 +63,15 @@ import {
 } from './restore.ts';
 import { parseExportDestinations, type ExportDestination } from './export-destinations.ts';
 import { hsmSettingsAdmin } from './settings.ts';
+import { lastFiring } from './cron.ts';
+import {
+  Pace,
+  readCopy,
+  SweepLeaseLost,
+  type StoredCopy,
+  type SweepOutcome,
+  type SweepStep,
+} from './sweep.ts';
 import type { HsmStore, HsmTx } from './store.ts';
 import {
   MAX_DELAY_SEC,
@@ -117,6 +132,17 @@ function unreadable(err: unknown, kind: FileKind, assetId: string): unknown {
   return err;
 }
 
+/** Which stored copy a `checksum.*` event is about. */
+const copyFacts = ({ file, replica }: StoredCopy) => ({
+  assetId: file.assetId,
+  rendition: file.kind,
+  fileId: file.id,
+  ...(file.variant !== undefined ? { variant: file.variant } : {}),
+  targetId: (replica ?? file.storage).targetId,
+  tier: (replica ?? file.storage).tier,
+  replica: replica !== undefined,
+});
+
 /** A file moved on between a read and its compare-and-set: the transaction writes nothing. */
 class ChangedUnderneath extends Error {}
 
@@ -133,6 +159,12 @@ const PRE_RESTORE_REST_MS = 3_600_000;
 /** How far past near air a slow restore is looked for: the longest delay a target may have, 7 days. */
 const PRE_RESTORE_REACH_MS = MAX_DELAY_SEC * 1000;
 const PRE_RESTORE_PAGE = 2000;
+const DAY_MS = 24 * 3_600_000;
+/** The sweep's lease: renewed while a copy is read, however long that takes. */
+const SWEEP_LEASE_MS = 2 * 60_000;
+/** A storage target that did not answer is left alone this long. */
+const TARGET_DOWN_REST_MS = 10 * 60_000;
+const REPAIRS_AT_ONCE = 100;
 
 export class HsmService {
   private readonly store: HsmStore;
@@ -141,6 +173,10 @@ export class HsmService {
   private readonly leaseMs: number;
   private readonly traceHeaders: () => Record<string, string> | undefined;
   private readonly fsBase: string;
+  /** The sweep's speed limit, over every copy this replica reads. */
+  private readonly pace = new Pace();
+  /** Targets the sweep found unreachable, and until when it leaves them. */
+  private readonly downUntil = new Map<string, number>();
 
   constructor(options: HsmServiceOptions) {
     this.store = options.store;
@@ -204,6 +240,12 @@ export class HsmService {
         parseExportDestinations(input.value, this.fsBase);
       } catch (err) {
         throw new ValidationError((err as Error).message);
+      }
+    }
+    // The same for a schedule: the type checks that it has fields, not that they mean a time.
+    if (key === 'sweep.cron' && typeof input.value === 'string') {
+      if (!lastFiring(input.value, this.now())) {
+        throw new ValidationError(`"${input.value}" names no day that exists`);
       }
     }
     await this.commitSetting(caller, write);
@@ -1001,6 +1043,8 @@ export class HsmService {
           if (!(err instanceof NothingToDo)) throw err;
           return this.complete({ ...op, note: err.message }, async () => undefined);
         }
+      case 'repair':
+        return this.executeRepair(op);
     }
   }
 
@@ -1083,7 +1127,7 @@ export class HsmService {
       stream = await source.read(file.storage.path);
     } catch (err) {
       if (err instanceof StorageMissing) {
-        await this.quarantine(file, op, 'the bytes the ledger names are missing');
+        await this.quarantine(file, { reason: 'its bytes are missing' }, op.correlationId);
         throw new OperationRefusal('the source bytes are missing');
       }
       throw err;
@@ -1093,8 +1137,11 @@ export class HsmService {
       await dest.remove(path);
       await this.quarantine(
         file,
-        op,
-        `the source's bytes hash to ${written.sha256}, not the ledger's ${file.checksum.value}`,
+        {
+          reason: `its bytes hash to ${written.sha256}, not the ledger's ${file.checksum.value}`,
+          actual: written.sha256,
+        },
+        op.correlationId,
       );
       throw new OperationRefusal('the source does not match its checksum');
     }
@@ -1206,8 +1253,9 @@ export class HsmService {
 
   /**
    * The ledger points the file at `path` on `to`, in one transaction with what becomes of the place
-   * it leaves: released by a move, kept as a replica by a restore. A replica row already on `to`
-   * goes — it is the primary now — with its bytes, unless they are the ones just pointed at.
+   * it leaves: released by a move or a repair, kept as a replica by a restore. A replica row already
+   * on `to` goes — it is the primary now — with its bytes, unless they are the ones just pointed at;
+   * a repair stays on its target and leaves every replica as it was.
    */
   private async commitPlace(
     op: Operation,
@@ -1225,6 +1273,8 @@ export class HsmService {
       version: file.version + 1,
       updatedAt: at,
     };
+    // A check of the bytes where they were says nothing of the bytes where they are.
+    delete moved.lastVerifiedAt;
     // Read before the transaction; every replica change bumps the file's version, so the
     // compare-and-set below also covers these.
     const replicas = await this.store.replicasOf(file.id);
@@ -1232,7 +1282,7 @@ export class HsmService {
       if (!(await tx.putFile(moved, file.version)))
         throw new Error(`the file changed under the ${op.kind}; retrying`);
       const there = replicas.find((r) => r.targetId === to.id);
-      if (there) {
+      if (there && op.kind !== 'repair') {
         await tx.deleteReplica(file.id, to.id);
         if (there.path !== path) {
           await this.queueRelease(tx, there.channelId, there.targetId, there.path, at);
@@ -1270,7 +1320,11 @@ export class HsmService {
         this.fileAudit(
           moved,
           file,
-          op.kind === 'restore' ? 'file.restored' : 'file.moved',
+          op.kind === 'restore'
+            ? 'file.restored'
+            : op.kind === 'repair'
+              ? 'file.repaired'
+              : 'file.moved',
           op.correlationId,
         ),
       );
@@ -1369,6 +1423,23 @@ export class HsmService {
           throw new Error(`file ${file.id} changed as its restore was given up`);
         await tx.enqueue(this.fileAudit(stayed, file, 'file.restore-failed', op.correlationId));
       }
+      if (deadLetter && op.kind === 'repair') {
+        await tx.enqueue(
+          this.record('alert.raised', op.channelId, op.correlationId, {
+            alertId: ulid(),
+            source: 'hsm',
+            kind: 'repair-failed',
+            severity: 'critical',
+            subjectRef: { entityType: 'file', entityId: op.fileId! },
+            message:
+              `A quarantined file of asset ${op.assetId} could not be repaired: ${clean.error}`.slice(
+                0,
+                1000,
+              ),
+            raisedAt: at.toISOString(),
+          } satisfies EventPayloads['alert.raised']),
+        );
+      }
       await tx.enqueue(
         this.operationAudit(
           clean,
@@ -1379,30 +1450,407 @@ export class HsmService {
     });
   }
 
-  /** The source is not what the ledger says: quarantine the file and raise the alert. */
-  private async quarantine(file: FileEntry, op: Operation, reason: string): Promise<void> {
+  /**
+   * The primary is not what the ledger says: quarantine the file and raise the alert. With a replica
+   * the next repair pass (`queueRepairs`) tries to bring it back. `false`: the file has changed since
+   * it was read, and nothing was written.
+   */
+  private async quarantine(
+    file: FileEntry,
+    found: { reason: string; actual?: string },
+    correlationId?: string,
+  ): Promise<boolean> {
     const at = this.now().toISOString();
+    const others = (await this.store.replicasOf(file.id)).length;
+    const outlook =
+      others > 0
+        ? `It will be repaired from one of its other copies (${others})`
+        : 'There is no other copy: it has to be ingested or transcoded again';
     const quarantined: FileEntry = {
       ...file,
       storage: { ...file.storage, status: 'quarantined' },
       version: file.version + 1,
       updatedAt: at,
     };
-    await this.store.transaction(async (tx) => {
-      if (!(await tx.putFile(quarantined, file.version))) return;
-      await tx.enqueue(this.fileAudit(quarantined, file, 'file.quarantined', op.correlationId));
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.putFile(quarantined, file.version))) return false;
+      await tx.enqueue(this.fileAudit(quarantined, file, 'file.quarantined', correlationId));
+      await tx.enqueue(this.mismatchEvent({ file }, found.actual, correlationId));
       await tx.enqueue(
-        this.record('alert.raised', file.channelId, op.correlationId, {
+        this.record('alert.raised', file.channelId, correlationId, {
           alertId: ulid(),
           source: 'hsm',
           kind: 'checksum-mismatch',
           severity: 'critical',
           subjectRef: { entityType: 'file', entityId: file.id },
-          message: `${file.kind} of asset ${file.assetId} is quarantined: ${reason}`.slice(0, 1000),
+          message:
+            `The ${file.kind} file of asset ${file.assetId} is quarantined: ${found.reason}. ${outlook}`.slice(
+              0,
+              1000,
+            ),
           raisedAt: at,
         } satisfies EventPayloads['alert.raised']),
       );
+      return true;
     });
+  }
+
+  // --- integrity (EP-36.5; sweep.ts) ----------------------------------------------------------------
+
+  /**
+   * One step of an integrity sweep: the stored copy whose last check is the oldest, read back and
+   * compared with the ledger, if it was due when the sweep last started. Nothing is kept between
+   * steps but the checks themselves, so a sweep goes on where it was after a restart, on any replica.
+   *
+   * What does not match is read a second time before it is believed: quarantine takes a master off
+   * the air, and a faulty read is not a faulty file.
+   */
+  async sweepNext(holder: string): Promise<SweepStep> {
+    const rows = await this.store.settings({ channelId: '' });
+    const setting = (key: string) => hsmSettingsAdmin.resolve(key, rows, {}).value;
+    const everyDays = Number(setting('sweep.everyDays'));
+    if (everyDays === 0) return { outcome: 'off', bytes: 0 };
+    const started = lastFiring(String(setting('sweep.cron')), this.now());
+    if (!started) return { outcome: 'idle', bytes: 0 };
+    const renew = (): Promise<boolean> => {
+      const now = this.now();
+      return this.store.takeLease(
+        'sweep',
+        holder,
+        now.toISOString(),
+        new Date(now.getTime() + SWEEP_LEASE_MS).toISOString(),
+      );
+    };
+    if (!(await renew())) return { outcome: 'busy', bytes: 0 };
+    for (const [id, until] of this.downUntil) {
+      if (until <= this.now().getTime()) this.downUntil.delete(id);
+    }
+    const copy = await this.store.copyToCheck(
+      new Date(started.getTime() - everyDays * DAY_MS).toISOString(),
+      [...this.downUntil.keys()],
+    );
+    if (!copy) return { outcome: 'idle', bytes: 0 };
+
+    const before = this.pace.bytes;
+    const pacing = {
+      pace: this.pace,
+      bytesPerSec: Number(setting('sweep.throughputMBps')) * 1_000_000,
+      renew,
+    };
+    try {
+      const { outcome, reason } = await this.checkCopy(copy, pacing, everyDays);
+      return {
+        outcome,
+        copy,
+        bytes: this.pace.bytes - before,
+        ...(reason !== undefined ? { reason } : {}),
+      };
+    } catch (err) {
+      if (!(err instanceof SweepLeaseLost)) throw err;
+      return { outcome: 'busy', copy, bytes: this.pace.bytes - before };
+    }
+  }
+
+  private async checkCopy(
+    copy: StoredCopy,
+    pacing: Parameters<typeof readCopy>[3],
+    everyDays: number,
+  ): Promise<{ outcome: SweepOutcome; reason?: string }> {
+    const { file, replica } = copy;
+    const { targetId, path } = replica ?? file.storage;
+    const down = (reason: string): { outcome: SweepOutcome; reason: string } => {
+      this.downUntil.set(targetId, this.now().getTime() + TARGET_DOWN_REST_MS);
+      return { outcome: 'target-down', reason };
+    };
+    let driver: StorageDriver;
+    try {
+      driver = await this.drivers(await this.requireTarget(targetId));
+    } catch (err) {
+      return down((err as Error).message); // its credentials, say: the other targets go on
+    }
+    const expected = { sha256: file.checksum.value, sizeBytes: file.sizeBytes };
+    let reading = await readCopy(driver, path, expected, pacing);
+    const reason = 'reason' in reading ? reading.reason : undefined;
+    if (reading.is === 'corrupt') reading = await readCopy(driver, path, expected, pacing);
+
+    if (reading.is === 'unreadable') {
+      // Is it this copy, or everything there? A target that is down says nothing about its files.
+      const reachable = await driver.probe().then(
+        () => true,
+        () => false,
+      );
+      if (!reachable) return down(reading.reason);
+      return (await this.unreadableCopy(copy, reading.reason, everyDays))
+        ? { outcome: 'unreadable', reason: reading.reason }
+        : { outcome: 'changed' };
+    }
+    if (reading.is === 'corrupt') {
+      const acted = replica
+        ? await this.dropReplica(file.id, replica, reading)
+        : await this.quarantineIfStillThere(file, path, reading);
+      return acted ? { outcome: 'corrupt', reason: reading.reason } : { outcome: 'changed' };
+    }
+
+    const at = this.now().toISOString();
+    const verified = reading.is === 'intact';
+    const marked = await this.store.transaction(async (tx) => {
+      const still = await tx.markChecked({
+        fileId: file.id,
+        ...(replica ? { replicaOn: targetId } : {}),
+        path,
+        at,
+        verified,
+      });
+      if (still && verified) {
+        await tx.enqueue(
+          this.record('checksum.verified', file.channelId, undefined, {
+            ...copyFacts(copy),
+            checksum: file.checksum,
+            verifiedAt: at,
+          } satisfies EventPayloads['checksum.verified']),
+        );
+      }
+      return still;
+    });
+    if (!marked) return { outcome: 'changed' };
+    // Wrong once and right the second time: the file is fine, and something between is not.
+    return { outcome: verified ? 'verified' : 'archived', ...(reason ? { reason } : {}) };
+  }
+
+  /** The bytes may have been missing or different because the file has moved on since. */
+  private async quarantineIfStillThere(
+    read: FileEntry,
+    path: string,
+    found: { reason: string; actual?: string },
+  ): Promise<boolean> {
+    const file = await this.store.file(read.id);
+    if (!file || file.deletedAt !== undefined) return false;
+    if (file.storage.path !== path || file.checksum.value !== read.checksum.value) return false;
+    if (file.storage.status !== 'available') return false; // being restored: that read decides
+    return this.quarantine(file, found);
+  }
+
+  /**
+   * A replica that does not match is no copy at all: its row goes, its bytes are released, and where
+   * the file itself is good and the target takes writes, a new one is queued.
+   */
+  private async dropReplica(
+    fileId: string,
+    replica: Replica,
+    found: { reason: string; actual?: string },
+  ): Promise<boolean> {
+    // The file first: every change of a replica bumps its version, so the compare-and-set below
+    // covers the replica read after it.
+    const file = await this.store.file(fileId);
+    if (!file || file.deletedAt !== undefined) return false;
+    const now = (await this.store.replicasOf(fileId)).find((r) => r.targetId === replica.targetId);
+    if (now?.path !== replica.path) return false;
+    const target = await this.requireTarget(replica.targetId);
+    const again = file.storage.status === 'available' && target.enabled;
+    const at = this.now().toISOString();
+    const bumped: FileEntry = { ...file, version: file.version + 1, updatedAt: at };
+    const op: Operation = {
+      id: ulid(),
+      channelId: file.channelId,
+      kind: 'copy',
+      fileId,
+      assetId: file.assetId,
+      toTargetId: target.id,
+      state: 'queued',
+      attempts: 0,
+      bytesDone: 0,
+      bytesTotal: file.sizeBytes,
+      requestedBy: 'hsm',
+      reason: `the copy there was corrupt: ${found.reason}`,
+      createdAt: at,
+      updatedAt: at,
+    };
+    return this.store.transaction(async (tx) => {
+      if (!(await tx.putFile(bumped, file.version))) return false;
+      await tx.deleteReplica(fileId, replica.targetId);
+      await this.queueRelease(tx, replica.channelId, replica.targetId, replica.path, at);
+      if (again) {
+        await tx.insertOperation(op);
+        await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+      }
+      await tx.enqueue(
+        this.record('audit.recorded', file.channelId, undefined, {
+          entityType: 'file',
+          entityId: fileId,
+          revision: bumped.version,
+          action: 'file.replica-dropped',
+          origin: { service: 'hsm' },
+          delta: { [`replicas.${replica.targetId}`]: { before: replica } },
+        } satisfies EventPayloads['audit.recorded']),
+      );
+      await tx.enqueue(this.mismatchEvent({ file, replica }, found.actual));
+      await tx.enqueue(
+        this.record('alert.raised', file.channelId, undefined, {
+          alertId: ulid(),
+          source: 'hsm',
+          kind: 'checksum-mismatch',
+          severity: 'warning',
+          subjectRef: { entityType: 'file', entityId: fileId },
+          message:
+            `A copy of the ${file.kind} file of asset ${file.assetId}, on storage target "${target.name}", is corrupt: ${found.reason}. ${
+              again ? 'It is being made again' : 'It was removed and is not made again'
+            }`.slice(0, 1000),
+          raisedAt: at,
+        } satisfies EventPayloads['alert.raised']),
+      );
+      return true;
+    });
+  }
+
+  /**
+   * One copy cannot be read, on a target that answers. That is no proof the bytes are wrong, so the
+   * file stays as it is; someone is told, and it is tried again in a day.
+   */
+  private async unreadableCopy(
+    copy: StoredCopy,
+    reason: string,
+    everyDays: number,
+  ): Promise<boolean> {
+    const { file, replica } = copy;
+    const { targetId, path } = replica ?? file.storage;
+    const now = this.now();
+    return this.store.transaction(async (tx) => {
+      const still = await tx.markChecked({
+        fileId: file.id,
+        ...(replica ? { replicaOn: targetId } : {}),
+        path,
+        at: new Date(now.getTime() - (everyDays - 1) * DAY_MS).toISOString(),
+        verified: false,
+      });
+      if (!still) return false;
+      await tx.enqueue(
+        this.record('alert.raised', file.channelId, undefined, {
+          alertId: ulid(),
+          source: 'hsm',
+          kind: 'copy-unreadable',
+          severity: 'warning',
+          subjectRef: { entityType: 'file', entityId: file.id },
+          message:
+            `The integrity sweep cannot read ${replica ? 'a copy of ' : ''}the ${file.kind} file of asset ${file.assetId}: ${reason}`.slice(
+              0,
+              1000,
+            ),
+          raisedAt: now.toISOString(),
+        } satisfies EventPayloads['alert.raised']),
+      );
+      return true;
+    });
+  }
+
+  /**
+   * A `repair` for every quarantined file with a replica to repair it from, whoever quarantined it:
+   * a sweep, or a move that found its source corrupt. One given up is tried again after a day.
+   */
+  async queueRepairs(holder: string): Promise<number> {
+    const now = this.now();
+    const at = now.toISOString();
+    // One replica at a time, or each would queue its own. A second repair would do no harm: it finds
+    // the file available and does nothing.
+    if (
+      !(await this.store.takeLease(
+        'repairs',
+        holder,
+        at,
+        new Date(now.getTime() + SWEEP_LEASE_MS).toISOString(),
+      ))
+    ) {
+      return 0;
+    }
+    const files = await this.store.repairable(
+      new Date(now.getTime() - GIVEN_UP_REST_MS).toISOString(),
+      REPAIRS_AT_ONCE,
+    );
+    for (const file of files) {
+      const op: Operation = {
+        id: ulid(),
+        channelId: file.channelId,
+        kind: 'repair',
+        fileId: file.id,
+        assetId: file.assetId,
+        toTargetId: file.storage.targetId,
+        state: 'queued',
+        attempts: 0,
+        bytesDone: 0,
+        bytesTotal: file.sizeBytes,
+        requestedBy: 'hsm',
+        reason: 'the file is quarantined and has another copy',
+        createdAt: at,
+        updatedAt: at,
+      };
+      await this.store.transaction(async (tx) => {
+        await tx.insertOperation(op);
+        await tx.enqueue(this.operationAudit(op, undefined, 'file-operation.queued'));
+      });
+    }
+    return files.length;
+  }
+
+  /**
+   * Write a quarantined file's bytes again, to a new key on its own target, from the first replica
+   * that still hashes to the ledger's checksum. The corrupt bytes are released in the same commit.
+   * An archived replica is thawed, and tried last. One that cannot be read now is passed over for the
+   * next, and the operation is retried only when no other would do.
+   */
+  private async executeRepair(op: Operation): Promise<void> {
+    const file = await this.store.file(op.fileId!);
+    if (!file || file.deletedAt !== undefined || file.storage.status !== 'quarantined') {
+      return this.complete(
+        { ...op, note: 'the file is not quarantined any more' },
+        async () => undefined,
+      );
+    }
+    const to = await this.requireTarget(file.storage.targetId);
+    if (!to.enabled) throw new OperationRefusal(`target ${to.id} is disabled`);
+    const dest = await this.drivers(to);
+    const pathOf = (attempt: number): string => keyFor(file, `${op.id}-${attempt}`);
+    for (let earlier = 1; earlier < op.attempts; earlier++) await dest.remove(pathOf(earlier));
+    const path = pathOf(op.attempts);
+    const replicas = [...(await this.store.replicasOf(file.id))].sort(
+      (a, b) => depthOf(a.tier) - depthOf(b.tier),
+    );
+    let unread: unknown;
+    for (const replica of replicas) {
+      let stream: Readable;
+      try {
+        const source = await this.drivers(await this.requireTarget(replica.targetId));
+        if ((await source.prepare(replica.path)) === 'thawing') return await this.waitForThaw(op);
+        stream = await source.read(replica.path);
+      } catch (err) {
+        if (!(err instanceof StorageMissing)) unread = err;
+        continue;
+      }
+      const written = await this.withProgress(op, stream, (s) => dest.write(path, s));
+      if (written.sha256 !== file.checksum.value || written.sizeBytes !== file.sizeBytes) {
+        await dest.remove(path); // this one is corrupt too; the sweep will say so
+        continue;
+      }
+      try {
+        await this.commitPlace(op, file, to, path);
+      } catch (err) {
+        await dest.remove(path);
+        throw err;
+      }
+      return;
+    }
+    if (unread !== undefined) throw unread;
+    throw new OperationRefusal('none of its other copies matches the checksum');
+  }
+
+  private mismatchEvent(
+    copy: StoredCopy,
+    actual: string | undefined,
+    correlationId?: string,
+  ): OutboxRecord {
+    return this.record('checksum.mismatch', copy.file.channelId, correlationId, {
+      ...copyFacts(copy),
+      expected: copy.file.checksum,
+      ...(actual !== undefined ? { actual: { algorithm: 'sha256', value: actual } } : {}),
+    } satisfies EventPayloads['checksum.mismatch']);
   }
 
   private async queueRelease(

@@ -35,7 +35,11 @@ when bytes may be removed.
    from `schedule.updated` and `asset.approved`; it does not call Scheduling or MAM to decide.
 6. **A policy only ever moves a file down, and nothing happens without one.** Restores move up. No
    tiering rule deletes: deletion stays MAM's purge.
-7. **Only originals and broadcast masters are tiered by default.** Proxies, thumbnails and filmstrips
+7. **A sweep quarantines on proof only.** Two reads that disagree with the ledger, of a copy the ledger
+   still names. A copy that cannot be read, or storage that does not answer, is reported and left:
+   taking a good master off the air is worse than finding a bad one a day later. A quarantined file
+   with a good copy is repaired without being asked.
+8. **Only originals and broadcast masters are tiered by default.** Proxies, thumbnails and filmstrips
    stay online, so an asset that is offline can still be browsed and watched.
 
 ## Consequences

@@ -42,6 +42,41 @@ export const hsmSettings = defineSettings('hsm', {
     max: 16,
     default: 2,
   },
+  /**
+   * EP-36.5: the integrity sweep (sweep.ts). DEPLOYMENT scope, all three: the storage is the
+   * platform's. Read before each copy is checked: a change applies from the next one.
+   */
+  'sweep.cron': {
+    type: 'cron',
+    scope: 'deployment',
+    group: 'sweep',
+    label: 'When integrity sweeps start',
+    description:
+      'Five cron fields, in UTC: minute, hour, day of month, month, day of week. A sweep goes on until every copy that was due when it started has been read; the next start is not missed, it adds what has become due since.',
+    default: '0 3 * * *',
+  },
+  'sweep.everyDays': {
+    type: 'int',
+    scope: 'deployment',
+    group: 'sweep',
+    label: 'Days between two checks of a copy',
+    description:
+      'A sweep reads the copies that were last checked, or written, at least this many days before it started. 0 turns sweeps off: a file that rots in storage is then noticed only when it is used.',
+    min: 0,
+    max: 3650,
+    default: 30,
+  },
+  'sweep.throughputMBps': {
+    type: 'int',
+    scope: 'deployment',
+    group: 'sweep',
+    label: 'Sweep speed (MB/s)',
+    description:
+      'The most a sweep reads per second, over all storage together. It shares the network and the disks with work that people wait for: keep it well under what the slowest storage can give.',
+    min: 10,
+    max: 5000,
+    default: 200,
+  },
 });
 
 export const hsmSettingsAdmin = new SettingsAdmin(hsmSettings, { service: 'hsm' });

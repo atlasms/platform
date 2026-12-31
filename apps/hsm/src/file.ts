@@ -33,6 +33,7 @@ export interface FileEntry {
   storage: { targetId: string; path: string; tier: Tier; status: FileStatus; since?: string };
   checksum: { algorithm: 'sha256'; value: string };
   sizeBytes: number;
+  /** When a sweep last read the bytes back where they are now, and they matched (EP-36.5). */
   lastVerifiedAt?: string;
   technical?: Record<string, unknown>;
   provenance?: { producedBy: Producer; jobId?: string; profile?: string };
@@ -54,6 +55,8 @@ export interface Replica {
   sha256: string;
   sizeBytes: number;
   createdAt: string;
+  /** When a sweep last read it back and it matched (EP-36.5). */
+  lastVerifiedAt?: string;
 }
 
 /** What a producer says about the file it pushes — from the SIGNED query string, never headers. */
@@ -183,6 +186,7 @@ export function fileView(file: FileEntry, replicas: readonly Replica[] = []): ob
       tier: r.tier,
       sizeBytes: r.sizeBytes,
       createdAt: r.createdAt,
+      ...(r.lastVerifiedAt !== undefined ? { lastVerifiedAt: r.lastVerifiedAt } : {}),
     })),
   };
 }

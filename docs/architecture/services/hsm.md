@@ -122,7 +122,7 @@ main [playout integration risk](../../integrations/14-playout-mcrlist-format.md)
 A scheduled sweep re-hashes stored files and compares against the ledger
 ([FR-HSM-4](../../requirements/05-functional-requirements.md#hsm)); a mismatch emits
 `checksum.mismatch` (alert) and can trigger restore-from-replica. Sweeps are throttled to avoid
-starving live I/O.
+starving live I/O. ✅ EP-36.5 (§13d).
 
 ## 7. Dependencies
 
@@ -245,7 +245,7 @@ follows from them. In short:
   storage volume or reads the storage credentials. RIM's staging stays until an accepted file has an
   asset to belong to (15.5). MAM mirrors `file.placed` (size, variant) and now `file.moved`.
 
-Not yet: integrity sweeps (EP-36); send-to-air export (EP-31); a separate
+Not yet: send-to-air export (EP-31); a separate
 worker deployment; worker-threads for hashing (only if profiling asks); more than one replica on a
 ReadWriteOnce volume.
 
@@ -430,8 +430,49 @@ airs, in its own read model, and starts a restore for each one whose time has co
 An item already on air is not restored for that airing. Airings HSM recorded before this story say no
 rendition and count as broadcast until their schedule next changes.
 
+### EP-36.5 — integrity sweeps
+
+Every stored copy, primary and replica, is read back and hashed, the one checked longest ago first.
+
+| Setting (deployment) | Default | |
+|------|------|------|
+| `sweep.cron` | `0 3 * * *` | When a sweep starts: five fields, UTC. A schedule that names no time is a 422 at the write. |
+| `sweep.everyDays` | 30 | A sweep reads the copies last checked, or written, this long before it started. 0: off. |
+| `sweep.throughputMBps` | 200 | The most it reads per second, over all storage. |
+
+- **No sweep record.** What is due follows from the schedule and each copy's own last check
+  (`checked_at`), so a sweep goes on where it was after a restart. One replica sweeps at a time (a task
+  lease, kept while a long file is read).
+- **A match** sets `lastVerifiedAt` and emits `checksum.verified`. The file's version does not change,
+  so an operation under way keeps its compare-and-set. No `audit.recorded`: nothing about the file
+  changed, and the event is the record.
+- **A mismatch is read twice** before it is believed. Then the ledger is asked again whether the copy
+  is still there: a file moved while it was being read is not corrupt.
+
+| Found | What HSM does |
+|------|------|
+| The primary is corrupt or its bytes are missing | The file is `quarantined`, `checksum.mismatch`, a **critical** alert that says whether there is another copy |
+| A replica is corrupt or missing | It is dropped and copied again, `checksum.mismatch`, a warning |
+| One copy cannot be read, on storage that answers | No proof against the file: a warning (`copy-unreadable`), tried again in a day |
+| The storage does not answer | Left alone for ten minutes, with everything on it. The rest goes on |
+| It is in an archive | Not thawed. That it is there with its size is checked, and `lastVerifiedAt` is not touched |
+
+**Repair.** Every minute, a quarantined file that has a replica gets a `repair` operation, whoever
+quarantined it: a sweep, or a move that found its source corrupt. It writes the bytes again under a new
+key on the file's own storage, from the first replica that still hashes to the ledger's checksum
+(online first, an archive last), and releases the corrupt ones in the same commit. `file.moved`, with
+the same tier twice, tells MAM the new path. When no replica will do, a critical alert
+(`repair-failed`), and another try after a day. Repairs run in the restore workers.
+
+**Metrics** — `atlas_hsm_sweep_copies_total{outcome}`, `atlas_hsm_sweep_bytes_total`.
+
+**Limits.** A corrupt proxy or thumbnail with no replica is not made again by itself: transcode the
+asset again. A file in an archive class is only as intact as the archive says until it is restored,
+which hashes it.
+
 **For the paired review:** that race and its test (`LEASE: a worker that outlived its lease…`); the
-order in `commitPlace`; whether two copies of restored media is what sites want; taking an archived
+order in `commitPlace`; what makes a sweep quarantine a master (`checkCopy`), and what a repair trusts
+(`executeRepair`); whether two copies of restored media is what sites want; taking an archived
 copy by its size; `usedUp` applying when there is no `keepDuration`, where FR-HSM-6 could be read to
 keep such media online.
 
