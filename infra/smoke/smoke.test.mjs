@@ -5194,8 +5194,8 @@ test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-lis
   assert.deepEqual(
     json(settings).settings.map((v) => v.key),
     [
-      'export.destinations',
       'export.concurrency',
+      'export.destinations',
       'restore.concurrency',
       'sweep.cron',
       'sweep.everyDays',
@@ -5225,6 +5225,14 @@ test('smoke: EP-31.10 — an export profile is checked against HSM’s allow-lis
   });
   assert.equal(refused.status, 422, `HSM must have been asked (503 if not): ${refused.text}`);
   assert.match(json(refused).message, /not an export destination for this channel/);
+
+  // EP-31.7: what the channel's playout is, from Scheduling through the gateway.
+  const playout = await get('/api/v1/settings/scheduling', { headers });
+  assert.equal(playout.status, 200, playout.text);
+  assert.deepEqual(
+    json(playout).settings.map((v) => v.key),
+    ['playout.audioOutputs', 'playout.tvFormat'],
+  );
 });
 
 test('smoke: EP-34.4 — a workflow is duplicated through the gateway as a new draft naming its source', async () => {
