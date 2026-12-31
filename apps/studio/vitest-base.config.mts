@@ -7,7 +7,8 @@
 // 6.3 s — two of three full local runs failed on `recorders.spec.ts` / `profiles.spec.ts` with
 // "Test timed out in 5000ms" and passed alone (#380). A timeout is a hang detector, not a
 // performance budget: 20 s still catches a spec that waits forever, and stops CPU contention from
-// refusing a push.
+// refusing a push. hookTimeout is the same detector for the same reason: `test-setup.ts` waits, as
+// each file ends, for the chunks it left loading (#528).
 //
 // maxWorkers: vitest forks one worker per core but one, and each builds its own jsdom + Angular
 // environment. On an 8-core machine that is 7 environments: 93 s for the suite, 500 s of summed
@@ -18,6 +19,7 @@
 export default {
   test: {
     testTimeout: 20_000,
+    hookTimeout: 20_000,
     maxWorkers: 2,
   },
 };
