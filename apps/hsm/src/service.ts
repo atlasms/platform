@@ -27,7 +27,7 @@ import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unauthorized, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
-import { digestOf, StorageMissing, type ByteRange } from './driver.ts';
+import { digestOf, StorageArchived, StorageMissing, type ByteRange } from './driver.ts';
 import {
   keyFor,
   type Availability,
@@ -43,6 +43,8 @@ import {
   MAX_ATTEMPTS,
   OperationRefusal,
   REQUESTABLE_KINDS,
+  THAW_LIMIT_MS,
+  THAW_POLL_MS,
   type Operation,
   type OperationKind,
   type WorkLane,
@@ -88,6 +90,17 @@ export interface OperationRequest {
   kind: OperationKind;
   fileId: string;
   toTargetId?: string;
+}
+
+/** Why a read could not be served: a 409 when the bytes are missing or archived, else the error. */
+function unreadable(err: unknown, kind: FileKind, assetId: string): unknown {
+  if (err instanceof StorageMissing) {
+    return new Conflict(`the ledger's bytes for ${kind} of asset ${assetId} are missing`);
+  }
+  if (err instanceof StorageArchived) {
+    return new Conflict(`the ${kind} file of asset ${assetId} is archived — restore it first`);
+  }
+  return err;
 }
 
 /** A file moved on between a read and its compare-and-set: the transaction writes nothing. */
@@ -339,10 +352,7 @@ export class HsmService {
       const stream = await (await this.drivers(target)).read(file.storage.path);
       return { file, stream };
     } catch (err) {
-      if (err instanceof StorageMissing) {
-        throw new Conflict(`the ledger's bytes for ${kind} of asset ${assetId} are missing`);
-      }
-      throw err;
+      throw unreadable(err, kind, assetId);
     }
   }
 
@@ -375,10 +385,7 @@ export class HsmService {
         try {
           return await driver.read(file.storage.path, range);
         } catch (err) {
-          if (err instanceof StorageMissing) {
-            throw new Conflict(`the ledger's bytes for ${kind} of asset ${assetId} are missing`);
-          }
-          throw err;
+          throw unreadable(err, kind, assetId);
         }
       },
     };
@@ -947,6 +954,10 @@ export class HsmService {
 
     let stream: Readable;
     try {
+      if ((await source.prepare(file.storage.path)) === 'thawing') {
+        await this.waitForThaw(op);
+        return;
+      }
       stream = await source.read(file.storage.path);
     } catch (err) {
       if (err instanceof StorageMissing) {
@@ -1015,23 +1026,58 @@ export class HsmService {
   }
 
   /**
+   * An archive has been asked for the bytes and has not brought them yet (EP-36.2): put the
+   * operation down, held by nobody, to be asked again at `retryAt`. The attempt is given back —
+   * nothing failed, and this lease wrote nothing, so the next may use its number and its key. Only
+   * the first wait is audited; the later ones change nothing but the clock.
+   */
+  private async waitForThaw(op: Operation): Promise<void> {
+    const now = this.now();
+    const at = now.toISOString();
+    const thawRequestedAt = op.thawRequestedAt ?? at;
+    if (now.getTime() - Date.parse(thawRequestedAt) > THAW_LIMIT_MS) {
+      throw new OperationRefusal(`the archive has not returned the bytes since ${thawRequestedAt}`);
+    }
+    const { holder, leaseUntil: _l, ...rest } = op;
+    void _l;
+    const waiting: Operation = {
+      ...rest,
+      state: 'waiting',
+      attempts: op.attempts - 1,
+      thawRequestedAt,
+      retryAt: new Date(now.getTime() + THAW_POLL_MS).toISOString(),
+      updatedAt: at,
+    };
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.putOperation(waiting, 'running', holder))) return; // the lease was lost
+      if (op.thawRequestedAt === undefined) {
+        await tx.enqueue(this.operationAudit(waiting, op, 'file-operation.waiting'));
+      }
+    });
+  }
+
+  /**
    * A copy may already be where the file is going: the lower copy a restore kept, or a replica. It
    * is about to become the file, perhaps the only copy, so it is READ and hashed first — its row says
    * what was written then, not what is there now. Intact: the ledger points at it and nothing is
    * written. `false`: there is none, or it is not the file any more, and the bytes are copied.
+   *
+   * An archived copy is not thawed for this, which would take hours and cost a retrieval: that the
+   * object is there with its size is taken, on the hash made as its bytes were sent (ADR-0015 §4).
    */
   private async takeReplica(op: Operation, file: FileEntry, to: StorageTarget): Promise<boolean> {
     const replica = (await this.store.replicasOf(file.id)).find((r) => r.targetId === to.id);
     if (!replica) return false;
-    let stream: Readable;
+    const dest = await this.drivers(to);
     try {
-      stream = await (await this.drivers(to)).read(replica.path);
+      const stream = await dest.read(replica.path);
+      const found = await this.withProgress(op, stream, digestOf);
+      if (found.sha256 !== file.checksum.value || found.sizeBytes !== file.sizeBytes) return false;
     } catch (err) {
       if (err instanceof StorageMissing) return false;
-      throw err;
+      if (!(err instanceof StorageArchived)) throw err;
+      if ((await dest.stat(replica.path))?.sizeBytes !== file.sizeBytes) return false;
     }
-    const found = await this.withProgress(op, stream, digestOf);
-    if (found.sha256 !== file.checksum.value || found.sizeBytes !== file.sizeBytes) return false;
     await this.commitPlace(op, file, to, replica.path);
     return true;
   }

@@ -315,7 +315,7 @@ export function pgHsmStore(pool: PgPool): HsmStore {
     async operationsDue(now, limit, lane) {
       const { rows } = await pool.query<{ data: Operation }>(
         `SELECT data FROM operations
-          WHERE (state = 'queued' OR (state = 'failed' AND retry_at <= $1))
+          WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= $1))
             AND ($3::text IS NULL OR (data->>'kind' = 'restore') = ($3 = 'restore'))
           ORDER BY (data->>'kind' = 'restore') DESC, created_at, id LIMIT $2`,
         [now, limit, lane ?? null],
@@ -352,7 +352,7 @@ export function pgHsmStore(pool: PgPool): HsmStore {
         `SELECT data->>'fromTargetId' AS target_id,
                 SUM(GREATEST(0, (data->>'bytesTotal')::bigint - (data->>'bytesDone')::bigint)) AS bytes
            FROM operations
-          WHERE state IN ('queued', 'running', 'failed') AND data->>'kind' = 'restore'
+          WHERE state IN ('queued', 'running', 'waiting', 'failed') AND data->>'kind' = 'restore'
           GROUP BY 1`,
       );
       return new Map(rows.map((r) => [r.target_id, Number(r.bytes)]));

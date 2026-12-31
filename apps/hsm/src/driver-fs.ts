@@ -74,6 +74,12 @@ export function fsDriver(root: string): StorageDriver {
       return createReadStream(path, range ? { start: range.start, end: range.end } : undefined);
     },
 
+    // A file is readable or it is not there: a tape gateway that recalls on open does it on `read`.
+    async prepare(key: string) {
+      if ((await this.stat(key)) === undefined) throw new StorageMissing(key);
+      return 'ready';
+    },
+
     async stat(key: string) {
       try {
         const s = await stat(pathOf(key));

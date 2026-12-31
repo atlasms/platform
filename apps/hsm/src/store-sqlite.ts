@@ -348,7 +348,7 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
       const rows = db
         .prepare(
           `SELECT data FROM operations
-            WHERE (state = 'queued' OR (state = 'failed' AND retry_at <= ?)) ${inLane}
+            WHERE (state = 'queued' OR (state IN ('failed', 'waiting') AND retry_at <= ?)) ${inLane}
             ORDER BY ${isRestore} DESC, created_at, id LIMIT ?`,
         )
         .all(now, limit) as { data: string }[];
@@ -386,7 +386,8 @@ export function sqliteHsmStore(path = ':memory:'): HsmStore & { db: Db } {
           `SELECT json_extract(data, '$.fromTargetId') AS target_id,
                   SUM(MAX(0, json_extract(data, '$.bytesTotal') - json_extract(data, '$.bytesDone'))) AS bytes
              FROM operations
-            WHERE state IN ('queued', 'running', 'failed') AND json_extract(data, '$.kind') = 'restore'
+            WHERE state IN ('queued', 'running', 'waiting', 'failed')
+              AND json_extract(data, '$.kind') = 'restore'
             GROUP BY 1`,
         )
         .all() as { target_id: string; bytes: number }[];

@@ -26,6 +26,12 @@ export interface StorageDriver {
    */
   read(key: string, range?: ByteRange): Promise<Readable>;
   stat(key: string): Promise<{ sizeBytes: number } | undefined>;
+  /**
+   * Ask for the bytes at `key` to be readable: `ready` when they are, `thawing` when an archive has
+   * been asked for them and is not done (EP-36.2). Asking again is how progress is checked, and
+   * never asks the archive twice. `StorageMissing` if there are none.
+   */
+  prepare(key: string): Promise<'ready' | 'thawing'>;
   /** Idempotent: removing what is not there is not an error. */
   remove(key: string): Promise<void>;
   /** Readiness: can this target be written right now? Throws with the reason if not. */
@@ -44,6 +50,16 @@ export class StorageMissing extends Error {
   constructor(key: string) {
     super(`no bytes at ${key}`);
     this.name = 'StorageMissing';
+    this.key = key;
+  }
+}
+
+/** The bytes are in an archive and must be thawed (`prepare`) before they can be read. */
+export class StorageArchived extends Error {
+  readonly key: string;
+  constructor(key: string) {
+    super(`the bytes at ${key} are archived`);
+    this.name = 'StorageArchived';
     this.key = key;
   }
 }

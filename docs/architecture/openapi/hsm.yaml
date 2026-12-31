@@ -487,7 +487,8 @@ components:
         assetId: { $ref: '#/components/schemas/Ulid' }
         fromTargetId: { type: string, description: 'restore: the target its bytes are read from.' }
         toTargetId: { type: string }
-        state: { type: string, enum: [queued, running, completed, failed, dead-letter], description: Tier 0 — the lease's state machine. }
+        state: { type: string, enum: [queued, running, waiting, completed, failed, dead-letter], description: "Tier 0: the lease's state machine. waiting: asked an archive to thaw the bytes, and checks again at retryAt; no attempt is spent (EP-36.2)." }
+        thawRequestedAt: { type: string, format: date-time, description: 'When the archive was first asked to make the bytes readable.' }
         attempts: { type: integer, minimum: 0 }
         retryAt: { type: string, format: date-time }
         bytesDone: { type: integer, minimum: 0 }
@@ -560,13 +561,25 @@ components:
             bucket: { type: string }
             prefix: { type: string }
             forcePathStyle: { type: boolean }
+            storageClass:
+              type: string
+              enum: [STANDARD, STANDARD_IA, GLACIER_IR, GLACIER, DEEP_ARCHIVE]
+              description: >-
+                The class objects are written in (EP-36.2). Unset: the bucket's default. GLACIER and
+                DEEP_ARCHIVE are archives: only for an offline target, and thawed before a read.
+            retrieval:
+              type: object
+              description: How an archive is thawed. Only with GLACIER or DEEP_ARCHIVE.
+              properties:
+                tier: { type: string, enum: [Expedited, Standard, Bulk], default: Standard, description: DEEP_ARCHIVE has no Expedited. }
+                days: { type: integer, minimum: 1, maximum: 30, default: 3, description: How long the thawed copy stays readable. }
         credentialRef: { type: string, description: "s3: the NAME of an entry in HSM's credentials Secret. Never the credential." }
         restore:
           type: object
           description: >-
             How fast files come back from here; what a restore's ETA is worked out from (EP-36.1).
             Only on a near-line or offline target. Unset: near-line 100 MB/s with no delay, offline
-            100 MB/s after 300 s.
+            100 MB/s after 300 s, or for an archive class after the longest its retrieval tier takes.
           required: [delaySec, mbPerSec]
           properties:
             delaySec: { type: integer, minimum: 0, maximum: 604800, description: 'Before the first byte: a tape mount, a robot.' }

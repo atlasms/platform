@@ -3,6 +3,7 @@ export { buildHsmApp, callerOf, INTERNAL_HEADERS, type Caller, type HsmAppOption
 export {
   checkKey,
   Hashing,
+  StorageArchived,
   StorageMissing,
   type ByteRange,
   type StorageDriver,

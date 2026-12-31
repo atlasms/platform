@@ -14,12 +14,14 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  RestoreObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import {
   checkKey,
   Hashing,
+  StorageArchived,
   StorageMissing,
   type ByteRange,
   type StorageDriver,
@@ -37,7 +39,31 @@ export interface S3DriverOptions {
   credentials?: { accessKeyId: string; secretAccessKey: string };
   /** Bytes per multipart part; S3's floor is 5 MiB. */
   partSizeBytes?: number;
+  /** The class objects are written in. Unset: the bucket's default. */
+  storageClass?: S3StorageClass;
+  /** How an archived object is thawed. */
+  retrieval?: S3Retrieval;
 }
+
+export const S3_STORAGE_CLASSES = [
+  'STANDARD',
+  'STANDARD_IA',
+  'GLACIER_IR',
+  'GLACIER',
+  'DEEP_ARCHIVE',
+] as const;
+export type S3StorageClass = (typeof S3_STORAGE_CLASSES)[number];
+
+/** The classes whose objects cannot be read until they are thawed. */
+export const S3_ARCHIVE_CLASSES: readonly string[] = ['GLACIER', 'DEEP_ARCHIVE'];
+
+export const S3_RETRIEVAL_TIERS = ['Expedited', 'Standard', 'Bulk'] as const;
+export interface S3Retrieval {
+  tier: (typeof S3_RETRIEVAL_TIERS)[number];
+  /** How long the thawed copy stays readable. */
+  days: number;
+}
+export const DEFAULT_RETRIEVAL: S3Retrieval = { tier: 'Standard', days: 3 };
 
 const notFound = (err: unknown): boolean => {
   const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
@@ -72,7 +98,12 @@ export function s3Driver(options: S3DriverOptions): StorageDriver & {
       const feeding = pipeline(source, hashing, body);
       const upload = new Upload({
         client,
-        params: { Bucket, Key, Body: body },
+        params: {
+          Bucket,
+          Key,
+          Body: body,
+          ...(options.storageClass !== undefined ? { StorageClass: options.storageClass } : {}),
+        },
         partSize: Math.max(options.partSizeBytes ?? 8 * 1024 * 1024, 5 * 1024 * 1024),
         queueSize: 4,
         leavePartsOnError: false,
@@ -100,6 +131,34 @@ export function s3Driver(options: S3DriverOptions): StorageDriver & {
         return out.Body;
       } catch (err) {
         if (notFound(err)) throw new StorageMissing(key);
+        if ((err as Error).name === 'InvalidObjectState') throw new StorageArchived(key);
+        throw err;
+      }
+    },
+
+    async prepare(key: string) {
+      const Key = objectKey(key);
+      try {
+        // Asked of the OBJECT, not of the target's class: a bucket's lifecycle rule can archive
+        // objects that were written in another class.
+        const head = await client.send(new HeadObjectCommand({ Bucket, Key }));
+        if (!S3_ARCHIVE_CLASSES.includes(head.StorageClass ?? '')) return 'ready';
+        if (head.Restore !== undefined) {
+          return head.Restore.includes('ongoing-request="true"') ? 'thawing' : 'ready';
+        }
+        const { tier, days } = options.retrieval ?? DEFAULT_RETRIEVAL;
+        await client.send(
+          new RestoreObjectCommand({
+            Bucket,
+            Key,
+            RestoreRequest: { Days: days, GlacierJobParameters: { Tier: tier } },
+          }),
+        );
+        return 'thawing';
+      } catch (err) {
+        if (notFound(err)) throw new StorageMissing(key);
+        // Another worker asked between the two calls.
+        if ((err as Error).name === 'RestoreAlreadyInProgress') return 'thawing';
         throw err;
       }
     },
