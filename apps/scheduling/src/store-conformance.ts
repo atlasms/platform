@@ -17,8 +17,11 @@ import {
 } from '@atlas/contracts';
 import { InMemoryBroker, OutboxRelay, type Message, type OutboxStore } from '@atlas/messaging';
 import { compile, type EffectivePolicy } from '@atlas/policy';
+import type { AvailabilitySource } from './availability.ts';
 import { fakeDestinations, type ExportProfileInput } from './export-profiles.ts';
-import { SchedulingService, type Caller } from './service.ts';
+import { fakePlayout, PlayoutRefusal } from './playout.ts';
+import { HAND_OVER_LIMIT_MS, type ExportRecord } from './sending.ts';
+import { SchedulingService, type Caller, type SchedulingServiceOptions } from './service.ts';
 import type { ScheduleItemInput } from './schedule.ts';
 import type { ScheduleStore } from './store.ts';
 
@@ -143,6 +146,64 @@ const profile = (extra: Partial<ExportProfileInput> = {}): ExportProfileInput =>
   ...extra,
 });
 
+/** Who sends to air: `schedule:send`, which writing a schedule does not include. */
+const sender = (channelId = CH): Caller => ({
+  userId: 'user-send',
+  channelId,
+  correlationId: ulid(),
+  policy: compile({
+    subjectId: 'user-send',
+    permVersion: 1,
+    rules: [{ id: 'r', permissions: ['schedule:read', 'schedule:send'] }],
+    roles: [],
+    groups: [],
+  }),
+});
+
+/** Who says what the channel's playout is (EP-33.2's machinery). */
+const configurer = (channelId = CH): Caller => ({
+  userId: 'user-config',
+  channelId,
+  correlationId: ulid(),
+  policy: compile({
+    subjectId: 'user-config',
+    permVersion: 1,
+    rules: [{ id: 'r', permissions: ['config:admin'], scope: { channelIds: [channelId] } }],
+    roles: [],
+    groups: [],
+  }),
+});
+
+/** HSM with every file where it should be. */
+const everythingOnline: AvailabilitySource = {
+  async check(queries) {
+    return queries.map((q) => ({
+      ...q,
+      found: true,
+      channelId: CH,
+      tier: 'online' as const,
+      status: 'available' as const,
+    }));
+  },
+};
+
+/** HSM's word on an export, off the bus. */
+const exportEnded = (
+  record: ExportRecord,
+  how: 'completed' | 'failed',
+  channelId = CH,
+): Message => {
+  const what = { scheduleId: record.scheduleId, exportId: record.id, destination: 'mcr-a' };
+  return assetEvent(
+    `playout.export.${how}`,
+    how === 'completed'
+      ? { ...what, format: 'mcrlist', fileCount: 2, sizeBytes: 2048, durationSeconds: 3 }
+      : { ...what, format: 'mcrlist', reason: 'the share is full' },
+    new Date().toISOString(),
+    channelId,
+  );
+};
+
 export function scheduleStoreConformance(name: string, harness: ScheduleStoreHarness): void {
   async function withFixture(
     fn: (f: {
@@ -150,11 +211,16 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
       store: ScheduleStore;
       drain: () => Promise<Envelope[]>;
     }) => Promise<void>,
+    options: Partial<SchedulingServiceOptions> = {},
   ): Promise<void> {
     const { store, outbox, cleanup } = await harness.make();
     const broker = new InMemoryBroker();
     const relay = new OutboxRelay(outbox, broker);
-    const service = new SchedulingService({ store, destinations: fakeDestinations(DESTINATIONS) });
+    const service = new SchedulingService({
+      store,
+      destinations: fakeDestinations(DESTINATIONS),
+      ...options,
+    });
     const drain = async (): Promise<Envelope[]> => {
       await relay.drain();
       return broker.published.map((m) => m.body as Envelope);
@@ -1161,5 +1227,423 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
         /not found|schedule/i,
       );
     });
+  });
+
+  // --- send-to-air (EP-31.7) ◆ ---------------------------------------------------------------------------
+
+  type Fixture = Parameters<Parameters<typeof withFixture>[0]>[0];
+
+  /** Two approved films, validated, a profile, and a playout whose format is known. */
+  async function ready({ service }: Fixture) {
+    const [a, b] = [ulid(), ulid()];
+    await service.applyAssetEvent(approved(a, '2026-09-01T10:00:00.000Z'));
+    await service.applyAssetEvent(approved(b, '2026-09-01T10:00:00.000Z'));
+    const s = await service.create(caller(), { broadcastDate: '2026-09-12', timezone: 'UTC' });
+    const reel = [
+      media(0, 0, 30, { mediaId: a, mediaTitle: 'The First' }),
+      media(1, 30, 30, { mediaId: b, mediaTitle: 'The Second' }),
+    ];
+    await service.replaceItems(caller(), s.id, reel);
+    const report = await service.validate(caller(), s.id);
+    assert.equal(report.state, 'validated', JSON.stringify(report.issues));
+    const p = await service.createExportProfile(playoutAdmin(), profile());
+    const format = { level: 'channel', value: '1920x1080 16:9 25i' };
+    await service.putSetting(configurer(), 'playout.tvFormat', format, undefined);
+    return { id: s.id, version: report.version, profileId: p.id, a, b, reel };
+  }
+
+  test(`[${name}] SEND TO AIR: the version validated, stored with what HSM is asked for, handed over, and sent once HSM says so`, async () => {
+    const playout = fakePlayout();
+    await withFixture(
+      async (f) => {
+        const { service, store, drain } = f;
+        const { id, version, profileId, a, b } = await ready(f);
+        const before = (await drain()).length;
+
+        const record = await service.sendToAir(sender(), id, { profileId, version });
+        assert.equal(record.state, 'sending');
+        assert.ok(record.acceptedAt, 'HSM took it within the request');
+        assert.equal(record.destination, 'mcr-a');
+        assert.equal(record.playlist, 'ch12-2026-09-12.MCRlist');
+        assert.deepEqual([record.itemCount, record.fileCount], [2, 2]);
+        assert.equal(record.requestedBy, 'user-send');
+        assert.deepEqual(await service.exportsOf(caller(), id), [record]);
+
+        const [asked] = playout.delivered;
+        assert.equal(playout.delivered.length, 1);
+        assert.equal(asked!.id, record.id, "the record's id is the export's: asked twice is once");
+        assert.deepEqual(
+          asked!.files.map((file) => file.assetId),
+          [a, b],
+        );
+        for (const file of asked!.files) {
+          assert.ok(
+            asked!.playlist.text.includes(file.path),
+            'the playlist names each file it has',
+          );
+        }
+        assert.equal(await store.exportRequest(record.id), JSON.stringify(asked));
+
+        const sending = await service.get(caller(), id);
+        assert.deepEqual([sending.state, sending.version], ['sending', version + 1]);
+        const events = (await drain()).slice(before);
+        assert.deepEqual(events.map((e) => e.type).sort(), [
+          'audit.recorded',
+          'schedule.sent-to-air',
+          'schedule.updated',
+        ]);
+        for (const e of events) {
+          const check = validatePayload(e.type, e.payload);
+          assert.ok(check.valid, `${e.type}: ${JSON.stringify(check.errors)}`);
+        }
+        const said = events.find((e) => e.type === 'schedule.sent-to-air')!.payload;
+        assert.deepEqual(said, {
+          scheduleId: id,
+          exportId: record.id,
+          version,
+          destination: 'mcr-a',
+          format: 'mcrlist',
+        });
+        const audit = events.find((e) => e.type === 'audit.recorded')!
+          .payload as unknown as EventPayloads['audit.recorded'];
+        assert.equal(audit.action, 'schedule.sent-to-air');
+
+        // While it is under way, it is not sent twice.
+        await assert.rejects(
+          service.sendToAir(sender(), id, { profileId, version: version + 1 }),
+          /being sent already/,
+        );
+
+        const done = exportEnded(record, 'completed');
+        assert.equal(await service.applyPlayoutEvent(done), 'applied');
+        assert.equal(await service.applyPlayoutEvent(done), 'duplicate');
+        assert.equal(
+          await service.applyPlayoutEvent(exportEnded(record, 'completed')),
+          'unchanged',
+        );
+        const late = exportEnded(record, 'failed');
+        assert.equal(await service.applyPlayoutEvent(late), 'unchanged', 'a delivery is final');
+        const sent = await service.get(caller(), id);
+        assert.deepEqual([sent.state, sent.version], ['sent', version + 2]);
+        const [ended] = await service.exportsOf(caller(), id);
+        assert.equal(ended!.state, 'sent');
+        assert.ok(ended!.completedAt);
+
+        // Sent again as it is: another export of the SAME playlist, so the playout replaces it.
+        const again = await service.sendToAir(sender(), id, { profileId, version: sent.version });
+        assert.notEqual(again.id, record.id);
+        assert.equal(playout.delivered[1]!.playlist.text, asked!.playlist.text);
+        assert.deepEqual(
+          (await service.exportsOf(caller(), id)).map((r) => r.id),
+          [again.id, record.id],
+          'newest first',
+        );
+      },
+      { playout, availability: everythingOnline },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: whatever is not certain is refused, by name, and nothing is written`, async () => {
+    const playout = fakePlayout({
+      file: ({ assetId }) =>
+        missing.has(assetId) ? { found: false } : (untyped.get(assetId) ?? {}),
+    });
+    const missing = new Set<string>();
+    const untyped = new Map<string, object>();
+    let online: AvailabilitySource = everythingOnline;
+    await withFixture(
+      async (f) => {
+        const { service, store, drain } = f;
+        const { id, version, profileId, a, b, reel } = await ready(f);
+        const input = { profileId, version };
+        const before = (await drain()).length;
+        const refused = async (why: RegExp, who = sender(), what = input): Promise<void> => {
+          await assert.rejects(service.sendToAir(who, id, what), why);
+        };
+
+        await refused(/schedule:send/, caller()); // writing a schedule is not sending it
+        await refused(/not found|schedule/i, sender('ch99'));
+        await refused(/is at version/, sender(), { profileId, version: version - 1 });
+        await refused(/profile/, sender(), { profileId: ulid(), version });
+
+        missing.add(b);
+        await refused(/The Second at .* has no broadcast file to send/);
+        missing.clear();
+        untyped.set(a, { path: undefined });
+        await refused(/The First at .*: the type of its broadcast file was never recorded/);
+        untyped.set(a, { technical: { width: 1920 } });
+        await refused(/The First at .* transcode it again/);
+        untyped.clear();
+
+        online = { check: async () => Promise.reject(new Error('ECONNREFUSED')) };
+        await refused(/HSM cannot say where the files are now/);
+        online = {
+          check: async (queries) =>
+            (await everythingOnline.check(queries)).map((q) => ({ ...q, found: q.assetId !== b })),
+        };
+        await refused(/not ready for air: .*The Second/);
+        online = everythingOnline;
+
+        assert.equal(playout.delivered.length, 0, 'HSM was never asked to deliver any of it');
+        assert.deepEqual(await service.exportsOf(caller(), id), []);
+        assert.equal((await service.get(caller(), id)).version, version);
+        assert.equal((await store.playlistGuids(id)).size, 0);
+        assert.equal((await drain()).length, before);
+
+        // MAM withdraws an approval after the validation: the send sees it.
+        await service.applyAssetEvent(
+          assetEvent(
+            'asset.rejected',
+            { assetId: a, rejectedBy: 'u-2', reason: 'wrong cut' },
+            '2026-09-02T10:00:00.000Z',
+          ),
+        );
+        await refused(/The First/);
+
+        // Edited since: a draft, and a draft is not sent.
+        await service.replaceItems(caller(), id, reel);
+        const draft = await service.get(caller(), id);
+        await refused(/validate it/, sender(), { profileId, version: draft.version });
+      },
+      { playout, availability: { check: (queries) => online.check(queries) } },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: an approval withdrawn while HSM is being asked stops it at the air gate`, async () => {
+    let withdraw = async (): Promise<unknown> => undefined;
+    const playout = fakePlayout();
+    const slow = {
+      ...playout,
+      files: async (request: Parameters<typeof playout.files>[0]) => {
+        await withdraw();
+        return playout.files(request);
+      },
+    };
+    await withFixture(
+      async (f) => {
+        const { id, version, profileId, b } = await ready(f);
+        withdraw = () =>
+          f.service.applyAssetEvent(
+            assetEvent(
+              'asset.rejected',
+              { assetId: b, rejectedBy: 'u-2', reason: 'rights' },
+              '2026-09-02T10:00:00.000Z',
+            ),
+          );
+        await assert.rejects(
+          f.service.sendToAir(sender(), id, { profileId, version }),
+          /may not air: The Second at .* is not approved/,
+        );
+        assert.equal(playout.delivered.length, 0);
+      },
+      { playout: slow, availability: everythingOnline },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: the playout's format is a channel's setting, without a guess`, async () => {
+    await withFixture(
+      async (f) => {
+        const { service } = f;
+        const { id, version, profileId } = await ready(f);
+        const row = (await service.settingsView(configurer())).settings.find(
+          (v) => v.key === 'playout.tvFormat',
+        )!;
+        const at1 = row.levels.channel!.version;
+        await service.resetSetting(configurer(), 'playout.tvFormat', 'channel', at1);
+        await assert.rejects(
+          service.sendToAir(sender(), id, { profileId, version }),
+          /playout.tvFormat/,
+        );
+        for (const value of ['1080i', '1920x1080 16:9 30p', '1920x1080 16:9 25i ']) {
+          await assert.rejects(
+            service.putSetting(
+              configurer(),
+              'playout.tvFormat',
+              { level: 'channel', value },
+              undefined,
+            ),
+            value,
+          );
+        }
+        await assert.rejects(
+          service.putSetting(
+            sender(),
+            'playout.tvFormat',
+            { level: 'channel', value: '1920x1080 16:9 50p' },
+            undefined,
+          ),
+          /config:admin/,
+        );
+      },
+      { playout: fakePlayout(), availability: everythingOnline },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: HSM away is asked again for ten minutes, a refusal is not; both end in an alert`, async () => {
+    let clock = Date.parse('2026-09-11T12:00:00.000Z');
+    let answer = (): void => {
+      throw new Error('ECONNREFUSED');
+    };
+    const playout = fakePlayout({ answer: () => answer() });
+    const troubles: unknown[] = [];
+    await withFixture(
+      async (f) => {
+        const { service, drain } = f;
+        const { id, version, profileId } = await ready(f);
+
+        const first = await service.sendToAir(sender(), id, { profileId, version });
+        assert.deepEqual([first.state, first.acceptedAt], ['sending', undefined]);
+        assert.equal(troubles.length, 1);
+        assert.deepEqual(
+          await service.handOverDue(),
+          { accepted: 0, failed: 0, waiting: 0 },
+          'the request itself had the first half minute',
+        );
+        clock += 60_000;
+        assert.deepEqual(await service.handOverDue(), { accepted: 0, failed: 0, waiting: 1 });
+        answer = () => undefined;
+        assert.deepEqual(await service.handOverDue(), { accepted: 1, failed: 0, waiting: 0 });
+        assert.deepEqual(await service.handOverDue(), { accepted: 0, failed: 0, waiting: 0 });
+        assert.equal(playout.delivered.length, 3);
+        for (const asked of playout.delivered) assert.deepEqual(asked, playout.delivered[0]);
+
+        // HSM gave up on it: failed, with its reason, and the schedule can be validated and sent.
+        assert.equal(await service.applyPlayoutEvent(exportEnded(first, 'failed')), 'applied');
+        assert.equal((await service.get(caller(), id)).state, 'failed');
+        assert.equal((await service.exportsOf(caller(), id))[0]!.error, 'the share is full');
+        const alerts = async (): Promise<EventPayloads['alert.raised'][]> =>
+          (await drain())
+            .filter((e) => e.type === 'alert.raised')
+            .map((e) => e.payload as unknown as EventPayloads['alert.raised']);
+        assert.equal((await alerts()).length, 0, 'HSM raised its own');
+        const { state, version: v2 } = await service.validate(caller(), id);
+        assert.equal(state, 'validated');
+
+        // Refused outright: it would be refused tomorrow.
+        answer = () => {
+          throw new PlayoutRefusal('mcr-a is not an export destination for channel ch12');
+        };
+        const second = await service.sendToAir(sender(), id, { profileId, version: v2 });
+        assert.equal(second.state, 'failed');
+        assert.match(second.error!, /^HSM refused: mcr-a is not/);
+        assert.equal((await alerts()).length, 1);
+
+        // Never reached: given up on, and said so.
+        answer = () => {
+          throw new Error('ECONNREFUSED');
+        };
+        const { version: v3 } = await service.get(caller(), id);
+        const third = await service.sendToAir(sender(), id, { profileId, version: v3 });
+        clock += HAND_OVER_LIMIT_MS;
+        assert.deepEqual(await service.handOverDue(), { accepted: 0, failed: 1, waiting: 0 });
+        assert.equal((await service.get(caller(), id)).state, 'failed');
+        const [, last] = await alerts();
+        assert.deepEqual(
+          [last!.kind, last!.severity, last!.source],
+          ['send-to-air-failed', 'critical', 'scheduling'],
+        );
+        assert.match(last!.message!, /could not be reached for 10 minutes/);
+
+        // It had been: the answer was what was lost. The control room has the list, so it is sent.
+        assert.equal(await service.applyPlayoutEvent(exportEnded(third, 'completed')), 'applied');
+        assert.equal((await service.get(caller(), id)).state, 'sent');
+        const [ended] = await service.exportsOf(caller(), id);
+        assert.deepEqual([ended!.state, ended!.error], ['sent', undefined]);
+        for (const e of await drain()) {
+          const check = validatePayload(e.type, e.payload);
+          assert.ok(check.valid, `${e.type}: ${JSON.stringify(check.errors)}`);
+        }
+      },
+      {
+        playout,
+        availability: everythingOnline,
+        now: () => new Date(clock),
+        onPlayoutError: (err) => troubles.push(err),
+      },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: a replica giving up as another gets through does not fail what HSM has`, async () => {
+    let clock = Date.parse('2026-09-11T12:00:00.000Z');
+    const now = () => new Date(clock);
+    let meanwhile = async (): Promise<unknown> => undefined;
+    const playout = fakePlayout({
+      answer: async () => {
+        await meanwhile();
+        throw new Error('timed out');
+      },
+    });
+    await withFixture(
+      async (f) => {
+        const { service, store, drain } = f;
+        const { id, version, profileId } = await ready(f);
+        await service.sendToAir(sender(), id, { profileId, version });
+        clock += HAND_OVER_LIMIT_MS;
+        const other = new SchedulingService({ store, playout: fakePlayout(), now });
+        meanwhile = () => other.handOverDue();
+        assert.deepEqual(await service.handOverDue(), { accepted: 1, failed: 0, waiting: 0 });
+        assert.equal((await service.get(caller(), id)).state, 'sending');
+        const [record] = await service.exportsOf(caller(), id);
+        assert.deepEqual([record!.state, record!.acceptedAt], ['sending', now().toISOString()]);
+        assert.equal((await drain()).filter((e) => e.type === 'alert.raised').length, 0);
+      },
+      { playout, availability: everythingOnline, now },
+    );
+  });
+
+  test(`[${name}] SEND TO AIR: an edit while it is under way makes a draft, and the sending's end leaves the draft alone`, async () => {
+    const playout = fakePlayout();
+    await withFixture(
+      async (f) => {
+        const { service, drain } = f;
+        const { id, version, profileId } = await ready(f);
+        const record = await service.sendToAir(sender(), id, { profileId, version });
+        await service.update(caller(), id, { notes: 'a late change' });
+        const edited = await service.get(caller(), id);
+        assert.equal(edited.state, 'draft');
+
+        // Said in another channel's name, of an export nobody made, of no export at all.
+        const other = exportEnded(record, 'completed', 'ch99');
+        assert.equal(await service.applyPlayoutEvent(other), 'ignored');
+        const unknown = exportEnded({ ...record, id: ulid() }, 'completed');
+        assert.equal(await service.applyPlayoutEvent(unknown), 'ignored');
+
+        const before = (await drain()).length;
+        assert.equal(await service.applyPlayoutEvent(exportEnded(record, 'completed')), 'applied');
+        assert.deepEqual(await service.get(caller(), id), edited);
+        assert.equal((await service.exportsOf(caller(), id))[0]!.state, 'sent');
+        const events = (await drain()).slice(before);
+        assert.deepEqual(
+          events.map((e) => e.type),
+          ['audit.recorded'],
+          'the record is audited; the schedule did not change',
+        );
+      },
+      { playout, availability: everythingOnline },
+    );
+  });
+
+  test(`[${name}] an edit, and a send, land only over the version they were made from`, async () => {
+    await withFixture(
+      async (f) => {
+        const { service, store } = f;
+        const { id, version, profileId, reel } = await ready(f);
+        // Every one of them read the same version; one wins, whatever the order.
+        const results = await Promise.allSettled([
+          service.sendToAir(sender(), id, { profileId, version }),
+          service.replaceItems(caller(), id, reel.slice(0, 1)),
+          service.update(caller(), id, { notes: 'at the same time' }),
+        ]);
+        const won = results.filter((r) => r.status === 'fulfilled').length;
+        const after = (await store.get(id))!;
+        assert.equal(after.version, version + won, 'as many versions as writes that landed');
+        for (const r of results) {
+          if (r.status === 'rejected') assert.match(String(r.reason), /reload it|is at version/);
+        }
+        const [record] = await service.exportsOf(caller(), id);
+        if (record) assert.equal(record.itemCount, 2, 'what was sent is what was validated');
+      },
+      { playout: fakePlayout(), availability: everythingOnline },
+    );
   });
 }

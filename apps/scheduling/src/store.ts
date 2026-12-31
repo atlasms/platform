@@ -5,11 +5,13 @@
 // T" is an index hit rather than a derivation. The write path stays thin: the store persists the
 // reel it is given.
 
+import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
+import type { ExportRecord } from './sending.ts';
 
 export interface ScheduleStore {
   transaction<T>(fn: (tx: ScheduleTx) => Promise<T>): Promise<T>;
@@ -38,6 +40,20 @@ export interface ScheduleStore {
   exportProfile(id: string): Promise<ExportProfile | undefined>;
   /** A channel's export profiles, by name (EP-31.10). */
   exportProfiles(channelId: string): Promise<ExportProfile[]>;
+  exportRecord(id: string): Promise<ExportRecord | undefined>;
+  /** A schedule's sendings, newest first. */
+  exportRecords(scheduleId: string, limit: number): Promise<ExportRecord[]>;
+  /** Sendings HSM has not taken yet, made at or before `madeBefore`, oldest first. */
+  exportsToHandOver(madeBefore: string, limit: number): Promise<ExportRecord[]>;
+  /** What HSM is asked for, as JSON: the playlist and its files. Apart from the record. */
+  exportRequest(id: string): Promise<string | undefined>;
+  /** The ids this schedule's playlist has carried, by what they are the id of. */
+  playlistGuids(scheduleId: string): Promise<Map<string, string>>;
+  /** Scheduling's settings rows (EP-33.2's table) that reach a caller in this channel. */
+  settings(filter: { channelId: string; userId?: string }): Promise<StoredSetting[]>;
+  setting(key: string, level: string, scopeId: string): Promise<StoredSetting | undefined>;
+  /** The area's config version: the sum of its rows' versions. */
+  configVersion(): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -73,4 +89,14 @@ export interface ScheduleTx {
   putExportProfile(profile: ExportProfile, ifVersion?: number): Promise<boolean>;
   /** Remove a profile, only at that version; `false` if it moved or is gone. */
   deleteExportProfile(id: string, ifVersion: number): Promise<boolean>;
+  insertExportRecord(record: ExportRecord, request: string): Promise<void>;
+  /** Replace a record at a version; `false`: it moved. */
+  putExportRecord(record: ExportRecord, ifVersion: number): Promise<boolean>;
+  /** Keep ids minted for a playlist. One that is there already stays as it is. */
+  putPlaylistGuids(
+    schedule: { id: string; channelId: string },
+    guids: ReadonlyMap<string, string>,
+  ): Promise<void>;
+  /** Write a settings row (compare-and-set on `ifVersion`); the area's config version after it. */
+  putSetting(row: Omit<StoredSetting, 'area'>, ifVersion?: number): Promise<number>;
 }

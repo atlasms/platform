@@ -24,10 +24,12 @@ import {
   buildSchedulingApp,
   hsmAvailability,
   hsmDestinations,
+  hsmPlayout,
   pgMigrations,
   pgScheduleStore,
   SchedulingService,
   startApprovalConsumer,
+  startPlayoutConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -52,6 +54,10 @@ const config = loadConfig({
   // the first of HSM's READ keys (hsm-read-keys). No key: availability is reported `unchecked`.
   hsmOrigin: { env: 'ATLAS_HSM_ORIGIN', type: 'string', default: 'http://hsm:3000' },
   hsmReadKeys: { env: 'ATLAS_HSM_READ_KEYS', type: 'string', default: '' },
+  // EP-31.7 ◆: a playlist and its files, handed to HSM, signed with the first of HSM's EXPORT keys
+  // (hsm-export-keys). No key: nothing can be sent to air, and send-to-air is a 503 that says so.
+  hsmExportKeys: { env: 'ATLAS_HSM_EXPORT_KEYS', type: 'string', default: '' },
+  handOverIntervalMs: { env: 'ATLAS_HAND_OVER_INTERVAL_MS', type: 'number', default: 10_000 },
   // EP-04.7 / ADR-0004. No endpoint means no export: spans are still created and `traceparent`
   // still propagates, so a site without a collector pays only the cost of an id.
   otlpEndpoint: { env: 'ATLAS_OTLP_ENDPOINT', type: 'string', default: '' },
@@ -71,6 +77,16 @@ const approvalEvents = metrics.counter({
   name: 'atlas_scheduling_approval_events_total',
   help: 'MAM asset events taken by the approval consumer, by type and outcome.',
   labelNames: ['type', 'outcome'],
+});
+const playoutEvents = metrics.counter({
+  name: 'atlas_scheduling_playout_events_total',
+  help: "HSM's export results taken by the send-to-air consumer, by type and outcome.",
+  labelNames: ['type', 'outcome'],
+});
+const handOvers = metrics.counter({
+  name: 'atlas_scheduling_hand_overs_total',
+  help: 'Sendings handed to HSM after the request that made them, by outcome. Waiting: HSM away.',
+  labelNames: ['outcome'],
 });
 /** `atlas.<channel>.asset.approved` → `asset.approved` — a closed set, never the channel. */
 const typeOf = (subject: string): string => subject.split('.').slice(2).join('.');
@@ -130,8 +146,24 @@ const [hsmKey] = internalKeys(config.hsmReadKeys);
 if (hsmKey === undefined) {
   log.warn('no HSM read key (ATLAS_HSM_READ_KEYS): validation reports availability as unchecked');
 }
+const [hsmExportKey] = internalKeys(config.hsmExportKeys);
+if (hsmKey === undefined || hsmExportKey === undefined) {
+  log.warn('no HSM export key (ATLAS_HSM_EXPORT_KEYS) or no read key: nothing can be sent to air');
+}
 const service = new SchedulingService({
   store,
+  ...(hsmKey !== undefined && hsmExportKey !== undefined
+    ? {
+        playout: hsmPlayout({
+          origin: config.hsmOrigin,
+          readKey: hsmKey,
+          exportKey: hsmExportKey,
+        }),
+      }
+    : {}),
+  // Asked again (service.handOverDue); an operator sees the reason here before the alert.
+  onPlayoutError: (err, ctx) =>
+    log.error('HSM could not be asked for the playout', { ...ctx, error: (err as Error).message }),
   ...(hsmKey !== undefined
     ? {
         availability: hsmAvailability({ origin: config.hsmOrigin, key: hsmKey }),
@@ -209,6 +241,24 @@ async function startBroker(): Promise<void> {
   });
   log.info('approval consumer started');
 
+  // EP-31.7: HSM's word on each playlist it was handed.
+  startPlayoutConsumer({
+    broker,
+    service,
+    onHandled: (subject, outcome) => {
+      playoutEvents.inc({ outcome, type: typeOf(subject) });
+      log.info('playout export result', { subject, outcome });
+    },
+    onError: (err, msg) => {
+      playoutEvents.inc({ outcome: 'refused', type: typeOf(msg.subject) });
+      log.warn('send-to-air consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      });
+    },
+  });
+
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });
   const tick = async (): Promise<void> => {
@@ -227,6 +277,27 @@ async function startBroker(): Promise<void> {
 
 void startBroker();
 
+// --- sendings HSM has not taken (EP-31.7) ---------------------------------------------------------------
+//
+// Not the broker's business: with NATS down a playlist is still handed over. Every replica runs it;
+// HSM takes the same export twice as once.
+
+let handOverTimer: NodeJS.Timeout | undefined;
+let draining = false;
+async function handOverPass(): Promise<void> {
+  try {
+    const done = await service.handOverDue();
+    for (const [outcome, n] of Object.entries(done)) if (n > 0) handOvers.inc({ outcome }, n);
+    if (done.accepted + done.failed > 0) log.info('sendings handed over', { ...done });
+  } catch (err) {
+    log.error('handing over failed', { error: (err as Error).message });
+  }
+  if (!draining) {
+    handOverTimer = setTimeout(() => void handOverPass(), config.handOverIntervalMs);
+  }
+}
+void handOverPass();
+
 await app.listen({ port: config.port, host: config.host });
 log.info('scheduling listening', { port: config.port, host: config.host });
 
@@ -236,6 +307,8 @@ log.info('scheduling listening', { port: config.port, host: config.host });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     log.info(`${signal} received, draining`);
+    draining = true;
+    if (handOverTimer) clearTimeout(handOverTimer);
     if (retryTimer) clearTimeout(retryTimer);
     void app
       .close()

@@ -49,6 +49,10 @@ the service (`checkReel`), so no entry point can skip them.
 | `PATCH`  | `/api/v1/schedules/{id}/items/{itemId}`       | change one; validated as the **merged** item, so a media item cannot become live without dropping its media |
 | `DELETE` | `/api/v1/schedules/{id}/items/{itemId}`       | remove one — and its sub-schedule if it is a live item                                                      |
 
+Since v1 also `POST …/{id}/copy`, `…/{id}/validate`, `…/{id}/send-to-air` and `GET …/{id}/exports`,
+and `/rights-windows`, `/export-profiles` and `/settings/scheduling`. A `PATCH`, a save and a send are
+each a compare-and-set on the version they were made from: of two at once, one is a 409.
+
 `schedule:read` for reads, `schedule:write` for writes, `canEnforce` with the channel. Another
 channel's schedule is a **404**, not a 403 — a 403 would confirm it exists.
 
@@ -85,15 +89,20 @@ now.
 kept in `approvals.ts`), rights windows (`/rights-windows`, `rights.ts`) and **rendition
 availability**: HSM is asked where each rendition an item airs is (`availability.ts`; a signed
 internal call with a READ key HSM accepts on that route alone). HSM away or no key: the report names
-`availability` in `unchecked` rather than passing it.
+`availability` in `unchecked` rather than passing it. Copy-a-range (§3.7) is `copy.ts`.
 
-## Not yet (v1 — EP-31)
+**Send-to-air** ◆ — correctness-critical (§5.7), so read it with a second person:
 
-The approved-only guard at serialization, the pluggable playlist serializer (Cinegy MCRList first),
-`POST /send-to-air` and export profiles — correctness-critical (§5.7), built paired, not
-AI-fast-tracked. The reference slice in `reference/scheduling-service/` proved the guard; it is
-lifted, not copied — it uses constructor parameter properties, which the containers' strip-only
-loader refuses. Copy-a-range (§3.7) is `POST /schedules/{id}/copy` (`copy.ts`).
+| File                              | What it holds                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------- |
+| `service.ts` (`sendToAir` and on) | the order of the checks, the one transaction, the hand-over, the end         |
+| `air-gate.ts`                     | approved, and still approved when the item finishes; run last before writing |
+| `playlist.ts`, `mcrlist.ts`       | the serializer: a pure function that refuses what it cannot state exactly    |
+| `playout.ts`                      | the two signed calls to HSM, and what is a refusal and what is only silence  |
+| `sending.ts`                      | the record of each sending                                                   |
+
+`test/control-room.test.ts` runs this service and HSM together, on real files, and then does what a
+playout does: opens every path the playlist names.
 
 ## Run
 
@@ -103,11 +112,13 @@ ATLAS_PG_URL=postgres://atlas:atlas@localhost:55432/atlas npx nx test @atlas/sch
 npm run k8s:up && npm run smoke      # creates a day, saves a reel with an overlap, reads it back, finds it in the audit history
 ```
 
-| Variable                  | Default                            |                                                    |
-| ------------------------- | ---------------------------------- | -------------------------------------------------- |
-| `ATLAS_PG_URL`            | `postgres://…@postgres:5432/atlas` | waited for at startup, within a 120 s budget       |
-| `ATLAS_NATS_URL`          | `nats://nats:4222`                 | the outbox relay; retried, never a readiness check |
-| `ATLAS_IAM_ORIGIN`        | `http://iam:3000`                  | critical readiness dependency; the policy client   |
-| `ATLAS_RELAY_INTERVAL_MS` | `250`                              |                                                    |
-| `ATLAS_HSM_ORIGIN`        | `http://hsm:3000`                  | asked where renditions are, at validation (EP-31)  |
-| `ATLAS_HSM_READ_KEYS`     | _(unset: availability unchecked)_  | `hsm-read-keys`; the first one signs               |
+| Variable                      | Default                            |                                                    |
+| ----------------------------- | ---------------------------------- | -------------------------------------------------- |
+| `ATLAS_PG_URL`                | `postgres://…@postgres:5432/atlas` | waited for at startup, within a 120 s budget       |
+| `ATLAS_NATS_URL`              | `nats://nats:4222`                 | the outbox relay; retried, never a readiness check |
+| `ATLAS_IAM_ORIGIN`            | `http://iam:3000`                  | critical readiness dependency; the policy client   |
+| `ATLAS_RELAY_INTERVAL_MS`     | `250`                              |                                                    |
+| `ATLAS_HSM_ORIGIN`            | `http://hsm:3000`                  | asked where renditions are, at validation (EP-31)  |
+| `ATLAS_HSM_READ_KEYS`         | _(unset: availability unchecked)_  | `hsm-read-keys`; the first one signs               |
+| `ATLAS_HSM_EXPORT_KEYS`       | _(unset: send-to-air is a 503)_    | `hsm-export-keys`; the first one signs             |
+| `ATLAS_HAND_OVER_INTERVAL_MS` | `10000`                            | how often a sending HSM has not taken is tried     |

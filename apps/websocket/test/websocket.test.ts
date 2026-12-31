@@ -336,6 +336,27 @@ test('#384: file messages read as the file set does — asset:read on the files 
   assert.equal(mayReceive(librarian, 'atlas.ch99.file.placed').allowed, false);
 });
 
+test("EP-31.7: how an export to the control room ended is the schedule's news, in its channel", () => {
+  const as = (permission: string) => ({
+    userId: 'u',
+    channelId: 'ch12',
+    policy: compile({
+      subjectId: 'u',
+      permVersion: 1,
+      rules: [{ id: 'r', permissions: [permission] }],
+    }),
+  });
+  for (const subject of [
+    'atlas.ch12.playout.export.completed',
+    'atlas.ch12.playout.export.failed',
+  ]) {
+    assert.equal(mayReceive(as('schedule:read'), subject).allowed, true, subject);
+    assert.equal(mayReceive(as('asset:read'), subject).allowed, false, subject);
+  }
+  const elsewhere = 'atlas.ch99.playout.export.completed';
+  assert.equal(mayReceive(as('schedule:read'), elsewhere).allowed, false);
+});
+
 test('the bridge relays progress from live.> to an eligible socket — once, and it is kept by nothing', async () => {
   const broker = new InMemoryBroker();
   const reg = new ConnectionRegistry();

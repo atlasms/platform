@@ -9,8 +9,10 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   seenMigration,
+  settingsMigration,
   SqliteOutboxStore,
   SqliteSeenStore,
+  SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
@@ -19,6 +21,8 @@ import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
+import type { ExportRecord } from './sending.ts';
+import { SCHEDULING_SETTINGS_AREA } from './settings.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
 
 export const sqliteMigrations: Migration[] = [
@@ -92,15 +96,53 @@ export const sqliteMigrations: Migration[] = [
            UNIQUE (channel_id, name)
          );`,
   },
+  // EP-31.7: what the channel's playout is (settings.ts).
+  settingsMigration,
+  {
+    // EP-31.7: each sending to a control room, and the ids a schedule's playlist keeps.
+    id: 'scheduling_export_records',
+    up: `CREATE TABLE IF NOT EXISTS export_records (
+           id          TEXT PRIMARY KEY,
+           channel_id  TEXT NOT NULL,
+           schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+           version     INTEGER NOT NULL,
+           created_at  TEXT NOT NULL,
+           to_hand     INTEGER NOT NULL,
+           data        TEXT NOT NULL,
+           request     TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS export_records_schedule_idx
+           ON export_records (schedule_id, created_at);
+         CREATE INDEX IF NOT EXISTS export_records_to_hand_idx
+           ON export_records (created_at) WHERE to_hand = 1;
+         CREATE TABLE IF NOT EXISTS playlist_guids (
+           schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+           element     TEXT NOT NULL,
+           channel_id  TEXT NOT NULL,
+           guid        TEXT NOT NULL,
+           PRIMARY KEY (schedule_id, element)
+         );`,
+  },
 ];
 
 const toItem = (r: { data: string }): ScheduleItem => JSON.parse(r.data) as ScheduleItem;
+/** Not ended, and HSM has not taken it. */
+const toHand = (r: ExportRecord): boolean => r.state === 'sending' && r.acceptedAt === undefined;
 
 export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db } {
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
   const seen = new SqliteSeenStore(db);
+  const settings = new SqliteSettingsTable();
+  const configVersion = (): number =>
+    Number(
+      (
+        db
+          .prepare('SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = ?')
+          .get(SCHEDULING_SETTINGS_AREA) as { v: number }
+      ).v,
+    );
 
   const putItem = (item: ScheduleItem, channelId: string, broadcastDate: string): void => {
     db.prepare(
@@ -243,6 +285,43 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
         .run(id, ifVersion);
       return Number(result.changes) === 1;
     },
+    async insertExportRecord(r, request) {
+      db.prepare(
+        `INSERT INTO export_records
+           (id, channel_id, schedule_id, version, created_at, to_hand, data, request)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        r.id,
+        r.channelId,
+        r.scheduleId,
+        r.version,
+        r.createdAt,
+        toHand(r) ? 1 : 0,
+        JSON.stringify(r),
+        request,
+      );
+    },
+    async putExportRecord(r, ifVersion) {
+      const result = db
+        .prepare(
+          'UPDATE export_records SET version = ?, to_hand = ?, data = ? WHERE id = ? AND version = ?',
+        )
+        .run(r.version, toHand(r) ? 1 : 0, JSON.stringify(r), r.id, ifVersion);
+      return Number(result.changes) === 1;
+    },
+    async putPlaylistGuids(schedule, guids) {
+      const insert = db.prepare(
+        `INSERT INTO playlist_guids (schedule_id, element, channel_id, guid) VALUES (?, ?, ?, ?)
+         ON CONFLICT (schedule_id, element) DO NOTHING`,
+      );
+      for (const [element, guid] of guids) {
+        insert.run(schedule.id, element, schedule.channelId, guid);
+      }
+    },
+    async putSetting(row, ifVersion) {
+      settings.put(db, { ...row, area: SCHEDULING_SETTINGS_AREA }, ifVersion);
+      return configVersion();
+    },
   };
 
   return {
@@ -348,6 +427,49 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
         .prepare('SELECT data FROM export_profiles WHERE channel_id = ? ORDER BY name, id')
         .all(channelId) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as ExportProfile);
+    },
+    async exportRecord(id) {
+      const row = db.prepare('SELECT data FROM export_records WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as ExportRecord) : undefined;
+    },
+    async exportRecords(scheduleId, limit) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM export_records WHERE schedule_id = ?
+            ORDER BY created_at DESC, id DESC LIMIT ?`,
+        )
+        .all(scheduleId, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as ExportRecord);
+    },
+    async exportsToHandOver(madeBefore, limit) {
+      const rows = db
+        .prepare(
+          `SELECT data FROM export_records WHERE to_hand = 1 AND created_at <= ?
+            ORDER BY created_at, id LIMIT ?`,
+        )
+        .all(madeBefore, limit) as { data: string }[];
+      return rows.map((r) => JSON.parse(r.data) as ExportRecord);
+    },
+    async exportRequest(id) {
+      const row = db.prepare('SELECT request FROM export_records WHERE id = ?').get(id) as
+        { request: string } | undefined;
+      return row?.request;
+    },
+    async playlistGuids(scheduleId) {
+      const rows = db
+        .prepare('SELECT element, guid FROM playlist_guids WHERE schedule_id = ?')
+        .all(scheduleId) as { element: string; guid: string }[];
+      return new Map(rows.map((r) => [r.element, r.guid]));
+    },
+    async settings(filter) {
+      return settings.list(db, { area: SCHEDULING_SETTINGS_AREA, ...filter });
+    },
+    async setting(key, level, scopeId) {
+      return settings.get(db, SCHEDULING_SETTINGS_AREA, key, level, scopeId);
+    },
+    async configVersion() {
+      return configVersion();
     },
     async close() {
       db.close();

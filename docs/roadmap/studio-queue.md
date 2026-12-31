@@ -28,8 +28,8 @@ walked in a real browser against the dev cluster.
 Done (#729, #730): the outbound feed editor edits the whole definition (custom, launcher apps, push
 address), shows the push state with the secret once and *Push now*, and lists deliveries.
 
-Settings Studio's generated settings screen already shows without any work:
-`feeds.receiptRetention`, `feeds.tvaAuthority` (Integration's area).
+Not yet: Integration's settings (`feeds.receiptRetention`, `feeds.tvaAuthority`,
+`feeds.egressAllowlist`). See *Settings* below.
 
 ## Integration — the web publish connector (EP-37.10)
 
@@ -46,8 +46,7 @@ guide §9 step 6, now doable in Studio).
 
 ## HSM — tiers, restores and integrity (EP-36)
 
-Not built. The service does all of this; Studio shows only where each of an asset's files is. (The
-sweep and restore settings appear in the generated settings screen without any work.)
+Not built. The service does all of this; Studio shows only where each of an asset's files is.
 
 | Screen | Calls | Permission | Read first |
 |--------|-------|------------|------------|
@@ -56,6 +55,27 @@ sweep and restore settings appear in the generated settings screen without any w
 | **Storage targets**: tier, driver, speed, archive class, the default per tier | `/storage-targets` | `storage:admin` | same, and ADR-0009 |
 | **Tier policies**: the rules, near-air hours, on or off | `/tier-policies` | `storage:admin` | same |
 | **A copy's last check** on the asset's storage section, and a quarantined file said plainly | `GET /assets/{id}/location` (`lastVerifiedAt`, `replicas`) | `asset:read` | same |
+
+## Scheduling — send-to-air (EP-31)
+
+Not built. The service does all of this.
+
+| Screen | Calls | Permission | Read first |
+|--------|-------|------------|------------|
+| **Send to air** on a validated schedule: pick a profile, confirm, see it go `sending` → `sent` or `failed`; a 409 names every item at fault | `POST /schedules/{id}/send-to-air` | `schedule:send` | [scheduling.md §13f](../architecture/services/scheduling.md) |
+| **Sendings** of a schedule: when, by whom, to where, how it ended and why | `GET /schedules/{id}/exports` | `schedule:read` | same |
+| **Export profiles**: format, destination, the playout's root | `/export-profiles` | `schedule:admin` | [scheduling.md §13b](../architecture/services/scheduling.md) |
+
+`playout.export.completed` and `.failed` arrive live to whoever reads schedules. Every edit of a
+schedule can now answer 409 ("reload it") when someone else saved first.
+
+## Settings — the areas Studio does not list
+
+The settings screen is generated from each service's descriptors, but `settings.service.ts` names the
+areas it asks for, and names only MAM's and Studio's own. Each of these needs a row there and the
+area's name in the three languages: **HSM** (`/settings/hsm`: export destinations, copy and restore
+concurrency, the integrity sweep), **Integration** (`/settings/integration`) and **Scheduling**
+(`/settings/scheduling`: the playout's picture format and audio outputs).
 
 ## Still owed from earlier work
 

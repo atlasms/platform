@@ -49,8 +49,8 @@ playout/CG hardware — a "channel-in-the-box" is **out of scope**
 | **Schedule** | id, channelId, broadcastDate, timezone, state (draft/validated/sending/sent/failed) | Relational |
 | **ScheduleItem** | id, scheduleId, **parentItemId?** (live sub-schedule), seq, **start**, duration, **fixed**, itemType (media/live/title/filler/…), assetId?/renditionKind, **mediaIn/mediaOut?**, **mediaTitle?/categoryId/categoryTitle?** (overridable), episode?, description (control-room notes), **repeat**, **featured**, **webTitle?/webSummary?/webDescription?** (this airing's web overrides, EP-37.10), secondaryEvents (logo/audio) | Relational |
 | **RightsWindow** | id, assetId/category, validFrom, validTo, territory | Relational |
-| **ExportProfile** | id, channelId, format (mcrlist/…), destination, pathRewriteRule | Relational |
-| **ExportRecord** | id, scheduleId, format, destination, state, hsmExportJobId | Relational |
+| **ExportProfile** | id, channelId, name, format (mcrlist/…), destination (a name on HSM's allow-list), pathRewrite ([§13b](#13b-as-built--ep-3110-export-profiles)) | Relational |
+| **ExportRecord** | id (HSM's id for the export too), scheduleId and its version, the profile's terms as they were, state (sending/sent/failed), error, who sent it ([§13f](#13f-as-built--ep-317-send-to-air-)) | Relational |
 
 ### 3.1 Schedule state
 
@@ -62,9 +62,19 @@ stateDiagram-v2
     Validated --> Sending: send-to-air
     Sending --> Sent: HSM playout.export.completed
     Sending --> Failed: export error
-    Failed --> Validated: retry
-    Sent --> [*]
+    Failed --> Validated: validated again
+    Failed --> Sending: sent again
+    Failed --> Sent: HSM delivered it after all
+    Sent --> Sending: sent again
+    Sending --> Draft: edited
+    Sent --> Draft: edited
+    Failed --> Draft: edited
 ```
+
+**An edit always makes a draft** (EP-31.7): what was validated, or sent, is no longer what the
+schedule says. The control room keeps the list it was sent until the schedule is validated and sent
+again. An edit while a sending is under way does not stop it, and how it ends then changes its
+ExportRecord, not the schedule.
 
 ## 4. Public API
 
@@ -75,18 +85,21 @@ stateDiagram-v2
 | `GET/POST/PATCH` | `/schedules`, `/schedules/{id}/items` | Program-table CRUD (reel items). | `schedule:read`/`schedule:write` |
 | `POST` | `/schedules/{id}/copy` | **Copy a time-range (or whole day) to another date** at a target offset; `mode=merge\|overwrite` ([FR-SCH-13](../../requirements/05-functional-requirements.md#scheduling)). | `schedule:write` |
 | `POST` | `/schedules/{id}/validate` | **On-demand** validation (gaps/overlaps/**fixed anchors**/rights/availability) — advisory; writes are **not** gated by it. | `schedule:write` |
-| `POST` | `/schedules/{id}/send-to-air` | Serialize playlist + trigger HSM delivery. | `schedule:send` |
+| `POST` | `/schedules/{id}/send-to-air` | Serialize playlist + trigger HSM delivery ([§13f](#13f-as-built--ep-317-send-to-air-)). | `schedule:send` |
+| `GET` | `/schedules/{id}/exports` | Each time it was sent, and how that ended. | `schedule:read` |
+| `GET/PUT/DELETE` | `/settings/scheduling[/{key}]` | What the channel's playout is: its picture format, its audio outputs. | `config:read` / `config:admin` |
 | `GET/POST/PUT/DELETE` | `/export-profiles[/{id}]` | Format + destination + path-rewrite config per channel ([§13b](#13b-as-built--ep-3110-export-profiles)). | read `schedule:read`; write `schedule:admin` |
 
 ## 5. Messaging
 
 - **Emits:** `schedule.updated` (scheduleId, items — to Integration/EPG + WebSocket),
-  `schedule.validated`, `schedule.sent-to-air` (→ HSM triggers the copy/export).
+  `schedule.validated`, `schedule.sent-to-air` (an announcement: HSM is asked by the signed request
+  of §13f, because a day's playlist is larger than a broker message may be).
 - **Consumes:** `asset.approved` (becomes schedulable), `asset.expired` (approval lapsed → **no
   longer schedulable**; flag affected schedule items for re-review), `asset.deleted` (drop item
   references), `asset.replaced` (WARN on items still naming the old version and carry its rights
   windows — never re-point an item, §6.3), `restore.completed` (a needed rendition is
-  back online), `playout.export.completed` (mark Sent).
+  back online), `playout.export.completed` (mark Sent), `playout.export.failed` (mark Failed).
 
 See [Messaging §Workflow/scheduling](../04-messaging-and-data.md#workflow--scheduling--people).
 
@@ -101,10 +114,13 @@ sequenceDiagram
     participant HSM
     U->>SCH: POST /schedules/{id}/send-to-air
     SCH->>SCH: Validate (approved-only, availability, rights)
-    SCH->>SCH: Serialize playlist (pluggable → MCRList)
-    SCH->>HSM: emit schedule.sent-to-air + export request (files, dest, rewriteRule)
-    HSM-->>SCH: playout.export.completed
-    SCH->>SCH: → Sent
+    SCH->>HSM: where will each file be, and what is it? (signed)
+    SCH->>SCH: Air gate, then serialize playlist (pluggable → MCRList)
+    SCH->>SCH: one transaction: → Sending, the record, the request, schedule.sent-to-air
+    SCH->>HSM: export request (playlist, files, dest, rewriteRule; signed)
+    SCH-->>U: 202, the record
+    HSM-->>SCH: playout.export.completed or .failed
+    SCH->>SCH: → Sent or Failed
 ```
 
 The **serializer is pluggable**: a non-Cinegy customer swaps the format implementation behind a
@@ -156,6 +172,7 @@ MAM makes a new version of an asset as a NEW asset id ([mam.md §13t](mam.md)) a
 | Scheduling down | No schedule edits/sends | HA; **playout already sent keeps airing** (external playout owns on-air). |
 | Needed rendition offline | Validation blocks send | Request restore; surface ETA; pre-restore near-air media. |
 | Export fails at HSM | Schedule not delivered | Retry; `Failed` state + alert; last good playlist remains on the playout host. |
+| HSM away as a schedule is sent | The playlist waits in Scheduling | Asked again every 10 s with the same id; after 10 minutes `Failed` + alert ([§13f](#13f-as-built--ep-317-send-to-air-)). |
 | Wrong path rewrite | Playout can't resolve media | Validate rewrite against destination before completing (with HSM). |
 
 ## 10. Security & data sensitivity
@@ -312,8 +329,8 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
   at most 260 characters, refused at the wire. HSM applies it to each file, because HSM decides where
   the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is 31.9's (◆).
 
-**Not here:** Studio's editor for profiles (the API is complete; the send-to-air UI that picks one
-comes with the ◆ stories), and the copy itself (31.7, ◆).
+**Not here:** Studio's editor for profiles and its send-to-air action (the API is complete; both are
+in the [Studio queue](../../roadmap/studio-queue.md)).
 
 ## 13c. As built — EP-39.4, live items announced for recording
 
@@ -333,10 +350,9 @@ owner decided on 2026-12-08 that events carry the EPG's data ([integration-feeds
 
 "Only approved, unexpired media reach air." Validation (§6.2) ADVISES; `airGate(items, approvals)`
 (`air-gate.ts`) REFUSES. It is the one function every export must pass before a byte is serialized or
-a file sent. Decided with the product owner 2026-12-10: the guard is built now and **wired by
-send-to-air** (EP-31.6/31.7), which calls it first and stops on `allowed: false`. That path has no
-code yet, because its serializer waits on real Cinegy samples. The guard is FAIL-CLOSED where
-validation informs:
+a file sent. Decided with the product owner 2026-12-10: the guard was built first and is **wired by
+send-to-air** (§13f), which stops on `allowed: false`. The guard is FAIL-CLOSED where validation
+informs:
 
 - **Every item that carries media** is judged, top-level and inside a live item's sub-schedule
   alike, because a clip in a live show airs as surely as a programme does.
@@ -377,8 +393,60 @@ which of them a real playlist proves, are [the format spec's §5](../../integrat
   made before that carries only its length and rate, and must be transcoded again.
 - **Approval is not judged here.** The air gate (§13d) runs first.
 
-**Not here:** the paths and the copy (31.7, 31.8), and `POST /schedules/{id}/send-to-air` itself.
-◆ Correctness-critical: two reviewers and pairing.
+**Not here:** the paths and the copy ([hsm.md §13e and §13f](hsm.md)), and the route that calls it
+(§13f). ◆ Correctness-critical: two reviewers and pairing.
+
+## 13f. As built — EP-31.7, send-to-air ◆
+
+`POST /schedules/{id}/send-to-air` `{ profileId, version }`, under `schedule:send`, a permission the
+scheduler's role does not include. It answers 202 with the ExportRecord; HSM's half is
+[hsm.md §13f](hsm.md).
+
+**Nothing exists until everything has said yes.** In this order, and any refusal names every item at
+fault and stores nothing:
+
+1. The schedule is at the version named, and is `validated`, `sent` or `failed`. A draft is refused:
+   validate it.
+2. The channel's `playout.tvFormat` is set (`settings.ts`). It has no default, because a list in the
+   wrong format plays wrongly. `playout.audioOutputs` defaults to 8.
+3. The reel validates again with no critical issue. HSM away is a 503 here, where validation alone
+   says `unchecked`.
+4. HSM says where each file will be on the playout host, and what was measured of it (`playout.ts`).
+5. The air gate (§13d), on approvals read at that moment.
+6. The serializer (§13e).
+
+**Then one transaction**: the schedule moves to `sending`, over the version named; the record is
+made, with the whole request HSM will be asked to carry out; `schedule.sent-to-air`,
+`schedule.updated` and the audit record go to the outbox. Only after it is HSM asked.
+
+- **Handing over.** Usually within the request. If HSM cannot be reached, a loop on every replica asks
+  again each 10 s, from what was stored and with the same id, which HSM takes once however often it is
+  asked. After 10 minutes the sending has failed. A refusal (4xx) fails it at once, except a 401, which
+  is this deployment's keys and may yet be put right. Both raise a critical alert
+  (`send-to-air-failed`), because HSM never had the export to raise its own.
+- **The end** is HSM's to say. `playout.export.completed` makes the record `sent` and `.failed` makes it
+  `failed`, each seen once. The schedule follows only while it is still at the version the sending left
+  it at. A delivery is final; a failure is not, since HSM may deliver what Scheduling gave up on.
+- **Sent again**, a schedule is the same playlist to the playout: its GUIDs are minted once and kept
+  (`playlist_guids`), and the file is named `<channel>-<broadcast date>.MCRlist`.
+- **Every edit is now a compare-and-set** on the version it was made from. Two people saving one
+  schedule at the same moment both used to succeed, the second over the first; one is now a 409,
+  "reload it". Send-to-air needs it: what airs is the reel its version names.
+
+**Who may see it.** The export profiles' history, HSM's `playout-export` history and the
+`playout.export.*` events, in the log and live, take `schedule:read`. Under the default rule they took
+permissions nobody holds.
+
+**Metrics** — `atlas_scheduling_hand_overs_total{outcome}`, `atlas_scheduling_playout_events_total{type,outcome}`.
+**Secret** — `hsm-export-keys`, held by HSM and Scheduling. Without it send-to-air is a 503.
+
+**Proven** by Scheduling and HSM run together in one process, with real files
+(`test/control-room.test.ts`): every path the playlist names opens, and holds the bytes approved. **Not
+proven:** a real network share, and Cinegy itself loading the result.
+
+**For the paired review:** the window between the air gate and the playout, since an approval withdrawn
+after the send does not recall the list; `settleExport`, which decides whose end a schedule follows;
+that a file replaced in HSM between steps 4 and the copy is refused by HSM, by its hash.
 
 ## 14. Open questions / future
 

@@ -6,7 +6,9 @@ import {
   outboxMigration,
   PgOutboxStore,
   PgSeenStore,
+  PgSettingsTable,
   seenMigration,
+  settingsMigration,
   withTransaction,
   type PgClient,
   type PgPool,
@@ -15,6 +17,8 @@ import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
+import type { ExportRecord } from './sending.ts';
+import { SCHEDULING_SETTINGS_AREA } from './settings.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
 
 export const pgMigrations: Migration[] = [
@@ -87,13 +91,44 @@ export const pgMigrations: Migration[] = [
            UNIQUE (channel_id, name)
          );`,
   },
+  // EP-31.7: what the channel's playout is (settings.ts).
+  settingsMigration,
+  {
+    // EP-31.7: each sending to a control room, and the ids a schedule's playlist keeps.
+    id: 'scheduling_export_records',
+    up: `CREATE TABLE IF NOT EXISTS export_records (
+           id          text PRIMARY KEY,
+           channel_id  text NOT NULL,
+           schedule_id text NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+           version     integer NOT NULL,
+           created_at  timestamptz NOT NULL,
+           to_hand     boolean NOT NULL,
+           data        jsonb NOT NULL,
+           request     text NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS export_records_schedule_idx
+           ON export_records (schedule_id, created_at);
+         CREATE INDEX IF NOT EXISTS export_records_to_hand_idx
+           ON export_records (created_at) WHERE to_hand;
+         CREATE TABLE IF NOT EXISTS playlist_guids (
+           schedule_id text NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+           element     text NOT NULL,
+           channel_id  text NOT NULL,
+           guid        text NOT NULL,
+           PRIMARY KEY (schedule_id, element)
+         );`,
+  },
 ];
 
 const toItem = (r: { data: ScheduleItem }): ScheduleItem => r.data;
+/** Not ended, and HSM has not taken it. */
+const toHand = (r: ExportRecord): boolean => r.state === 'sending' && r.acceptedAt === undefined;
 
 export function pgScheduleStore(pool: PgPool): ScheduleStore {
   const outbox = new PgOutboxStore(pool);
   const seen = new PgSeenStore(pool);
+  const settings = new PgSettingsTable();
+  const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
   const putItem = async (
     client: PgClient,
@@ -247,6 +282,47 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
             );
             return result.rowCount === 1;
           },
+          async insertExportRecord(r, request) {
+            await client.query(
+              `INSERT INTO export_records
+                 (id, channel_id, schedule_id, version, created_at, to_hand, data, request)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+              [
+                r.id,
+                r.channelId,
+                r.scheduleId,
+                r.version,
+                r.createdAt,
+                toHand(r),
+                JSON.stringify(r),
+                request,
+              ],
+            );
+          },
+          async putExportRecord(r, ifVersion) {
+            const result = await client.query(
+              `UPDATE export_records SET version = $1, to_hand = $2, data = $3
+                WHERE id = $4 AND version = $5`,
+              [r.version, toHand(r), JSON.stringify(r), r.id, ifVersion],
+            );
+            return result.rowCount === 1;
+          },
+          async putPlaylistGuids(schedule, guids) {
+            await client.query(
+              `INSERT INTO playlist_guids (schedule_id, channel_id, element, guid)
+               SELECT $1, $2, * FROM unnest($3::text[], $4::text[])
+               ON CONFLICT (schedule_id, element) DO NOTHING`,
+              [schedule.id, schedule.channelId, [...guids.keys()], [...guids.values()]],
+            );
+          },
+          async putSetting(row, ifVersion) {
+            await settings.put(client, { ...row, area: SCHEDULING_SETTINGS_AREA }, ifVersion);
+            // On THIS client: the sum includes the row just written, in the transaction that wrote it.
+            const { rows } = await client.query<{ v: string }>(sumVersions, [
+              SCHEDULING_SETTINGS_AREA,
+            ]);
+            return Number(rows[0]?.v ?? 0);
+          },
         };
         return fn(tx);
       });
@@ -325,6 +401,53 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
         [channelId],
       );
       return rows.map((r) => r.data);
+    },
+    async exportRecord(id) {
+      const { rows } = await pool.query<{ data: ExportRecord }>(
+        'SELECT data FROM export_records WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+    async exportRecords(scheduleId, limit) {
+      const { rows } = await pool.query<{ data: ExportRecord }>(
+        `SELECT data FROM export_records WHERE schedule_id = $1
+          ORDER BY created_at DESC, id DESC LIMIT $2`,
+        [scheduleId, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async exportsToHandOver(madeBefore, limit) {
+      const { rows } = await pool.query<{ data: ExportRecord }>(
+        `SELECT data FROM export_records WHERE to_hand AND created_at <= $1
+          ORDER BY created_at, id LIMIT $2`,
+        [madeBefore, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+    async exportRequest(id) {
+      const { rows } = await pool.query<{ request: string }>(
+        'SELECT request FROM export_records WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.request;
+    },
+    async playlistGuids(scheduleId) {
+      const { rows } = await pool.query<{ element: string; guid: string }>(
+        'SELECT element, guid FROM playlist_guids WHERE schedule_id = $1',
+        [scheduleId],
+      );
+      return new Map(rows.map((r) => [r.element, r.guid]));
+    },
+    async settings(filter) {
+      return settings.list(pool, { area: SCHEDULING_SETTINGS_AREA, ...filter });
+    },
+    async setting(key, level, scopeId) {
+      return settings.get(pool, SCHEDULING_SETTINGS_AREA, key, level, scopeId);
+    },
+    async configVersion() {
+      const { rows } = await pool.query<{ v: string }>(sumVersions, [SCHEDULING_SETTINGS_AREA]);
+      return Number(rows[0]?.v ?? 0);
     },
     async rightsWindow(id) {
       const { rows } = await pool.query<{ data: RightsWindow }>(

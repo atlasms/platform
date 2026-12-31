@@ -32,6 +32,9 @@ const DOMAIN_READ: Readonly<Record<string, { permission: string; fieldGroup?: st
   // EP-36: `restore.completed` and `checksum.*` are about the same file set, as the log reads them.
   restore: { permission: 'asset:read', fieldGroup: 'files' },
   checksum: { permission: 'asset:read', fieldGroup: 'files' },
+  // EP-31.7: `playout.export.*`, how a schedule's delivery to the control room ended, is the
+  // schedule's news. `playout:read` exists nowhere, so by default it reached nobody.
+  playout: { permission: 'schedule:read' },
 };
 
 /**

@@ -254,8 +254,9 @@ a data import:
 - **On a site** (post-install/upgrade/restore): `npm run acceptance` — one real file from upload through
   transcode, search and approval to a validated schedule, with its audit history and live events
   ([deployment guide §9](deployment-guide.md#9-configure-the-site)). It leaves a test asset behind.
-- **On the dev cluster:** `npm run smoke` and the other suites, which need its seeded accounts. Checking
-  a send-to-air export at the destination joins them when the export is built (EP-31.7–31.9).
+- **On the dev cluster:** `npm run smoke` and the other suites, which need its seeded accounts. None of
+  them sends a schedule to air: a destination takes a deployment-wide administrator, which the seeded
+  account is not. Check it by hand ([deployment guide §9](deployment-guide.md#9-configure-the-site)).
 - **Golden signals** per service (latency, error rate, saturation) + Atlas specifics: **DLQ depth,
   restore-ETA accuracy, checksum-mismatch count, export duration** ([HSM §12](../architecture/services/hsm.md#12-observability)).
 

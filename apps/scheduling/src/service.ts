@@ -26,9 +26,14 @@ import {
   type Envelope,
   type EventPayloads,
 } from '@atlas/contracts';
+import { StaleSetting } from '@atlas/data';
 import type { Message, OutboxRecord } from '@atlas/messaging';
 import { canEnforce, compile, type EffectivePolicy } from '@atlas/policy';
+import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unavailable, ValidationError } from '@atlas/service-kit';
+import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
+import { randomUUID } from 'node:crypto';
+import { airGate } from './air-gate.ts';
 import {
   checkReel,
   endOf,
@@ -42,12 +47,38 @@ import {
 import { APPROVAL_EVENTS, applyAssetEvent, assetOf, type MediaApproval } from './approvals.ts';
 import { planCopy, type CopyRequest } from './copy.ts';
 import type { DestinationSource, ExportProfile, ExportProfileInput } from './export-profiles.ts';
+import {
+  parseTvFormat,
+  playlistClips,
+  PlaylistRefusal,
+  type KnownMedia,
+  type PlaylistGuids,
+  type TvFormat,
+} from './playlist.ts';
+import {
+  playoutMedia,
+  PlayoutRefusal,
+  type PlayoutExportRequest,
+  type PlayoutFile,
+  type PlayoutTransport,
+} from './playout.ts';
 import type { RightsWindow, RightsWindowInput } from './rights.ts';
+import {
+  exportRecordView,
+  HAND_OVER_GRACE_MS,
+  HAND_OVER_LIMIT_MS,
+  listed,
+  type ExportRecord,
+  type SendToAirInput,
+} from './sending.ts';
+import { PLAYLIST_SERIALIZERS } from './serializers.ts';
+import { schedulingSettingsAdmin } from './settings.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
 import {
   DEFAULT_RENDITION,
   renditionKey,
   type AvailabilitySource,
+  type RenditionQuery,
   type RenditionState,
 } from './availability.ts';
 import {
@@ -96,7 +127,14 @@ export interface SchedulingServiceOptions {
   destinations?: DestinationSource;
   /** Why HSM's allow-list could not be read — the log's business; the caller sees a 503. */
   onDestinationsError?: (err: unknown) => void;
+  /** HSM, which carries a playlist to a control room (playout.ts). Omit and nothing can be sent. */
+  playout?: PlayoutTransport;
+  /** Why HSM could not be asked: the log's business. */
+  onPlayoutError?: (err: unknown, context: { scheduleId: string; exportId?: string }) => void;
 }
+
+/** A row moved between a read and its compare-and-set: nothing was written, and it is read again. */
+class ChangedUnderneath extends Error {}
 
 export class SchedulingService {
   private readonly store: ScheduleStore;
@@ -106,6 +144,8 @@ export class SchedulingService {
   private readonly onAvailabilityError: (err: unknown, context: { scheduleId: string }) => void;
   private readonly destinations: DestinationSource | undefined;
   private readonly onDestinationsError: (err: unknown) => void;
+  private readonly playout: PlayoutTransport | undefined;
+  private readonly onPlayoutError: NonNullable<SchedulingServiceOptions['onPlayoutError']>;
 
   constructor(options: SchedulingServiceOptions) {
     this.store = options.store;
@@ -115,6 +155,8 @@ export class SchedulingService {
     this.onAvailabilityError = options.onAvailabilityError ?? (() => undefined);
     this.destinations = options.destinations;
     this.onDestinationsError = options.onDestinationsError ?? (() => undefined);
+    this.playout = options.playout;
+    this.onPlayoutError = options.onPlayoutError ?? (() => undefined);
   }
 
   // --- reads ---------------------------------------------------------------------------------------------
@@ -149,10 +191,40 @@ export class SchedulingService {
 
   // --- validation (EP-31) ------------------------------------------------------------------------------
 
+  /** Every issue the reel has as stored, and whether HSM could say where its files are. */
+  private async assess(
+    schedule: Schedule,
+    items: readonly ScheduleItem[],
+  ): Promise<{ issues: ValidationIssue[]; availability: ReelAvailability | undefined }> {
+    const approvals = await this.approvalsOf(schedule.channelId, items);
+    const categoryIds = [
+      ...new Set(items.flatMap((i) => (i.categoryId !== undefined ? [i.categoryId] : []))),
+    ];
+    const rights = await this.store.rightsWindows(schedule.channelId, {
+      assetIds: [...new Set(items.flatMap((i) => (i.mediaId !== undefined ? [i.mediaId] : [])))],
+      categoryIds,
+    });
+    const availability = await this.reelAvailability(schedule.channelId, schedule.id, items);
+    const issues = validateReel(items, approvals, schedule.timezone, rights, availability);
+    return { issues, availability };
+  }
+
+  private async approvalsOf(
+    channelId: string,
+    items: readonly ScheduleItem[],
+  ): Promise<Map<string, MediaApproval>> {
+    const mediaIds = [
+      ...new Set(items.flatMap((i) => (i.mediaId !== undefined ? [i.mediaId] : []))),
+    ];
+    const held = await this.store.approvals(channelId, mediaIds);
+    return new Map(held.map((a) => [a.assetId, a]));
+  }
+
   /**
    * Validate the reel as stored — advisory, never a gate on save (§3.4).
    *
-   * A run with no critical issue moves a `draft` to `validated`; one with a critical issue moves a
+   * A run with no critical issue moves a `draft` to `validated`, and a `failed` schedule too (§3.1);
+   * one with a critical issue moves a
    * `validated` schedule back to `draft` (an approval can lapse with no edit at all). A state change
    * is a write — version, `schedule.updated`, the audit delta — and is made only over the version
    * that was validated: an edit in between is a 409, since the report would describe a reel that
@@ -162,26 +234,12 @@ export class SchedulingService {
     const schedule = await this.get(caller, id);
     this.authorize(caller, 'schedule:write');
     const items = await this.store.items(id);
-    const mediaIds = [
-      ...new Set(items.flatMap((i) => (i.mediaId !== undefined ? [i.mediaId] : []))),
-    ];
-    const approvals = new Map(
-      (await this.store.approvals(schedule.channelId, mediaIds)).map((a) => [a.assetId, a]),
-    );
-    const categoryIds = [
-      ...new Set(items.flatMap((i) => (i.categoryId !== undefined ? [i.categoryId] : []))),
-    ];
-    const rights = await this.store.rightsWindows(schedule.channelId, {
-      assetIds: mediaIds,
-      categoryIds,
-    });
-    const availability = await this.reelAvailability(schedule.channelId, id, items);
-    const issues = validateReel(items, approvals, schedule.timezone, rights, availability);
+    const { issues, availability } = await this.assess(schedule, items);
     const valid = !issues.some((i) => i.severity === 'critical');
     const validatedAt = this.now().toISOString();
 
     const state =
-      valid && schedule.state === 'draft'
+      valid && (schedule.state === 'draft' || schedule.state === 'failed')
         ? 'validated'
         : !valid && schedule.state === 'validated'
           ? 'draft'
@@ -257,6 +315,468 @@ export class SchedulingService {
     };
   }
 
+  // --- send-to-air (EP-31.7 ◆; sending.ts, playout.ts) --------------------------------------------------
+
+  /**
+   * Send the schedule, exactly as it is at the version named, to a control room.
+   *
+   * Everything that can say no is asked first, and nothing exists until all of them have said yes:
+   * the reel validates with no critical issue, HSM has every file, the air gate passes, and the
+   * serializer can write it. Then one transaction moves the schedule to `sending` and stores the
+   * playlist with the request HSM is asked to carry out, and only after it is HSM asked. A crash in
+   * between is picked up from what was stored (`handOverDue`).
+   */
+  async sendToAir(caller: Caller, id: string, input: SendToAirInput): Promise<ExportRecord> {
+    const schedule = await this.get(caller, id);
+    this.authorize(caller, 'schedule:send');
+    if (schedule.version !== input.version) {
+      throw new Conflict(
+        `schedule ${id} is at version ${schedule.version}, not ${input.version}: reload it`,
+      );
+    }
+    if (schedule.state === 'sending') throw new Conflict('this schedule is being sent already');
+    if (schedule.state === 'draft') {
+      throw new Conflict('this schedule is a draft: validate it before it is sent to air');
+    }
+    const profile = await this.exportProfileIn(caller, input.profileId);
+    if (!this.playout) throw new Unavailable('nothing can be sent to air: HSM is not configured');
+    const { tvFormat, audioOutputs } = await this.playoutOf(schedule.channelId);
+
+    const items = await this.store.items(id);
+    const { issues, availability } = await this.assess(schedule, items);
+    if (!availability) {
+      throw new Unavailable('HSM cannot say where the files are now; try again');
+    }
+    const critical = issues.filter((i) => i.severity === 'critical');
+    if (critical.length > 0) {
+      throw new Conflict(`not ready for air: ${listed(critical.map((i) => i.message))}`, {
+        issues: critical,
+      });
+    }
+
+    const files = await this.playoutFiles(schedule, profile, items);
+    const media = new Map<string, KnownMedia>();
+    for (const file of files) {
+      // Without its checksum HSM could not be told which bytes to deliver: as good as not there.
+      if (file.found && file.sha256 !== undefined) {
+        media.set(renditionKey(file.assetId, file.kind), playoutMedia(file));
+      }
+    }
+    const known = await this.store.playlistGuids(id);
+    const { guids, minted } = playlistGuids(known, items);
+    // The last thing before the playlist is written: what MAM has said until this moment counts.
+    await this.passAirGate(schedule.channelId, items);
+    const serializer = PLAYLIST_SERIALIZERS[profile.format];
+    let text: string;
+    try {
+      text = serializer.serialize({
+        name: schedule.broadcastDate,
+        tvFormat,
+        audioOutputs,
+        clips: playlistClips(items, media),
+        guids,
+      });
+    } catch (err) {
+      if (!(err instanceof PlaylistRefusal)) throw err;
+      throw new Conflict(
+        `cannot be written as a playlist: ${listed(err.problems.map((p) => p.message))}`,
+        { problems: err.problems },
+      );
+    }
+
+    const at = this.now().toISOString();
+    const sending: Schedule = {
+      ...schedule,
+      state: 'sending',
+      version: schedule.version + 1,
+      updatedAt: at,
+    };
+    const request: PlayoutExportRequest = {
+      id: ulid(),
+      channelId: schedule.channelId,
+      scheduleId: id,
+      destination: profile.destination,
+      format: profile.format,
+      pathRewrite: profile.pathRewrite,
+      playlist: {
+        name: `${schedule.channelId}-${schedule.broadcastDate}.${serializer.extension}`,
+        text,
+      },
+      // Every one was found, and has a path: the playlist could not have been written otherwise.
+      files: files.map(({ assetId, kind, sha256, path }) => ({
+        assetId,
+        kind,
+        sha256: sha256!,
+        path: path!,
+      })),
+    };
+    const record: ExportRecord = {
+      id: request.id,
+      channelId: schedule.channelId,
+      scheduleId: id,
+      scheduleVersion: sending.version,
+      profileId: profile.id,
+      profileName: profile.name,
+      format: profile.format,
+      destination: profile.destination,
+      playlist: request.playlist.name,
+      itemCount: items.filter((i) => i.parentItemId === undefined).length,
+      fileCount: files.length,
+      state: 'sending',
+      requestedBy: caller.userId,
+      ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
+      version: 1,
+      createdAt: at,
+      updatedAt: at,
+    };
+    await this.commit(
+      caller,
+      sending,
+      schedule,
+      { items },
+      async (tx) => {
+        await tx.putPlaylistGuids(schedule, minted);
+        await tx.insertExportRecord(record, JSON.stringify(request));
+      },
+      { [`exports.${record.id}`]: { after: exportRecordView(record) } },
+      {
+        action: 'schedule.sent-to-air',
+        ifVersion: schedule.version,
+        also: [
+          this.record(caller, schedule.channelId, 'schedule.sent-to-air', {
+            scheduleId: id,
+            exportId: record.id,
+            version: schedule.version,
+            destination: profile.destination,
+            format: profile.format,
+          } satisfies EventPayloads['schedule.sent-to-air']),
+        ],
+      },
+    );
+    return this.handOver(record);
+  }
+
+  /** What the channel's playout is. Not set: nothing may be sent, rather than a list in a guess. */
+  private async playoutOf(
+    channelId: string,
+  ): Promise<{ tvFormat: TvFormat; audioOutputs: number }> {
+    const rows = await this.store.settings({ channelId });
+    const setting = (key: string) =>
+      schedulingSettingsAdmin.resolve(key, rows, { channel: channelId }).value;
+    const text = setting('playout.tvFormat');
+    const tvFormat = typeof text === 'string' ? parseTvFormat(text) : undefined;
+    if (!tvFormat) {
+      throw new Conflict(
+        "set the playout's picture format first (setting playout.tvFormat): a playlist states it",
+      );
+    }
+    return { tvFormat, audioOutputs: Number(setting('playout.audioOutputs')) };
+  }
+
+  /** Where HSM will put each file the playlist names, and what was measured of it. */
+  private async playoutFiles(
+    schedule: Schedule,
+    profile: ExportProfile,
+    items: readonly ScheduleItem[],
+  ): Promise<PlayoutFile[]> {
+    const wanted = new Map<string, RenditionQuery>();
+    for (const item of items) {
+      if (item.parentItemId !== undefined || item.mediaId === undefined) continue;
+      const kind = item.renditionKind ?? DEFAULT_RENDITION;
+      wanted.set(renditionKey(item.mediaId, kind), { assetId: item.mediaId, kind });
+    }
+    if (wanted.size === 0) return []; // the serializer says why
+    try {
+      return await this.playout!.files({
+        channelId: schedule.channelId,
+        destination: profile.destination,
+        pathRewrite: profile.pathRewrite,
+        files: [...wanted.values()],
+      });
+    } catch (err) {
+      if (err instanceof PlayoutRefusal) throw new Conflict(`HSM refused: ${err.message}`);
+      this.onPlayoutError(err, { scheduleId: schedule.id });
+      throw new Unavailable('HSM cannot say where the files will be now; try again');
+    }
+  }
+
+  private async passAirGate(channelId: string, items: readonly ScheduleItem[]): Promise<void> {
+    const { allowed, blocked } = airGate(items, await this.approvalsOf(channelId, items));
+    if (allowed) return;
+    const title = new Map(items.map((i) => [i.id, i.mediaTitle?.trim() || i.mediaId || i.id]));
+    const why = {
+      'not-approved': 'is not approved',
+      'expires-before-end': 'has an approval that ends before it does',
+      'expiry-unreadable': 'has an approval whose end cannot be read',
+    };
+    throw new Conflict(
+      `may not air: ${listed(blocked.map((b) => `${title.get(b.itemId)} at ${b.start} ${why[b.reason]}`))}`,
+      { blocked },
+    );
+  }
+
+  /**
+   * Ask HSM to carry out what was stored. It takes it, refuses it (the sending has failed), or cannot
+   * be reached, and then the sending is left for the next pass until it is too late to be of use.
+   */
+  private async handOver(record: ExportRecord): Promise<ExportRecord> {
+    const request = await this.store.exportRequest(record.id);
+    try {
+      await this.playout!.deliver(request!);
+    } catch (err) {
+      if (err instanceof PlayoutRefusal) {
+        return this.endExport(record, { state: 'failed', reason: `HSM refused: ${err.message}` });
+      }
+      this.onPlayoutError(err, { scheduleId: record.scheduleId, exportId: record.id });
+      const waited = this.now().getTime() - Date.parse(record.createdAt);
+      if (waited < HAND_OVER_LIMIT_MS) return record;
+      const minutes = Math.round(waited / 60_000);
+      return this.endExport(
+        record,
+        { state: 'failed', reason: `HSM could not be reached for ${minutes} minutes` },
+        // Another replica may have reached it a moment ago.
+        { unlessAccepted: true },
+      );
+    }
+    const at = this.now().toISOString();
+    const accepted = { ...record, acceptedAt: at, version: record.version + 1, updatedAt: at };
+    const won = await this.store.transaction((tx) => tx.putExportRecord(accepted, record.version));
+    // Another replica's pass, or HSM's answer that it is done already, came first.
+    return won ? accepted : ((await this.store.exportRecord(record.id)) ?? accepted);
+  }
+
+  /** The sendings HSM has not taken: asked again. A pass, safe on every replica at once. */
+  async handOverDue(): Promise<{ accepted: number; failed: number; waiting: number }> {
+    const tally = { accepted: 0, failed: 0, waiting: 0 };
+    if (!this.playout) return tally;
+    const madeBefore = new Date(this.now().getTime() - HAND_OVER_GRACE_MS).toISOString();
+    for (const record of await this.store.exportsToHandOver(madeBefore, 20)) {
+      const after = await this.handOver(record);
+      if (after.state === 'failed') tally.failed++;
+      else if (after.acceptedAt === undefined && after.state === 'sending') tally.waiting++;
+      else tally.accepted++;
+    }
+    return tally;
+  }
+
+  /** The failures that are Scheduling's to tell: HSM never had the export, so it raises no alert. */
+  private async endExport(
+    record: ExportRecord,
+    end: { state: 'failed'; reason: string },
+    options: { unlessAccepted?: boolean } = {},
+  ): Promise<ExportRecord> {
+    const caller = systemCaller(record.channelId, record.correlationId);
+    await this.settleExport(caller, record.id, end, {
+      ...options,
+      also: [
+        this.record(caller, record.channelId, 'alert.raised', {
+          alertId: ulid(),
+          source: 'scheduling',
+          kind: 'send-to-air-failed',
+          severity: 'critical',
+          subjectRef: { entityType: 'schedule', entityId: record.scheduleId },
+          message: `A schedule was not sent to ${record.destination}. ${end.reason}`.slice(0, 1000),
+          raisedAt: this.now().toISOString(),
+        } satisfies EventPayloads['alert.raised']),
+      ],
+    });
+    return (await this.store.exportRecord(record.id)) ?? record;
+  }
+
+  /** `playout.export.completed` and `.failed`: how HSM says an export ended. */
+  async applyPlayoutEvent(
+    msg: Message,
+  ): Promise<'applied' | 'unchanged' | 'duplicate' | 'ignored'> {
+    const shape = envelopeShapeErrors(msg.body);
+    if (!shape.valid) {
+      throw new ValidationError(`message ${msg.id} on ${msg.subject} is not an envelope`);
+    }
+    const envelope = msg.body as Envelope;
+    const { type } = envelope;
+    if (type !== 'playout.export.completed' && type !== 'playout.export.failed') return 'ignored';
+    const check = validatePayload(type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `${type} ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const { exportId, reason } = envelope.payload as { exportId?: string; reason?: string };
+    const record = exportId === undefined ? undefined : await this.store.exportRecord(exportId);
+    // Not one of ours, or said in another channel's name: nothing it says is about this record.
+    if (!record || record.channelId !== envelope.channelId) return 'ignored';
+    return this.settleExport(
+      systemCaller(envelope.channelId, envelope.correlationId),
+      record.id,
+      type === 'playout.export.completed'
+        ? { state: 'sent' }
+        : { state: 'failed', reason: reason ?? 'HSM gave no reason' },
+      { messageId: msg.id },
+    );
+  }
+
+  /**
+   * A sending has ended: its record says so, and the schedule too if it is still the one that was
+   * sent. An edit since made it a draft, and a newer sending has a version of its own; neither is
+   * touched by this one's end. A delivery is final. A failure is not: HSM may deliver what
+   * Scheduling gave up on, and then the control room has it.
+   */
+  private async settleExport(
+    caller: Caller,
+    exportId: string,
+    end: { state: 'sent' } | { state: 'failed'; reason: string },
+    options: { messageId?: string; also?: OutboxRecord[]; unlessAccepted?: boolean } = {},
+  ): Promise<'applied' | 'unchanged' | 'duplicate'> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const record = (await this.store.exportRecord(exportId))!;
+      const schedule = await this.store.get(record.scheduleId);
+      const items = await this.store.items(record.scheduleId);
+      const at = this.now().toISOString();
+      const over =
+        record.state === 'sent' ||
+        record.state === end.state ||
+        (options.unlessAccepted === true && record.acceptedAt !== undefined);
+      const { error: _e, ...rest } = record;
+      void _e;
+      const isCurrent =
+        schedule !== undefined &&
+        schedule.version === record.scheduleVersion &&
+        (schedule.state === 'sending' || schedule.state === 'failed');
+      const moved: Schedule | undefined = isCurrent
+        ? { ...schedule, state: end.state, version: schedule.version + 1, updatedAt: at }
+        : undefined;
+      const ended: ExportRecord = {
+        ...rest,
+        state: end.state,
+        ...(end.state === 'failed' ? { error: end.reason.slice(0, 2000) } : {}),
+        ...(moved ? { scheduleVersion: moved.version } : {}),
+        version: record.version + 1,
+        updatedAt: at,
+        completedAt: at,
+      };
+      const change: Delta = {
+        [`exports.${exportId}`]: {
+          before: exportRecordView(record),
+          after: exportRecordView(ended),
+        },
+      };
+      const action = end.state === 'sent' ? 'schedule.delivered' : 'schedule.send-failed';
+      const records = over
+        ? []
+        : [
+            ...(moved
+              ? this.changeRecords(caller, moved, schedule, { items }, change, action)
+              : schedule
+                ? [this.scheduleAudit(caller, schedule, schedule, change, action)]
+                : []),
+            ...(options.also ?? []),
+          ];
+      try {
+        let outcome: 'applied' | 'unchanged' | 'duplicate' = over ? 'unchanged' : 'applied';
+        await this.store.transaction(async (tx) => {
+          if (options.messageId !== undefined && !(await tx.markSeen(options.messageId))) {
+            outcome = 'duplicate';
+            return;
+          }
+          if (over) return;
+          if (!(await tx.putExportRecord(ended, record.version))) throw new ChangedUnderneath();
+          if (moved && !(await tx.put(moved, schedule!.version))) throw new ChangedUnderneath();
+          for (const r of records) await tx.enqueue(r);
+        });
+        return outcome;
+      } catch (err) {
+        if (!(err instanceof ChangedUnderneath)) throw err;
+      }
+    }
+    throw new Conflict(`export ${exportId} keeps changing; it is tried again`);
+  }
+
+  /** A schedule's sendings, newest first. */
+  async exportsOf(caller: Caller, scheduleId: string): Promise<ExportRecord[]> {
+    await this.get(caller, scheduleId);
+    return this.store.exportRecords(scheduleId, 100);
+  }
+
+  // --- settings (EP-33.2's machinery; settings.ts) ------------------------------------------------------
+
+  /** `GET /settings/scheduling`: every setting, resolved, with the rows behind it. */
+  async settingsView(caller: Caller): Promise<SettingsView> {
+    schedulingSettingsAdmin.authorizeRead(caller);
+    const [rows, configVersion] = await Promise.all([
+      this.store.settings({ channelId: caller.channelId, userId: caller.userId }),
+      this.store.configVersion(),
+    ]);
+    return schedulingSettingsAdmin.view(caller, rows, configVersion);
+  }
+
+  /** `PUT /settings/scheduling/{key}`: set one level, compare-and-set on `version`. */
+  async putSetting(
+    caller: Caller,
+    key: string,
+    input: { level?: unknown; scopeId?: unknown; value?: unknown },
+    version: number | undefined,
+  ): Promise<SettingView> {
+    if (typeof input.level !== 'string') throw new ValidationError('level is required');
+    if (input.scopeId !== undefined && typeof input.scopeId !== 'string') {
+      throw new ValidationError('scopeId must be a string');
+    }
+    if (!('value' in input)) throw new ValidationError('value is required');
+    const scope = schedulingSettingsAdmin.scopeOf(caller, input.level, input.scopeId);
+    // Read BEFORE the transaction (AGENTS.md §6): the compare-and-set catches a write in between.
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const value = input.value as SettingValue;
+    const now = this.now();
+    await this.commitSetting(
+      caller,
+      schedulingSettingsAdmin.planSet(caller, key, scope, value, existing, version, now),
+    );
+    return this.settingOf(caller, key);
+  }
+
+  /** `DELETE /settings/scheduling/{key}?level=`: reset one level to inherited. */
+  async resetSetting(
+    caller: Caller,
+    key: string,
+    level: string,
+    version: number | undefined,
+  ): Promise<SettingView> {
+    const scope = schedulingSettingsAdmin.scopeOf(caller, level);
+    const existing = await this.store.setting(key, scope.level, scope.scopeId);
+    const write = schedulingSettingsAdmin.planReset(
+      caller,
+      key,
+      scope,
+      existing,
+      version,
+      this.now(),
+    );
+    if (write) await this.commitSetting(caller, write);
+    return this.settingOf(caller, key);
+  }
+
+  private async commitSetting(caller: Caller, write: SettingWrite): Promise<void> {
+    try {
+      await this.store.transaction(async (tx) => {
+        const configVersion = await tx.putSetting(write.row, write.ifVersion);
+        await tx.enqueue(this.record(caller, caller.channelId, 'audit.recorded', write.audit));
+        await tx.enqueue(
+          this.record(caller, caller.channelId, 'config.changed', write.changed(configVersion)),
+        );
+      });
+    } catch (err) {
+      // Another write reached this level between the read and the commit.
+      if (err instanceof StaleSetting) throw new Conflict(err.message);
+      throw err;
+    }
+  }
+
+  private async settingOf(caller: Caller, key: string): Promise<SettingView> {
+    const one = (await this.settingsView(caller)).settings.find((v) => v.key === key);
+    if (!one) throw new NotFound(`no setting "${key}" in scheduling`);
+    return one;
+  }
+
+  // --- MAM's events (EP-31; approvals.ts) ---------------------------------------------------------------
+
   /**
    * One MAM lifecycle event into the approval record — the consumer of `atlas.*.asset.*`.
    *
@@ -330,13 +850,7 @@ export class SchedulingService {
     newId: string,
     tx: ScheduleTx,
   ): Promise<void> {
-    const system: Caller = {
-      userId: 'scheduling',
-      channelId: envelope.channelId,
-      policy: SYSTEM_POLICY,
-      actorKind: 'service',
-      ...(envelope.correlationId !== undefined ? { correlationId: envelope.correlationId } : {}),
-    };
+    const system = systemCaller(envelope.channelId, envelope.correlationId);
     const at = this.now().toISOString();
     for (const window of windows) {
       const copy: RightsWindow = {
@@ -839,11 +1353,14 @@ export class SchedulingService {
     if (!decision.allowed) throw new Forbidden(decision.reason ?? `missing ${permission}`);
   }
 
-  /** Every edit: a new version, and a validated schedule is a draft again (§3.1 Validated → Draft). */
+  /**
+   * Every edit: a new version, and a draft again whatever it was (§3.1). A sending under way goes on
+   * with the reel it was made from; its end no longer says anything of this one (`settleExport`).
+   */
   private bump(schedule: Schedule): Schedule {
     return {
       ...schedule,
-      ...(schedule.state === 'validated' ? { state: 'draft' as const } : {}),
+      state: 'draft',
       version: schedule.version + 1,
       updatedAt: this.now().toISOString(),
     };
@@ -855,15 +1372,9 @@ export class SchedulingService {
   }
 
   /**
-   * The header row, the reel change, the domain event and the audit record: ONE transaction.
-   *
-   * `schedule.updated` carries the header's state and the item count — what an EPG feed or a panel
-   * needs to know something changed — and (EP-39.4) its version and its LIVE items as they are after
-   * the change, which RIM records: a recorder that follows the schedule captures them. Since EP-37.8
-   * it also carries the broadcast day and its PROGRAMMES — every top-level media and live item —
-   * which Integration keeps for the EPG and the schedule feeds. The audit record carries the DELTA: the header's field diff,
-   * plus whatever the reel change was (`sideTables`), supplied by the caller because the rows are
-   * not on the header.
+   * The header row, the reel change, the domain event and the audit record: ONE transaction, and a
+   * compare-and-set on the version the change was made from. Two edits at once, or an edit and a
+   * send, cannot both land: the reel that goes to air is the one its version names.
    */
   private async commit(
     caller: Caller,
@@ -875,6 +1386,44 @@ export class SchedulingService {
     sideTables: Delta = {},
     options: { action?: string; ifVersion?: number; also?: OutboxRecord[] } = {},
   ): Promise<void> {
+    const records = this.changeRecords(
+      caller,
+      schedule,
+      before,
+      event,
+      sideTables,
+      options.action ?? (before === undefined ? 'schedule.created' : 'schedule.updated'),
+    );
+    await this.store.transaction(async (tx) => {
+      if (!(await tx.put(schedule, options.ifVersion ?? before?.version))) {
+        throw new Conflict(
+          options.action === 'schedule.validated'
+            ? `schedule ${schedule.id} changed while it was being validated; validate it again`
+            : `schedule ${schedule.id} changed under this write; reload it and try again`,
+        );
+      }
+      await also?.(tx);
+      for (const record of [...records, ...(options.also ?? [])]) await tx.enqueue(record);
+    });
+  }
+
+  /**
+   * What a change to a schedule announces, and its audit record.
+   *
+   * `schedule.updated` carries the header's state and the item count — what an EPG feed or a panel
+   * needs to know something changed — and (EP-39.4) its version and its LIVE items as they are after
+   * the change, which RIM records: a recorder that follows the schedule captures them. Since EP-37.8
+   * it also carries the broadcast day and its PROGRAMMES — every top-level media and live item —
+   * which Integration keeps for the EPG and the schedule feeds.
+   */
+  private changeRecords(
+    caller: Caller,
+    schedule: Schedule,
+    before: Schedule | undefined,
+    event: { items: readonly ScheduleItem[] },
+    sideTables: Delta,
+    action: string,
+  ): OutboxRecord[] {
     const updated = this.record(caller, schedule.channelId, 'schedule.updated', {
       scheduleId: schedule.id,
       state: schedule.state,
@@ -889,11 +1438,25 @@ export class SchedulingService {
       items: programmesOf(event.items),
       media: mediaOf(event.items),
     } satisfies EventPayloads['schedule.updated']);
-    const audit = this.record(caller, schedule.channelId, 'audit.recorded', {
+    return [updated, this.scheduleAudit(caller, schedule, before, sideTables, action)];
+  }
+
+  /**
+   * The DELTA: the header's field diff, plus whatever else the change was (`sideTables`), supplied by
+   * the caller because the rows are not on the header.
+   */
+  private scheduleAudit(
+    caller: Caller,
+    schedule: Schedule,
+    before: Schedule | undefined,
+    sideTables: Delta,
+    action: string,
+  ): OutboxRecord {
+    return this.record(caller, schedule.channelId, 'audit.recorded', {
       entityType: 'schedule',
       entityId: schedule.id,
       revision: schedule.version,
-      action: options.action ?? (before === undefined ? 'schedule.created' : 'schedule.updated'),
+      action,
       origin: { service: 'scheduling' },
       delta: {
         ...delta(
@@ -903,20 +1466,6 @@ export class SchedulingService {
         ...sideTables,
       },
     } satisfies EventPayloads['audit.recorded']);
-
-    await this.store.transaction(async (tx) => {
-      if (!(await tx.put(schedule, options.ifVersion))) {
-        throw new Conflict(
-          options.action === 'schedule.validated'
-            ? `schedule ${schedule.id} changed while it was being validated; validate it again`
-            : `schedule ${schedule.id} changed under this write; reload it and try again`,
-        );
-      }
-      await also?.(tx);
-      await tx.enqueue(updated);
-      await tx.enqueue(audit);
-      for (const record of options.also ?? []) await tx.enqueue(record);
-    });
   }
 
   private record(caller: Caller, channelId: string, type: string, payload: object): OutboxRecord {
@@ -944,6 +1493,40 @@ export class SchedulingService {
       },
     };
   }
+}
+
+/** Scheduling itself, acting on what another service said. */
+const systemCaller = (channelId: string, correlationId?: string): Caller => ({
+  userId: 'scheduling',
+  channelId,
+  policy: SYSTEM_POLICY,
+  actorKind: 'service',
+  ...(correlationId !== undefined ? { correlationId } : {}),
+});
+
+/**
+ * The ids a schedule's playlist carries: the ones it has had, and new ones for what is new. Sent
+ * again, a schedule is the same playlist to the playout, with what changed in it changed.
+ */
+function playlistGuids(
+  known: ReadonlyMap<string, string>,
+  items: readonly ScheduleItem[],
+): { guids: PlaylistGuids; minted: Map<string, string> } {
+  const minted = new Map<string, string>();
+  const guidOf = (element: string): string => {
+    const have = known.get(element) ?? minted.get(element);
+    if (have !== undefined) return have;
+    const guid = randomUUID();
+    minted.set(element, guid);
+    return guid;
+  };
+  const guids: PlaylistGuids = {
+    playlist: guidOf('playlist'),
+    program: guidOf('program'),
+    block: guidOf('block'),
+    items: new Map(items.map((i) => [i.id, guidOf(`item:${i.id}`)])),
+  };
+  return { guids, minted };
 }
 
 /**
