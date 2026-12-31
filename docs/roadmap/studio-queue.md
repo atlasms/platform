@@ -58,16 +58,13 @@ Not built. The service does all of this; Studio shows only where each of an asse
 
 ## Scheduling — send-to-air (EP-31)
 
-Not built. The service does all of this.
+Sending a schedule and its sendings are in the schedule editor (EP-31.11, #825). Until the profile
+editor below exists, a profile is created through the API, and so is the channel's
+`playout.tvFormat` (the settings areas, next). **Nothing can be sent without both.**
 
 | Screen | Calls | Permission | Read first |
 |--------|-------|------------|------------|
-| **Send to air** on a validated schedule: pick a profile, confirm, see it go `sending` → `sent` or `failed`; a 409 names every item at fault | `POST /schedules/{id}/send-to-air` | `schedule:send` | [scheduling.md §13f](../architecture/services/scheduling.md) |
-| **Sendings** of a schedule: when, by whom, to where, how it ended and why | `GET /schedules/{id}/exports` | `schedule:read` | same |
 | **Export profiles**: format, destination, the playout's root | `/export-profiles` | `schedule:admin` | [scheduling.md §13b](../architecture/services/scheduling.md) |
-
-`playout.export.completed` and `.failed` arrive live to whoever reads schedules. Every edit of a
-schedule can now answer 409 ("reload it") when someone else saved first.
 
 ## Settings — the areas Studio does not list
 

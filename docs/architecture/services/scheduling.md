@@ -329,8 +329,8 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
   at most 260 characters, refused at the wire. HSM applies it to each file, because HSM decides where
   the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is checked by HSM too (hsm.md §13g).
 
-**Not here:** Studio's editor for profiles and its send-to-air action (the API is complete; both are
-in the [Studio queue](../../roadmap/studio-queue.md)).
+**Not here:** Studio's editor for profiles (the API is complete; it is in the
+[Studio queue](../../roadmap/studio-queue.md)). Studio's send-to-air is §13g.
 
 ## 13c. As built — EP-39.4, live items announced for recording
 
@@ -447,6 +447,28 @@ proven:** a real network share, and Cinegy itself loading the result.
 **For the paired review:** the window between the air gate and the playout, since an approval withdrawn
 after the send does not recall the list; `settleExport`, which decides whose end a schedule follows;
 that a file replaced in HSM between steps 4 and the copy is refused by HSM, by its hash.
+
+## 13g. As built — EP-31.11, send-to-air in Studio
+
+A section of the schedule editor, above the reel. It decides nothing: every rule is this service's.
+
+- **Sending** (`schedule:send`). The person sees where the profile leads before asking, and confirms
+  once. With several profiles and none used yet, none is preselected. While it cannot be sent (unsaved
+  edits, a draft, a sending under way), the section says which. It sends the version on screen.
+- **A refusal** is read from the 409's `details` (`issues`, `problems` or `blocked`), not from its
+  message, which is cut short after a few items. Each item is listed and marked on its row, until the
+  reel is edited or read anew. A stale version is read again on its own, and the person is told why
+  nothing was sent.
+- **The sendings** (`schedule:read`): the last one, earlier ones on request, each with its end and its
+  reason. HSM names films by id; Studio puts the reel's titles in their place.
+- **What the control room has.** A schedule edited after it was sent is no longer what will air, and
+  the section says so until it is sent again. `scheduleVersion` on the sending is what tells.
+- **The end arrives twice**: `playout.export.*` names the sending, `schedule.updated` moves the
+  schedule. The editor needs the first, because a schedule edited since does not move. A list read just
+  before this service heard the end cannot undo what Studio has already shown.
+
+A live update now refreshes the editor in place. It never replaces unsaved edits, or a newer version
+with an older one. A save that loses to someone else's says so and keeps the edits.
 
 ## 14. Open questions / future
 

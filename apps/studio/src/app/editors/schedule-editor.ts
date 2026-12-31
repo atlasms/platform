@@ -7,6 +7,7 @@ import {
   inject,
   input,
   signal,
+  viewChild,
   type OnInit,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -27,6 +28,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader } from './editor-header.ts';
+import { ScheduleSend } from './schedule-send.ts';
 import {
   append,
   childrenOf,
@@ -116,7 +118,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, When, EditorHeader],
+  imports: [Num, When, EditorHeader, ScheduleSend],
   template: `
     @if (loading()) {
       <div class="state">
@@ -218,6 +220,14 @@ const EMPTY_FORM: NewItemForm = {
         </section>
       }
 
+      <atlas-schedule-send
+        [schedule]="current"
+        [dirty]="dirty()"
+        [itemCount]="top().length"
+        [titleOf]="titleOf"
+        (moved)="refresh()"
+      />
+
       <table class="reel" [attr.aria-label]="locale.t('scheduleEditor.reel')">
         <thead>
           <tr>
@@ -243,7 +253,7 @@ const EMPTY_FORM: NewItemForm = {
             <tr
               [class.overlap]="isOverlap(row.key)"
               [class.unsaved]="!row.id"
-              [class.flagged]="issuesOf(row.id).length > 0"
+              [class.flagged]="issuesOf(row.id).length > 0 || airFault(row.id) !== null"
             >
               <td class="seq">{{ i + 1 }}</td>
               <td class="time">{{ clock(row.start) }}</td>
@@ -311,6 +321,11 @@ const EMPTY_FORM: NewItemForm = {
                     locale.t(issueLabel(issue.kind))
                   }}</span>
                 }
+                @if (airFault(row.id); as why) {
+                  <span class="flag air-fault" [title]="why">{{
+                    locale.t('sendToAir.rowFault')
+                  }}</span>
+                }
               </td>
               <td>
                 <input
@@ -364,6 +379,11 @@ const EMPTY_FORM: NewItemForm = {
                   @for (issue of issuesOf(child.id); track $index) {
                     <span class="flag" [attr.data-severity]="issue.severity">{{
                       locale.t(issueLabel(issue.kind))
+                    }}</span>
+                  }
+                  @if (airFault(child.id); as why) {
+                    <span class="flag air-fault" [title]="why">{{
+                      locale.t('sendToAir.rowFault')
                     }}</span>
                   }
                 </td>
@@ -578,6 +598,13 @@ export class ScheduleEditor implements OnInit {
     () => this.report()?.issues.filter((i) => i.severity === 'critical').length ?? 0,
   );
 
+  private readonly air = viewChild(ScheduleSend);
+  /** What an item is called, by its id or its media's: the reel's own words for it. */
+  protected readonly titleOf = (id: string): string => {
+    const row = this.rows().find((r) => r.id === id || r.mediaId === id);
+    return row?.mediaTitle || row?.description || row?.mediaId || id;
+  };
+
   protected readonly itemTypes = Object.keys(ITEM_TYPE_LABEL) as ItemType[];
   protected readonly top = computed(() => topLevel(this.rows()));
   protected readonly problems = computed(() => problems(this.rows()));
@@ -602,9 +629,7 @@ export class ScheduleEditor implements OnInit {
   // over unsaved edits, as with a live event.
   private readonly wsResync = this.ws.resync$
     .pipe(takeUntilDestroyed(this.destroyRef))
-    .subscribe(() => {
-      if (!this.dirty()) this.reload();
-    });
+    .subscribe(() => this.refresh());
 
   ngOnInit(): void {
     this.reload();
@@ -629,6 +654,27 @@ export class ScheduleEditor implements OnInit {
         this.loadError.set(this.locale.t('scheduleEditor.loadError'));
         this.loading.set(false);
       },
+    });
+  }
+
+  /**
+   * Read the schedule again under the one on screen, which stays there meanwhile: what a live event
+   * asks for. `reload()` takes the editor away until the answer comes, and a schedule being sent
+   * moves twice in a minute. Never over unsaved edits, those made while the answer was on its way
+   * included; nor over a newer version, which a save in between leaves on screen.
+   */
+  protected refresh(): void {
+    if (this.dirty()) return;
+    if (this.schedule() === null) return this.reload();
+    this.schedulesApi.get(this.scheduleId()).subscribe({
+      next: ({ items, ...header }) => {
+        const shown = this.schedule();
+        if (this.dirty() || this.saving() || (shown && header.version < shown.version)) return;
+        this.schedule.set(header);
+        this.rows.set(fromItems(items));
+      },
+      // What is on screen stays: the next event, or the poll while the socket is down, asks again.
+      error: () => undefined,
     });
   }
 
@@ -730,9 +776,16 @@ export class ScheduleEditor implements OnInit {
           },
         });
       },
-      error: () => {
-        // The edits stay; nothing was stored.
-        this.saveError.set(this.locale.t('scheduleEditor.saveError'));
+      error: (err: unknown) => {
+        // The edits stay; nothing was stored. A 409 is someone else's save, a moment before this
+        // one (EP-31.7): Discard shows theirs.
+        this.saveError.set(
+          this.locale.t(
+            err instanceof HttpErrorResponse && err.status === 409
+              ? 'scheduleEditor.saveConflict'
+              : 'scheduleEditor.saveError',
+          ),
+        );
         this.saving.set(false);
       },
     });
@@ -860,6 +913,11 @@ export class ScheduleEditor implements OnInit {
     return this.report()?.issues.filter((i) => i.itemId === id) ?? [];
   }
 
+  /** Why this row kept the schedule off air when it was last sent (EP-31.11), or null. */
+  protected airFault(id: string | undefined): string | null {
+    return this.air()?.faultOf(id) ?? null;
+  }
+
   protected issueLabel(kind: IssueKind): string {
     return ISSUE_KIND_LABEL[kind];
   }
@@ -929,15 +987,15 @@ export class ScheduleEditor implements OnInit {
   }
 
   private handleScheduleEvent(subject: string, payload: unknown): void {
-    if (!subject.startsWith('atlas.')) return;
+    // The socket carries every tab's subjects: `playout.export.*` names a schedule too, and is
+    // `ScheduleSend`'s to read.
+    if (!/^atlas\.[^.]+\.schedule\./.test(subject)) return;
     const envelope = payload as { channelId?: string; payload?: { scheduleId?: string } };
     if (envelope.channelId !== this.session.channelId()) return;
     if (envelope.payload?.scheduleId !== this.scheduleId()) return;
     // A run that changed the state also sent schedule.updated, which is the one that reloads.
     if (subject.endsWith('.schedule.validated')) return;
-    // A reload replaces the rows; with unsaved edits that would discard the user's work.
-    if (this.dirty()) return;
-    this.reload();
+    this.refresh();
   }
 }
 
