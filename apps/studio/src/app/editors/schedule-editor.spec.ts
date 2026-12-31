@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExportProfilesService } from '../core/export-profiles.service.ts';
 import type {
   CopyResult,
   CopyScheduleInput,
@@ -106,7 +108,6 @@ class FakeSchedules {
 
   // The send-to-air section's own calls (EP-31.11), answered only where a test is about them.
   readonly profiles = new Subject<ExportProfile[]>();
-  exportProfiles = () => this.profiles;
   readonly sendingReads: Subject<ExportRecord[]>[] = [];
   sendings(_id: string) {
     const result = new Subject<ExportRecord[]>();
@@ -174,6 +175,10 @@ function setup(permissions: string[] = ['schedule:read', 'schedule:write']) {
     providers: [
       EditorStore,
       { provide: SchedulesService, useValue: fake },
+      {
+        provide: ExportProfilesService,
+        useValue: { revision: signal(0), list: () => fake.profiles },
+      },
       { provide: LocaleService, useClass: FakeLocale },
     ],
   });

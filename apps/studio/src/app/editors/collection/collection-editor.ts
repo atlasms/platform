@@ -17,6 +17,7 @@ import { ReportPage } from '../../panels/logs/report-view.ts';
 import { RetentionView } from '../../panels/logs/retention-view.ts';
 import { PreferencesView } from '../../panels/inbox/preferences-view.ts';
 import { RightsCollection } from './schedule/rights-collection.ts';
+import { ExportProfilesCollection } from './schedule/export-profiles-collection.ts';
 import { LogCollection } from './logs/log-collection.ts';
 import { QueueCollection } from './ingest/queue-collection.ts';
 import { WatchersCollection } from './ingest/watchers-collection.ts';
@@ -50,6 +51,7 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
     CategoriesCollection,
     ProfilesCollection,
     RightsCollection,
+    ExportProfilesCollection,
     LogCollection,
     QueueCollection,
     WatchersCollection,
@@ -103,6 +105,9 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
       }
       @case ('schedule/rights') {
         <atlas-rights-collection [tabId]="tabId()" />
+      }
+      @case ('schedule/export-profiles') {
+        <atlas-export-profiles-collection [tabId]="tabId()" />
       }
       @case ('logs/log') {
         <atlas-log-collection [tabId]="tabId()" />

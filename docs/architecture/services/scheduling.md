@@ -329,8 +329,7 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
   at most 260 characters, refused at the wire. HSM applies it to each file, because HSM decides where
   the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is checked by HSM too (hsm.md §13g).
 
-**Not here:** Studio's editor for profiles (the API is complete; it is in the
-[Studio queue](../../roadmap/studio-queue.md)). Studio's send-to-air is §13g.
+Studio's screens for the profiles and for sending are §13g.
 
 ## 13c. As built — EP-39.4, live items announced for recording
 
@@ -448,7 +447,7 @@ proven:** a real network share, and Cinegy itself loading the result.
 after the send does not recall the list; `settleExport`, which decides whose end a schedule follows;
 that a file replaced in HSM between steps 4 and the copy is refused by HSM, by its hash.
 
-## 13g. As built — EP-31.11, send-to-air in Studio
+## 13g. As built — EP-31.11 and EP-31.12, send-to-air in Studio
 
 A section of the schedule editor, above the reel. It decides nothing: every rule is this service's.
 
@@ -469,6 +468,18 @@ A section of the schedule editor, above the reel. It decides nothing: every rule
 
 A live update now refreshes the editor in place. It never replaces unsaved edits, or a newer version
 with an older one. A save that loses to someone else's says so and keeps the edits.
+
+**The export profiles** (EP-31.12) are a leaf of the Schedule panel, for `schedule:admin`.
+
+- **The path style is not asked for.** An absolute path of one style is never one of the other, so the
+  root says which it is. The form shows the folder the playout will open instead, the channel's own
+  under the root ([hsm.md §13e](hsm.md)).
+- **The destinations cannot be listed.** No API tells a channel which names on HSM's list are its own,
+  so the form offers those its other profiles use, and the save, which asks HSM, refuses the rest.
+- **An edit is over the version it was read at**, whatever a refresh has brought to the list since. A
+  profile someone else changed must be read again before it can be saved.
+- **No event announces a profile.** An open schedule reads them again when one is written in the same
+  Studio, and otherwise when it is opened.
 
 ## 14. Open questions / future
 

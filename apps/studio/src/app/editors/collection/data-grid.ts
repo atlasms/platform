@@ -91,7 +91,12 @@ export interface GridColumn<T> {
                 [attr.data-tone]="c.tone ? c.tone(row) : null"
                 [title]="c.value(row)"
               >
-                {{ c.value(row) }}
+                @if (c.mono) {
+                  <!-- A path keeps its leading slash in front in a right-to-left page. -->
+                  <bdi>{{ c.value(row) }}</bdi>
+                } @else {
+                  {{ c.value(row) }}
+                }
               </td>
             }
           </tr>

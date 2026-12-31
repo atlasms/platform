@@ -4,7 +4,6 @@ import type {
   CopyResult,
   CopyScheduleInput,
   CreateSchedule,
-  ExportProfile,
   ExportRecord,
   Schedule,
   ScheduleItem,
@@ -70,11 +69,6 @@ export class SchedulesService {
   /** Each time the schedule was sent, newest first, and how that ended. */
   sendings(id: string) {
     return this.api.call(ops.listScheduleExports, { params: { id } }).as<ExportRecord[]>();
-  }
-
-  /** The control rooms this channel can send to, by name (EP-31.10). */
-  exportProfiles() {
-    return this.api.call(ops.listExportProfiles).as<ExportProfile[]>();
   }
 
   /** The editor's save: the reel as given, ids kept where sent. Returns the reel as stored. */
