@@ -412,6 +412,8 @@
     "beingSent": "The schedule is being sent. You can send it again once that has ended.",
     "chooseFirst": "Choose the export profile to send it with.",
     "noProfiles": "This channel has no export profile yet. Someone who administers schedules must add one first.",
+    "noneYet": "This channel has no export profile yet.",
+    "addProfile": "Add one…",
     "profilesError": "Could not load the export profiles.",
     "confirm": "Send the schedule of {date} to {destination}? It has {count} item(s). The control room gets the playlist as soon as its files are there.",
     "confirmAgain": "Send the schedule of {date} to {destination} again? It has {count} item(s). The new playlist takes the place of the one sent before.",
@@ -443,6 +445,26 @@
     "saidSent": "The schedule reached {destination}.",
     "saidFailed": "The schedule did not reach {destination}."
   },
+  "exportProfiles": {
+    "about": "Where this channel’s schedules can be sent: the control room, and how its playout finds the files.",
+    "new": "New export profile",
+    "none": "No export profiles in this channel.",
+    "name": "Name",
+    "destination": "Destination",
+    "destinationHint": "The control room’s name, as the platform’s operator set it up for this channel. It is checked when you save.",
+    "playoutRoot": "Folder on the playout",
+    "playoutRootHint": "The control room’s folder as the playout computer sees it: a share (\\\\host\\share), a drive (D:\\folder) or a Linux path (/mnt/air).",
+    "opens": "The playout will open this channel’s files in",
+    "format": "Format",
+    "formats": {
+      "mcrlist": "Cinegy MCRList"
+    },
+    "conflict": "Someone changed or removed this profile since you opened it. Nothing was saved.",
+    "reload": "Reload it",
+    "delete": "Delete profile",
+    "deleted": "The profile was deleted.",
+    "confirmDelete": "Delete the export profile {name}? Schedules can no longer be sent with it. What was already sent stays."
+  },
   "schedulePanel": {
     "broadcastDay": "Broadcast day",
     "open": "Open",
@@ -455,7 +477,8 @@
     "createError": "Could not create the program table.",
     "tabPrefix": "Schedule",
     "view": {
-      "rights": "Rights"
+      "rights": "Rights",
+      "exportProfiles": "Export profiles"
     },
     "state": {
       "draft": "Draft",

@@ -14,6 +14,11 @@ export function openCollection(
   editors.open({ type: 'collection', resourceId: key, title, icon });
 }
 
+/** The channel's export profiles: the Schedule panel's leaf, and the way there from a schedule. */
+export function openExportProfiles(editors: EditorStore, title: string): void {
+  openCollection(editors, 'schedule/export-profiles', title, 'codicon-broadcast');
+}
+
 /** The focused tab's key after `prefix`, when it is a collection under it; else null. */
 export function collectionLeaf(editors: EditorStore, prefix: string): string | null {
   const tab = editors.activeTab();

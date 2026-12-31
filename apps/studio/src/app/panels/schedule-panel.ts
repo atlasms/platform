@@ -13,7 +13,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
-import { openCollection } from './collection-leaf.ts';
+import { collectionLeaf, openCollection, openExportProfiles } from './collection-leaf.ts';
 
 /**
  * The Schedule panel (EP-20.5): pick a broadcast day, open its program table — or create it.
@@ -26,7 +26,9 @@ import { openCollection } from './collection-leaf.ts';
  *
  * The tree's Rights windows leaf (EP-31) opens the channel's rights windows as a collection tab —
  * when it may air an asset or a category, which validation holds each reel to. Revealed by
- * `asset:read` on the rights group, the grant Scheduling reads them under.
+ * `asset:read` on the rights group, the grant Scheduling reads them under. Its Export profiles leaf
+ * (EP-31.12) opens the control rooms the channel sends to, for whoever may change them
+ * (`schedule:admin`); whoever only sends sees them where a schedule is sent.
  */
 @Component({
   selector: 'atlas-schedule-panel',
@@ -101,10 +103,19 @@ export class SchedulePanel implements OnInit {
   protected readonly missing = signal<string | null>(null);
   protected readonly mayCreate = () => this.permissions.can('schedule:write');
 
-  /** The Rights windows leaf first — the recent days below it can be a month long. */
+  /** The views first — the recent days below them can be a month long. */
   protected readonly tree = computed<readonly NavNode[]>(() => {
     const rights: NavNode[] = this.permissions.can('asset:read', { fieldGroup: 'rights' })
       ? [{ id: 'rights', label: this.locale.t('schedulePanel.view.rights'), icon: 'codicon-law' }]
+      : [];
+    const profiles: NavNode[] = this.permissions.can('schedule:admin')
+      ? [
+          {
+            id: 'export-profiles',
+            label: this.locale.t('schedulePanel.view.exportProfiles'),
+            icon: 'codicon-broadcast',
+          },
+        ]
       : [];
     const days = this.recent().map((s) => ({
       id: 'day:' + s.id,
@@ -114,17 +125,18 @@ export class SchedulePanel implements OnInit {
     }));
     return [
       ...rights,
+      ...profiles,
       ...(days.length > 0
         ? [{ id: 'recent', label: this.locale.t('schedulePanel.recent'), children: days }]
         : []),
     ];
   });
 
-  /** The focused tab's row: a day's table, or the rights windows. */
+  /** The focused tab's row: a day's table, or one of the views. */
   protected readonly active = computed(() => {
     const tab = this.editors.activeTab();
     if (tab?.type === 'schedule') return 'day:' + tab.resourceId;
-    return tab?.type === 'collection' && tab.resourceId === 'schedule/rights' ? 'rights' : null;
+    return collectionLeaf(this.editors, 'schedule/');
   });
 
   ngOnInit(): void {
@@ -195,6 +207,10 @@ export class SchedulePanel implements OnInit {
         this.locale.t('schedulePanel.view.rights'),
         'codicon-law',
       );
+      return;
+    }
+    if (id === 'export-profiles') {
+      openExportProfiles(this.editors, this.locale.t('schedulePanel.view.exportProfiles'));
       return;
     }
     const schedule = this.recent().find((s) => 'day:' + s.id === id);

@@ -58,13 +58,10 @@ Not built. The service does all of this; Studio shows only where each of an asse
 
 ## Scheduling — send-to-air (EP-31)
 
-Sending a schedule and its sendings are in the schedule editor (EP-31.11, #825). Until the profile
-editor below exists, a profile is created through the API, and so is the channel's
-`playout.tvFormat` (the settings areas, next). **Nothing can be sent without both.**
-
-| Screen | Calls | Permission | Read first |
-|--------|-------|------------|------------|
-| **Export profiles**: format, destination, the playout's root | `/export-profiles` | `schedule:admin` | [scheduling.md §13b](../architecture/services/scheduling.md) |
+Sending a schedule and its sendings are in the schedule editor (EP-31.11, #825), and the export
+profiles in the Schedule panel (EP-31.12, #827). What is left is the channel's `playout.tvFormat`, in
+the settings areas below. **Nothing can be sent until it is set**, and until then it is set through
+the API.
 
 ## Settings — the areas Studio does not list
 

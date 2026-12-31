@@ -585,6 +585,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.9 | ✅ Export verification ◆ — every copy and the playlist read back at the destination before they are put in place; every file looked for again before the playlist that names it (hsm.md §13g) | 3 |
 | 31.10 | ✅ Export profiles registry (`/export-profiles`: format, destination, rewrite rule) — destination a name on HSM's deployment allow-list (`export.destinations`), rewrite `{ playoutRoot, pathStyle }` (decided 2026-12-06, [scheduling.md §13b](../architecture/services/scheduling.md#13b-as-built--ep-3110-export-profiles)) | 3 |
 | 31.11 | ✅ Studio's send-to-air — in the schedule editor: send under an export profile, every item a refusal names marked on the reel, the schedule's sendings and how each ended, live (#825, scheduling.md §13g) | 5 |
+| 31.12 | ✅ Studio's export profiles — added, changed and removed in the Schedule panel, with the folder the playout will open shown as its root is typed (#827, scheduling.md §13g) | 3 |
 
 **Not AI-fast-tracked (◆):** 31.5, 31.6, 31.7, 31.8, 31.9 — 2 reviewers + pairing.
 

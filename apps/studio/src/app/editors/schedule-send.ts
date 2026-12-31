@@ -13,6 +13,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { Subscription } from 'rxjs';
 import { Announcer } from '../core/announcer.ts';
+import { ExportProfilesService } from '../core/export-profiles.service.ts';
 import { Num, When } from '../core/format.pipes.ts';
 import { fill, formatWhen } from '../core/format.ts';
 import type { ExportProfile, ExportRecord, Schedule } from '../core/generated/scheduling.types.ts';
@@ -21,6 +22,8 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { openExportProfiles } from '../panels/collection-leaf.ts';
+import { EditorStore } from '../workbench/editor.store.ts';
 import {
   outdatedDelivery,
   refusalOf,
@@ -73,7 +76,16 @@ const BLOCKED_LABEL: Readonly<Record<string, string>> = {
             </p>
           } @else if (profiles(); as list) {
             @if (list.length === 0) {
-              <p class="line muted no-profiles">{{ locale.t('sendToAir.noProfiles') }}</p>
+              <p class="line muted no-profiles">
+                @if (mayAddProfile()) {
+                  {{ locale.t('sendToAir.noneYet') }}
+                  <button type="button" class="link add-profile" (click)="openProfiles()">
+                    {{ locale.t('sendToAir.addProfile') }}
+                  </button>
+                } @else {
+                  {{ locale.t('sendToAir.noProfiles') }}
+                }
+              </p>
             } @else {
               <div class="send">
                 <label>
@@ -307,6 +319,8 @@ export class ScheduleSend {
   readonly moved = output<void>();
 
   private readonly api = inject(SchedulesService);
+  private readonly profilesApi = inject(ExportProfilesService);
+  private readonly editors = inject(EditorStore);
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
@@ -315,6 +329,7 @@ export class ScheduleSend {
 
   /** UX only: Scheduling enforces `schedule:send`, for this channel. */
   protected readonly maySend = computed(() => this.permissions.can('schedule:send'));
+  protected readonly mayAddProfile = computed(() => this.permissions.can('schedule:admin'));
 
   protected readonly profiles = signal<readonly ExportProfile[] | null>(null);
   protected readonly profilesFailed = signal(false);
@@ -382,6 +397,7 @@ export class ScheduleSend {
       untracked(() => this.load());
     });
     effect(() => {
+      this.profilesApi.revision(); // one was added, changed or removed in another tab here
       if (this.maySend()) untracked(() => this.loadProfiles());
     });
     // Not unsubscribed on destroy: every open schedule tab of the channel shares it, as the asset
@@ -411,10 +427,14 @@ export class ScheduleSend {
 
   protected loadProfiles(): void {
     this.profilesFailed.set(false);
-    this.api.exportProfiles().subscribe({
+    this.profilesApi.list().subscribe({
       next: (list) => this.profiles.set(list),
       error: () => this.profilesFailed.set(true),
     });
+  }
+
+  protected openProfiles(): void {
+    openExportProfiles(this.editors, this.locale.t('schedulePanel.view.exportProfiles'));
   }
 
   protected load(): void {

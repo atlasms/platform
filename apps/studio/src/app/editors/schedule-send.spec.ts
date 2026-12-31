@@ -3,16 +3,19 @@
 // and the end of a sending shows by itself, whether or not the schedule moved with it.
 
 import { HttpErrorResponse } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Announcer } from '../core/announcer.ts';
+import { ExportProfilesService } from '../core/export-profiles.service.ts';
 import type { ExportProfile, ExportRecord, Schedule } from '../core/generated/scheduling.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { EditorStore } from '../workbench/editor.store.ts';
 import { outdatedDelivery, refusalOf, withEndings } from './schedule-send.model.ts';
 import { ScheduleSend } from './schedule-send.ts';
 
@@ -70,13 +73,17 @@ const sending = (id: string, over: Partial<ExportRecord> = {}): ExportRecord => 
 
 const refused = (status: number, error: unknown) => new HttpErrorResponse({ status, error });
 
-class FakeSchedules {
-  readonly profileReads: Subject<ExportProfile[]>[] = [];
-  exportProfiles() {
+class FakeProfiles {
+  readonly revision = signal(0);
+  readonly reads: Subject<ExportProfile[]>[] = [];
+  list() {
     const s = new Subject<ExportProfile[]>();
-    this.profileReads.push(s);
+    this.reads.push(s);
     return s;
   }
+}
+
+class FakeSchedules {
   readonly sendingReads: Subject<ExportRecord[]>[] = [];
   sendings(_id: string) {
     const s = new Subject<ExportRecord[]>();
@@ -104,8 +111,11 @@ function setup(
   } = {},
 ) {
   const fake = new FakeSchedules();
+  const profiles = new FakeProfiles();
   TestBed.configureTestingModule({
     providers: [
+      EditorStore,
+      { provide: ExportProfilesService, useValue: profiles },
       { provide: SchedulesService, useValue: fake },
       {
         provide: LocaleService,
@@ -132,13 +142,14 @@ function setup(
     id === FILM ? 'Evening News' : id === GONE ? id : `Clip ${id}`,
   );
   fixture.detectChanges();
-  fake.profileReads[0]?.next(options.profiles ?? [profile('p1')]);
+  profiles.reads[0]?.next(options.profiles ?? [profile('p1')]);
   fake.sendingReads[0]?.next(options.sendings ?? []);
   fixture.detectChanges();
   const root = fixture.nativeElement as HTMLElement;
   const ws = TestBed.inject(WebSocketService);
   return {
     fake,
+    profiles,
     fixture,
     moved,
     root,
@@ -402,7 +413,7 @@ describe('ScheduleSend', () => {
       permissions: ['schedule:read'],
       sendings: [sending('e1', { state: 'sent' })],
     });
-    expect(t.fake.profileReads).toHaveLength(0);
+    expect(t.profiles.reads).toHaveLength(0);
     expect(t.button()).toBeNull();
     expect(t.states()).toEqual(['sent']);
     TestBed.resetTestingModule();
@@ -416,17 +427,37 @@ describe('ScheduleSend', () => {
     TestBed.resetTestingModule();
 
     const t = setup();
-    t.fake.profileReads[0]!.error(refused(503, {}));
+    t.profiles.reads[0]!.error(refused(503, {}));
     t.fake.sendingReads[0]!.error(refused(503, {}));
     t.fixture.detectChanges();
     const retries = t.root.querySelectorAll<HTMLButtonElement>('.retry');
     expect(retries).toHaveLength(2);
     retries.forEach((b) => b.click());
-    t.fake.profileReads[1]!.next([profile('p1')]);
+    t.profiles.reads[1]!.next([profile('p1')]);
     t.fake.sendingReads[1]!.next([sending('e1')]);
     t.fixture.detectChanges();
     expect(t.root.querySelectorAll('.retry')).toHaveLength(0);
     expect(t.states()).toEqual(['sending']);
+  });
+
+  it('no profile yet: whoever may add one is taken there, and it is offered here once made', () => {
+    const t = setup({
+      permissions: ['schedule:read', 'schedule:send', 'schedule:admin'],
+      profiles: [],
+    });
+    expect(t.text('.no-profiles')).toContain('sendToAir.noneYet');
+    t.root.querySelector<HTMLButtonElement>('.add-profile')!.click();
+    expect(TestBed.inject(EditorStore).activeTab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'schedule/export-profiles',
+    });
+
+    t.profiles.revision.set(1);
+    t.fixture.detectChanges();
+    t.profiles.reads[1]!.next([profile('p1')]);
+    t.fixture.detectChanges();
+    expect(t.root.querySelector('.no-profiles')).toBeNull();
+    expect(t.button().disabled).toBe(false);
   });
 
   it('breaks no WCAG rule axe can check', async () => {
