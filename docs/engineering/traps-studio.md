@@ -39,9 +39,16 @@ IAM rotates refresh tokens and treats a reused one as a breach signal, revoking 
 
 `localStorage`/`sessionStorage` are readable by any script on the origin, so persisting the REFRESH token gives one XSS a long-lived credential. A reload signing the user out is the deliberate, safer trade; the real fix is an httpOnly cookie from IAM and it is a server change.
 
-## Studio's specs share ONE jsdom — and one `localStorage`
+## Studio's specs share ONE jsdom, one `localStorage` and one module cache
 
 `@angular/build:unit-test` defaults `isolate: false` "to align with the Karma/Jasmine experience", so every spec file runs in the same environment. `EditorStore` persists the workspace to `localStorage` and restores it on construction, so a tab one spec file opens is silently already open when the next file starts — which files share a worker is scheduling, so it passed on every PR and failed on `main` (`expected 1 to be 2`). `src/test-setup.ts` clears storage before every test; a spec cannot guard against what another file left behind, so do not fix a leak like this in one spec.
+
+Two more leaks sat behind Studio's intermittent red runs (#528), and both are closed in the same file:
+
+- **The page's direction.** `LocaleService` writes `dir` and `lang` on `<html>`. A spec that chose Persian left every later file in its worker right to left, and tests that press arrow keys or drag failed with the mirrored answer. Both attributes are now removed before every test.
+- **A chunk still loading.** Rendering an open tab starts an import, because every editor is an `@defer (on immediate)` block. Vitest rejects what is still loading when a file ends, and the failed chunk stays in the worker's module cache. The next file that needs it fails on import with `EnvironmentTeardownError: Cannot load '/chunk-….js'`. The file named is the victim; the culprit is the last line of the "recorded callstack". Each file now ends with `vi.dynamicImportSettled()`.
+
+⚠️ A suite that fails on import runs none of its tests, and vitest leaves them out of the total: "723 passed (723)" beside one failed suite was 5 tests short of 728.
 
 ## A route table nothing builds a `Router` from is untested
 
