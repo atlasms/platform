@@ -582,7 +582,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.6 | ✅ MCRList serializer, pluggable, against real Cinegy samples ◆ — a real 281-item playlist rebuilt byte for byte; a reel with a live item is refused until a sample shows one (scheduling.md §13e, doc 14 §5.1) | 8 |
 | 31.7 | ✅ Send-to-air export through HSM ◆ — `POST /schedules/{id}/send-to-air`; the playlist is published last, once every file is at the destination (scheduling.md §13f, hsm.md §13f) | 5 |
 | 31.8 | ✅ Control-room path rewrite ◆ — one rule names the copy and the path the playlist carries (hsm.md §13e) | 3 |
-| 31.9 | Export verification ◆ | 3 |
+| 31.9 | ✅ Export verification ◆ — every copy and the playlist read back at the destination before they are put in place; every file looked for again before the playlist that names it (hsm.md §13g) | 3 |
 | 31.10 | ✅ Export profiles registry (`/export-profiles`: format, destination, rewrite rule) — destination a name on HSM's deployment allow-list (`export.destinations`), rewrite `{ playoutRoot, pathStyle }` (decided 2026-12-06, [scheduling.md §13b](../architecture/services/scheduling.md#13b-as-built--ep-3110-export-profiles)) | 3 |
 
 **Not AI-fast-tracked (◆):** 31.5, 31.6, 31.7, 31.8, 31.9 — 2 reviewers + pairing.

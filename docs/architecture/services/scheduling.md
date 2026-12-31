@@ -327,7 +327,7 @@ deployment-level allow-list that **HSM owns**, and its path rewrite is `{ playou
   joins it to a file's path under it — nothing evaluated. `windows`: a share (`\\host\share[\dir]`)
   or a drive (`D:\dir`); `posix`: an absolute path. No `.`/`..` segment, no trailing separator,
   at most 260 characters, refused at the wire. HSM applies it to each file, because HSM decides where
-  the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is 31.9's (◆).
+  the file goes (EP-31.8 ◆, [hsm.md §13e](hsm.md)); that the files are there is checked by HSM too (hsm.md §13g).
 
 **Not here:** Studio's editor for profiles and its send-to-air action (the API is complete; both are
 in the [Studio queue](../../roadmap/studio-queue.md)).

@@ -159,7 +159,7 @@ starving live I/O. ✅ EP-36.5 (§13d).
 | Storage target unreachable | Ops to that tier fail | Retry/backoff; alert; other tiers unaffected. |
 | Checksum mismatch | Integrity risk | Emit alert; quarantine; restore from replica/near-line copy. |
 | Restore ETA exceeded | Schedule at risk | Alert; near-air assets are restored ahead by HSM itself (§13d, EP-36.4). |
-| Export path unresolved on playout host | Playout can't read media | Validate rewrite rule against destination before completing; approved-only guard. |
+| Export path unresolved on playout host | Playout can't read media | One rule makes the copy's place and the path (§13e); every file is read back, and looked for again before the playlist is published (§13g); approved-only guard. |
 
 ## 10. Security & data sensitivity
 
@@ -291,7 +291,7 @@ port: fs reads `start`/`end`, S3 sends `Range`, and the conformance suite holds 
   request. **Never the root**: where HSM writes stays in HSM. The caller holds its own resource's
   channel to the answer.
 
-The copy to a destination, its checksum at the far end and the path rewrite are EP-31.7–31.9 (◆).
+The path rewrite, the copy to a destination and its checksum at the far end are §13e–13g (◆).
 
 ## 13c. As built — EP-24.6 ◆, a purged asset's files deleted
 
@@ -547,6 +547,37 @@ them. Exports are taken in the order they came, whatever the channel.
 **For the paired review:** the order in `settleExports` (files, then the older writer, then the
 playlist); `atDestination`, which asks again for the destination at every attempt; that a leased
 writer which stopped renewing could still finish its rename after the next one's.
+
+## 13g. As built — EP-31.9 ◆, what was sent is checked where it landed
+
+A playlist airs unattended, and no integrity sweep reads a control room's share. So HSM checks, before
+the playout can see a playlist, that what it names is there and right:
+
+1. **Every copy is read back** from the destination, whole, and hashed again before it is renamed into
+   place. What does not match is removed and tried again; after three attempts the export fails. The
+   stored file is not blamed: its bytes matched as they were read.
+2. **Its size and time are looked up** once it is in place. The playlist states the time. A share that
+   takes the time without a word and keeps its own fails the export.
+3. **Every file is looked for again** just before the playlist is written, by size and time. The first
+   may have been copied an hour before the last, and the share is not HSM's alone. A file removed or
+   changed since fails the export, naming the assets. Sent again, only those are copied.
+4. **The playlist is read back** as the files are.
+
+A failure leaves the playout with the playlist it had, and raises the alert of §13f.
+
+**It costs a second full read.** On a full-duplex link other copies go out while one is read back, but a
+long single file takes about twice as long. At 1 Gb/s a 2-hour programme of 50 Mb/s is some 7 minutes
+out and 7 back, over [NFR-PERF-7](../../requirements/06-non-functional-requirements.md#performance)'s
+ten; at 10 Gb/s it is under two in all. Size the control-room link for it, or send earlier.
+
+**What it cannot see**
+
+- A read-back may be answered by the memory of HSM's own node instead of the share. The copy is
+  flushed to the share first, so the share has said it has the bytes; a share that says so falsely is
+  not caught until the day is sent again.
+- That the playout host reaches the share by the path the profile gives. Only a test day loaded in the
+  playout shows that.
+- What happens to the share after the playlist is there.
 
 ## 14. Open questions / future
 
