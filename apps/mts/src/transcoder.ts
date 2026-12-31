@@ -84,11 +84,12 @@ export interface Transcoder {
    */
   hasAudio(inputPath: string): Promise<boolean>;
   /**
-   * The video stream's frame rate in frames per second, unrounded (`30000/1001` → 29.97…), or
-   * undefined when there is no video stream or it cannot be read. EP-26.4: recorded on every moving
-   * rendition, because the editing proxy's rate IS the editor's frame grid (ADR-0011 point 5).
+   * What a finished moving rendition IS, read from the file as written, or undefined when it cannot
+   * be read. Two readers: the editing proxy's rate is the editor's frame grid (EP-26.4, ADR-0011
+   * point 5), and a playlist describes the broadcast file to the playout by its picture and its
+   * audio tracks (EP-31.6, doc 14 §4). A field ffprobe does not state is absent, never guessed.
    */
-  probeFrameRate(path: string): Promise<number | undefined>;
+  probeOutput(path: string): Promise<OutputTechnical | undefined>;
   /**
    * Can this node actually encode with `encoder` (e.g. `h264_nvenc`)? Decided by a one-frame test
    * encode, not by `-encoders`: a build that LISTS NVENC on a node without the card is the normal
@@ -97,6 +98,21 @@ export interface Transcoder {
   encoderUsable(encoder: string): Promise<boolean>;
   /** Is the binary there — for readiness, so a deploy without FFmpeg is visible before a job is. */
   available(): Promise<boolean>;
+}
+
+/** A rendition's technical metadata as MTS records it (common.schema.json `TechnicalMetadata`). */
+export interface OutputTechnical {
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  /** `16:9`, as the file declares it; the frame's own reduced ratio when it declares none. */
+  aspectRatio?: string;
+  /** Frames per second, unrounded (`30000/1001` → 29.97…). */
+  frameRate?: number;
+  /** False for an interlaced picture; absent when the file does not say. */
+  progressive?: boolean;
+  /** One number per audio track, in the file's order: how many channels it carries. */
+  audioTracks: number[];
 }
 
 export interface FfmpegOptions {
@@ -295,20 +311,18 @@ export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
       });
     },
 
-    async probeFrameRate(path) {
-      return new Promise<number | undefined>((resolve) => {
+    async probeOutput(path) {
+      return new Promise<OutputTechnical | undefined>((resolve) => {
         let out = '';
         const child = spawn(
           probeBinary,
           [
             '-v',
             'error',
-            '-select_streams',
-            'v:0',
             '-show_entries',
-            'stream=avg_frame_rate',
+            'format=duration:stream=codec_type,duration,width,height,display_aspect_ratio,avg_frame_rate,field_order,channels:stream_disposition=attached_pic',
             '-of',
-            'csv=p=0',
+            'json',
             path,
           ],
           { stdio: ['ignore', 'pipe', 'ignore'] },
@@ -316,7 +330,7 @@ export function ffmpegTranscoder(options: FfmpegOptions = {}): Transcoder {
         child.stdout?.setEncoding('utf8');
         child.stdout?.on('data', (chunk: string) => (out += chunk));
         child.on('error', () => resolve(undefined));
-        child.on('close', (code) => resolve(code === 0 ? parseFrameRate(out) : undefined));
+        child.on('close', (code) => resolve(code === 0 ? outputTechnicalOf(out) : undefined));
       });
     },
 
@@ -404,6 +418,63 @@ export function inputArgs(spec: Pick<TranscodeSpec, 'inputPath' | 'inputs'>): st
  */
 function seconds(value: number): string {
   return value.toFixed(6);
+}
+
+interface ProbedStream {
+  codec_type?: string;
+  duration?: string;
+  width?: number;
+  height?: number;
+  display_aspect_ratio?: string;
+  avg_frame_rate?: string;
+  field_order?: string;
+  channels?: number;
+  disposition?: { attached_pic?: number };
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * ffprobe's JSON to what a rendition is. Undefined for a file with no stream of either kind.
+ *
+ * The duration is the PICTURE's when the file states one: the container's is its longest stream's,
+ * and sound a few milliseconds longer than the picture would claim a frame that is not there.
+ */
+export function outputTechnicalOf(json: string): OutputTechnical | undefined {
+  let parsed: { streams?: ProbedStream[]; format?: { duration?: string } };
+  try {
+    parsed = JSON.parse(json) as typeof parsed;
+  } catch {
+    return undefined;
+  }
+  const streams = parsed.streams ?? [];
+  // Cover art is a video stream too, of one picture.
+  const video = streams.find((s) => s.codec_type === 'video' && s.disposition?.attached_pic !== 1);
+  const audio = streams.filter((s) => s.codec_type === 'audio');
+  if (!video && audio.length === 0) return undefined;
+
+  const out: OutputTechnical = { audioTracks: audio.map((s) => s.channels ?? 0) };
+  const duration = [video?.duration, parsed.format?.duration]
+    .map(Number)
+    .find((d) => Number.isFinite(d) && d > 0);
+  if (duration !== undefined) out.durationSec = duration;
+  if (!video) return out;
+  if (video.width && video.height) {
+    out.width = video.width;
+    out.height = video.height;
+    const declared = video.display_aspect_ratio;
+    const g = gcd(video.width, video.height);
+    out.aspectRatio =
+      declared !== undefined && /^[1-9]\d*:[1-9]\d*$/.test(declared)
+        ? declared
+        : `${video.width / g}:${video.height / g}`;
+  }
+  const rate = parseFrameRate(video.avg_frame_rate ?? '');
+  if (rate !== undefined) out.frameRate = rate;
+  // `tt`, `bb`, `tb`, `bt` are interlaced; `unknown` and an absent field say nothing.
+  if (video.field_order === 'progressive') out.progressive = true;
+  else if (/^[tb]{2}$/.test(video.field_order ?? '')) out.progressive = false;
+  return out;
 }
 
 /**

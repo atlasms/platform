@@ -65,9 +65,21 @@ export function fakeTranscoder(options: { available?: boolean } = {}): FakeTrans
     async hasAudio(inputPath) {
       return !inputPath.toLowerCase().includes('silent');
     },
-    // A moving picture is 25 fps; a still, a sound or a text file has no video rate.
-    async probeFrameRate(path) {
-      return /\.(jpg|png|vtt|m4a|mp3|wav|aac|ogg)$/i.test(path) ? undefined : 25;
+    // A moving picture is 1080p25 with one stereo track; a sound has no picture; a still or a text
+    // file is neither.
+    async probeOutput(path) {
+      if (/\.(jpg|png|vtt)$/i.test(path)) return undefined;
+      const sound = { durationSec: 12.5, audioTracks: [2] };
+      return /\.(m4a|mp3|wav|aac|ogg)$/i.test(path)
+        ? sound
+        : {
+            ...sound,
+            width: 1920,
+            height: 1080,
+            aspectRatio: '16:9',
+            frameRate: 25,
+            progressive: true,
+          };
     },
     async probeDuration(inputPath) {
       return inputPath.toLowerCase().includes('noduration') ? undefined : 12.5;

@@ -579,7 +579,7 @@ Source: [scheduling.md](../architecture/services/scheduling.md) §13a; [scheduli
 | 31.3 | ✅ Rendition availability, asked of HSM (#406) | 3 |
 | 31.4 | ✅ Copy a range onto another day (FR-SCH-13) (#407) | 3 |
 | 31.5 | ✅ Approved-and-not-expired guard at serialization ◆ — the air gate, with EP-24.8 (scheduling.md §13d); 31.7 calls it first | 3 |
-| 31.6 | MCRList serializer, pluggable, against real Cinegy samples ◆ | 8 |
+| 31.6 | ✅ MCRList serializer, pluggable, against real Cinegy samples ◆ — a real 281-item playlist rebuilt byte for byte; a reel with a live item is refused until a sample shows one (scheduling.md §13e, doc 14 §5.1) | 8 |
 | 31.7 | Send-to-air export through HSM ◆ | 5 |
 | 31.8 | Control-room path rewrite ◆ | 3 |
 | 31.9 | Export verification ◆ | 3 |

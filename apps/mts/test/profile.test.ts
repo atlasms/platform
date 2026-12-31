@@ -238,6 +238,16 @@ test('on the real binary: a 15 fps source conformed to 25i MXF, a ProRes HQ MOV,
     assert.equal(mv['r_frame_rate'], '25/1', 'conformed from 15');
     assert.equal(mv['field_order'], 'tt', 'top field first');
     assert.equal(mv['pix_fmt'], 'yuv422p');
+    // EP-31.6: read back as the playlist will describe it, one mono track as the profile kept it.
+    assert.deepEqual(await transcoder.probeOutput(mxf), {
+      audioTracks: [1],
+      durationSec: 2,
+      width: 1920,
+      height: 1080,
+      aspectRatio: '16:9',
+      frameRate: 25,
+      progressive: false,
+    });
 
     const prores = compileProfile(
       profile({

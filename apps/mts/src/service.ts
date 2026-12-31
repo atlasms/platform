@@ -983,11 +983,14 @@ export class MtsService {
     },
   ): Promise<RenditionResult> {
     const checksum = await sha256(localPath);
-    // EP-26.4: a moving picture's rate, measured on what was WRITTEN (a profile may conform it) —
-    // the editing proxy's frame grid (ADR-0011). Best-effort: an unreadable rate is no rate.
-    const frameRate = desc.still
+    // What the file IS, measured on what was WRITTEN (a profile may conform it): the rate is the
+    // editing proxy's frame grid (EP-26.4, ADR-0011), and the picture and audio tracks are how a
+    // playlist describes the broadcast file to the playout (EP-31.6). Best-effort: a file that
+    // cannot be read carries no metadata, and send-to-air refuses it by name.
+    const technical = desc.still
       ? undefined
-      : await this.options.transcoder.probeFrameRate(localPath).catch(() => undefined);
+      : await this.options.transcoder.probeOutput(localPath).catch(() => undefined);
+    const frameRate = technical?.frameRate;
     let path = localPath;
     let sizeBytes = (await stat(localPath)).size;
     if (this.options.files) {
@@ -1002,11 +1005,12 @@ export class MtsService {
           profile: desc.profileId,
           ...(desc.producedBy !== undefined ? { producedBy: desc.producedBy } : {}),
           ...(desc.variant !== undefined ? { variant: desc.variant } : {}),
-          ...(!desc.still && (desc.durationSec !== undefined || frameRate !== undefined)
+          ...(!desc.still && (desc.durationSec !== undefined || technical !== undefined)
             ? {
                 technical: {
+                  fileType: desc.fileType,
                   ...(desc.durationSec !== undefined ? { durationSec: desc.durationSec } : {}),
-                  ...(frameRate !== undefined ? { frameRate } : {}),
+                  ...technical,
                 },
               }
             : {}),

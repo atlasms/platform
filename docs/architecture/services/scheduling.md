@@ -358,6 +358,28 @@ validation reads). A verdict MAM made seconds ago may not have arrived yet. Send
 gate immediately before it serializes, which narrows that window to the broker's lag; the residual
 window is a point for the paired review. ◆ Correctness-critical: two reviewers and pairing.
 
+## 13e. As built — EP-31.6, the playlist serializer ◆
+
+`PlaylistSerializer` (`playlist.ts`) is the strategy §6.1 asks for: one per export format, listed in
+`serializers.ts`, where a format without a serializer does not compile. `McrListSerializer`
+(`mcrlist.ts`, `xmlbuilder2`) is the first. It is pure: the reel, HSM's word on each file, the
+channel's format and the schedule's GUIDs go in, and the playlist's text comes out. The rules, and
+which of them a real playlist proves, are [the format spec's §5](../../integrations/14-playout-mcrlist-format.md#5-generation-rules--validation).
+
+- **It refuses, whole.** A playlist airs unattended, so what cannot be stated exactly is a
+  `PlaylistRefusal` naming every item at fault at once, and no playlist exists: a live item, no file,
+  a file never measured, a frame rate that is not 25 or 50, in/out points outside the file, an
+  overlap, an item that plays longer than its slot.
+- **A reel with a live item cannot be sent yet.** Neither the sample nor Cinegy's published format
+  shows what a live item contains. One real playlist with a live item in it settles this.
+- **What each file is** comes from HSM's ledger, where MTS now records the picture's size, aspect,
+  rate and scan and the audio tracks of every rendition it writes ([mts.md](mts.md)). A rendition
+  made before that carries only its length and rate, and must be transcoded again.
+- **Approval is not judged here.** The air gate (§13d) runs first.
+
+**Not here:** the paths and the copy (31.7, 31.8), and `POST /schedules/{id}/send-to-air` itself.
+◆ Correctness-critical: two reviewers and pairing.
+
 ## 14. Open questions / future
 
 - Additional serializers (other playout vendors) and a conformance test suite per format.

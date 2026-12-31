@@ -164,6 +164,18 @@ test('EP-26.4: a moving rendition carries the frame rate measured on it; a still
     const by = new Map(completed.renditions.map((r) => [r.variant ?? r.kind, r]));
     assert.equal(by.get('edit')!.frameRate, 25, 'the editing proxy names its frame grid');
     assert.equal(by.get('thumbnail')!.frameRate, undefined, 'a still has no rate');
+    // EP-31.6: and HSM's ledger is told what the file is, which is how a playlist describes it.
+    assert.deepEqual(h.hsm.files.get(`${assetId}/proxy/edit`)?.meta.technical, {
+      fileType: 'mp4',
+      durationSec: 12.5,
+      audioTracks: [2],
+      width: 1920,
+      height: 1080,
+      aspectRatio: '16:9',
+      frameRate: 25,
+      progressive: true,
+    });
+    assert.equal(h.hsm.files.get(`${assetId}/thumbnail/`)?.meta.technical, undefined);
   } finally {
     await h.cleanup();
   }

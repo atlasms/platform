@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The program table per channel: the reel \u2014 ordered items with materialized starts, fixed anchors, one-level live sub-schedules \u2014 and the send-to-air hand-off (v1).",
+  "description": "The program table per channel: the reel — ordered items with materialized starts, fixed anchors, one-level live sub-schedules — and the send-to-air hand-off (v1).",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -26,7 +26,8 @@
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-fastify": "^12.7.6",
     "@nestjs/swagger": "^12.2.0",
-    "reflect-metadata": "^0.2.2"
+    "reflect-metadata": "^0.2.2",
+    "xmlbuilder2": "^5.1.4"
   },
   "devDependencies": {
     "@swc-node/register": "^1.12.1",
