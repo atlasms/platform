@@ -286,6 +286,10 @@ port: fs reads `start`/`end`, S3 sends `Range`, and the conformance suite holds 
   the WRITE that each root, normalised, lies under its storage mount (`ATLAS_HSM_FS_BASE`) — a
   control-room share is mounted into HSM like any fs target — and refuses (422) one outside it,
   including by `..` or a sibling sharing the prefix. Empty (the default): nothing may be exported.
+- **Who sees the list** — whoever may write it (`writersOnly`,
+  [configuration §8](../configuration-and-reference-data.md#8-permissions)). One list holds every
+  channel's control rooms and their directories, so `GET /settings/hsm` tells a channel's readers and
+  its administrators that the list is set and leaves out what is on it.
 - **What leaves HSM** — `GET /internal/v1/export-destinations` (signed; a READ key is enough, as
   for availability) answers each name and its channels, read fresh from the setting on every
   request. **Never the root**: where HSM writes stays in HSM. The caller holds its own resource's

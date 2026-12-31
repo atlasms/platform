@@ -16,10 +16,13 @@ export const hsmSettings = defineSettings('hsm', {
    * EP-31.10 (decided 2026-12-06): where send-to-air may copy a channel's playlist and media.
    * DEPLOYMENT scope — only an unscoped `config:admin` writes it, so no channel can add a
    * destination for itself. Empty by default: nothing may be exported until an operator says where.
+   * `writersOnly`: the list names every channel's control rooms, so a channel's reader is told that
+   * it is set and not what is on it (hsm.md §13b).
    */
   'export.destinations': {
     type: 'text',
     scope: 'deployment',
+    writersOnly: true,
     group: 'export',
     label: 'Control-room export destinations',
     description:

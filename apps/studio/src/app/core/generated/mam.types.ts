@@ -799,6 +799,8 @@ export interface SettingDescriptor {
   options?: { value: unknown; label?: string; description?: string }[];
   refTarget?: string;
   sensitive?: boolean;
+  /** A stored value is shown only to a caller who may write the level it is stored at. */
+  writersOnly?: boolean;
   restart?: boolean;
   permission?: string;
   deprecated?: boolean;
@@ -806,7 +808,7 @@ export interface SettingDescriptor {
   since?: string;
 }
 
-/** The row at one level. value is absent when the level was reset (set false) or the setting is sensitive (redacted). */
+/** The row at one level. value is absent when the level was reset (set false) or it is not shown to the caller (redacted). */
 export interface SettingLevelValue {
   /** The value at this level. */
   value?: unknown;
@@ -816,6 +818,7 @@ export interface SettingLevelValue {
   version: number;
   updatedBy: string;
   updatedAt: string;
+  /** There is a value and this caller is not shown it: the setting is sensitive, or writersOnly and they may not write this level. */
   redacted?: boolean;
 }
 

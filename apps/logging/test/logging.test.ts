@@ -26,7 +26,12 @@ function policyFor(permissions: string[]): EffectivePolicy {
 }
 
 async function harness(
-  opts: { permissions?: string[]; health?: HealthRegistry; noPolicy?: boolean } = {},
+  opts: {
+    permissions?: string[];
+    policy?: EffectivePolicy;
+    health?: HealthRegistry;
+    noPolicy?: boolean;
+  } = {},
 ) {
   const logs: AccessRecord[] = [];
   const errors: { correlationId: string; url: string }[] = [];
@@ -34,7 +39,9 @@ async function harness(
   const app = await buildLoggingApp({
     store,
     policyFor: () =>
-      opts.noPolicy ? undefined : policyFor(opts.permissions ?? ['logs:read', 'asset:read']),
+      opts.noPolicy
+        ? undefined
+        : (opts.policy ?? policyFor(opts.permissions ?? ['logs:read', 'asset:read'])),
     health: opts.health ?? new HealthRegistry(),
     onAccessLog: (r) => logs.push(r),
     onError: (_err, ctx) => errors.push(ctx),
@@ -851,6 +858,64 @@ test('a diff is refused wherever the history is, before its revisions are judged
       const res = await app.inject({ method: 'GET', url, headers: caller });
       assert.equal(res.statusCode, 403, `${permissions.join()} ${query}`);
     }
+    await app.close();
+  }
+});
+
+test('SECURITY: a deployment setting is read back by whoever may write one, a channel’s by its channel', async () => {
+  // The write is recorded in the channel its writer was signed in to. That channel's own
+  // administrators are not thereby shown the platform's value (configuration §8).
+  const scoped = (channelIds?: string[]) =>
+    compile({
+      subjectId: 'user-1',
+      permVersion: 1,
+      rules: [
+        {
+          id: 'r',
+          permissions: ['logs:read', 'config:admin'],
+          ...(channelIds ? { scope: { channelIds } } : {}),
+        },
+      ],
+      roles: [],
+      groups: [],
+    });
+  const platforms = 'hsm.export.destinations@deployment';
+  const channels = 'mam.review.rejectedRetention@channel:ch12';
+
+  for (const [who, policy, allowed] of [
+    ['a channel’s administrator', scoped([CH]), false],
+    ['the platform’s', scoped(), true],
+  ] as const) {
+    const { app, store, caller } = await harness({ policy });
+    for (const [entityId, after] of [
+      [platforms, 'mcr-b ch99'],
+      [channels, 'P30D'],
+    ] as const) {
+      await event(store, 'audit.recorded', {
+        payload: {
+          entityType: 'setting',
+          entityId,
+          revision: 1,
+          action: 'setting.set',
+          origin: { service: 'hsm' },
+          delta: { value: { after } },
+        },
+      });
+    }
+    const get = (url: string) =>
+      app.inject({ method: 'GET', url: `/api/v1/${url}`, headers: caller });
+    for (const suffix of ['', '/diff']) {
+      const platform = await get(`history/setting/${encodeURIComponent(platforms)}${suffix}`);
+      assert.equal(platform.statusCode, allowed ? 200 : 403, `${who}: ${suffix}`);
+      const channel = await get(`history/setting/${encodeURIComponent(channels)}${suffix}`);
+      assert.equal(channel.statusCode, 200, `${who}: their channel's own ${suffix}`);
+    }
+    const listed = (await get('logs')).json<{ items: { payload: { entityId: string } }[] }>();
+    assert.deepEqual(
+      listed.items.map((e) => e.payload.entityId),
+      allowed ? [channels, platforms] : [channels],
+      `${who}: the log`,
+    );
     await app.close();
   }
 });

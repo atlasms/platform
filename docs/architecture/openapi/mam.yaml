@@ -731,7 +731,8 @@ paths:
         Every MAM setting — its descriptor, what it resolves to for the caller (their channel, then
         their own user value) and from which level, the rows behind it at the levels the caller
         sees, and the levels the caller may write (scope config:read or config:admin in the
-        channel). A sensitive value is never shown.
+        channel). A sensitive value is never shown, and a writersOnly one only to a caller who may
+        write its level.
       responses:
         '200': { description: The settings, content: { application/json: { schema: { $ref: '#/components/schemas/SettingsView' } } } }
         '403': { $ref: '#/components/responses/Error' }
@@ -1545,6 +1546,7 @@ components:
         options: { type: array, items: { type: object, required: [value], properties: { value: {}, label: { type: string }, description: { type: string } } } }
         refTarget: { type: string }
         sensitive: { type: boolean }
+        writersOnly: { type: boolean, description: 'A stored value is shown only to a caller who may write the level it is stored at.' }
         restart: { type: boolean }
         permission: { type: string }
         deprecated: { type: boolean }
@@ -1552,7 +1554,7 @@ components:
         since: { type: string }
     SettingLevelValue:
       type: object
-      description: 'The row at one level. value is absent when the level was reset (set false) or the setting is sensitive (redacted).'
+      description: 'The row at one level. value is absent when the level was reset (set false) or it is not shown to the caller (redacted).'
       required: [set, version, updatedBy, updatedAt]
       properties:
         value: { description: The value at this level. }
@@ -1560,7 +1562,7 @@ components:
         version: { type: integer, minimum: 1, description: Send it back as ?version= to change or reset this level. }
         updatedBy: { type: string }
         updatedAt: { type: string, format: date-time }
-        redacted: { type: boolean }
+        redacted: { type: boolean, description: 'There is a value and this caller is not shown it: the setting is sensitive, or writersOnly and they may not write this level.' }
     SettingView:
       type: object
       required: [key, descriptor, resolved, levels, writable]
@@ -1575,7 +1577,7 @@ components:
             origin: { $ref: '#/components/schemas/SettingOrigin' }
             scopeId: { type: string }
             overridable: { type: boolean, description: A nearer level could still override it. }
-            redacted: { type: boolean }
+            redacted: { type: boolean, description: "As the row's it came from." }
         levels:
           type: object
           description: "The rows behind it, by level: the platform's, the caller's channel's and the caller's own."
