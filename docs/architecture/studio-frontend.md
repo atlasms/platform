@@ -165,7 +165,9 @@ The schedule editor **owns reel correctness** — deliberately, to keep the back
   media's **allowed broadcast count** ([FR-SCH-8](../requirements/05-functional-requirements.md#scheduling));
 - supports **copy/duplicate** of a time-range (or whole day) to another date at an offset, with
   **merge or overwrite**;
-- offers **on-demand validation** (and a pre-flight before send-to-air) rather than validating on every save.
+- offers **on-demand validation** (and a pre-flight before send-to-air) rather than validating on every save;
+- **sends the stored schedule to air** and shows how each sending ended
+  ([scheduling.md §13g](services/scheduling.md)).
 
 ## 3. Dashboard
 

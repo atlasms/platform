@@ -4,6 +4,8 @@ import type {
   CopyResult,
   CopyScheduleInput,
   CreateSchedule,
+  ExportProfile,
+  ExportRecord,
   Schedule,
   ScheduleItem,
   ScheduleItemInput,
@@ -54,6 +56,25 @@ export class SchedulesService {
    */
   copy(id: string, body: CopyScheduleInput) {
     return this.api.call(ops.copySchedule, { params: { id }, body }).as<CopyResult>();
+  }
+
+  /**
+   * Send the schedule, exactly as it is at `version`, to the control room the profile names
+   * (EP-31.7). 202 is "being sent", not "sent": the record in the answer, or a later one from
+   * `sendings`, says how it ended. A 409 with `details` names every item that keeps it off air.
+   */
+  sendToAir(id: string, body: { profileId: string; version: number }) {
+    return this.api.call(ops.sendToAir, { params: { id }, body }).as<ExportRecord>();
+  }
+
+  /** Each time the schedule was sent, newest first, and how that ended. */
+  sendings(id: string) {
+    return this.api.call(ops.listScheduleExports, { params: { id } }).as<ExportRecord[]>();
+  }
+
+  /** The control rooms this channel can send to, by name (EP-31.10). */
+  exportProfiles() {
+    return this.api.call(ops.listExportProfiles).as<ExportProfile[]>();
   }
 
   /** The editor's save: the reel as given, ids kept where sent. Returns the reel as stored. */

@@ -1,11 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CopyResult,
   CopyScheduleInput,
   CreateSchedule,
+  ExportProfile,
+  ExportRecord,
   Schedule,
   SchedulePage,
   ScheduleItem,
@@ -99,6 +101,22 @@ class FakeSchedules {
   copy(id: string, body: CopyScheduleInput) {
     const result = new Subject<CopyResult>();
     this.copies.push({ id, body, result });
+    return result;
+  }
+
+  // The send-to-air section's own calls (EP-31.11), answered only where a test is about them.
+  readonly profiles = new Subject<ExportProfile[]>();
+  exportProfiles = () => this.profiles;
+  readonly sendingReads: Subject<ExportRecord[]>[] = [];
+  sendings(_id: string) {
+    const result = new Subject<ExportRecord[]>();
+    this.sendingReads.push(result);
+    return result;
+  }
+  readonly sends: Array<{ version: number; result: Subject<ExportRecord> }> = [];
+  sendToAir(_id: string, body: { profileId: string; version: number }) {
+    const result = new Subject<ExportRecord>();
+    this.sends.push({ version: body.version, result });
     return result;
   }
 
@@ -381,6 +399,16 @@ describe('ScheduleEditor', () => {
     expect(t.component.dirty()).toBe(true);
   });
 
+  it('a save that lost to someone else’s says so, and keeps the edits', () => {
+    const t = loaded(setup());
+    t.component.removeRow('b');
+    t.component.save();
+    t.fake.saves[0]!.result.error(new HttpErrorResponse({ status: 409 }));
+    expect(t.component.saveError()).toBe('scheduleEditor.saveConflict');
+    expect(t.component.dirty()).toBe(true);
+    expect(keys(t.component.rows())).toEqual(['a', 'c']);
+  });
+
   it('a reader sees the reel and no controls', () => {
     const t = loaded(setup(['schedule:read']));
     expect(t.component.mayEdit()).toBe(false);
@@ -406,6 +434,98 @@ describe('ScheduleEditor', () => {
     t.component.removeRow('a');
     emit(SID);
     expect(t.fake.gets).toHaveLength(2);
+  });
+
+  it('a live update keeps the editor on screen, and gives way to an edit made before it arrived', () => {
+    const t = loaded(setup());
+    const root = t.fixture.nativeElement as HTMLElement;
+    const table = root.querySelector('table.reel');
+    const updated = () =>
+      t.ws.events$.next({
+        subject: 'atlas.ch12.schedule.updated',
+        payload: { channelId: 'ch12', payload: { scheduleId: SID } },
+      });
+    updated();
+    t.fixture.detectChanges();
+    expect(root.querySelector('table.reel'), 'the same table, not a new one').toBe(table);
+    t.fake.gets[1]?.result.next({ ...header({ version: 2 }), items: [item('a', 0, 0, 30)] });
+    expect(keys(t.component.rows())).toEqual(['a']);
+
+    // An older answer, overtaken by a newer one, is not put back on screen.
+    updated();
+    t.fake.gets[2]?.result.next({ ...header({ version: 1 }), items: [item('z', 0, 0, 30)] });
+    expect(keys(t.component.rows())).toEqual(['a']);
+
+    // What a control room says of a schedule is not a change to it.
+    const reads = t.fake.gets.length;
+    t.ws.events$.next({
+      subject: 'atlas.ch12.playout.export.completed',
+      payload: { channelId: 'ch12', payload: { scheduleId: SID, exportId: 'e1' } },
+    });
+    expect(t.fake.gets).toHaveLength(reads);
+
+    // The person starts typing while the answer is on its way: their edit stands.
+    updated();
+    t.component.setDuration('a', '45');
+    t.fake.gets[3]?.result.next({ ...header({ version: 3 }), items: [item('a', 0, 0, 30)] });
+    expect(t.component.rows()[0]?.durationSec).toBe(45 * 60);
+    expect(t.component.schedule()?.version).toBe(2);
+  });
+
+  it('SEND TO AIR: a refusal marks its rows of the reel, by the titles shown there', () => {
+    const film = '01K0000000000000000000F1RM';
+    const t = setup(['schedule:read', 'schedule:send']);
+    t.fake.gets[0]?.result.next({
+      ...header({ state: 'validated', version: 4 }),
+      items: [item('a', 0, 0, 30, { mediaId: film }), item('b', 1, 30, 10)],
+    });
+    t.fixture.detectChanges();
+    t.fake.profiles.next([
+      {
+        id: 'p1',
+        channelId: 'ch12',
+        name: 'Main',
+        format: 'mcrlist',
+        destination: 'room-1',
+        pathRewrite: { playoutRoot: 'D:\\air', pathStyle: 'windows' },
+        version: 1,
+        createdBy: 'admin',
+        createdAt: T0,
+        updatedAt: T0,
+      },
+    ]);
+    t.fixture.detectChanges();
+    const root = t.fixture.nativeElement as HTMLElement;
+    const send = () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      try {
+        root.querySelector<HTMLButtonElement>('.send-now')!.click();
+      } finally {
+        confirm.mockRestore();
+      }
+    };
+    send();
+    expect(t.fake.sends[0]?.version).toBe(4);
+    t.fake.sends[0]!.result.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: { message: 'm', details: { problems: [{ itemId: 'b', message: 'is live' }] } },
+      }),
+    );
+    t.fixture.detectChanges();
+    const flagged = [...root.querySelectorAll('tr.flagged')].map((r) => r.textContent);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]).toContain('Clip b');
+    expect(root.querySelector('.air-fault')?.getAttribute('title')).toBe('is live');
+
+    // HSM knows films, not items: the reel gives those their titles too.
+    send();
+    t.fake.sends[1]!.result.error(
+      new HttpErrorResponse({ status: 409, error: { message: `asset ${film} is archived` } }),
+    );
+    t.fixture.detectChanges();
+    expect(root.querySelector('.refusal')?.textContent).toContain('asset “Clip a” is archived');
+    expect(root.querySelector('.air-fault')).toBeNull();
   });
 
   it('VALIDATE: the stored reel only; the report names its rows, and the header takes the new state', () => {

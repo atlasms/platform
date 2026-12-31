@@ -267,7 +267,14 @@ entered and shown as **wall clock in the schedule's zone**, converted with `Intl
 twice, so a DST boundary is right); the browser's zone never enters into it.
 
 Live updates: `atlas.<channel>.schedule.>`, reconciled by refetch — and never while the reel is
-dirty, the EP-20.9 rule.
+dirty, the EP-20.9 rule. The refetch is quiet: the editor stays on screen, and an answer that comes
+back older than what is shown, or after the person began to edit, is dropped.
+
+**Send to air** (EP-31.11) is its own component,
+[`editors/schedule-send.ts`](src/app/editors/schedule-send.ts), above the reel. What a refusal says
+and which version the control room has are pure functions in
+[`schedule-send.model.ts`](src/app/editors/schedule-send.model.ts). The rules are Scheduling's
+([scheduling.md §13f and §13g](../../docs/architecture/services/scheduling.md)).
 
 ## Authorization: Studio decides what to SHOW
 
