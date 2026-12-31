@@ -14,7 +14,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { y4m } from './media.mjs';
 
@@ -3291,6 +3291,110 @@ test('smoke: EP-25.7 — a message is LIVE to the person it names, and to nobody
     );
   } finally {
     for (const s of [theirs, watching, mine]) s.socket.close();
+  }
+});
+
+test('smoke: #833 — an audit record is never sent live, not even to someone who may read everything', async () => {
+  // A person of this run's own who may READ everything in the channel, subscribed to all of it. The
+  // audit record of a write crosses the same broker as the write's own event: the log has it, the
+  // socket gets the event, and never the record.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const ch = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).channelId;
+
+  const username = `live-reader-${Date.now().toString(36)}`;
+  const password = randomUUID();
+  const made = await get('/api/v1/users', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ username, password, name: username }),
+  });
+  assert.equal(made.status, 201, made.text);
+  const readerId = json(made).id;
+  const grant = await get(`/api/v1/users/${readerId}/assignments`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      rule: {
+        id: `smoke-${username}`,
+        description: '#833 smoke: reads everything in the channel',
+        permissions: ['*:read'],
+        scope: { channelIds: [ch] },
+      },
+    }),
+  });
+  assert.equal(grant.status, 201, grant.text);
+  const login = await get('/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  assert.equal(login.status, 200, login.text);
+
+  const socket = new WebSocket(
+    `${WS_BASE}/ws?token=${encodeURIComponent(json(login).accessToken)}`,
+  );
+  const frames = [];
+  socket.addEventListener('message', (e) => frames.push(JSON.parse(String(e.data))));
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error('no socket')), { once: true });
+    });
+    const answer = async (pattern) => {
+      socket.send(JSON.stringify({ type: 'subscribe', pattern }));
+      const found = () => frames.find((f) => f.type !== 'event' && f.subject === pattern);
+      await waitFor(() => found() !== undefined);
+      return found()?.type;
+    };
+    assert.equal(await answer(`atlas.${ch}.>`), 'subscribed');
+    assert.equal(await answer(`atlas.${ch}.audit.>`), 'error', 'refused when asked for by name');
+
+    const create = async (title) => {
+      const res = await get('/api/v1/assets', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title,
+          mediaType: 'video',
+          fileType: 'mxf',
+          categoryId: await categoryFor(token),
+        }),
+      });
+      assert.equal(res.status, 201, res.text);
+      return json(res).id;
+    };
+    const first = await create('Smoke audited, not live');
+    // The control: its audit record did cross the broker, because the log has it.
+    const deadline = Date.now() + 20_000;
+    let revisions = [];
+    while (revisions.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const res = await get(`/api/v1/history/asset/${first}`, { headers });
+      assert.equal(res.status, 200, res.text);
+      revisions = json(res).revisions;
+    }
+    assert.equal(revisions[0]?.action, 'asset.created', 'the audit record never reached the log');
+    // A later write's event, so everything before it has been offered to this socket.
+    const second = await create('Smoke audited, not live, again');
+    const eventOf = (id) =>
+      frames.some((f) => f.type === 'event' && f.payload?.payload?.assetId === id);
+    assert.ok(await waitFor(() => eventOf(second), 30_000), 'the later event never arrived');
+    assert.ok(eventOf(first), 'the first write’s own event is live');
+    assert.deepEqual(
+      frames.filter((f) => f.type === 'event' && f.subject.split('.')[2] === 'audit'),
+      [],
+      'an audit record was sent live',
+    );
+  } finally {
+    socket.close();
+    // Accounts are never deleted; this one is switched off.
+    await get(`/api/v1/users/${readerId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ state: 'disabled' }),
+    });
   }
 });
 

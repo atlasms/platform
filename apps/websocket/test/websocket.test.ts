@@ -533,3 +533,76 @@ test('EP-25.7 over the bridge: the named user’s connections get the frame; ano
   assert.equal(events(admin).length, 0, 'not the administrator, subscribed to everything');
   assert.equal(events(rival).length, 0, 'not the same id in another channel');
 });
+
+// --- #833: audit records are never live ------------------------------------
+test('#833: an audit record reaches nobody, whatever their grants, and other events are untouched', () => {
+  for (const permissions of [['*:*'], ['*:read'], ['audit:read'], ['audit:*'], ['logs:read']]) {
+    const sub = { userId: 'admin', channelId: 'ch12', policy: policyFor('admin', permissions) };
+    for (const subject of ['atlas.ch12.audit.recorded', 'live.ch12.audit.recorded']) {
+      const decision = mayReceive(sub, subject);
+      assert.equal(decision.allowed, false, `${subject} to ${permissions.join()}`);
+      assert.match(decision.reason ?? '', /never sent live/);
+    }
+    // Refused at the door too, however the pattern spells it.
+    for (const pattern of [
+      'atlas.ch12.audit.>',
+      'atlas.ch12.audit.recorded',
+      'atlas.ch12.audit.*',
+      'live.ch12.audit.>',
+    ]) {
+      const decision = maySubscribe(sub, pattern);
+      assert.equal(decision.allowed, false, `${pattern} by ${permissions.join()}`);
+      assert.match(decision.reason ?? '', /never sent live/);
+    }
+  }
+  // The change's own event is what a screen refreshes on, and it still arrives.
+  const admin = { userId: 'admin', channelId: 'ch12', policy: policyFor('admin', ['*:*']) };
+  assert.equal(mayReceive(admin, 'atlas.ch12.asset.updated').allowed, true);
+  assert.equal(mayReceive(admin, 'atlas.ch12.config.changed').allowed, true);
+  assert.equal(maySubscribe(admin, 'atlas.ch12.>').allowed, true);
+  // Another channel's is still refused as another channel's: isolation answers first.
+  assert.match(mayReceive(admin, 'atlas.ch99.audit.recorded').reason ?? '', /another channel/);
+});
+
+test('#833 over the bridge: an administrator subscribed to everything gets the event and not its audit record', async () => {
+  const broker = new InMemoryBroker();
+  const reg = new ConnectionRegistry();
+  const counts: [string, number][] = [];
+  startBridge({ broker, registry: reg, onDelivered: (subject, n) => counts.push([subject, n]) });
+  const admin = fakeConn({ userId: 'admin', policy: policyFor('admin', ['*:*']) });
+  reg.add(admin);
+  // Neither names the domain, so neither is refused at the door: each message is judged.
+  assert.equal(reg.subscribe('c1', 'atlas.ch12.>').ok, true);
+  assert.equal(reg.subscribe('c1', 'atlas.ch12.*.recorded').ok, true);
+  assert.equal(reg.subscribe('c1', 'atlas.ch12.audit.>').ok, false);
+
+  const audited = buildEnvelope({
+    type: 'audit.recorded',
+    channelId: 'ch12',
+    correlationId: '01JZAAAAAAAAAAAAAAAAAAAAAA',
+    payload: {
+      entityType: 'setting',
+      entityId: 'mam.uploads.maxSizeGb@deployment',
+      revision: 2,
+      action: 'setting.set',
+      origin: { service: 'mam' },
+      delta: { value: { before: 10, after: 20 } },
+    } satisfies EventPayloads['audit.recorded'],
+    actor: { kind: 'user', id: 'someone' },
+  });
+  await broker.publish({
+    id: audited.messageId,
+    subject: 'atlas.ch12.audit.recorded',
+    body: audited,
+  });
+  await broker.publish({ id: 'm-2', subject: 'atlas.ch12.config.changed', body: {} });
+
+  assert.deepEqual(
+    events(admin).map((f) => f.subject),
+    ['atlas.ch12.config.changed'],
+  );
+  assert.deepEqual(counts, [
+    ['atlas.ch12.audit.recorded', 0],
+    ['atlas.ch12.config.changed', 1],
+  ]);
+});

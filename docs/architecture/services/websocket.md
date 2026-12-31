@@ -93,6 +93,15 @@ field group, as MAM's `GET /assets/{id}/files` and the audit log's history of bo
 `transcode:read` nor `file:read` exists in any catalogue or role; under the default rule their
 messages reached nobody (`DOMAIN_READ` in `eligibility.ts`; #384).
 
+**Never sent live (#833, decided 2026-12-31).** An `audit.recorded` is a record for the audit log,
+not a live update, and no connection receives one, whatever its grants. It carries the changed
+fields' whole values, before and after, and who may read them depends on the entity it names: only
+[Logging](logging-analytics.md)'s API decides that. A screen refreshes on the change's own event
+(`asset.updated`, `schedule.updated`, `config.changed`), which is read as it always was. A
+subscription that names the domain (`atlas.<ch>.audit.>`) is refused, and one over the whole channel
+never delivers it. It is a rule of its own, `NEVER_LIVE` in `eligibility.ts`, checked after tenant
+isolation and before any other: a permission left undefined refuses nobody who holds `*:*`.
+
 **Channel-wide messages (EP-22.11, decided 2026-10-13).** A short, explicit list of subjects
 reaches EVERY authenticated user of the channel, whatever their grants — after tenant isolation,
 never instead of it: today only `workflow.changed`, because active workflows are visible to everyone
@@ -196,6 +205,7 @@ next login.
 - **Every outbound frame is permission-filtered** — the service must never leak an event to a
   user who cannot see the underlying resource. Filtering uses the same effective-permission
   model as the services ([FR-IAM-4](../../requirements/05-functional-requirements.md#iam)).
+- **Audit records are never sent** (§5): the values a change replaced are read through Logging's API.
 - Token validated at upgrade and periodically re-checked; expiry closes or downgrades the
   socket.
 - No PII stored; payloads are transient. Private-channel isolation is strict (per `userId`).

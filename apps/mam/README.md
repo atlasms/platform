@@ -413,9 +413,9 @@ Three things worth knowing:
 - **A record diff cannot see the side tables.** `extended` and `tags` live in their own tables, so
   diffing two `Asset` rows shows only the version bump. Those callers supply the entry themselves
   (`delta: { tags: { before, after } }`) — if you add a side table, you add its entry.
-- **It is not fanned out to sockets.** The websocket service maps `atlas.<ch>.audit.*` to
-  `audit:read`, which no role grants, so eligibility fails closed. Deliberate: the delta carries
-  whole field values, including groups a reader may not hold. The sink (EP-19.1) is the consumer.
+- **It is not fanned out to sockets.** The websocket service refuses the `audit` domain to every
+  connection, whatever its grants (`NEVER_LIVE`, #833). Deliberate: the delta carries whole field
+  values, including groups a reader may not hold. The sink (EP-19.1) is the consumer.
 
 ## The FileRef mirror: MAM's first consumer (EP-17.8)
 

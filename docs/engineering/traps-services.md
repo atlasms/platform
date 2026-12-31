@@ -45,6 +45,10 @@ Returning early for a refused account — locked, disabled, SSO-only — costs m
 
 `x-correlation-id` is the one internal header the gateway adopts from the client, and it was adopted verbatim — any string, straight into every service's log line for that request, the outbox headers and an audit record whose contract says ULID. A test even pinned `'corr-from-studio'` as the expected value, and another had loosened `isUlid(...)` to `\|\| length > 0` around it. Validate the shape at the edge and mint on failure; do not widen the assertion.
 
+## A permission nobody defined is not a refusal
+
+`*:*` and `*:read` hold **every** permission, also one that is in no catalogue. The WebSocket service read audit records under `audit:read`, and three files said "no role grants it, so eligibility fails closed". That was true until the Administrator role became `*:*` (2026-10-15), and nothing failed when it stopped being true (#833). Something no one may receive is a rule of its own, checked before the grants (`NEVER_LIVE` in `eligibility.ts`), and its test uses `*:*`, not a role that happens to be narrow.
+
 ## The broker body is the ENVELOPE, and the payload is inside it
 
 Every producer publishes `body: buildEnvelope({ type, channelId, payload })`, so a consumer reads `body.payload.<field>`, never `body.<field>`. The websocket bridge read one level too high, and its test — which published a bare payload — agreed with it. Type the body as `Envelope<EventPayloads['<type>']>` (generated, EP-02.3) and the level is a compile error; and make a consumer test publish through `buildEnvelope`, so it can only pass against what a producer actually sends.

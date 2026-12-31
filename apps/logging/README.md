@@ -154,10 +154,10 @@ into the audit log, not out to the broker and back in.
 
 ## Not fanned out
 
-`audit.recorded` is **not** delivered to WebSocket subscribers: the websocket service maps
-`atlas.<ch>.audit.*` to `audit:read`, which no role grants, so eligibility fails closed. Deliberate —
-the delta carries whole field values, including field groups a reader may not hold. This service is
-the consumer.
+`audit.recorded` is **not** delivered to WebSocket subscribers: the websocket service refuses the
+`audit` domain to every connection, whatever its grants (`NEVER_LIVE`, #833). Deliberate: the delta
+carries whole field values, including field groups a reader may not hold. This service is the
+consumer.
 
 ## Not yet
 

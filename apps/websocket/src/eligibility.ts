@@ -38,6 +38,24 @@ const DOMAIN_READ: Readonly<Record<string, { permission: string; fieldGroup?: st
 };
 
 /**
+ * Domains NO connection receives, whatever its grants (websocket.md §5; #833, decided 2026-12-31).
+ *
+ * - `audit`: an `audit.recorded` carries the changed fields' whole values, before and after, and who
+ *   may read them depends on the entity it names, which only Logging's API decides. Left to the
+ *   default rule it was `audit:read`: in no catalogue, but `*:*` and `*:read` hold it all the same.
+ *   A screen refreshes on the change's own event, which names what changed and is read as ever.
+ *
+ * A rule and not a missing permission, because a wildcard grant holds every permission, also one
+ * that nobody ever defined.
+ */
+const NEVER_LIVE: ReadonlySet<string> = new Set(['audit']);
+
+const neverLive = (domain: string): EligibilityDecision => ({
+  allowed: false,
+  reason: `"${domain}" messages are never sent live`,
+});
+
+/**
  * Messages EVERY authenticated user of the channel receives, whatever their grants — checked after
  * tenant isolation, never instead of it. Each entry is a decision, not a convenience:
  *
@@ -122,16 +140,17 @@ export interface EligibilityDecision {
 /**
  * May this subscriber receive this subject?
  *
- * Three gates, in order of how cheaply they fail:
+ * The gates, in order of how cheaply they fail:
  *
  * 1. **Private streams belong to one user.** `user.<id>.…` reaches that id and nobody else — no
  *    permission can grant someone else's inbox.
  * 2. **Tenant isolation.** A connection authenticated into `ch12` never receives `ch99`, whatever
  *    its grants say. This is checked *before* permissions so a broad grant cannot cross tenants.
- * 3. **A personal domain is an identity match** (EP-25.7): the message reaches the user its
+ * 3. **Some domains are never live** (#833): an audit record reaches nobody, whatever their grants.
+ * 4. **A personal domain is an identity match** (EP-25.7): the message reaches the user its
  *    envelope names, and nobody else — whatever their grants. It needs the message's BODY, so a
  *    caller that cannot pass one gets a refusal for a personal subject, never a delivery.
- * 4. **The domain's read permission**, evaluated with the shared `can()` — the same function the
+ * 5. **The domain's read permission**, evaluated with the shared `can()` — the same function the
  *    owning service uses to enforce, so the socket cannot disagree with the API.
  */
 export function mayReceive(sub: Subscriber, subject: string, body?: unknown): EligibilityDecision {
@@ -150,6 +169,8 @@ export function mayReceive(sub: Subscriber, subject: string, body?: unknown): El
   if (parsed.channelId !== sub.channelId) {
     return { allowed: false, reason: 'subject belongs to another channel' };
   }
+
+  if (NEVER_LIVE.has(parsed.domain)) return neverLive(parsed.domain);
 
   if (CHANNEL_WIDE.has([parsed.domain, ...parsed.rest].join('.'))) return { allowed: true };
 
@@ -194,8 +215,8 @@ const WILDCARD = new Set(['*', '>']);
  *  - a **private** pattern must belong to the subscriber;
  *  - the **channel token must be literal and match** the connection's tenant. A wildcard there
  *    is refused outright, because tenant isolation cannot be verified against `*`;
- *  - a **literal domain** is checked against `<domain>:read`; a wildcard domain is admitted and
- *    left to the per-message re-check, which is the real boundary.
+ *  - a **literal domain** is checked against `<domain>:read`, and refused if it is never live; a
+ *    wildcard domain is admitted and left to the per-message re-check, which is the real boundary.
  */
 export function maySubscribe(sub: Subscriber, pattern: string): EligibilityDecision {
   if (isPrivateSubject(pattern)) {
@@ -221,10 +242,13 @@ export function maySubscribe(sub: Subscriber, pattern: string): EligibilityDecis
     return { allowed: false, reason: 'subject belongs to another channel' };
   }
 
+  const domainToken = parts[2] ?? '';
+  // Said at the door, so a client learns it now rather than by hearing nothing.
+  if (NEVER_LIVE.has(domainToken)) return neverLive(domainToken);
+
   // A channel-wide subject, named exactly: anyone in the tenant may subscribe to it.
   if (CHANNEL_WIDE.has(parts.slice(2).join('.'))) return { allowed: true };
 
-  const domainToken = parts[2] ?? '';
   // A personal domain (EP-25.7): anyone in the tenant may subscribe; each message reaches only the
   // user it names.
   if (PERSONAL.has(domainToken)) return { allowed: true };
