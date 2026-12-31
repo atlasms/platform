@@ -181,6 +181,7 @@ Contract: [`setting-descriptor.schema.json`](schemas/setting-descriptor.schema.j
 | `default` | A working system with an empty settings table; defaults ship with the code that reads them |
 | `scope` | Which levels may set it (§2.5) — prevents a channel admin editing a deployment-wide knob |
 | `sensitive` | Value is stored via **vault reference**, redacted in the API, masked in the UI and in diffs |
+| `writersOnly` | A stored value is shown only to whoever may write the level it is stored at; every other reader sees that it is set. For a `deployment` value that is kept per channel, such as the control rooms each channel may send to |
 | `restart` | Studio warns; the service reports "pending restart" rather than silently ignoring |
 | `description` + `label` | The **admin UI is generated**, not hand-written per setting |
 | `deprecated`/`replacedBy` | A renamed setting migrates its value and CI flags orphaned rows |
@@ -339,6 +340,13 @@ correlation id — and is rendered with the same git-like visual diff in Studio.
 `config:admin` is added to the [permission table](authorization-model.md#3-permissions); the
 scope-by-level check is an ordinary rule predicate, not a new mechanism.
 
+**What a reader is shown.** A reader of an area sees every setting in it, and the value they inherit:
+a `deployment` value is one value for the whole platform, and most of them are a number a channel
+should know. A value that lists several channels' things is the exception, and its descriptor says so
+(`writersOnly`): a reader who may not write its level is told that it is set, at which level and at
+which version, and not what it says. The change log follows the same line for every setting: the
+before and after of a value written at `deployment` are read by whoever may write one.
+
 ## 9. Anti-patterns (explicitly rejected)
 
 | Anti-pattern | Why it fails here |
@@ -379,7 +387,8 @@ Step 2 of §10, decided and built 2026-11-27. What it settled:
     under an UNSCOPED grant (a channel's cannot reach it); a `user` value is the caller's own and
     needs no permission. `category` is refused until an owner of categories wires the subtree check;
   - the reader's view: descriptor, resolved value and origin, the rows behind it, the writable
-    levels; sensitive values never shown;
+    levels; sensitive values never shown, and a `writersOnly` one only to whoever may write its
+    level (`redacted: true` to the rest);
   - the `audit.recorded` (entity `setting`, id `<area>.<key>@<level>[:<scopeId>]`, sensitive values
     `(changed)`) and the `config.changed` each write commits with. It plans; the owning service
     commits the row, the snapshot's version bump and both records in ONE transaction.
@@ -390,9 +399,12 @@ Step 2 of §10, decided and built 2026-11-27. What it settled:
 - **Holders refresh on `config.changed`** (§5 step 3): the owning service clears its in-process
   settings cache after its own write and on every `config.changed` for its area, subscribed in
   BROADCAST mode, with a 10 s TTL covering a lost event. Its `GET /reference` carries the values
-  resolved for the channel (`settings`, by qualified key, sensitive ones left out).
+  resolved for the channel (`settings`, by qualified key, sensitive and `writersOnly` ones left out).
 - **Who reads the history**: logging reads `setting` entries, and `config.changed` itself, under
-  `config:admin`. The default `config:read` is held by no role.
+  `config:admin`. The default `config:read` is held by no role. The entry of a value written at
+  `deployment` (`<area>.<key>@deployment`) takes an UNSCOPED `config:admin`, as writing it does: it is
+  recorded in the channel its writer was signed in to, and is not that channel's to read.
+  `config.changed` names the key and carries no value.
 - **The first setting**: MAM's `review.rejectedRetention` (FR-APP-8; [mam.md §13ad](services/mam.md)).
 
 **EP-33.3, the generated UI** (2026-11-27): Studio's Admin › Settings view renders every owner's
@@ -421,7 +433,7 @@ destinations, EP-31.10), **Scheduling** (`/settings/scheduling`, scheduling.md �
 channel's playout is) and **IAM, for Studio** (`/settings/studio`, iam.md §13c — EP-30.5). The
 `studio` area is the first **open-read** area: its values are presentation everyone signed in needs,
 so `SettingsAdmin`'s `openRead` lets any policy read it while writes keep §8's rules; an area holding
-a `sensitive` descriptor cannot be opened.
+a `sensitive` or a `writersOnly` descriptor cannot be opened.
 
 **A `user` value follows the person (EP-30.6).** The row's key is `(area, key, 'user', userId)`
 whatever channel it was written in, and the read filter no longer asks for the reader's channel on

@@ -18,21 +18,43 @@
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import type { AuditEvent } from './store.ts';
 
-/** What reading an entity type's entries takes: a permission, and sometimes a field group. */
+/** What reading an entity's entries takes: a permission, and sometimes more than its name. */
 export interface ReadRule {
   permission: string;
   fieldGroup?: string;
+  /** Only a grant that is not narrowed to a channel will do: the entity is the platform's. */
+  platform?: true;
 }
 
 /** The rule an entry requires, beyond `logs:read`. */
 export function requiredRule(event: AuditEvent): ReadRule {
-  const entityType = (event.payload as { entityType?: unknown } | null)?.entityType;
-  return typeRule(event.type, typeof entityType === 'string' ? entityType : undefined);
+  const payload = event.payload as { entityType?: unknown; entityId?: unknown } | null;
+  const entityType = payload?.entityType;
+  if (event.type === 'audit.recorded' && typeof entityType === 'string') {
+    return historyRule(entityType, typeof payload?.entityId === 'string' ? payload.entityId : '');
+  }
+  return typeRule(event.type, undefined);
 }
 
 /**
- * The same rule from an entry's type alone, and for an `audit.recorded` what it changed: all a count
- * of entries knows of them (EP-41.3), and all the rule ever needed.
+ * The rule of ONE entity's history: its type's, and for a setting the level it is written at. A
+ * channel's grant reads its channel's values. A value written at `deployment` is the platform's, and
+ * its before and after are read by whoever may write one (`config:admin`, unscoped: configuration
+ * §8), although the write is recorded in the channel its writer was signed in to.
+ */
+export function historyRule(entityType: string, entityId: string): ReadRule {
+  const rule = entityRule(entityType);
+  return entityType === 'setting' && entityId.endsWith(DEPLOYMENT_LEVEL)
+    ? { ...rule, platform: true }
+    : rule;
+}
+
+/** How `@atlas/settings` ends the id of a value written for the platform (`entityIdOf`). */
+const DEPLOYMENT_LEVEL = '@deployment';
+
+/**
+ * The rule from an entry's type alone, and for an `audit.recorded` the type of what it changed: all
+ * a count of entries knows of them (EP-41.3). A count shows no value, so it needs no more.
  */
 export function typeRule(type: string, entityType: string | undefined): ReadRule {
   if (type === 'audit.recorded') return entityRule(entityType ?? 'audit');
@@ -171,15 +193,22 @@ export function visible(policy: EffectivePolicy, channelId: string, event: Audit
 }
 
 /** {@link visible}, for a {@link ReadRule} already known. */
-export function satisfies(
-  policy: EffectivePolicy,
+export function satisfies(policy: EffectivePolicy, channelId: string, rule: ReadRule): boolean {
+  return canEnforce(policy, rule.permission, contextOf(channelId, rule)).allowed;
+}
+
+/**
+ * What a rule is evaluated in. A platform rule names no channel, so that the strict check refuses a
+ * grant narrowed to one, as `@atlas/settings` asks it for a write.
+ */
+export function contextOf(
   channelId: string,
-  { permission, fieldGroup }: ReadRule,
-): boolean {
-  return canEnforce(policy, permission, {
-    channelId,
+  { fieldGroup, platform }: ReadRule,
+): { channelId?: string; fieldGroup?: string } {
+  return {
+    ...(platform ? {} : { channelId }),
     ...(fieldGroup !== undefined ? { fieldGroup } : {}),
-  }).allowed;
+  };
 }
 
 /**

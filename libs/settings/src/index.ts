@@ -41,14 +41,14 @@ export interface SettingScope {
 
 /** One level's stored value, as a reader is shown it. */
 export interface LevelValue {
-  /** Absent when the row was reset (`set: false`) or the value is sensitive. */
+  /** Absent when the row was reset (`set: false`) or the value is not shown to this reader. */
   value?: SettingValue;
   set: boolean;
   /** The compare-and-set token: send it back as `?version=` to change or reset this level. */
   version: number;
   updatedBy: string;
   updatedAt: string;
-  /** The value exists but is not shown (`sensitive: true`). */
+  /** The value exists but this reader is not shown it (`sensitive`, or `writersOnly`). */
   redacted?: boolean;
 }
 
@@ -101,8 +101,8 @@ export class SettingsAdmin {
   /**
    * `openRead`: anyone signed in reads the area, not only `config:read` — for an area whose every
    * value is presentation a person needs before they can use the product at all (Studio's theme,
-   * EP-30.5). Writing is unchanged. An area holding a `sensitive` setting cannot be opened: the
-   * redaction is no substitute for not being shown the row.
+   * EP-30.5). Writing is unchanged. An area holding a `sensitive` or a `writersOnly` setting cannot
+   * be opened: the redaction is no substitute for not being shown the row.
    */
   constructor(registry: SettingsRegistry, options: { service?: string; openRead?: boolean } = {}) {
     this.area = registry.area;
@@ -110,11 +110,13 @@ export class SettingsAdmin {
     this.service = options.service ?? registry.area;
     this.openRead = options.openRead === true;
     if (this.openRead) {
-      const sensitive = [...this.descriptors.values()].find((d) => d.sensitive === true);
-      if (sensitive) {
-        throw new Error(
-          `${this.area}.${sensitive.key} is sensitive; an area read by anyone cannot hold it`,
-        );
+      for (const d of this.descriptors.values()) {
+        const kept = d.sensitive === true ? 'sensitive' : d.writersOnly === true && 'writersOnly';
+        if (kept) {
+          throw new Error(
+            `${this.area}.${d.key} is ${kept}; an area read by anyone cannot hold it`,
+          );
+        }
       }
     }
   }
@@ -196,7 +198,8 @@ export class SettingsAdmin {
 
   /**
    * The reader's view: every setting, what it resolves to for them and from where, the rows
-   * behind it at the levels they can see, and the levels they may write.
+   * behind it at the levels they can see, and the levels they may write. A value they are not shown
+   * ({@link hides}) is `redacted`: that it is set, where, and at which version is still theirs.
    */
   view(caller: SettingsCaller, rows: StoredSetting[], configVersion: number): SettingsView {
     this.authorizeRead(caller);
@@ -207,14 +210,14 @@ export class SettingsAdmin {
       const levels: Partial<Record<ScopeLevel, LevelValue>> = {};
       for (const r of mine) {
         if (!visible(r, caller)) continue;
-        levels[r.level as ScopeLevel] = levelValue(d, r);
+        levels[r.level as ScopeLevel] = levelValue(r, this.hides(caller, d, r.level as ScopeLevel));
       }
       const { value, ...rest } = resolved;
       return {
         key: d.key,
         descriptor: d,
         resolved:
-          d.sensitive === true && resolved.origin !== 'default'
+          resolved.origin !== 'default' && this.hides(caller, d, resolved.origin)
             ? { ...rest, redacted: true }
             : { ...rest, value },
         levels,
@@ -290,6 +293,16 @@ export class SettingsAdmin {
   private policyOf(caller: SettingsCaller): EffectivePolicy {
     if (!caller.policy) throw new Forbidden('no policy for the caller');
     return caller.policy;
+  }
+
+  /**
+   * Is the value stored at `level` kept from this reader? A `sensitive` one from everybody. A
+   * `writersOnly` one from whoever may not write that level: one list at `deployment` can hold every
+   * channel's entries, and reading the area is a channel's grant.
+   */
+  private hides(caller: SettingsCaller, d: SettingDescriptor, level: ScopeLevel): boolean {
+    if (d.sensitive === true) return true;
+    return d.writersOnly === true && level !== 'user' && !this.mayWrite(caller, d, level);
   }
 
   private mayWrite(caller: SettingsCaller, d: SettingDescriptor, level: ScopeLevel): boolean {
@@ -418,12 +431,10 @@ function visible(r: StoredSetting, caller: SettingsCaller): boolean {
   return r.channelId === caller.channelId;
 }
 
-function levelValue(d: SettingDescriptor, r: StoredSetting): LevelValue {
+function levelValue(r: StoredSetting, hidden: boolean): LevelValue {
   const base = { set: r.set, version: r.version, updatedBy: r.updatedBy, updatedAt: r.updatedAt };
   if (!r.set) return base;
-  return d.sensitive === true
-    ? { ...base, redacted: true }
-    : { ...base, value: r.value as SettingValue };
+  return hidden ? { ...base, redacted: true } : { ...base, value: r.value as SettingValue };
 }
 
 /**
