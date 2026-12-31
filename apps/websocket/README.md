@@ -96,6 +96,10 @@ an ineligible client is turned away once instead of being filtered on every mess
 re-checks per message anyway.** A grant can be revoked between the two, and a wildcard subscription
 matches subjects that did not exist when it was created.
 
+**Audit records are never delivered** (#833): `NEVER_LIVE` in `eligibility.ts` refuses the `audit`
+domain to every connection, at the door and per message. It used to rest on `audit:read` being in no
+role, which stopped being a refusal the day a role was given `*:*`.
+
 A `permissions.changed` event refetches the policy and drops the subscriptions it no longer permits
 **on the open socket**, without waiting for a reconnect. If the refetch fails, the user's connections
 are **closed**: keeping them open would keep delivering under grants just announced stale, and
@@ -130,7 +134,7 @@ Presence, cross-node routing and horizontal scale (§8) need the same Redis. One
 ## Running it
 
 ```sh
-npx nx test @atlas/websocket        # 37 tests
+npx nx test @atlas/websocket        # 52 tests
 node --import tsx src/main.ts       # needs IAM for JWKS; NATS is optional
 ```
 

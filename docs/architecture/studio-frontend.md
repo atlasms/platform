@@ -88,7 +88,10 @@ The product owner's decisions for laying the screens out on the design kit (§5.
   over every column, the view's own switches, Refresh, New) over a sortable grid; choosing a row
   edits that item in a **pane beside the grid**, in the same tab, and New puts the create form
   there. The pane is resizable and keeps its width on the device. Unsaved edits in the pane mark
-  the tab dirty, and choosing another row or closing the pane asks first.
+  the tab dirty, and choosing another row or closing the pane asks first; "no" changes nothing. A
+  form kept in the pane itself (Storage targets, People, Vocabularies) is over the row it was filled
+  from (#830): the row read again reaches it only while nothing in it is unsaved, and after a
+  conflict the row as it is now takes the place of what was typed.
 - **An item too big for a pane opens its own tab** — a schedule day (the reel), a workflow (the
   designer), an asset. Its row opens that tab instead of the pane.
 - A view that is one form, not a list — Admin's Maintenance, the log's Retention, the Inbox's

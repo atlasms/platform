@@ -7,7 +7,7 @@
 //
 // `audit.recorded` is the exception, and it is the same exception the history endpoint makes: its
 // payload is an entity's before/after, so it takes the ENTITY's read permission — an asset's delta
-// needs `asset:read`, not `audit:read` (which no role grants; that is what keeps it off sockets).
+// needs `asset:read`, not `audit:read`. The websocket service sends none of them, to anyone (#833).
 //
 // IAM's domains are the other: `user`, `group`, `role` and `permissions` events (EP-10.6) take
 // `user:admin`. The authorization model defines no `user:read` — administering identities is one
