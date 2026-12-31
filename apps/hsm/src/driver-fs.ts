@@ -38,12 +38,18 @@ import {
 export interface FsDriver extends StorageDriver {
   /**
    * With `modifiedAt`, the file carries that time. With `sha256`, bytes that hash to anything else are
-   * never put in place: whatever was at `key` stays, and what is returned says what they were.
+   * never put in place: whatever was at `key` stays, and what is returned says what they were. With
+   * `readBack` (EP-31.9), what was written is read again from where it was written, and hashed by
+   * whoever asked; if that is not what went in, the write throws, and again nothing is put in place.
    */
   write(
     key: string,
     source: Readable,
-    options?: { modifiedAt?: Date; sha256?: string },
+    options?: {
+      modifiedAt?: Date;
+      sha256?: string;
+      readBack?: (written: Readable) => Promise<Written>;
+    },
   ): Promise<Written>;
   stat(key: string): Promise<{ sizeBytes: number; modifiedAt: Date } | undefined>;
 }
@@ -66,7 +72,7 @@ export function fsDriver(root: string): FsDriver {
   return {
     kind: 'fs',
 
-    async write(key, source, { modifiedAt, sha256: wanted } = {}): Promise<Written> {
+    async write(key, source, { modifiedAt, sha256: wanted, readBack } = {}): Promise<Written> {
       const target = pathOf(key);
       const dir = dirname(target);
       await mkdir(dir, { recursive: true });
@@ -82,6 +88,12 @@ export function fsDriver(root: string): FsDriver {
         if (wanted !== undefined && sha256 !== wanted) {
           await rm(part, { force: true });
           return { sizeBytes: hashing.bytes, sha256 };
+        }
+        if (readBack) {
+          const back = await readBack(createReadStream(part));
+          if (back.sha256 !== sha256) {
+            throw new Error(`what was written reads back as ${back.sha256}, not ${sha256}`);
+          }
         }
         // Before the rename, so nobody sees the file with another time.
         if (modifiedAt) await utimes(part, modifiedAt, modifiedAt);
