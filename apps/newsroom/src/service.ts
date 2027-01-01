@@ -1,5 +1,5 @@
 // What the Newsroom does with rundowns and stories (newsroom.md), apart from HTTP and from where it is
-// kept. Scripts are scripts.ts, and what every change commits is writer.ts.
+// kept. Scripts are scripts.ts, the wires wires.ts, and what every change commits is writer.ts.
 
 import { ulid } from '@atlas/contracts';
 import type { Message } from '@atlas/messaging';
@@ -19,6 +19,8 @@ import {
   type Timing,
 } from './rundown.ts';
 import { Clips } from './clips.ts';
+import { cursorOf, pageSize, parseCursor, type Page } from './page.ts';
+import type { Paragraph, Script } from './script.ts';
 import { Scripts } from './scripts.ts';
 import { NewsroomSettings } from './settings.ts';
 import type { NewsroomStore, StoryQuery } from './store.ts';
@@ -31,6 +33,8 @@ import {
   type StoryPatch,
   type StoryView,
 } from './story.ts';
+import { paragraphsIn, shortened, type Promotion, type WireItem } from './wire.ts';
+import { Wires } from './wires.ts';
 import { differs, Writer, type Change } from './writer.ts';
 
 export interface NewsroomServiceOptions {
@@ -46,26 +50,10 @@ export interface NewsroomServiceOptions {
 
 export type RundownDetail = Rundown & { stories: StoryView[]; timing: Timing };
 
-export interface Page<T> {
-  items: T[];
-  nextCursor?: string;
-}
-
-const pageSize = (limit: number | undefined): number => Math.min(Math.max(limit ?? 50, 1), 200);
-
-/** `<slot>_<id>` of a page's last row. The list is by slot, which an id says nothing about. */
-const cursorOf = (r: Rundown): string => `${r.slotStart}_${r.id}`;
-function parseCursor(cursor: string): { slotStart: string; id: string } {
-  const [slotStart, id] = cursor.split('_');
-  if (slotStart === undefined || id === undefined || Number.isNaN(Date.parse(slotStart))) {
-    throw new ValidationError('after is not the nextCursor of a page');
-  }
-  return { slotStart, id };
-}
-
 export class NewsroomService {
   readonly scripts: Scripts;
   readonly clips: Clips;
+  readonly wires: Wires;
   readonly settings: NewsroomSettings;
   private readonly store: NewsroomStore;
   private readonly writer: Writer;
@@ -86,6 +74,7 @@ export class NewsroomService {
     this.now = now;
     this.settings = new NewsroomSettings({ store, writer, now });
     this.clips = new Clips({ store, now });
+    this.wires = new Wires({ store, writer });
     this.scripts = new Scripts({
       store,
       writer,
@@ -111,7 +100,12 @@ export class NewsroomService {
       limit,
     });
     const last = items[items.length - 1];
-    return { items, ...(items.length === limit && last ? { nextCursor: cursorOf(last) } : {}) };
+    return {
+      items,
+      ...(items.length === limit && last
+        ? { nextCursor: cursorOf({ at: last.slotStart, id: last.id }) }
+        : {}),
+    };
   }
 
   async getRundown(caller: Caller, id: string): Promise<RundownDetail> {
@@ -230,36 +224,43 @@ export class NewsroomService {
       throw new ValidationError('assignedRole says what the assignee is: it needs an assignee');
     }
     if (input.assignee !== undefined) await this.mayHave(caller, input.assignee);
-    const at = this.now().toISOString();
-    const story: Story = {
-      id: ulid(),
-      channelId: caller.channelId,
-      ...(rundownId !== undefined ? { rundownId } : {}),
-      ...input,
-      status: 'assigned',
-      version: 1,
-      createdBy: caller.userId,
-      createdAt: at,
-      updatedAt: at,
-    };
+    const story = this.newStory(caller, input, rundownId);
     return await this.writer.retrying(async () => {
-      const changes: Change[] = [{ kind: 'story', after: story }];
-      if (rundownId !== undefined) {
-        // No version is asked for: the end of a rundown is the end, whoever moved the rest.
-        const before = await this.rundownIn(caller, rundownId);
-        this.mustBeOpen(before);
-        if (before.orderedStoryIds.length >= MAX_STORIES) {
-          throw new ValidationError(`a rundown has at most ${MAX_STORIES} stories`);
-        }
-        const orderedStoryIds = [...before.orderedStoryIds, story.id];
-        changes.push({
-          kind: 'rundown',
-          before,
-          after: this.writer.next(before, { orderedStoryIds }),
+      await this.writer.commit(caller, await this.made(caller, story));
+      return storyView(story);
+    });
+  }
+
+  /**
+   * A story from a wire item: its headline is the slug, its text the first paragraphs, its embargo the
+   * story's. Once: of two people who both see the item unused, the second is told of the first's story.
+   */
+  async promoteWire(
+    caller: Caller,
+    id: string,
+    { slug, rundownId }: Promotion,
+  ): Promise<StoryView> {
+    authorize(caller, 'news:write');
+    return await this.writer.retrying(async () => {
+      const { wire } = await this.wires.found(caller, id);
+      if (wire.usedInStoryId !== undefined) {
+        throw new Conflict('a story was already made from this item', {
+          storyId: wire.usedInStoryId,
         });
       }
+      const input: StoryInput = {
+        slug: slug ?? shortened(wire.headline, 120),
+        title: shortened(wire.headline, 300),
+        ...(wire.embargoUntil !== undefined ? { embargoUntil: wire.embargoUntil } : {}),
+      };
+      const story: Story = { ...this.newStory(caller, input, rundownId), wireId: id };
+      const changes = await this.made(caller, story);
+      changes.push({ kind: 'wire', before: wire, after: usedIn(wire, story.id) });
+      if (wire.body !== undefined) {
+        changes.push({ kind: 'script', story, after: scriptOf(story, paragraphsIn(wire.body)) });
+      }
       await this.writer.commit(caller, changes);
-      return storyView(story);
+      return await this.view(caller, story);
     });
   }
 
@@ -362,8 +363,47 @@ export class NewsroomService {
           after: this.writer.next(rundown, { orderedStoryIds }),
         });
       }
+      if (before.wireId !== undefined) {
+        // Nobody has it any more, so another story can be made from it.
+        const wire = (await this.store.wire(before.wireId))?.wire;
+        if (wire !== undefined) {
+          changes.push({ kind: 'wire', before: wire, after: usedIn(wire, undefined) });
+        }
+      }
       await this.writer.commit(caller, changes);
     });
+  }
+
+  // --- making them ---------------------------------------------------------------------------------
+
+  private newStory(caller: Caller, input: StoryInput, rundownId: string | undefined): Story {
+    const at = this.now().toISOString();
+    return {
+      id: ulid(),
+      channelId: caller.channelId,
+      ...(rundownId !== undefined ? { rundownId } : {}),
+      ...input,
+      status: 'assigned',
+      version: 1,
+      createdBy: caller.userId,
+      createdAt: at,
+      updatedAt: at,
+    };
+  }
+
+  /** The story, and its place at the end of its rundown when it is in one. */
+  private async made(caller: Caller, story: Story): Promise<Change[]> {
+    const changes: Change[] = [{ kind: 'story', after: story }];
+    if (story.rundownId === undefined) return changes;
+    // No version is asked for: the end of a rundown is the end, whoever moved the rest.
+    const before = await this.rundownIn(caller, story.rundownId);
+    this.mustBeOpen(before);
+    if (before.orderedStoryIds.length >= MAX_STORIES) {
+      throw new ValidationError(`a rundown has at most ${MAX_STORIES} stories`);
+    }
+    const orderedStoryIds = [...before.orderedStoryIds, story.id];
+    changes.push({ kind: 'rundown', before, after: this.writer.next(before, { orderedStoryIds }) });
+    return changes;
   }
 
   // --- reading rows --------------------------------------------------------------------------------
@@ -455,4 +495,26 @@ export class NewsroomService {
     void _was;
     return this.writer.next(rundownId === null ? rest : { ...rest, rundownId }, {});
   }
+}
+
+function usedIn(wire: WireItem, storyId: string | undefined): WireItem {
+  const { usedInStoryId: _was, ...rest } = wire;
+  void _was;
+  const used = storyId !== undefined ? { usedInStoryId: storyId } : {};
+  return { ...rest, ...used, version: wire.version + 1 };
+}
+
+/** A script as its story was made with: every paragraph to be read, and by whoever made the story. */
+function scriptOf(story: Story, texts: readonly string[]): Script {
+  const paragraphs = texts.map((text): Paragraph => ({
+    id: ulid(),
+    storyId: story.id,
+    channelId: story.channelId,
+    kind: 'read',
+    text,
+    version: 1,
+    updatedBy: story.createdBy,
+    updatedAt: story.createdAt,
+  }));
+  return { storyId: story.id, channelId: story.channelId, paragraphs, version: 1 };
 }

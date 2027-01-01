@@ -118,6 +118,7 @@ schemas/
 | `feed.item.received` | Integration | [feed.item.received](events/feed.item.received.payload.schema.json) |
 | `publish.completed` | Integration | [publish.completed](events/publish.completed.payload.schema.json) |
 | `publish.failed` | Integration | [publish.failed](events/publish.failed.payload.schema.json) |
+| `wire.received` | Newsroom | [wire.received](events/wire.received.payload.schema.json) |
 | `story.updated` | Newsroom | [story.updated](events/story.updated.payload.schema.json) |
 | `story.presence` | Newsroom | [story.presence](events/story.presence.payload.schema.json) (live, never stored) |
 | `rundown.updated` | Newsroom | [rundown.updated](events/rundown.updated.payload.schema.json) |

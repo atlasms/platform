@@ -303,19 +303,20 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
         feedId: feedA,
         itemKey: 'guid-1',
         channelId: 'ch12',
-        assetId: ulid(),
+        targetType: 'asset' as const,
+        targetId: ulid(),
         runId: ulid(),
         firstSeenAt: '2026-12-04T10:00:00.000Z',
       };
       assert.equal(await h.store.transaction((tx) => tx.recordItem(item)), true);
       assert.equal(
-        await h.store.transaction((tx) => tx.recordItem({ ...item, assetId: ulid() })),
+        await h.store.transaction((tx) => tx.recordItem({ ...item, targetId: ulid() })),
         false,
       );
       assert.deepEqual(
         await h.store.feedItem(feedA, 'guid-1'),
         { ...item, status: 'announced' },
-        'the first asset id stands, announced',
+        'the first id stands, announced',
       );
       assert.equal(
         await h.store.transaction((tx) => tx.recordItem({ ...item, feedId: ulid() })),
@@ -327,21 +328,27 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
   // --- the delivery log (EP-32.6) ---
 
   run(
-    'DELIVERY: an item is settled once, from announced, in its own channel — found by its asset id',
+    'DELIVERY: an item is settled once, from announced, in its own channel — found by the id it was announced under',
     async (h) => {
       const feedId = ulid();
-      const assetId = ulid();
+      const targetId = ulid();
       const item = {
         feedId,
         itemKey: 'guid-1',
         channelId: 'ch12',
-        assetId,
+        targetType: 'asset' as const,
+        targetId,
         runId: ulid(),
         firstSeenAt: '2026-12-04T10:00:00.000Z',
       };
       await h.store.transaction((tx) => tx.recordItem(item));
-      assert.equal((await h.store.feedItemByAsset(assetId))?.itemKey, 'guid-1');
-      assert.equal(await h.store.feedItemByAsset(ulid()), undefined);
+      assert.equal((await h.store.feedItemByTarget('asset', targetId))?.itemKey, 'guid-1');
+      assert.equal(await h.store.feedItemByTarget('asset', ulid()), undefined);
+      assert.equal(
+        await h.store.feedItemByTarget('wire', targetId),
+        undefined,
+        'an asset is no wire, whatever its id',
+      );
 
       const where = { channelId: 'ch12', feedId, itemKey: 'guid-1' };
       const at = '2026-12-04T10:01:00.000Z';
@@ -383,7 +390,8 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
             feedId,
             itemKey,
             channelId: 'ch12',
-            assetId: ulid(),
+            targetType: 'asset',
+            targetId: ulid(),
             runId,
             firstSeenAt,
           }),
@@ -398,7 +406,8 @@ export function integrationStoreConformance(name: string, harness: IntegrationSt
           feedId: ulid(),
           itemKey: 'd',
           channelId: 'ch12',
-          assetId: ulid(),
+          targetType: 'wire',
+          targetId: ulid(),
           runId: run2,
           firstSeenAt: t2,
         }),

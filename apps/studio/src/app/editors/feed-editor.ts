@@ -9,7 +9,11 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { FeedsService } from '../core/feeds.service.ts';
-import type { InboundFeed, MappingPreview } from '../core/generated/integration.types.ts';
+import type {
+  FeedTemplate,
+  InboundFeed,
+  MappingPreview,
+} from '../core/generated/integration.types.ts';
 import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
@@ -27,11 +31,13 @@ import {
   NO_FEED_PROBLEMS,
   placeFeedProblems,
   starterRows,
+  TARGET_TYPES,
   TRANSFORM_KINDS,
   type FeedDraft,
   type FeedProblems,
   type RowDraft,
   type TransformDraft,
+  withTemplate,
 } from './feed.model.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { Num } from '../core/format.pipes.ts';
@@ -43,8 +49,9 @@ const EVERY = [5, 15, 30, 60, 360, 1440];
 const SAMPLE_MAX = 524_288;
 
 /**
- * An inbound feed, as an editor tab (EP-32.7; integration-feeds.md §13): its definition, its
- * mapping table, a preview of the mapping on a pasted sample, and — below — its runs and delivery
+ * An inbound feed, as an editor tab (EP-32.7; integration-feeds.md §13): its definition, what its
+ * items become (media, or wires for the newsroom: EP-38.5), its mapping table — from nothing or from
+ * a ready-made one — a preview of the mapping on a pasted sample, and — below — its runs and delivery
  * log (feed-activity.ts).
  *
  * Integration decides every rule. Its 422 lands under the control or the mapping row it names; its
@@ -115,6 +122,21 @@ const SAMPLE_MAX = 524_288;
                 <small class="error" atlasProblem>{{ m }}</small>
               }
             </label>
+            <label>
+              <span>{{ locale.t('feeds.targetType') }}</span>
+              <select
+                name="targetType"
+                [ngModel]="d().targetType"
+                (ngModelChange)="set('targetType', $event)"
+              >
+                @for (t of targetTypes; track t) {
+                  <option [value]="t">{{ locale.t('feeds.targetTypes.' + t) }}</option>
+                }
+              </select>
+              @for (m of problemsFor('targetType'); track m) {
+                <small class="error" atlasProblem>{{ m }}</small>
+              }
+            </label>
             <label class="wide">
               <span>{{ locale.t('feeds.url') }}</span>
               <input
@@ -172,6 +194,24 @@ const SAMPLE_MAX = 524_288;
           @if (d().rows.length === 0 && d().items === '') {
             <p class="muted">{{ locale.t('feeds.noMapping') }}</p>
             @if (!readOnly()) {
+              @if (templates().length > 0) {
+                <div class="fields">
+                  <label>
+                    <span>{{ locale.t('feeds.startFrom') }}</span>
+                    <select
+                      name="template"
+                      [ngModel]="templateId()"
+                      (ngModelChange)="templateId.set($event)"
+                    >
+                      <option value="">{{ locale.t('feeds.blank') }}</option>
+                      @for (t of templates(); track t.id) {
+                        <option [value]="t.id">{{ t.name }}</option>
+                      }
+                    </select>
+                    <small class="muted">{{ locale.t('feeds.startFromHint') }}</small>
+                  </label>
+                </div>
+              }
               <button type="button" (click)="startMapping()">
                 {{ locale.t('feeds.startMapping') }}
               </button>
@@ -209,7 +249,7 @@ const SAMPLE_MAX = 524_288;
             </div>
 
             <datalist id="feed-targets">
-              @for (t of targets; track t) {
+              @for (t of targets(); track t) {
                 <option [value]="t"></option>
               }
             </datalist>
@@ -491,7 +531,7 @@ export class FeedEditor implements OnInit {
   protected readonly locale = inject(LocaleService);
   private readonly announcer = inject(Announcer);
 
-  protected readonly targets = KNOWN_TARGETS;
+  protected readonly targetTypes = TARGET_TYPES;
   protected readonly kinds = TRANSFORM_KINDS;
   protected readonly dateFormats = DATE_FORMATS;
   protected readonly sampleMax = SAMPLE_MAX;
@@ -508,6 +548,10 @@ export class FeedEditor implements OnInit {
   protected readonly previewProblems = signal<FeedProblems>(NO_FEED_PROBLEMS);
   protected readonly previewing = signal(false);
 
+  /** The ready-made mappings, and the one picked to start from (`''` — none of them). */
+  protected readonly templates = signal<readonly FeedTemplate[]>([]);
+  protected readonly templateId = signal('');
+
   /** Only read once `feed` is set, which is when the template reads it. */
   protected readonly d = computed(() => this.draft()!);
   /** UX only — Integration enforces `feed:admin` in the channel. */
@@ -518,6 +562,7 @@ export class FeedEditor implements OnInit {
     const d = this.draft();
     return !!f && !!d && JSON.stringify(inputOf(d)) !== JSON.stringify(inputOf(draftOf(f)));
   });
+  protected readonly targets = computed(() => KNOWN_TARGETS[this.d().targetType]);
   protected readonly missing = computed(() => {
     const d = this.draft();
     return d ? missingTargets(d) : [];
@@ -533,6 +578,12 @@ export class FeedEditor implements OnInit {
       next: (f) => this.adopt(f),
       error: () => this.loadError.set(this.locale.t('admin.loadError')),
     });
+    // For whoever can write a mapping. Without them a mapping still starts from nothing.
+    if (!this.readOnly()) {
+      this.api
+        .templates()
+        .subscribe({ next: (t) => this.templates.set(t), error: () => undefined });
+    }
   }
 
   protected everyLabel(minutes: number): string {
@@ -573,7 +624,10 @@ export class FeedEditor implements OnInit {
   }
 
   protected startMapping(): void {
-    this.change((d) => ({ ...d, rows: starterRows() }));
+    const template = this.templates().find((t) => t.id === this.templateId());
+    this.change((d) =>
+      template ? withTemplate(d, template) : { ...d, rows: starterRows(d.targetType) },
+    );
   }
 
   protected revert(): void {
@@ -616,7 +670,8 @@ export class FeedEditor implements OnInit {
     this.previewing.set(true);
     this.previewProblems.set(NO_FEED_PROBLEMS);
     this.preview.set(null);
-    this.api.preview({ format: d.format, mapping, sample: this.sample() }).subscribe({
+    const { format, targetType } = d;
+    this.api.preview({ format, targetType, mapping, sample: this.sample() }).subscribe({
       next: (p) => {
         this.previewing.set(false);
         this.preview.set(p);

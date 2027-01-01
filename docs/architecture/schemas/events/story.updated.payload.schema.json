@@ -9,6 +9,7 @@
   "properties": {
     "storyId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The rundown this story is in after the change, if any." },
+    "wireId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The wire item it was made from, if it was from one. That item is used from the story's version 1, and free again when the story is deleted." },
     "slug": { "type": "string", "description": "What the newsroom calls it: what a notification names it by." },
     "status": { "enum": ["assigned", "writing", "review", "ready", "onair"] },
     "assignee": { "type": "string", "description": "Who has it after the change, if anyone. With `assignee` in `changed` it was just given to them." },

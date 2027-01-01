@@ -15,6 +15,8 @@ export const IntegrationFeedsOperations = {
   createInboundFeed: { method: 'POST', path: '/api/v1/feeds/in', params: [] },
   /** Preview a mapping on a pasted sample — the first 20 items, each with its problems (feed:admin) */
   previewInboundMapping: { method: 'POST', path: '/api/v1/feeds/in/preview', params: [] },
+  /** The ready-made mappings — the news formats agencies send, mapped to a wire (feed:admin) */
+  listFeedTemplates: { method: 'GET', path: '/api/v1/feeds/in/templates', params: [] },
   /** One inbound feed; another channel's is a 404 (feed:read) */
   getInboundFeed: { method: 'GET', path: '/api/v1/feeds/in/{id}', params: ['id'] },
   /** Replace a feed; `version` must be the current one, or 409 (feed:admin) */

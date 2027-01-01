@@ -56,19 +56,24 @@ async function harness() {
   const feed = created.json<InboundFeed>();
 
   /** What 32.5's announcement records: the item, `announced`, under an asset id it minted. */
-  const announce = async (itemKey: string, runId: string) => {
-    const assetId = ulid();
+  const announce = async (
+    itemKey: string,
+    runId: string,
+    targetType: 'asset' | 'wire' = 'asset',
+  ) => {
+    const targetId = ulid();
     await store.transaction((tx) =>
       tx.recordItem({
         feedId: feed.id,
         itemKey,
         channelId: 'ch12',
-        assetId,
+        targetType,
+        targetId,
         runId,
         firstSeenAt: new Date(clock).toISOString(),
       }),
     );
-    return assetId;
+    return targetId;
   };
   const publish = async (type: string, payload: object, channelId = 'ch12'): Promise<Message> => {
     const env = buildEnvelope({ type, channelId, payload: payload as never });
@@ -189,4 +194,81 @@ test('the log is the channel’s, under feed:read', async () => {
     headers: { [INTERNAL_HEADERS.user]: 'reader', [INTERNAL_HEADERS.channel]: 'ch12' },
   });
   assert.equal(none.statusCode, 404);
+});
+
+test('EP-38.5: a wire is settled by the Newsroom’s word, and shown by its own id', async () => {
+  const h = await harness();
+  const run = ulid();
+  const wireId = await h.announce('w-1', run, 'wire');
+  await h.announce('w-2', run, 'wire');
+  const assetId = await h.announce('a-1', run);
+  await h.publish('wire.received', {
+    wireId,
+    source: h.feed.id,
+    headline: 'Port strike',
+    at: '2026-12-05T09:00:00.000Z',
+  } satisfies EventPayloads['wire.received']);
+  await h.publish('feed.item.rejected', {
+    feedId: h.feed.id,
+    itemId: 'w-2',
+    problems: ['urgency must be a whole number from 1 to 9'],
+  } satisfies EventPayloads['feed.item.rejected']);
+  // An asset's id is no wire's, whoever says so.
+  await h.publish('wire.received', {
+    wireId: assetId,
+    source: h.feed.id,
+    headline: 'x',
+    at: '2026-12-05T09:00:00.000Z',
+  } satisfies EventPayloads['wire.received']);
+  assert.deepEqual(h.outcomes, ['settled', 'settled', 'skipped']);
+
+  const { items } = (await h.log()).json<DeliveryPage>();
+  const shown = (key: string) => {
+    const { itemKey, status, ...rest } = items.find((i) => i.itemKey === key)!;
+    return [itemKey, status, 'assetId' in rest, 'wireId' in rest && rest.wireId];
+  };
+  assert.deepEqual(shown('w-1'), ['w-1', 'created', false, wireId]);
+  assert.deepEqual(shown('w-2').slice(0, 2), ['w-2', 'rejected']);
+  assert.deepEqual(shown('a-1'), ['a-1', 'announced', true, false]);
+  assert.ok(!('targetType' in items[0]!) && !('targetId' in items[0]!));
+});
+
+test('EP-38.5: the ready-made mappings, for whoever may write one', async () => {
+  const h = await harness();
+  const get = (who: string) =>
+    h.app.inject({
+      method: 'GET',
+      url: '/api/v1/feeds/in/templates',
+      headers: { [INTERNAL_HEADERS.user]: who, [INTERNAL_HEADERS.channel]: 'ch12' },
+    });
+  const res = await get('admin');
+  assert.equal(res.statusCode, 200, res.body);
+  assert.deepEqual(
+    res.json<{ id: string; targetType: string }[]>().map((t) => [t.id, t.targetType]),
+    ['ninjs-1', 'ninjs-2', 'ninjs-3', 'newsml-g2', 'newsml-g2-nitf'].map((id) => [id, 'wire']),
+  );
+  assert.equal((await get('reader')).statusCode, 403);
+
+  // Taken into a preview as it is.
+  const [ninjs] = res.json<{ format: string; targetType: string; mapping: object }[]>();
+  const preview = await h.app.inject({
+    method: 'POST',
+    url: '/api/v1/feeds/in/preview',
+    headers: { [INTERNAL_HEADERS.user]: 'admin', [INTERNAL_HEADERS.channel]: 'ch12' },
+    payload: {
+      format: ninjs!.format,
+      targetType: ninjs!.targetType,
+      mapping: ninjs!.mapping,
+      sample: '{"uri":"urn:1","headline":"Port strike","urgency":2}',
+    },
+  });
+  assert.equal(preview.statusCode, 200, preview.body);
+  assert.deepEqual(preview.json<{ items: object[] }>().items, [
+    {
+      index: 0,
+      key: preview.json<{ items: { key: string }[] }>().items[0]?.key,
+      fields: { itemId: 'urn:1', headline: 'Port strike', urgency: 2 },
+      problems: [],
+    },
+  ]);
 });

@@ -8,7 +8,7 @@
 // it wires is injected into `buildNewsroomApp`, so the tests never see any of it.
 
 import { migrate, openPool, PgOutboxStore } from '@atlas/data-pg';
-import { OutboxRelay } from '@atlas/messaging';
+import { OutboxRelay, type Message } from '@atlas/messaging';
 import { NatsBroker } from '@atlas/messaging-nats';
 import { PolicyClient } from '@atlas/policy/client';
 import {
@@ -21,10 +21,12 @@ import {
 } from '@atlas/service-kit';
 import {
   buildNewsroomApp,
+  FEED_ITEMS_PATTERN,
+  MEDIA_EVENTS_PATTERN,
   NewsroomService,
   pgMigrations,
   pgNewsroomStore,
-  startMediaConsumer,
+  startConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -57,9 +59,9 @@ const tracer = createTracer({
 });
 
 const metrics = new MetricRegistry();
-const mediaEvents = metrics.counter({
-  name: 'atlas_newsroom_media_events_total',
-  help: 'MAM asset events taken into the record clips are judged by, by type and outcome.',
+const events = metrics.counter({
+  name: 'atlas_newsroom_events_total',
+  help: "Other services' events taken in, by type and outcome.",
   labelNames: ['type', 'outcome'],
 });
 /** `atlas.<channel>.asset.approved` → `asset.approved`. */
@@ -164,21 +166,31 @@ async function startBroker(): Promise<void> {
     return;
   }
 
-  // EP-38.4: MAM's word on the media in scripts. A new installation reads it from the beginning.
-  startMediaConsumer({
+  const counted = {
     broker,
-    clips: service.clips,
-    onHandled: (subject, outcome) => mediaEvents.inc({ outcome, type: typeOf(subject) }),
-    onError: (err, msg) => {
-      mediaEvents.inc({ outcome: 'refused', type: typeOf(msg.subject) });
-      log.warn('media consumer refused a message', {
+    onHandled: (subject: string, outcome: string) => events.inc({ outcome, type: typeOf(subject) }),
+    onError: (err: unknown, msg: Message) => {
+      events.inc({ outcome: 'failed', type: typeOf(msg.subject) });
+      log.warn('a message could not be taken in', {
         subject: msg.subject,
         messageId: msg.id,
         error: (err as Error).message,
       });
     },
+  };
+  // EP-38.4: MAM's word on the media in scripts. A new installation reads it from the beginning.
+  startConsumer({
+    ...counted,
+    pattern: MEDIA_EVENTS_PATTERN,
+    handle: (msg) => service.clips.apply(msg),
   });
-  log.info('media consumer started');
+  // EP-38.5: what the inbound feeds bring for a wire.
+  startConsumer({
+    ...counted,
+    pattern: FEED_ITEMS_PATTERN,
+    handle: (msg) => service.wires.take(msg),
+  });
+  log.info('consumers started');
 
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });

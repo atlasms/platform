@@ -200,6 +200,7 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `story.presence` | Newsroom | storyId, present[] (on `live.`) | WebSocket |
 | `rundown.updated` | Newsroom | rundownId | WebSocket, Logging |
 | `rundown.ready` | Newsroom | rundownId | Scheduling, Notifications, Logging |
+| `wire.received` | Newsroom | wireId, source, headline | Integration, WebSocket, Logging |
 | `feed.item.received` | Integration | feedId, itemId, targetType | Newsroom, MAM, Logging |
 | `publish.completed` | Integration | connectorId, subjectRef, destination | Logging |
 | `publish.failed` | Integration | connectorId, subjectRef, error | Notifications, Logging |

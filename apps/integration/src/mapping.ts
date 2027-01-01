@@ -20,6 +20,7 @@ import {
   type XmlPath,
 } from './paths.ts';
 import { createHash } from 'node:crypto';
+import { textOfHtml } from './html.ts';
 import { parseXml, type XmlElement } from './xml.ts';
 import type { FeedFormat } from './feed.ts';
 
@@ -35,7 +36,8 @@ export type Transform =
   | { kind: 'split'; separator: string }
   | { kind: 'join'; separator: string }
   | { kind: 'default'; value: string | number }
-  | { kind: 'lookup' };
+  | { kind: 'lookup' }
+  | { kind: 'html' };
 
 export type TransformKind = Transform['kind'];
 export const TRANSFORM_KINDS: readonly TransformKind[] = [
@@ -47,6 +49,7 @@ export const TRANSFORM_KINDS: readonly TransformKind[] = [
   'join',
   'default',
   'lookup',
+  'html',
 ];
 
 export interface MappingRow {
@@ -67,12 +70,15 @@ export interface FeedMapping {
   fields: MappingRow[];
 }
 
-/** What MAM refuses an asset without (CreateAssetInput's required): every mapping maps them. */
-export const REQUIRED_TARGETS = ['title', 'mediaType', 'fileType'] as const;
-
 export const ROWS_MAX = 64;
 
-// --- the targets: what MAM takes when it creates an asset (CreateAssetInput) --------------------
+// --- the targets ------------------------------------------------------------------------------------
+//
+// What an item becomes: an asset, with the fields MAM takes when it creates one (CreateAssetInput),
+// or a wire item, with those of the Newsroom (EP-38.5).
+
+export type TargetType = 'asset' | 'wire';
+export const TARGET_TYPES: readonly TargetType[] = ['asset', 'wire'];
 
 export type TargetKind =
   | 'string'
@@ -83,15 +89,19 @@ export type TargetKind =
   | 'term'
   | 'term-list'
   | 'string-list'
+  | 'language'
   | 'extended';
 
 interface Target {
   kind: TargetKind;
+  /** The longest a text may be, in characters; the range of a whole number. */
+  min?: number;
+  max?: number;
   /** A term target's vocabulary — what `lookup` resolves its label in. */
   vocabulary?: string;
 }
 
-export const TARGETS: Readonly<Record<string, Target>> = {
+const ASSET_TARGETS: Readonly<Record<string, Target>> = {
   title: { kind: 'string' },
   description: { kind: 'string' },
   mediaType: { kind: 'string' },
@@ -111,16 +121,54 @@ export const TARGETS: Readonly<Record<string, Target>> = {
   tags: { kind: 'string-list' },
 };
 
+/** The Newsroom's own bounds: what is longer would be refused there, item by item. */
+const WIRE_TARGETS: Readonly<Record<string, Target>> = {
+  headline: { kind: 'string', max: 1000 },
+  body: { kind: 'string', max: 100_000 },
+  itemId: { kind: 'string', max: 512 },
+  publishedAt: { kind: 'date-time' },
+  embargoUntil: { kind: 'date-time' },
+  // IPTC's scale: 1 is the most urgent.
+  urgency: { kind: 'integer', min: 1, max: 9 },
+  language: { kind: 'language' },
+};
+
+interface TargetSet {
+  targets: Readonly<Record<string, Target>>;
+  /** Every mapping maps these. */
+  required: readonly string[];
+  /** Why it does. */
+  because: string;
+  /** What else may be mapped, beside `targets`. */
+  extended: boolean;
+}
+
+export const TARGET_SETS: Readonly<Record<TargetType, TargetSet>> = {
+  asset: {
+    targets: ASSET_TARGETS,
+    required: ['title', 'mediaType', 'fileType'],
+    because: 'MAM creates no asset without',
+    extended: true,
+  },
+  wire: {
+    targets: WIRE_TARGETS,
+    required: ['headline'],
+    because: 'Newsroom keeps no wire item without',
+    extended: false,
+  },
+};
+
 const EXTENDED = /^extended\.([A-Za-z][A-Za-z0-9_-]{0,63})$/;
 
-export function targetOf(name: string): Target | undefined {
-  if (Object.hasOwn(TARGETS, name)) return TARGETS[name];
-  return EXTENDED.test(name) ? { kind: 'extended' } : undefined;
+export function targetOf(name: string, type: TargetType = 'asset'): Target | undefined {
+  const { targets, extended } = TARGET_SETS[type];
+  if (Object.hasOwn(targets, name)) return targets[name];
+  return extended && EXTENDED.test(name) ? { kind: 'extended' } : undefined;
 }
 
 /** Which target kinds each transform suits (integration-feeds.md §6.2's table). */
 const SUITS: Readonly<Record<TransformKind, readonly TargetKind[]>> = {
-  trim: ['string', 'string-list', 'extended'],
+  trim: ['string', 'string-list', 'language', 'extended'],
   case: ['string', 'string-list', 'extended'],
   number: ['integer', 'number', 'extended'],
   date: ['date', 'date-time', 'extended'],
@@ -135,9 +183,11 @@ const SUITS: Readonly<Record<TransformKind, readonly TargetKind[]>> = {
     'term',
     'term-list',
     'string-list',
+    'language',
     'extended',
   ],
   lookup: ['term', 'term-list'],
+  html: ['string', 'extended'],
 };
 
 const LIST_KINDS: ReadonlySet<TargetKind> = new Set(['term-list', 'string-list']);
@@ -181,6 +231,7 @@ function parseTransform(raw: unknown, at: string, problems: string[]): Transform
     join: ['separator'],
     default: ['value'],
     lookup: [],
+    html: [],
   };
   if (!TRANSFORM_KINDS.includes(kind as TransformKind)) {
     problems.push(`${at}.kind: must be one of ${TRANSFORM_KINDS.join(', ')}`);
@@ -204,6 +255,7 @@ function parseTransform(raw: unknown, at: string, problems: string[]): Transform
     case 'trim':
     case 'number':
     case 'lookup':
+    case 'html':
       return { kind: k };
     case 'case': {
       const to = raw['to'];
@@ -252,12 +304,12 @@ function parseTransform(raw: unknown, at: string, problems: string[]): Transform
 interface CompiledRow extends MappingRow {
   json?: JsonStep[];
   xml?: XmlPath;
-  targetKind: TargetKind;
-  vocabulary?: string;
+  to: Target;
 }
 
 interface CompiledMapping {
   format: FeedFormat;
+  required: readonly string[];
   keyJson?: JsonStep[];
   keyXml?: XmlPath;
   itemsJson?: JsonStep[];
@@ -266,15 +318,17 @@ interface CompiledMapping {
 }
 
 /**
- * The mapping from a request body, with EVERY problem that can be known without an item — by
- * path, under `prefix` (`mapping.` in a feed body). Returns the mapping only when there are none.
+ * The mapping from a request body, with EVERY problem that can be known without an item, by its
+ * path in the body. Returns the mapping only when there are none.
  */
 export function parseMapping(
   raw: unknown,
   format: FeedFormat | undefined,
   problems: string[],
-  prefix = 'mapping',
+  targetType: TargetType = 'asset',
 ): FeedMapping | undefined {
+  const prefix = 'mapping';
+  const { targets, required, because, extended } = TARGET_SETS[targetType];
   if (!isObject(raw)) {
     problems.push(`${prefix}: must be an object with items and fields`);
     return undefined;
@@ -336,12 +390,12 @@ export function parseMapping(
         if (typeof parsed === 'string') problems.push(`${at}.source: ${parsed}`);
       }
       const targetName = row['target'];
-      const target = typeof targetName === 'string' ? targetOf(targetName) : undefined;
+      const target = typeof targetName === 'string' ? targetOf(targetName, targetType) : undefined;
       if (typeof targetName !== 'string') {
         problems.push(`${at}.target: is required`);
       } else if (!target) {
         problems.push(
-          `${at}.target: "${targetName}" is not a target — ${Object.keys(TARGETS).join(', ')}, or extended.<key>`,
+          `${at}.target: "${targetName}" is not a target — ${Object.keys(targets).join(', ')}${extended ? ', or extended.<key>' : ''}`,
         );
       } else if (seen.has(targetName)) {
         problems.push(
@@ -377,10 +431,10 @@ export function parseMapping(
         });
       }
     });
-    const missing = REQUIRED_TARGETS.filter((t) => !seen.has(t));
+    const missing = required.filter((t) => !seen.has(t));
     if (missing.length > 0) {
       problems.push(
-        `${prefix}.fields: must map ${missing.join(', ')} — MAM creates no asset without ${missing.length > 1 ? 'them' : 'it'} (a default transform will do)`,
+        `${prefix}.fields: must map ${missing.join(', ')} — ${because} ${missing.length > 1 ? 'them' : 'it'} (a default transform will do)`,
       );
     }
   }
@@ -389,14 +443,17 @@ export function parseMapping(
   return { items, ...(typeof itemKey === 'string' ? { key: itemKey } : {}), fields: rows };
 }
 
-function compile(mapping: FeedMapping, format: FeedFormat): CompiledMapping {
+function compile(
+  mapping: FeedMapping,
+  format: FeedFormat,
+  targetType: TargetType,
+): CompiledMapping {
+  const { required } = TARGET_SETS[targetType];
   // Only ever called on a mapping parseMapping accepted, so every path parses.
   const rows = mapping.fields.map((row): CompiledRow => {
-    const target = targetOf(row.target)!;
     return {
       ...row,
-      targetKind: target.kind,
-      ...(target.vocabulary !== undefined ? { vocabulary: target.vocabulary } : {}),
+      to: targetOf(row.target, targetType)!,
       ...(row.source === undefined
         ? {}
         : format === 'json'
@@ -408,12 +465,14 @@ function compile(mapping: FeedMapping, format: FeedFormat): CompiledMapping {
   return format === 'json'
     ? {
         format,
+        required,
         itemsJson: parseJsonPath(mapping.items) as JsonStep[],
         ...(key !== undefined ? { keyJson: parseJsonPath(key) as JsonStep[] } : {}),
         rows,
       }
     : {
         format,
+        required,
         itemsXml: parseXmlItemsPath(mapping.items) as XmlPath,
         ...(key !== undefined ? { keyXml: parseXmlSourcePath(key) as XmlPath } : {}),
         rows,
@@ -474,9 +533,12 @@ export function runMapping(
   document: unknown,
   format: FeedFormat,
   mapping: FeedMapping,
-  limit = Number.POSITIVE_INFINITY,
+  {
+    targetType = 'asset',
+    limit = Number.POSITIVE_INFINITY,
+  }: { targetType?: TargetType; limit?: number } = {},
 ): MappingRun {
-  const compiled = compile(mapping, format);
+  const compiled = compile(mapping, format, targetType);
   const items: unknown[] =
     format === 'json'
       ? selectJson(document, compiled.itemsJson!)
@@ -505,7 +567,7 @@ function mapItem(item: unknown, index: number, mapping: CompiledMapping): Mapped
     if ('problem' in outcome) problems.push(`${row.target}: ${outcome.problem}`);
     else fields[row.target] = outcome.value;
   }
-  for (const target of REQUIRED_TARGETS) {
+  for (const target of mapping.required) {
     if (fields[target] === undefined && !problems.some((p) => p.startsWith(`${target}:`))) {
       problems.push(`${target}: nothing was found for this item`);
     }
@@ -515,7 +577,7 @@ function mapItem(item: unknown, index: number, mapping: CompiledMapping): Mapped
     const found = select(mapping.keyJson, mapping.keyXml).filter(
       (v) => typeof v === 'string' || typeof v === 'number',
     );
-    const value = found.length === 1 ? String(found[0]).trim() : '';
+    const value = found.length === 1 ? writable(String(found[0])).trim() : '';
     if (value === '' || value.length > KEY_MAX) {
       problems.push(
         found.length > 1
@@ -533,6 +595,16 @@ function mapItem(item: unknown, index: number, mapping: CompiledMapping): Mapped
   return { index, ...(key !== undefined ? { key } : {}), fields, problems };
 }
 
+/**
+ * A text without what no text holds: a control character that is not a tab or a line's end, or half
+ * of a character. Old wire formats are full of the first. Postgres keeps neither in a document, and
+ * one of them in one item would fail the whole run.
+ */
+const writable = (text: string): string => text.replace(UNWRITABLE, '');
+const UNWRITABLE =
+  // eslint-disable-next-line no-control-regex -- taking them out is the point
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]|\p{Surrogate}/gu;
+
 /** What one row made of one item: its value, or why not. `undefined` is "nothing there". */
 type Outcome = { value: FieldValue } | { problem: string };
 
@@ -545,7 +617,7 @@ function applyRow(raw: unknown[], row: CompiledRow): Outcome | undefined {
     if (typeof v === 'object') {
       return { problem: 'the path reaches an object, not a value — select a field inside it' };
     }
-    values.push(v);
+    values.push(typeof v === 'string' ? writable(v) : v);
   }
   const t = row.transform;
   try {
@@ -555,7 +627,7 @@ function applyRow(raw: unknown[], row: CompiledRow): Outcome | undefined {
   }
   if (values.length === 0) return undefined;
 
-  if (LIST_KINDS.has(row.targetKind)) {
+  if (LIST_KINDS.has(row.to.kind)) {
     const list: (string | PendingLookup)[] = [];
     const keys = new Set<string>();
     for (const v of values) {
@@ -580,12 +652,16 @@ const isLookup = (v: unknown): v is PendingLookup =>
 function scalar(value: unknown, row: CompiledRow): Outcome {
   const problem = (text: string): Outcome => ({ problem: text });
   if (isLookup(value)) return { value };
-  switch (row.targetKind) {
+  const { kind, min, max } = row.to;
+  switch (kind) {
     case 'integer':
       if (typeof value !== 'number') {
         return problem(`"${String(value)}" is not a number — use the number transform`);
       }
       if (!Number.isInteger(value)) return problem(`${value} is not a whole number`);
+      if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
+        return problem(`${value} is not from ${min} to ${max}`);
+      }
       return { value };
     case 'number':
       if (typeof value !== 'number') {
@@ -609,8 +685,21 @@ function scalar(value: unknown, row: CompiledRow): Outcome {
       }
       return { value: new Date(ms).toISOString() };
     }
-    default:
-      return { value: typeof value === 'string' ? value : String(value) };
+    case 'language':
+      try {
+        // A tag may begin with 5 to 8 letters, and no language has: that is a name, `English`.
+        if (/^[a-z]{2,3}(-|$)/i.test(String(value))) {
+          return { value: Intl.getCanonicalLocales(String(value))[0]! };
+        }
+      } catch {
+        // answered below
+      }
+      return problem(`"${String(value)}" is not a language tag (BCP 47: en, pt-BR)`);
+    default: {
+      const s = typeof value === 'string' ? value : String(value);
+      if (max !== undefined && s.length > max) return problem(`is longer than ${max} characters`);
+      return { value: s };
+    }
   }
 }
 
@@ -635,7 +724,7 @@ function transform(values: unknown[], t: Transform, row: CompiledRow): unknown[]
         if (ms === undefined)
           throw new Error(`"${String(v)}" does not match the date format ${t.format}`);
         const iso = new Date(ms).toISOString();
-        return row.targetKind === 'date' ? iso.slice(0, 10) : iso;
+        return row.to.kind === 'date' ? iso.slice(0, 10) : iso;
       });
     case 'split':
       return strings().flatMap((s) =>
@@ -652,7 +741,9 @@ function transform(values: unknown[], t: Transform, row: CompiledRow): unknown[]
       return strings()
         .map((s) => s.trim())
         .filter((s) => s !== '')
-        .map((label): PendingLookup => ({ lookup: row.vocabulary!, label }));
+        .map((label): PendingLookup => ({ lookup: row.to.vocabulary!, label }));
+    case 'html':
+      return strings().map(textOfHtml);
   }
 }
 

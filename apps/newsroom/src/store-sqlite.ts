@@ -22,11 +22,13 @@ import {
   presenceOf,
   scriptFrom,
   searchText,
+  type FoundWire,
   type NewsroomStore,
   type NewsroomTx,
   type PresenceRow,
 } from './store.ts';
 import type { Story } from './story.ts';
+import { sortedAt, type WireItem } from './wire.ts';
 
 export const sqliteMigrations: Migration[] = [
   outboxMigration,
@@ -102,10 +104,38 @@ export const sqliteMigrations: Migration[] = [
            data       TEXT NOT NULL
          );`,
   },
+  {
+    // `at` is what the list is by. `item_id` finds the other versions of one item (`newer` below).
+    id: 'newsroom_wires',
+    up: `CREATE TABLE IF NOT EXISTS wires (
+           id               TEXT PRIMARY KEY,
+           channel_id       TEXT NOT NULL,
+           source           TEXT NOT NULL,
+           item_id          TEXT,
+           at               TEXT NOT NULL,
+           used_in_story_id TEXT,
+           search           TEXT NOT NULL,
+           version          INTEGER NOT NULL,
+           data             TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS wires_at_idx ON wires (channel_id, at DESC, id DESC);
+         CREATE INDEX IF NOT EXISTS wires_item_idx ON wires (source, item_id, at, id);`,
+  },
 ];
 
 type Row = { data: string };
 const read = <T>(row: Row): T => JSON.parse(row.data) as T;
+
+/** The latest version of the item in `w`, unless that is it. */
+const newer = `(SELECT n.id FROM wires n
+  WHERE n.channel_id = w.channel_id AND n.source = w.source AND n.item_id = w.item_id
+    AND (n.at, n.id) > (w.at, w.id)
+  ORDER BY n.at DESC, n.id DESC LIMIT 1) AS newer_id`;
+type WireRow = { data: string; newer_id: string | null };
+const foundIn = (r: WireRow): FoundWire => ({
+  wire: read<WireItem>(r),
+  ...(r.newer_id !== null ? { newerId: r.newer_id } : {}),
+});
 
 export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db } {
   const db = openDb(path);
@@ -160,7 +190,7 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         s.rundownId ?? null,
         s.status,
         s.assignee ?? null,
-        searchText(s),
+        searchText(s.slug, s.title),
         s.version,
         JSON.stringify(s),
         s.id,
@@ -233,6 +263,31 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
     async deleteParagraph(id, ifVersion) {
       return wrote('DELETE FROM paragraphs WHERE id = ? AND version = ?', [id, ifVersion]);
     },
+    async putWire(w, ifVersion) {
+      const params = [
+        w.channelId,
+        w.source,
+        w.itemId ?? null,
+        sortedAt(w),
+        w.usedInStoryId ?? null,
+        searchText(w.headline, w.body),
+        w.version,
+        JSON.stringify(w),
+        w.id,
+      ];
+      return ifVersion === undefined
+        ? wrote(
+            `INSERT INTO wires
+               (channel_id, source, item_id, at, used_in_story_id, search, version, data, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+            params,
+          )
+        : wrote(
+            `UPDATE wires SET channel_id = ?, source = ?, item_id = ?, at = ?,
+               used_in_story_id = ?, search = ?, version = ?, data = ? WHERE id = ? AND version = ?`,
+            [...params, ifVersion],
+          );
+    },
     async markSeen(messageId) {
       return seen.mark(db, messageId);
     },
@@ -275,7 +330,7 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
       if (query.date !== undefined) and('date = ?', query.date);
       if (query.state !== undefined) and('state = ?', query.state);
       if (query.after !== undefined)
-        and('(slot_start, id) < (?, ?)', query.after.slotStart, query.after.id);
+        and('(slot_start, id) < (?, ?)', query.after.at, query.after.id);
       return all<Rundown>(
         `SELECT data FROM rundowns WHERE ${where.join(' AND ')}
          ORDER BY slot_start DESC, id DESC LIMIT ?`,
@@ -352,6 +407,29 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         'SELECT data FROM media_states WHERE asset_id IN (SELECT value FROM json_each(?))',
         [JSON.stringify(assetIds)],
       );
+    },
+    async wire(id) {
+      const row = db.prepare(`SELECT w.data, ${newer} FROM wires w WHERE w.id = ?`).get(id);
+      return row && foundIn(row as WireRow);
+    },
+    async wires(channelId, query) {
+      const params: Param[] = [channelId];
+      const where = ['w.channel_id = ?'];
+      const and = (sql: string, ...values: Param[]) => {
+        where.push(sql);
+        params.push(...values);
+      };
+      if (query.source !== undefined) and('w.source = ?', query.source);
+      if (query.unused === true) and('w.used_in_story_id IS NULL');
+      if (query.q !== undefined) and('instr(w.search, ?) > 0', query.q.toLowerCase());
+      if (query.after !== undefined) and('(w.at, w.id) < (?, ?)', query.after.at, query.after.id);
+      const rows = db
+        .prepare(
+          `SELECT w.data, ${newer} FROM wires w WHERE ${where.join(' AND ')}
+           ORDER BY w.at DESC, w.id DESC LIMIT ?`,
+        )
+        .all(...params, query.limit);
+      return (rows as WireRow[]).map(foundIn);
     },
     async present(storyId, since) {
       const rows = db

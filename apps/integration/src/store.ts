@@ -13,6 +13,7 @@ import type { DeliveryReceipt, ReceiptQuery } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
 import type { PublicationState, WebPublication } from './web.ts';
+import type { TargetType } from './mapping.ts';
 import type { DeliveryCounts, DeliveryQuery, FeedItem, FeedRun, NewFeedItem } from './run.ts';
 
 export interface IntegrationStore {
@@ -87,8 +88,8 @@ export interface IntegrationStore {
   dueRuns(now: string, limit: number): Promise<FeedRun[]>;
   /** An item a feed has seen, by its key (EP-32.5). */
   feedItem(feedId: string, itemKey: string): Promise<FeedItem | undefined>;
-  /** The item announced under an asset id, if any (EP-32.6) — what `asset.created` is matched by. */
-  feedItemByAsset(assetId: string): Promise<FeedItem | undefined>;
+  /** The item announced under this id, if any (EP-32.6) — what the answer to it is matched by. */
+  feedItemByTarget(type: TargetType, id: string): Promise<FeedItem | undefined>;
   /**
    * A feed's delivery log (EP-32.6): its items newest first (by when first seen, then key, both
    * descending, in byte order), optionally of one run or one status, after a keyset cursor.

@@ -225,10 +225,10 @@ media association.
   for bulletins.
 - MOS-style integration surface for newsroom/playout devices (v1.0 target).
 
-**API (sync).** `GET/POST/PATCH /rundowns`, `/stories`, `/scripts`.
+**API (sync).** `GET/POST/PATCH /rundowns`, `/stories`, `/scripts`, `GET /wires`.
 
-**Events.** Emits `story.updated`, `rundown.updated`, `rundown.ready`. Consumes
-`asset.ready`, `feed.item.received`.
+**Events.** Emits `story.updated`, `rundown.updated`, `rundown.ready`, `wire.received`. Consumes
+MAM's `asset.*`, `feed.item.received`.
 
 **Owned data.** Rundowns, stories, scripts (relational + document for rich content).
 **Scaling.** Collaboration-heavy; real-time editing via the WebSocket service. **Deps.**
@@ -265,7 +265,8 @@ Non-critical to media path; important to UX.
 creator" and 3rd-party connectors (EPG, HbbTV launchers, social/web).
 
 **Key capabilities.**
-- Author **inbound feeds** (JSON/XML) that map external data to Atlas assets/metadata.
+- Author **inbound feeds** (JSON/XML) that map external data to Atlas assets, or to wires for
+  Newsroom.
 - Author **outbound APIs/feeds** for third-party applications (custom shapes, auth).
 - Prebuilt connectors: EPG publish, HbbTV launcher create/update, social publishing,
   website content.

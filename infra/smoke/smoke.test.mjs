@@ -1576,6 +1576,55 @@ test('smoke: EP-32.1/32.3 — an inbound feed defined, replaced over its version
   );
 });
 
+test('smoke: EP-38.5 — a ready-made mapping reads an agency’s item, and Newsroom serves its wires', async () => {
+  // What the cluster can show without an agency: the egress guard refuses every address inside it
+  // (the next test), so no item can be fetched here. What becomes of one is Newsroom's own suite's.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+
+  const offered = await get('/api/v1/feeds/in/templates', { headers });
+  assert.equal(offered.status, 200, offered.text);
+  const ninjs = json(offered).find((t) => t.id === 'ninjs-2');
+  assert.equal(ninjs?.targetType, 'wire', offered.text);
+  const preview = await get('/api/v1/feeds/in/preview', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      format: ninjs.format,
+      targetType: ninjs.targetType,
+      mapping: ninjs.mapping,
+      sample: JSON.stringify({
+        uri: 'urn:smoke:1',
+        versioncreated: '2027-01-01T09:30:00+01:00',
+        embargoed: '2027-01-01T18:00:00Z',
+        urgency: 2,
+        headlines: [{ value: 'Port <i>strike</i> ends' }],
+        bodies: [{ value: '<p>It is over.</p><script>alert(1)</script><p>Ships sail.</p>' }],
+      }),
+    }),
+  });
+  assert.equal(preview.status, 200, preview.text);
+  assert.deepEqual(json(preview).items[0].fields, {
+    itemId: 'urn:smoke:1',
+    headline: 'Port strike ends',
+    body: 'It is over.\n\nShips sail.',
+    publishedAt: '2027-01-01T08:30:00.000Z',
+    embargoUntil: '2027-01-01T18:00:00.000Z',
+    urgency: 2,
+  });
+
+  const wires = await get('/api/v1/wires?limit=1', { headers });
+  assert.equal(wires.status, 200, wires.text);
+  assert.ok(Array.isArray(json(wires).items), wires.text);
+  const none = await get('/api/v1/wires/01H00000000000000000000000/promote', {
+    method: 'POST',
+    headers,
+    body: '{}',
+  });
+  assert.equal(none.status, 404, none.text);
+});
+
 test('smoke: EP-32.4 — a run is worked on the cluster, and the egress guard refuses an internal host', async () => {
   // The dev account's config:admin is CHANNEL-scoped: it reads Integration's settings, but the
   // deployment's egress allowlist is an unscoped grant's to write — so it cannot open the egress.

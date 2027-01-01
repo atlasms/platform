@@ -14,6 +14,7 @@ export interface InboundFeedInput {
   /** How the source document is parsed — JSONPath or XPath sources in the mapping (32.3). */
   format: 'json' | 'xml';
   source: { url: string };
+  targetType?: FeedTargetType;
   mapping?: FeedMapping;
   /** Run every so often (EP-32.4); absent, the feed runs only when asked (POST /feeds/{id}/run). */
   schedule?: { everyMinutes: number };
@@ -21,7 +22,19 @@ export interface InboundFeedInput {
   enabled: boolean;
 }
 
-/** Where the items are and what each becomes (EP-32.3; integration-feeds.md §6.2). Optional while a feed is being defined; a feed without one cannot run (32.4). Paths are Atlas's own restricted grammar — no filters, no functions, nothing evaluated. JSON - $ then .name, ['any name'], [n], [*]. XML - items absolute (/rss/channel/item); a source relative to the item (title, enclosure/@url, @id, or . for the item's own text), names as written with prefix. Checked on save - the paths parse, every target exists and is mapped once, each transform suits its target, and title, mediaType and fileType are mapped (MAM creates no asset without them - a constant row will do, EP-32.5). */
+/** What each item becomes: an asset in MAM, or a wire item in Newsroom (EP-38.5). It decides which targets a mapping has. An asset when absent. */
+export type FeedTargetType = 'asset' | 'wire';
+
+/** A ready-made mapping: taken into a feed, previewed on what the agency really sends, and changed there. Nothing ties a feed to the one it began as. */
+export interface FeedTemplate {
+  id: string;
+  name: string;
+  format: 'json' | 'xml';
+  targetType: FeedTargetType;
+  mapping: FeedMapping;
+}
+
+/** Where the items are and what each becomes (EP-32.3; integration-feeds.md §6.2). Optional while a feed is being defined; a feed without one cannot run (32.4). Paths are Atlas's own restricted grammar — no filters, no functions, nothing evaluated. JSON - $ then .name, ['any name'], [n], [*]. XML - items absolute (/rss/channel/item); a source relative to the item (title, enclosure/@url, @id, or . for the item's own text), names as written with prefix. Checked on save - the paths parse, every target exists and is mapped once, each transform suits its target, and what every item must have is mapped - title, mediaType and fileType for an asset (MAM creates none without them; a constant row will do, EP-32.5), headline for a wire. */
 export interface FeedMapping {
   /** The path to the items, from the document root. */
   items: string;
@@ -33,14 +46,14 @@ export interface FeedMapping {
 export interface MappingRow {
   /** A path, relative to one item. Omitted only with a default transform - the row is then a constant (mediaType document for a wire feed). */
   source?: string;
-  /** title (required in every mapping), description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM takes when it creates an asset — or extended.<key> for a category's extra field. */
+  /** For an asset - title (required in every mapping), description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM takes when it creates an asset — or extended.<key> for a category's extra field. For a wire - headline (required), body (plain text, a blank line between paragraphs), itemId (the agency's own id), publishedAt, embargoUntil, urgency (1 to 9), language (BCP 47). */
   target: string;
   transform?: MappingTransform;
 }
 
-/** At most one per row, from a closed set, each allowed only where it suits the target. trim and case (upper/lower) for text; number (a decimal string to a number); date with a STATED format (iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern of yyyy MM dd HH mm ss read at zone, Z or ±HH:MM); split / join with a separator; default (the value when the source yields nothing); lookup (the value is a LABEL in the target's own vocabulary, resolved when the item is created through MAM). */
+/** At most one per row, from a closed set, each allowed only where it suits the target. trim and case (upper/lower) for text; number (a decimal string to a number); date with a STATED format (iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern of yyyy MM dd HH mm ss read at zone, Z or ±HH:MM); split / join with a separator; default (the value when the source yields nothing); lookup (the value is a LABEL in the target's own vocabulary, resolved when the item is created through MAM); html (markup to plain text, a blank line between its blocks). */
 export interface MappingTransform {
-  kind: 'trim' | 'case' | 'number' | 'date' | 'split' | 'join' | 'default' | 'lookup';
+  kind: 'trim' | 'case' | 'number' | 'date' | 'split' | 'join' | 'default' | 'lookup' | 'html';
   /** case only. */
   to?: 'upper' | 'lower';
   /** date only. */
@@ -83,7 +96,7 @@ export interface FeedRun {
   revision: number;
 }
 
-/** announced - feed.item.received went out and MAM has not answered; created - MAM's asset.created for the minted id; rejected - MAM's feed.item.rejected (EP-32.6). */
+/** announced - feed.item.received went out and was not answered yet; created - MAM's asset.created, or Newsroom's wire.received, for the minted id; rejected - feed.item.rejected (EP-32.6). */
 export type DeliveryStatus = 'announced' | 'created' | 'rejected';
 
 /** One item a feed announced, and what it became (EP-32.6; integration-feeds.md §13.5). */
@@ -92,15 +105,17 @@ export interface FeedDelivery {
   /** The item's key - the mapping's key or the SHA-256 of its fields. */
   itemKey: string;
   channelId: string;
-  /** The asset id Integration minted for it. */
-  assetId: Ulid;
+  /** The asset id Integration minted for it. Absent for a wire. */
+  assetId?: Ulid;
+  /** The wire item's, for a wire. */
+  wireId?: Ulid;
   /** The run that announced it. */
   runId: Ulid;
   firstSeenAt: string;
   status: DeliveryStatus;
-  /** When MAM's answer was recorded. */
+  /** When the answer was recorded. */
   settledAt?: string;
-  /** Why MAM refused it - rejected only. */
+  /** Why it was refused - rejected only. */
   problems?: string[];
 }
 
@@ -114,6 +129,7 @@ export interface DeliveryPage {
 
 export interface MappingPreviewRequest {
   format: 'json' | 'xml';
+  targetType?: FeedTargetType;
   mapping: FeedMapping;
   /** The document text, pasted — at most 512 KiB. */
   sample: string;

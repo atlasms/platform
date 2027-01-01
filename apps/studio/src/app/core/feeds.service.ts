@@ -4,6 +4,7 @@ import type {
   DeliveryPage,
   DeliveryStatus,
   FeedRun,
+  FeedTemplate,
   InboundFeed,
   InboundFeedInput,
   MappingPreview,
@@ -48,6 +49,11 @@ export class FeedsService {
     return this.api
       .call(ops.replaceInboundFeed, { params: { id }, body: { ...input, version } })
       .as<InboundFeed>();
+  }
+
+  /** The ready-made mappings, for the news formats agencies send (EP-38.5). `feed:admin`. */
+  templates() {
+    return this.api.call(ops.listFeedTemplates).as<FeedTemplate[]>();
   }
 
   /** A mapping over a pasted sample: the first 20 items, each with its problems. Writes nothing. */

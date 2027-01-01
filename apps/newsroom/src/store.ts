@@ -4,15 +4,17 @@
 import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { MediaState } from './media.ts';
+import type { After } from './page.ts';
 import type { Rundown, RundownState } from './rundown.ts';
 import type { Paragraph, Presence, Script, ScriptSize } from './script.ts';
 import type { Story, StoryStatus } from './story.ts';
+import type { WireItem } from './wire.ts';
 
 export interface RundownQuery {
   date?: string;
   state?: RundownState;
-  /** The last row of the page before: the list is by slot, then id, latest first. */
-  after?: { slotStart: string; id: string };
+  /** The list is by slot, then id, latest first. */
+  after?: After;
   limit: number;
 }
 
@@ -25,6 +27,24 @@ export interface StoryQuery {
   q?: string;
   after?: string;
   limit: number;
+}
+
+export interface WireQuery {
+  /** One feed's. */
+  source?: string;
+  /** Text in the headline or the body, in any case. */
+  q?: string;
+  /** Only those no story was made from. */
+  unused?: boolean;
+  /** The list is by when each item is from, then id, latest first. */
+  after?: After;
+  limit: number;
+}
+
+/** A wire item, and the latest of its feed with the same `itemId` when that is another. */
+export interface FoundWire {
+  wire: WireItem;
+  newerId?: string;
 }
 
 /**
@@ -47,6 +67,7 @@ export interface NewsroomTx {
   deleteScript(storyId: string, ifVersion: number): Promise<boolean>;
   putParagraph(paragraph: Paragraph, ifVersion: number | undefined): Promise<boolean>;
   deleteParagraph(id: string, ifVersion: number): Promise<boolean>;
+  putWire(wire: WireItem, ifVersion: number | undefined): Promise<boolean>;
   /** Whether this message is new to us; marked with what it did, or not at all. */
   markSeen(messageId: string): Promise<boolean>;
   /** The record of an asset, kept from other writers until this unit of work is over. */
@@ -76,6 +97,8 @@ export interface NewsroomStore {
   /** These stories' clips, each story's in script order. */
   clips(storyIds: readonly string[]): Promise<Paragraph[]>;
   media(assetIds: readonly string[]): Promise<MediaState[]>;
+  wire(id: string): Promise<FoundWire | undefined>;
+  wires(channelId: string, query: WireQuery): Promise<FoundWire[]>;
   /** Who said they are in this script since then. */
   present(storyId: string, since: string): Promise<Presence[]>;
   /** One open script's latest word, over its last; what anyone said before `since` is forgotten. */
@@ -92,7 +115,11 @@ export interface NewsroomStore {
  * What `q` is looked for in. Lowered here and not in SQL, where the two databases disagree about
  * every letter past ASCII.
  */
-export const searchText = (s: Story): string => `${s.slug}\n${s.title ?? ''}`.toLowerCase();
+export const searchText = (...texts: (string | undefined)[]): string =>
+  texts
+    .filter((t) => t !== undefined)
+    .join('\n')
+    .toLowerCase();
 
 /** A script from its row and its paragraphs' rows, which come in any order. */
 export function scriptFrom(

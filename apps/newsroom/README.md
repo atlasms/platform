@@ -14,6 +14,7 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | `paragraphs`      | One each, with its own version, its count of words and its clip's seconds      |
 | `script_presence` | Who has a script open: said every few seconds, and read by its age             |
 | `media_states`    | What MAM has said of each asset: approved or not, until when, how long         |
+| `wires`           | What the agencies sent, as it came, and the story that was made from it        |
 
 `outbox`, `seen` and `settings` are what every service has.
 
@@ -22,14 +23,16 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | File                                              | What                                                                   |
 | ------------------------------------------------- | ---------------------------------------------------------------------- |
 | `src/rundown.ts`, `src/story.ts`, `src/script.ts` | The rows, what a request may say of them, and what is worked out       |
+| `src/wire.ts`, `src/wires.ts`                     | A feed's item, kept and found, and the script it begins                |
 | `src/service.ts`                                  | Rundowns and stories: who may, and over which version                  |
 | `src/scripts.ts`                                  | Scripts: one paragraph at a time, and who else is there                |
 | `src/clips.ts`, `src/media.ts`                    | MAM's events, and which clips cannot air because of them               |
+| `src/events.ts`                                   | What both consumers do alike: read an envelope, subscribe              |
 | `src/settings.ts`                                 | The reading speed                                                      |
 | `src/writer.ts`                                   | The unit of work: the rows of a change, its events and audit records   |
 | `src/store.ts`                                    | The port; `store-pg.ts` in production, `store-sqlite.ts` in tests      |
 | `src/store-conformance.ts`                        | What both must do. **Add a behaviour here, not to one adapter's test** |
-| `src/app.ts`, `src/fields.ts`                     | HTTP: parse a request, hand it over                                    |
+| `src/app.ts`, `src/fields.ts`, `src/page.ts`      | HTTP: parse a request, hand it over, a page at a time                  |
 
 Three rules hold it up. A rundown's `orderedStoryIds` and its stories' `rundownId` are only ever written
 together, in one transaction. Every row is written over the version it was read at: a stale version the
@@ -48,7 +51,7 @@ npm run k8s:up                     # builds atlas/newsroom:dev and deploys it wi
 ## Permissions
 
 `news:read` for every read, `news:write` for every change, and `news:approve` to pass a story to Ready.
-The socket and the audit log read `rundown`, `story` and `script` under the same `news:read`. The
+The socket and the audit log read `rundown`, `story`, `script` and `wire` under the same `news:read`. The
 reading speed is `config:read` and `config:admin`, like every setting.
 
 ## Configuration

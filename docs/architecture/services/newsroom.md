@@ -37,10 +37,10 @@ a MOS-style integration surface for newsroom/playout devices.
 | Entity | Key fields | Store |
 |--------|-----------|-------|
 | **Rundown** | id, channelId, title, date, slotStart, plannedSec, state, orderedStoryIds[], templateId?, handoff?, version | Relational |
-| **Story** | id, channelId, rundownId?, slug, title?, status, assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, version | Relational |
+| **Story** | id, channelId, rundownId?, slug, title?, status, assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, embargoUntil?, version | Relational |
 | **Script** | storyId, channelId, orderedParagraphIds[], version | Relational |
 | **Paragraph** | id, storyId, channelId, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
-| **WireItem** | id, channelId, source (feedId), itemId, receivedAt, headline, body, language?, urgency?, embargoUntil?, usedInStoryId? | Relational |
+| **WireItem** | id, channelId, source (feedId), sourceName?, itemId?, receivedAt, publishedAt?, headline, body?, language?, urgency?, embargoUntil?, usedInStoryId?, version | Relational |
 | **RundownTemplate** | id, channelId, name, slot (local time), plannedSec, standing stories[] | Relational |
 | **MediaState** | assetId, channelId, verdict, expiresAt?, durationSec? — a copy of what MAM announces | Relational |
 
@@ -115,7 +115,8 @@ through IAM.
 
 - **Emits:** `story.updated`, `rundown.updated`, `rundown.ready` (the hand-off), and `wire.received`.
   Presence is `live.<channel>.story.presence`: kept by nothing, like progress.
-- **Consumes:** `feed.item.received` whose target is a wire; MAM's `asset.*` for §3's MediaState;
+- **Consumes:** `feed.item.received` whose target is a wire, and answers one it cannot keep with
+  `feed.item.rejected`; MAM's `asset.*` for §3's MediaState;
   Scheduling's answer to a hand-off, `rundown.placed` or `rundown.refused`.
 - **Who receives them:** the socket and the audit log read `story`, `rundown` and `wire` under
   `news:read`, the grant this service enforces.
@@ -161,7 +162,7 @@ per field. True co-typing (CRDT/OT) stays Post-v1.0.
 An inbound feed ([Integration](integration-feeds.md)) whose target is a **wire** hands each new item to
 Newsroom. An editor promotes one into a story: the headline becomes its slug, the text its first
 paragraphs, and the wire keeps the story's id. A wire under embargo says until when, and a story made
-from it carries that. ninjs and NewsML-G2 ([FR-STD-7](../../requirements/05-functional-requirements.md))
+from it carries that. One wire makes one story, until that story is deleted. ninjs and NewsML-G2 ([FR-STD-7](../../requirements/05-functional-requirements.md))
 are read with ready-made mappings.
 
 ### 6.4 Timing
@@ -197,7 +198,8 @@ total against the slot's length.
 
 ## 11. Configuration
 
-Rundown templates + slots per channel; wire sources (via Integration); MOS device endpoints;
+Rundown templates + slots per channel; wire sources (an inbound feed of Integration, whose items are
+made wires); MOS device endpoints;
 assignment/status vocabularies; script formatting/prompter options.
 
 ## 12. Observability
@@ -307,10 +309,38 @@ assignment/status vocabularies; script formatting/prompter options.
   Media whose length changed before this has the length it was created with, or none. None is not an
   issue: only an out point past a known end is, with half a second of slack for a proxy's frames.
 
+### 13e. As built — EP-38.5: wires
+
+- **Where they come from.** An inbound feed whose `targetType` is `wire`
+  ([integration-feeds §13.20](integration-feeds.md)). Integration mints the id, and Newsroom keeps the
+  item under it (`wires.ts`): the mark that the message was seen, the item and `wire.received` are one
+  transaction. An item that cannot be kept (no headline, an urgency of 12) is answered with
+  `feed.item.rejected`, which names every problem, and is not tried again.
+- **Nobody edits a wire.** It is kept as it came, as plain text. Making a story from it is the one
+  thing that changes it.
+- **`wire.received` and the audit record have the headline and not the text.** An item can be longer
+  than one message may be, and whoever wants the text reads it here.
+- **A correction is a new item.** Agencies send a story again under the id it already had. Items of one
+  feed with one `itemId` are versions of each other, and an older one names the latest as `newerId`. A
+  story that was made from an older one is not changed: an editor decides what to do with a correction.
+- **The list is newest first** by what the agency says, or by when the item came where the agency says
+  nothing or names a time still to come: one clock that runs ahead would hold its items at the top.
+  It is found by feed, by text (the headline and the body) and by whether it was used.
+- **`POST /wires/{id}/promote`** makes the story, its script and the mark on the wire in one
+  transaction. Of two people who do it at once, the second gets a `409` with the first one's story. Any
+  item fits: a headline is cut between words, a text with more paragraphs than a script may have gets
+  several in each, and a paragraph that is too long is cut in two without losing a character.
+- **An embargo goes with the story**, and can be set, moved or lifted there by whoever writes it. What
+  it stops is the hand-off (§6.1).
+- **Deleting the story frees the wire**, so that another can be made from it.
+- **Not yet.** Wires are kept for good (§14), and an item that an agency cancels shows as a later
+  version like any other: what a feed says of an item's status is not read.
+
 ## 14. Open questions / future
 
 - Depth of MOS integration (which devices/objects) — currently Could/Post
   ([FR-NRC-3](../../requirements/05-functional-requirements.md#newsroom)).
+- How long wires are kept. Nothing removes them yet, and a busy agency sends thousands a day.
 - CRDT/OT for true concurrent script editing.
 - Teleprompter / lower-third automation and social-first story variants.
 
