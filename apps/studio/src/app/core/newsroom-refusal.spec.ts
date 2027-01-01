@@ -25,6 +25,13 @@ describe('why Newsroom refused a write (EP-38.8)', () => {
     });
   });
 
+  it('a wire that was used says by which story', () => {
+    expect(refused(409, { message: 'already', details: { storyId: 's1' } })).toEqual({
+      kind: 'used',
+      storyId: 's1',
+    });
+  });
+
   it('a paragraph somebody changed comes with what it is now', () => {
     const current = { id: 'p1', text: 'theirs', version: 3 };
     expect(refused(409, { message: 'changed', details: { current } })).toEqual({

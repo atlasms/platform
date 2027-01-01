@@ -683,7 +683,8 @@
       "cap": "Two live secrets at most — revoke one first.",
       "none": "No secrets yet: this service cannot sign in.",
       "revokeConfirm": "Revoke this secret? A service still using it is refused at once."
-    }
+    },
+    "rundownTemplates": "Rundown templates"
   },
   "watchers": {
     "new": "New watcher",
@@ -2011,7 +2012,9 @@
     "noneThatDay": "No rundowns on that day.",
     "createError": "Could not create the rundown.",
     "view": {
-      "stories": "Stories"
+      "stories": "Stories",
+      "mine": "My stories",
+      "wires": "Wires"
     }
   },
   "rundown": {
@@ -2187,13 +2190,20 @@
       "dueAt": "Enter the day and the time.",
       "embargoUntil": "Enter the day and the time."
     },
-    "settle": "A paragraph is not saved and waits for you"
+    "settle": "A paragraph is not saved and waits for you",
+    "wire": {
+      "title": "The wire it was made from",
+      "corrected": "The agency has sent a later version of this wire. The story was not changed.",
+      "made": "The one used",
+      "latest": "The latest"
+    }
   },
   "stories": {
     "anyStatus": "Any status",
     "none": "No stories.",
     "open": "Open the story",
-    "rundown": "Rundown"
+    "rundown": "Rundown",
+    "noneMine": "No story is with you."
   },
   "script": {
     "title": "Script",
@@ -2255,6 +2265,52 @@
     "lacks": {
       "points": "Not saved: enter where it starts and ends, such as 00:00:12.",
       "order": "Not saved: it must end after it starts."
+    }
+  },
+  "wires": {
+    "one": "Wire",
+    "time": "Time",
+    "headline": "Headline",
+    "feed": "From",
+    "everyFeed": "Every feed",
+    "unused": "Not used yet",
+    "none": "No wires yet. They come by an inbound feed whose items become wires.",
+    "urgency": "Urgency",
+    "published": "Published",
+    "received": "Received",
+    "itemId": "Agency’s id",
+    "noText": "A headline only, with no text.",
+    "newer": "The agency has sent a later version.",
+    "showNewer": "Show it",
+    "used": "A story was made from it.",
+    "usedMeanwhile": "Someone made a story from it first.",
+    "promote": "Make a story",
+    "promoteError": "Could not make a story from it.",
+    "into": "Into the rundown",
+    "state": {
+      "used": "Used",
+      "older": "Later version came",
+      "held": "Embargo"
+    }
+  },
+  "templates": {
+    "new": "New template",
+    "none": "No templates.",
+    "name": "Name",
+    "timezone": "Time zone",
+    "standing": "Standing stories",
+    "standingHint": "Every rundown made from this template begins with these, assigned to nobody.",
+    "addStory": "Add a standing story",
+    "moveUp": "Move {story} up",
+    "moveDown": "Move {story} down",
+    "takeOut": "Take {story} out of the template",
+    "delete": "Delete…",
+    "confirmDelete": "Delete the template {name}? The rundowns made from it stay as they are.",
+    "stale": "Someone changed this template meanwhile. This is the new version, and yours was not saved.",
+    "invalid": {
+      "name": "Give it a name.",
+      "nextDay": "Only a slot before noon can be on the next day.",
+      "timezone": "Enter a time zone, such as Europe/London."
     }
   }
 }

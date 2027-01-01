@@ -51,8 +51,8 @@ and no new backend epics. Studio work starts from [`docs/roadmap/studio-queue.md
 the screens the existing services already serve. A backend change a screen genuinely needs is a
 question for the product owner first. **One exception (2026-12-21):** the domain services move to
 **NestJS** as the design chose ([ADR-0014](docs/adr/0014-nestjs-services.md), #736), one PR per
-service, with no behaviour change. **A second (2026-12-31):** EP-38, the Newsroom, is built whole,
-backend and Studio, and EP-45.11 changes MAM. When code and the design docs disagree, the docs win: fix or
+service, with no behaviour change. **A second (2026-12-31):** EP-38, the Newsroom, which was
+built whole, backend and Studio (done 2027-01-01), and EP-45.11, which changes MAM. When code and the design docs disagree, the docs win: fix or
 flag the code, never rewrite the design to describe what got built.
 
 **Start here to understand how it fits together:** [`apps/walking-skeleton`](apps/walking-skeleton/)

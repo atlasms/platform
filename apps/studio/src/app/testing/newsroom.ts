@@ -1,6 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
-import type { Paragraph, RundownDetail, Script, Story } from '../core/generated/newsroom.types.ts';
+import type {
+  Paragraph,
+  RundownDetail,
+  Script,
+  Story,
+  WireItem,
+} from '../core/generated/newsroom.types.ts';
 import english from '../../locales/en-US.json';
 
 // What the newsroom screens' specs stand on (EP-38.8): a rundown and its stories, a Newsroom that
@@ -76,6 +82,18 @@ export const scriptOf = (paragraphs: readonly Paragraph[], over: Partial<Script>
   readingSpeed: 180,
   issues: [],
   present: [],
+  ...over,
+});
+
+/** A wire as an agency's feed brought it. */
+export const wire = (id: string, over: Partial<WireItem> = {}): WireItem => ({
+  id: `01MW-${id}`,
+  channelId: 'ch12',
+  source: 'f1',
+  sourceName: 'Agency',
+  receivedAt: T0,
+  headline: id,
+  version: 1,
   ...over,
 });
 

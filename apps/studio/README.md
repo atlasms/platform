@@ -116,6 +116,12 @@ in [`rundown.model.ts`](src/app/editors/rundown.model.ts); the rest is in
 joined or asked about when several people write in it; [`story.model.ts`](src/app/editors/story.model.ts)
 has the rules that need no screen
 ([newsroom §13i](../../docs/architecture/services/newsroom.md#13i-as-built--ep-389-stories-and-scripts-in-studio)).
+
+**EP-38.10** — the Wires view, My stories (the Stories view with `mine`), the wire beside the story it
+became ([`story-wire.ts`](src/app/editors/story-wire.ts)), and the rundown templates under Admin
+([`rundown-template.model.ts`](src/app/editors/rundown-template.model.ts) has the form's rules)
+([newsroom §13j](../../docs/architecture/services/newsroom.md#13j-as-built--ep-3810-wires-my-stories-and-templates-in-studio)).
+
 Show a person with `<atlas-person>` and media with `<atlas-media-title>`: each says a name where it may be
 read, and the id where it may not.
 

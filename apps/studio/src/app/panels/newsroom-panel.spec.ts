@@ -124,9 +124,10 @@ describe('the Newsroom panel (EP-38.8)', () => {
     });
   });
 
-  it('the channel’s stories are a view above the days, and it is marked while it is open', () => {
+  it('the views stand above the days, and the one that is open is marked', () => {
     const t = setup();
-    expect(t.root.querySelector('[data-node]')!.textContent!.trim()).toBe('Stories');
+    const first = [...t.root.querySelectorAll('[data-node]')].slice(0, 3);
+    expect(first.map((n) => n.textContent!.trim())).toEqual(['My stories', 'Stories', 'Wires']);
     t.press('[data-node="view:stories"]');
     expect(t.tab()).toMatchObject({
       type: 'collection',

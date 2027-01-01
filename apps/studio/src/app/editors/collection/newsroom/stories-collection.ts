@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   inject,
+  input,
   signal,
   untracked,
 } from '@angular/core';
@@ -41,7 +42,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
 /**
  * Newsroom › Stories (EP-38.9): every story of the channel, the newest first, wherever it is. The
  * pane reads one through without opening it; writing in it is its own tab. Kept current as others
- * work on them.
+ * work on them. `mine` is the same for the person's own ones (EP-38.10).
  */
 @Component({
   selector: 'atlas-stories-collection',
@@ -49,8 +50,8 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
   imports: [CollectionLayout, DataGrid, MediaTitle, PersonName, Problem, When],
   template: `
     <atlas-collection-layout
-      [heading]="locale.t('newsroomPanel.view.stories')"
-      icon="codicon-note"
+      [heading]="locale.t(mine() ? 'newsroomPanel.view.mine' : 'newsroomPanel.view.stories')"
+      [icon]="mine() ? 'codicon-person' : 'codicon-note'"
       [count]="rows().length"
       [busy]="loading()"
       [loaded]="loaded()"
@@ -94,7 +95,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
         [rowId]="rowId"
         [selected]="selected()"
         [filter]="filter()"
-        [empty]="locale.t('stories.none')"
+        [empty]="locale.t(mine() ? 'stories.noneMine' : 'stories.none')"
         (chosen)="pick($event)"
       />
       @if (next()) {
@@ -248,6 +249,8 @@ export class StoriesCollection extends CollectionBase<Story> {
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
   private readonly names = inject(NamesStore);
+  /** Only those this person has. */
+  readonly mine = input(false);
   readonly rowId = (s: Story): string => s.id;
   protected readonly statuses = STATUSES;
   protected readonly issues = issueKinds;
@@ -289,11 +292,9 @@ export class StoriesCollection extends CollectionBase<Story> {
         sortValue: (s) => this.rundowns().get(s.rundownId ?? '')?.slotStart ?? '',
         width: '8rem',
       },
-      {
-        key: 'assignee',
-        label: t('story.assignee'),
-        value: (s) => this.who(s),
-      },
+      ...(this.mine()
+        ? []
+        : [{ key: 'assignee', label: t('story.assignee'), value: (s: Story) => this.who(s) }]),
       {
         key: 'length',
         label: t('rundown.length'),
@@ -370,6 +371,7 @@ export class StoriesCollection extends CollectionBase<Story> {
         ...options,
         ...(status ? { status } : {}),
         ...(this.loose() ? { rundownId: 'none' } : {}),
+        ...(this.mine() ? { assignee: 'me' } : {}),
       })
       .pipe(
         filter(() => question === this.asked),
@@ -451,11 +453,14 @@ export class StoriesCollection extends CollectionBase<Story> {
       ...(estDurationSec === null ? (['estimate'] as const) : []),
     ]);
     if (slug === '' || estDurationSec === null) return;
+    // One made among one's own is one's own.
+    const assignee = this.mine() ? this.session.userId() : null;
     this.busy.set(true);
     this.createError.set(null);
     this.api
       .createStory({
         slug,
+        ...(assignee ? { assignee } : {}),
         ...(title ? { title } : {}),
         ...(estDurationSec !== undefined ? { estDurationSec } : {}),
       })

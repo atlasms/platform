@@ -661,16 +661,16 @@ Source: [newsroom.md](../architecture/services/newsroom.md); [newsroom-plan](ser
 
 | ID | Story | Est |
 |----|-------|:---:|
-| 38.1 | The service, rundowns and stories — `apps/newsroom` generated and deployed behind the gateway; a rundown with its ordered stories, stories in no rundown, compare-and-set, `rundown.updated` / `story.updated`, audited, read under `news:read` live and in the log | 8 |
-| 38.2 | Story status and assignment — assigned → writing → review → ready, `news:approve` to Ready, a reason to go back; one assignee with a role and a due time, told in their inbox; the News producer role, and Journalists' grants | 5 |
-| 38.3 | Scripts by paragraph — read, clip and note paragraphs, each its own compare-and-set, a conflict answered with the other text; timing from the channel's reading speed; who else is in the script | 8 |
-| 38.4 | Clips that can air — approval, expiry and length kept from MAM's events; a script, a story and a rundown say what is not airable and why | 3 |
-| 38.5 | Wires — an inbound feed may target a wire; Newsroom keeps them and makes a story from one; embargo; ninjs and NewsML-G2 mappings | 5 |
-| 38.6 | Hand-off to Scheduling — `rundown.ready` places one live item with the clips inside, replaced when handed over again; `rundown.placed` / `rundown.refused`; on air and done by the clock | 8 |
-| 38.7 | Rundown templates — per channel: slot, planned length, standing stories; a rundown made from one | 3 |
-| 38.8 | Studio: rundowns — the Newsroom panel, the rundown editor (running order by drag and by keyboard, timing against the slot, status, hand-off) | 8 |
-| 38.9 | Studio: stories and scripts — the story editor, writing by paragraph with live changes, presence and conflicts, clips from the media browser | 8 |
-| 38.10 | Studio: wires, my stories and templates — read and promote wires, a journalist's own stories, templates under Admin | 5 |
+| 38.1 | ✅ The service, rundowns and stories — `apps/newsroom` generated and deployed behind the gateway; a rundown with its ordered stories, stories in no rundown, compare-and-set, `rundown.updated` / `story.updated`, audited, read under `news:read` live and in the log | 8 |
+| 38.2 | ✅ Story status and assignment — assigned → writing → review → ready, `news:approve` to Ready, a reason to go back; one assignee with a role and a due time, told in their inbox; the News producer role, and Journalists' grants | 5 |
+| 38.3 | ✅ Scripts by paragraph — read, clip and note paragraphs, each its own compare-and-set, a conflict answered with the other text; timing from the channel's reading speed; who else is in the script | 8 |
+| 38.4 | ✅ Clips that can air — approval, expiry and length kept from MAM's events; a script, a story and a rundown say what is not airable and why | 3 |
+| 38.5 | ✅ Wires — an inbound feed may target a wire; Newsroom keeps them and makes a story from one; embargo; ninjs and NewsML-G2 mappings | 5 |
+| 38.6 | ✅ Hand-off to Scheduling — `rundown.ready` places one live item with the clips inside, replaced when handed over again; `rundown.placed` / `rundown.refused`; on air and done by the clock | 8 |
+| 38.7 | ✅ Rundown templates — per channel: slot, planned length, standing stories; a rundown made from one | 3 |
+| 38.8 | ✅ Studio: rundowns — the Newsroom panel, the rundown editor (running order by drag and by keyboard, timing against the slot, status, hand-off) | 8 |
+| 38.9 | ✅ Studio: stories and scripts — the story editor, writing by paragraph with live changes, presence and conflicts, clips from the media browser | 8 |
+| 38.10 | ✅ Studio: wires, my stories and templates — read and promote wires, a journalist's own stories, templates under Admin | 5 |
 
 **Decided 2026-12-31** (product owner): a bulletin is one live item with its clips inside; `news:approve` and a News producer role; two people write one script by paragraph, and a conflict is shown, never overwritten. The backend freeze does not apply to this epic.
 

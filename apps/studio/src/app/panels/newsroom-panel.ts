@@ -31,7 +31,11 @@ import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
 import { collectionLeaf, openCollection } from './collection-leaf.ts';
 
 /** The views that are a grid of their own, above the days. */
-const VIEWS = [{ id: 'stories', icon: 'codicon-note' }] as const;
+const VIEWS = [
+  { id: 'mine', icon: 'codicon-person' },
+  { id: 'stories', icon: 'codicon-note' },
+  { id: 'wires', icon: 'codicon-radio-tower' },
+] as const;
 
 const PAGE = 50;
 /** The most one reading may ask Newsroom for. */
@@ -44,7 +48,7 @@ const today = (): string =>
 /**
  * The Newsroom panel (EP-38.8; studio-frontend.md §2): the channel's rundowns by broadcast day, the
  * latest first, each opening as an editor tab, and a new one, from a template or from nothing. Above
- * them, every story of the channel (EP-38.9).
+ * them, this person's own stories, every story of the channel (EP-38.9) and the wires (EP-38.10).
  *
  * It is kept current: a bulletin somebody else makes, hands over or takes off the day shows here
  * without a refresh.

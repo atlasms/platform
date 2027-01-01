@@ -14,13 +14,14 @@ import { InboxService } from '../../../core/inbox.service.ts';
 import { InboxStore } from '../../../core/inbox.store.ts';
 import { contentLanguage } from '../../../core/locale.service.ts';
 import { severityIcon } from '../../../panels/inbox/inbox.model.ts';
+import { openStory } from '../../story.model.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
 
 /**
  * Inbox › Notifications (EP-25.9): the caller's newest notifications. Choosing one marks it read
- * and shows it in the pane; one about an asset opens it from there. The rows are the
+ * and shows it in the pane; one about an asset or a story opens it from there. The rows are the
  * {@link InboxStore}'s, whose unread count the Inbox panel shows.
  */
 @Component({
@@ -85,6 +86,17 @@ import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
               >
                 <span class="codicon codicon-file-media" aria-hidden="true"></span>
                 {{ locale.t('inboxPanel.openAsset') }}
+              </button>
+            </div>
+          } @else if (n.subjectRef?.entityType === 'story') {
+            <div class="buttons">
+              <button
+                type="button"
+                class="primary open-story"
+                (click)="openStory(n.subjectRef!.entityId)"
+              >
+                <span class="codicon codicon-note" aria-hidden="true"></span>
+                {{ locale.t('stories.open') }}
               </button>
             </div>
           }
@@ -187,6 +199,11 @@ export class NotificationsCollection extends CollectionBase<Notification> implem
       next: () => this.inbox.markedRead(n.id),
       error: () => this.actionError.set(this.locale.t('inboxPanel.loadError')),
     });
+  }
+
+  /** Its tab takes the story's own name as soon as that is read. */
+  protected openStory(id: string): void {
+    openStory(this.editors, { id, slug: id });
   }
 
   protected openAsset(assetId: string): void {

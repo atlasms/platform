@@ -27,6 +27,8 @@ import { TasksCollection } from './inbox/tasks-collection.ts';
 import { NotificationsCollection } from './inbox/notifications-collection.ts';
 import { MessagesCollection } from './inbox/messages-collection.ts';
 import { StoriesCollection } from './newsroom/stories-collection.ts';
+import { WiresCollection } from './newsroom/wires-collection.ts';
+import { RundownTemplatesCollection } from './admin/rundown-templates-collection.ts';
 
 /**
  * A collection tab (#768): the editor-area type `collection`, its resource the view's key —
@@ -62,6 +64,8 @@ import { StoriesCollection } from './newsroom/stories-collection.ts';
     NotificationsCollection,
     MessagesCollection,
     StoriesCollection,
+    WiresCollection,
+    RundownTemplatesCollection,
     MaintenanceView,
     ReportPage,
     RetentionView,
@@ -131,6 +135,15 @@ import { StoriesCollection } from './newsroom/stories-collection.ts';
       }
       @case ('newsroom/stories') {
         <atlas-stories-collection [tabId]="tabId()" />
+      }
+      @case ('newsroom/mine') {
+        <atlas-stories-collection [tabId]="tabId()" [mine]="true" />
+      }
+      @case ('newsroom/wires') {
+        <atlas-wires-collection [tabId]="tabId()" />
+      }
+      @case ('admin/rundownTemplates') {
+        <atlas-rundown-templates-collection [tabId]="tabId()" />
       }
       @case ('ingest/queue') {
         <atlas-queue-collection [tabId]="tabId()" />

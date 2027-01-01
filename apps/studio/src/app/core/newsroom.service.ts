@@ -8,11 +8,14 @@ import type {
   MoveStory,
   Paragraph,
   Presence,
+  PromoteWire,
   Rundown,
   RundownDetail,
   RundownPage,
   RundownState,
   RundownTemplate,
+  RundownTemplateInput,
+  RundownTemplateReplace,
   Script,
   Story,
   StoryPage,
@@ -20,6 +23,8 @@ import type {
   UpdateParagraph,
   UpdateRundown,
   UpdateStory,
+  WireItem,
+  WirePage,
 } from './generated/newsroom.types.ts';
 import { NewsroomOperations as ops } from './generated/newsroom.operations.ts';
 
@@ -141,8 +146,45 @@ export class NewsroomService {
     return this.api.call(ops.announcePresence, { params: { storyId }, body }).as<Presence[]>();
   }
 
+  /** What the agencies sent, the newest first. `q` is looked for in the headline and the text. */
+  wires(
+    options: { source?: string; q?: string; unused?: boolean; after?: string; limit?: number } = {},
+  ) {
+    return this.api.call(ops.listWires, { query: { ...options } }).as<WirePage>();
+  }
+
+  wire(id: string) {
+    return this.api.call(ops.getWire, { params: { id } }).as<WireItem>();
+  }
+
+  /**
+   * A story from a wire: its headline is the slug unless one is given, its text the first paragraphs.
+   * A 409 with `details.storyId` alone is the story that somebody made from it first.
+   */
+  promoteWire(id: string, body: PromoteWire) {
+    return this.api.call(ops.promoteWire, { params: { id }, body }).as<Story>();
+  }
+
   /** The channel's rundown templates, by name. */
   templates() {
     return this.api.call(ops.listRundownTemplates, {}).as<RundownTemplate[]>();
+  }
+
+  /** `config:admin`, like the two below: a template is configuration. */
+  createTemplate(body: RundownTemplateInput) {
+    return this.api.call(ops.createRundownTemplate, { body }).as<RundownTemplate>();
+  }
+
+  /** The whole template. The rundowns that were made from it stay as they are. */
+  replaceTemplate(id: string, body: RundownTemplateReplace) {
+    return this.api
+      .call(ops.replaceRundownTemplate, { params: { id }, body })
+      .as<RundownTemplate>();
+  }
+
+  deleteTemplate(id: string, version: number) {
+    return this.api
+      .call(ops.deleteRundownTemplate, { params: { id }, query: { version } })
+      .as<void>();
   }
 }

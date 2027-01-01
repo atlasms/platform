@@ -324,6 +324,16 @@ describe('TasksCollection', () => {
     expect(TestBed.inject(Announcer).message()).toBe('inboxPanel.done.completed');
   });
 
+  it('a task about a story opens it (EP-38.10)', () => {
+    const about = task({ subjectRef: { entityType: 'story', entityId: 'st1' } });
+    const t = tasksTab([], [about], about.id);
+    (t.root.querySelector('button.open-story') as HTMLButtonElement).click();
+    expect(TestBed.inject(EditorStore).activeTab()).toMatchObject({
+      type: 'story',
+      resourceId: 'st1',
+    });
+  });
+
   it('a review task is never completed here: it points at MAM and opens the asset for that review', () => {
     const review = task({
       kind: 'approve',
@@ -452,6 +462,22 @@ describe('NotificationsCollection', () => {
     expect(panel.root.querySelector('[data-node="notifications"] .badge')).toBeNull();
     (tab.root.querySelector('button.open-asset') as HTMLButtonElement).click();
     expect(t.editors.activeTab()?.resourceId).toBe('01K00000000000000000000AST');
+  });
+
+  it('a story that was given to somebody opens from the pane (EP-38.10)', () => {
+    const t = setup();
+    const tab = t.mount(NotificationsCollection, 'inbox/notifications');
+    const subjectRef = { entityType: 'story', entityId: '01K00000000000000000000STR' };
+    const n = { ...notification(), type: 'story.assigned', subjectRef };
+    t.deliver({ notifications: [n], unreadCount: 1 });
+    row(tab.root, n.id)!.click();
+    t.detect();
+    expect(tab.root.querySelector('button.open-asset')).toBeNull();
+    (tab.root.querySelector('button.open-story') as HTMLButtonElement).click();
+    expect(t.editors.activeTab()).toMatchObject({
+      type: 'story',
+      resourceId: subjectRef.entityId,
+    });
   });
 });
 

@@ -30,6 +30,7 @@ import { openRundown, rundownTitle } from './rundown.model.ts';
 import { ScriptStore } from './script.store.ts';
 import { StoryDetails } from './story-details.ts';
 import { StoryScript } from './story-script.ts';
+import { StoryWire } from './story-wire.ts';
 import { movesOf, type Move } from './story.model.ts';
 
 /** A script being written announces every paragraph: it is read once for a burst of them. */
@@ -44,7 +45,7 @@ const MEDIA_SETTLE_MS = 1500;
 @Component({
   selector: 'atlas-story-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditorHeader, PersonName, StoryDetails, StoryScript, When],
+  imports: [EditorHeader, PersonName, StoryDetails, StoryScript, StoryWire, When],
   providers: [ScriptStore],
   template: `
     @if (gone()) {
@@ -209,6 +210,10 @@ const MEDIA_SETTLE_MS = 1500;
           (outdated)="refresh()"
         />
       </details>
+
+      @if (s.wireId; as wireId) {
+        <atlas-story-wire class="from-wire" [wireId]="wireId" />
+      }
 
       <atlas-story-script [mayWrite]="mayWrite()" [estimateSec]="s.estDurationSec" />
     } @else {
