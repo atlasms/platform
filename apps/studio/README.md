@@ -106,8 +106,12 @@ descriptor's type picks the control. Every draft is validated with `@atlas/refer
 its program table) and the reel editor tab — add, move, resize, remove, and one save. See
 [The schedule editor owns reel correctness](#the-schedule-editor-owns-reel-correctness-ep-205).
 
-**Not built:** Newsroom and later editor types remain placeholders until their owning services
-exist.
+**EP-38.8** — the Newsroom panel and the rundown editor: the running order saved as it is changed,
+the details as a form, and the hand-off to the schedule. Every rule that is not about the screen is
+in [`rundown.model.ts`](src/app/editors/rundown.model.ts); the rest is in
+[newsroom §13h](../../docs/architecture/services/newsroom.md#13h-as-built--ep-388-rundowns-in-studio).
+Specs of these screens share [`testing/newsroom.ts`](src/app/testing/newsroom.ts): a Newsroom that
+answers when the spec says so, a socket, and the real English texts.
 
 ## The uploader obeys the server, and resume is just another attempt (EP-20.3, EP-20.8)
 

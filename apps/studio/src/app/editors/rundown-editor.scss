@@ -1,0 +1,169 @@
+/* A rundown (EP-38.8): the editor header, the details folded under it, the hand-off, and the running
+ * order with its timing against the slot. */
+:host {
+  --editor-padding: var(--spacing-size160);
+  display: block;
+  max-inline-size: 80rem;
+  padding: 0 var(--editor-padding) var(--editor-padding);
+}
+
+.state {
+  padding: var(--spacing-size160) 0;
+}
+
+.muted {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-body2);
+}
+
+.message {
+  margin: 0 0 var(--spacing-size80);
+}
+
+.details,
+.bring {
+  margin-block: var(--spacing-size80);
+}
+
+.details > form {
+  max-inline-size: 40rem;
+  padding-block-start: var(--spacing-size80);
+}
+
+fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.length {
+  inline-size: 7rem;
+}
+
+.timing {
+  margin: 0 0 var(--spacing-size80);
+}
+
+/* A table wider than the tab scrolls in its own box, so the page never does. */
+.scroll {
+  overflow-x: auto;
+}
+
+.running {
+  inline-size: 100%;
+  font-size: var(--font-size-label1);
+  font-variant-numeric: tabular-nums;
+}
+
+.running th,
+.running td {
+  padding: var(--spacing-size40) var(--spacing-size80);
+  text-align: start;
+  vertical-align: baseline;
+  border-block-end: var(--size-stroke) solid var(--color-border);
+}
+
+.running th {
+  font-size: var(--font-size-body2);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-fg-muted);
+}
+
+.seq,
+.time,
+.dur {
+  white-space: nowrap;
+}
+
+/* A story is known by its slug: it is not broken into pieces to fit, the table scrolls instead. */
+.running .story {
+  min-inline-size: 9rem;
+}
+
+.grip {
+  cursor: grab;
+  color: var(--color-fg-muted);
+  vertical-align: middle;
+}
+
+.slug {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.story-title {
+  margin-inline-start: var(--spacing-size80);
+}
+
+.flag {
+  display: block;
+  font-size: var(--font-size-body2);
+}
+
+.blocked > td:first-child {
+  border-inline-start: 2px solid var(--color-danger-border);
+}
+
+.row-actions {
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* While a row is dragged its name follows the pointer, and the row itself keeps its place dimmed. */
+.drag-preview {
+  padding: var(--spacing-size40) var(--spacing-size120);
+  border: var(--size-stroke) solid var(--color-focus);
+  border-radius: var(--radius-small);
+  color: var(--color-fg);
+  background: var(--color-bg);
+  font-size: var(--font-size-label1);
+  font-weight: 600;
+}
+
+tr.cdk-drag-placeholder {
+  opacity: 0.4;
+}
+
+.cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
+  transition: transform 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cdk-drop-list-dragging tr:not(.cdk-drag-placeholder) {
+    transition: none;
+  }
+}
+
+.new-story {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--spacing-size80);
+  margin-block: var(--spacing-size120);
+}
+
+.new-story label {
+  display: grid;
+  gap: var(--spacing-size40);
+  font-size: var(--font-size-body2);
+  color: var(--color-fg-muted);
+}
+
+.bring .list {
+  margin: var(--spacing-size80) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bring li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-size80);
+  padding-block: var(--spacing-size40);
+}
+
+.bring li button {
+  margin-inline-start: auto;
+}

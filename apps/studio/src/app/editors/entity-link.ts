@@ -16,6 +16,7 @@ const EDITOR_OF: Readonly<Record<string, string>> = {
   recorder: 'recorder',
   'rights-window': 'rights-window',
   role: 'role',
+  rundown: 'rundown',
   schedule: 'schedule',
   user: 'user',
   watcher: 'watcher',

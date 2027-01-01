@@ -48,6 +48,7 @@ import {
 } from './reel.model.ts';
 import { Num, When } from '../core/format.pipes.ts';
 import { fill, formatWhen } from '../core/format.ts';
+import { instantAt } from '../core/zoned.ts';
 
 /**
  * Every item type, with its label key. A `Record<ItemType, …>` rather than a list: add a type to
@@ -996,45 +997,5 @@ export class ScheduleEditor implements OnInit {
     // A run that changed the state also sent schedule.updated, which is the one that reloads.
     if (subject.endsWith('.schedule.validated')) return;
     this.refresh();
-  }
-}
-
-/**
- * A wall-clock `HH:mm[:ss]` on `date` in `zone`, as an instant. The offset is MEASURED (see
- * `startFromTime`): read at the wall clock taken as UTC, then once more at the result.
- */
-export function instantAt(date: string, time: string, zone: string): string | null {
-  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(time)) return null;
-  const wall = Date.parse(`${date}T${time.length === 5 ? `${time}:00` : time}Z`);
-  if (!Number.isFinite(wall)) return null;
-  const first = wall - zoneOffsetMs(zone, wall);
-  return new Date(wall - zoneOffsetMs(zone, first)).toISOString();
-}
-
-/** The zone's UTC offset at `atMs`, in milliseconds (positive east of UTC). */
-function zoneOffsetMs(zone: string, atMs: number): number {
-  try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-      timeZone: zone,
-    }).formatToParts(new Date(atMs));
-    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? NaN);
-    const asUtc = Date.UTC(
-      get('year'),
-      get('month') - 1,
-      get('day'),
-      get('hour') % 24,
-      get('minute'),
-      get('second'),
-    );
-    return asUtc - Math.floor(atMs / 1000) * 1000;
-  } catch {
-    return 0;
   }
 }

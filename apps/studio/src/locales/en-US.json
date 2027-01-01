@@ -1999,5 +1999,147 @@
     "title": "Title",
     "due": "Due",
     "unread": "Unread"
+  },
+  "newsroomPanel": {
+    "new": "New rundown",
+    "template": "From template",
+    "noTemplate": "None: start from nothing",
+    "day": "Show one day",
+    "allDays": "All days",
+    "loadError": "Could not load the rundowns.",
+    "none": "No rundowns yet.",
+    "noneThatDay": "No rundowns on that day.",
+    "createError": "Could not create the rundown."
+  },
+  "rundown": {
+    "state": {
+      "draft": "Draft",
+      "ready": "Ready",
+      "onair": "On air",
+      "done": "Done"
+    },
+    "details": "Title, slot and length",
+    "title": "Title",
+    "date": "Broadcast day",
+    "time": "Starts at",
+    "nextDay": "After midnight, on the next day",
+    "length": "Length",
+    "lengthHint": "Minutes and seconds, such as 28:30. A bare number is minutes.",
+    "saving": "Saving…",
+    "history": "History",
+    "delete": "Delete…",
+    "confirmDelete": "Delete the rundown {title}? Its stories stay, in no rundown.",
+    "theirs": "Someone else changed these details: {title}, {date} at {time}, {length}. Your changes are still in the form and are not saved.",
+    "takeTheirs": "Drop mine and use theirs",
+    "gone": "This rundown has been deleted.",
+    "loadError": "Could not load this rundown.",
+    "saveError": "Could not save. Your changes are still in the form.",
+    "deleteError": "Could not delete the rundown.",
+    "movedOn": "Someone changed the rundown meanwhile, so it was not deleted. This is the new version.",
+    "invalid": {
+      "title": "Give it a title.",
+      "date": "Choose the broadcast day.",
+      "time": "Enter the time it starts.",
+      "length": "Enter a length, such as 28:30."
+    },
+    "order": "Running order",
+    "stories": "Stories: {n}",
+    "of": "of",
+    "fit": {
+      "over": "{length} too long",
+      "under": "{length} short",
+      "exact": "fits the slot"
+    },
+    "untimed": "{n} with no length yet, not counted",
+    "column": {
+      "start": "Starts",
+      "story": "Story",
+      "status": "Status",
+      "assignee": "With",
+      "length": "Length",
+      "actions": "Actions"
+    },
+    "drag": "Drag to move",
+    "startGuess": "A guess: a story before this one has no length yet.",
+    "stops": "Keeps the bulletin out of the schedule",
+    "moveUp": "Move {story} up",
+    "moveDown": "Move {story} down",
+    "takeOut": "Take {story} out of the rundown",
+    "tookOut": "{story} is out of the rundown.",
+    "movedTo": "{story} is now {n} of {of}.",
+    "elsewhere": "{story} is in another rundown now. Take it out of that one first.",
+    "orderError": "Could not change the running order. It is as it was.",
+    "empty": "No stories yet. Add the first one below.",
+    "newStory": "New story",
+    "slugExample": "PORT-STRIKE",
+    "estimate": "Estimate",
+    "addStory": "Add story",
+    "added": "{story} is at the end of the rundown.",
+    "addError": "Could not add the story.",
+    "bringIn": "Bring in a story that is in no rundown",
+    "bringOne": "Add {story}",
+    "noLoose": "Every story is in a rundown.",
+    "looseError": "Could not load the stories in no rundown."
+  },
+  "handoff": {
+    "title": "Schedule",
+    "none": "Not handed over to the schedule yet.",
+    "state": {
+      "sent": "Waiting",
+      "placed": "In the schedule",
+      "refused": "Refused",
+      "removed": "Taken out"
+    },
+    "standing": {
+      "sent": "Handed over. Waiting for the schedule’s answer.",
+      "placed": "The schedule of {date} has it.",
+      "removed": "Someone took it out of the schedule of {date}, so it is a draft again."
+    },
+    "reason": {
+      "no-schedule": "There is no schedule for {date} yet. Make one in the Schedule panel, then hand the rundown over again.",
+      "being-sent": "The schedule of {date} is being sent to the control room. Hand the rundown over again once that has ended.",
+      "sent": "The schedule of {date} was already sent to the control room.",
+      "unknown": "The schedule of {date} did not take it."
+    },
+    "placedAt": "On air from {start} to {end}.",
+    "stillPlaced": "What was placed before is still in the schedule, from {start} to {end}.",
+    "openSchedule": "Open the schedule",
+    "changed": "The rundown has changed since. The schedule still has the earlier one until you hand it over again.",
+    "send": "Hand over to the schedule",
+    "sendAgain": "Hand over again",
+    "sending": "Handing over…",
+    "saveFirst": "Save first: only what is stored can be handed over.",
+    "noStories": "There is no story in it yet.",
+    "refused": "Not handed over. These must be fixed first:",
+    "stale": "Not handed over: someone changed the rundown meanwhile. This is the new version; check it, then hand it over again.",
+    "error": "Could not hand the rundown over.",
+    "problem": {
+      "notReady": "{story} is not ready yet ({status}).",
+      "embargoed": "{story} is under an embargo until {until}.",
+      "clip": "{story}: {issue}.",
+      "pastSlot": "{story}: a clip would end after the slot does.",
+      "tooManyClips": "There are more than {most} clips in it."
+    }
+  },
+  "story": {
+    "status": {
+      "assigned": "Assigned",
+      "writing": "Writing",
+      "review": "In review",
+      "ready": "Ready",
+      "onair": "On air"
+    },
+    "issue": {
+      "no-media": "a clip has no media yet",
+      "not-approved": "a clip is not approved",
+      "rejected": "a clip was rejected",
+      "deleted": "a clip was deleted",
+      "expired": "a clip’s approval has expired",
+      "expires": "a clip’s approval expires before the slot ends",
+      "too-long": "a clip ends after its media does"
+    },
+    "embargo": "Embargo until",
+    "nobody": "nobody",
+    "noLength": "not known"
   }
 }

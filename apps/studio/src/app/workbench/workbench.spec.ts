@@ -244,9 +244,9 @@ describe('Workbench', () => {
       locale.dir.set('rtl');
       fixture.detectChanges();
 
-      // Newsroom, since the schedule panel this used to point at is built now (EP-20.5).
-      const newsroom = PANELS.find((p) => p.id === 'newsroom')!;
-      expect(newsroom.available).toBe(false);
+      // Every panel of the design is built since Newsroom was (EP-38.8); the next one starts as this.
+      expect(PANELS.filter((p) => !p.available)).toEqual([]);
+      const newsroom = { ...PANELS.find((p) => p.id === 'newsroom')!, available: false };
       expect(component.panelTitle(newsroom)).toBe('غرفة الأخبار — لم يُبنَ بعد');
     });
 

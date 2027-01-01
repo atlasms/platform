@@ -379,6 +379,28 @@ assignment/status vocabularies; script formatting/prompter options.
 - **Nothing makes rundowns by itself.** Someone makes the day's from the templates. Two of one template
   for one day are not refused.
 
+### 13h. As built — EP-38.8: rundowns in Studio
+
+- **The Newsroom panel** (`news:read`) lists the rundowns by broadcast day, the latest day first and a
+  day's bulletins in the order they air. A slot after midnight stands under the day it belongs to. A new
+  one is made from a template, which asks only for the day, or from nothing. One day can be shown alone.
+- **The running order is saved as it is changed**, by dragging, with the two arrow buttons of a row, or
+  with the arrow keys, Home and End while one of them has the focus, which goes with the row. A change is
+  kept as what was done ("CUP after PORT") and not as a list. When somebody else changed the order first,
+  it is put to the new order and sent again, so both changes stand. One request is on its way at a time.
+- **The details are a form** (title, day, slot, length) saved over the version they were read at, and only
+  what was changed is sent. A reorder by somebody else does not stand in its way. The same details changed
+  by somebody else are shown beside what was typed, and nothing is saved until the person takes them.
+- **Each story shows** when it starts, its length, its status, who has it, an embargo, and what its clips
+  lack. A start after a story with no length yet is marked as a guess (≈).
+- **The hand-off** needs `news:send`; everyone who reads the rundown sees where it stands. It hands over
+  what is stored, so not while details are unsaved. A refusal lists everything in the way and marks those
+  stories, and the list shrinks as they are put right. Scheduling's answer shows by itself and is said to a
+  screen reader.
+- **Taken out is not deleted.** A story taken out is in no rundown, and can be brought into another from
+  the list under the running order.
+- **People are shown by their id.** Only `user:admin` may read names today, as everywhere in Studio.
+
 ## 14. Open questions / future
 
 - Depth of MOS integration (which devices/objects) — currently Could/Post

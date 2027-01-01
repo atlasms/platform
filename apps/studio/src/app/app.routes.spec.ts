@@ -62,6 +62,7 @@ describe('routes', () => {
       'media',
       'search',
       'schedule',
+      'newsroom',
       'ingest',
       'feeds',
       'workflows',
