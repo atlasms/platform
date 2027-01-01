@@ -3,8 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { API_BASE_URL } from './api.ts';
 import { ApiClient, urlOf } from './api-client.ts';
+import { fill } from './format.ts';
 import type { IngestJob, Upload } from './generated/rim.types.ts';
 import { RimOperations as ops } from './generated/rim.operations.ts';
+import { LocaleService } from './locale.service.ts';
 import { TransferStore, type Transfer } from './transfer.store.ts';
 
 /**
@@ -53,6 +55,7 @@ export class UploadService {
   private readonly http = inject(HttpClient);
   private readonly base = inject(API_BASE_URL);
   private readonly transfers = inject(TransferStore);
+  private readonly locale = inject(LocaleService);
 
   /** The File behind each transfer — never in the store: a File is not state, it is a handle. */
   private readonly files = new Map<string, File>();
@@ -128,7 +131,7 @@ export class UploadService {
       this.categories.delete(id);
     } catch (err) {
       if (!(err instanceof Cancelled)) {
-        this.transfers.update(id, { state: 'failed', error: describe(err) });
+        this.transfers.update(id, { state: 'failed', error: this.describe(err) });
       }
     } finally {
       this.cancels.delete(id);
@@ -257,6 +260,16 @@ export class UploadService {
     return current;
   }
 
+  /** What the service said, when it said anything; else the status it answered with, or none. */
+  private describe(err: unknown): string {
+    const { status, error } = err as Partial<HttpErrorResponse>;
+    const said = typeof error === 'object' ? (error as { message?: unknown } | null)?.message : '';
+    if (typeof said === 'string' && said) return said;
+    return status
+      ? fill(this.locale.t('transfers.refused'), { status: String(status) }, this.locale.locale())
+      : this.locale.t('transfers.unreachable');
+  }
+
   private missing(id: string): Transfer {
     return {
       id,
@@ -283,18 +296,4 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
       { once: true },
     );
   });
-}
-
-/** The problem document's message when there is one; the transport's otherwise. */
-function describe(err: unknown): string {
-  const response = err as HttpErrorResponse;
-  const problem = response?.error as { message?: string; detail?: string } | undefined;
-  if (problem && typeof problem === 'object') {
-    const text = problem.message ?? problem.detail;
-    if (text) return text;
-  }
-  if (typeof response?.status === 'number' && response.status > 0) {
-    return `${response.status} ${response.statusText || ''}`.trim();
-  }
-  return (err as Error)?.message || 'upload failed';
 }

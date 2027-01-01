@@ -5,6 +5,7 @@ import { ContentText } from '../core/content-text.directive.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 /**
  * Where an asset is in its flows (FR-BMS-6, EP-34.5): its workflow runs, newest first, each with the
@@ -14,7 +15,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
  */
 @Component({
   selector: 'atlas-asset-workflows',
-  imports: [ContentText],
+  imports: [ContentText, ServiceWords],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -45,7 +46,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
                 }
               </p>
             } @else if (run.error) {
-              <p class="error">{{ run.error }}</p>
+              <p class="error" [atlasWords]="run.error"></p>
             }
           </li>
         }

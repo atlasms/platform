@@ -14,6 +14,7 @@ import { EditorHeader } from './editor-header.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { WebConnectorService } from '../core/web-connector.service.ts';
 import { formatWhen } from '../core/format.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
   'queued',
@@ -32,7 +33,7 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
 @Component({
   selector: 'atlas-web-publications-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [FormsModule, EditorHeader, ServiceWords],
   template: `
     <atlas-editor-header [heading]="locale.t('webPublications.title')" />
     <p class="muted">{{ locale.t('webPublications.why') }}</p>
@@ -105,7 +106,7 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
                 <td>
                   {{ locale.t('webPublications.states.' + p.state) }}
                   @if (p.lastError) {
-                    <small class="muted"> · {{ p.lastError }}</small>
+                    <small class="muted"> · <span [atlasWords]="p.lastError"></span></small>
                   }
                 </td>
                 <td>{{ moment(p) }}</td>

@@ -31,6 +31,7 @@ import {
   type RuleSetDraft,
 } from './rule-set.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /**
  * An acceptance rule set, as an editor tab (EP-15.3 in Studio): which jobs it applies to — every
@@ -364,8 +365,9 @@ export class RuleSetEditor implements OnInit {
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
         const message = err.error?.message;
-        if (err.status === 422 && message) this.problems.set(placeRuleSetProblems(message));
-        else this.error.set(message ?? this.locale.t('admin.writeError'));
+        if (err.status === 422 && message) {
+          this.problems.set(placeRuleSetProblems(rulesOf(err, message)));
+        } else this.error.set(message ?? this.locale.t('admin.writeError'));
       },
     });
   }

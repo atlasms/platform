@@ -160,6 +160,36 @@ describe('Workbench', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('.ref')).toBeNull();
     });
+
+    it('with what the service said, as English, when Studio has no translation of it (EP-45.12)', () => {
+      const { fixture } = setup();
+      const errors = TestBed.inject(ErrorReferenceStore);
+      const said = () => fixture.nativeElement.querySelector('.said') as HTMLElement | null;
+      const reference = {
+        correlationId: '01K8ZQ0A1B2C3D4E5F6G7H8J9K',
+        status: 409,
+        method: 'POST',
+        path: '/api/v1/assets',
+        at: '2026-10-09T10:00:00.000Z',
+      };
+      errors.record(reference);
+      fixture.detectChanges();
+      expect(said()).toBeNull();
+
+      expect(errors.said(reference.correlationId, 'the moon is full')).toBe(true);
+      fixture.detectChanges();
+      expect(said()?.textContent).toBe('the moon is full');
+      expect([said()?.lang, said()?.dir]).toEqual(['en', 'ltr']);
+
+      // Another request's words are not put beside this one's reference.
+      expect(errors.said('01K0', 'something else')).toBe(false);
+      fixture.detectChanges();
+      expect(said()?.textContent).toBe('the moon is full');
+
+      errors.record({ ...reference, correlationId: '01K8ZQ0A1B2C3D4E5F6G7H8J9L' });
+      fixture.detectChanges();
+      expect(said()).toBeNull();
+    });
   });
 
   describe('the side-bar divider', () => {

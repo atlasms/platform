@@ -85,6 +85,8 @@ import { SchemaField } from './schema-field.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { When } from '../core/format.pipes.ts';
 import { formatWhen } from '../core/format.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
+import { asSaid, Refusals } from '../core/refusals.ts';
 
 /** How long the designer waits after an edit before asking BMS to judge the graph (DSL §12.2). */
 export const VALIDATE_DEBOUNCE_MS = 400;
@@ -130,6 +132,7 @@ const graphOf = (d: WorkflowDefinition) =>
   // EP-45.5: Foblex's keyboard layer, its messages from the locales.
   providers: [provideFlowA11y()],
   imports: [
+    ServiceWords,
     ContentText,
     When,
     Problem,
@@ -428,7 +431,7 @@ const graphOf = (d: WorkflowDefinition) =>
                 }
               </p>
               @if (run.error) {
-                <p class="error">{{ run.error }}</p>
+                <p class="error" [atlasWords]="run.error"></p>
               }
               @if (canAct()) {
                 @for (stepId of waitingSteps(run); track stepId) {
@@ -747,7 +750,7 @@ const graphOf = (d: WorkflowDefinition) =>
                     }
                   </button>
                 }
-                <code>{{ i.code }}</code> {{ i.message }}
+                <code>{{ i.code }}</code> <span [atlasWords]="i.message"></span>
               </li>
             }
           </ul>
@@ -1157,6 +1160,7 @@ export class WorkflowEditor implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly locale = inject(LocaleService);
   private readonly announcer = inject(Announcer);
+  private readonly refusals = inject(Refusals);
   /** EP-34.8: the scope's choices — the channel's categories and media types. */
   private readonly categoriesApi = inject(CategoriesService);
   protected readonly mediaTypes = inject(MediaTypesStore);
@@ -1504,7 +1508,9 @@ export class WorkflowEditor implements OnInit {
 
   protected issuesOf(stepId: string): string | null {
     const mine = this.issues().filter((i) => i.stepId === stepId);
-    return mine.length ? mine.map((i) => i.message).join('\n') : null;
+    return mine.length
+      ? mine.map((i) => this.refusals.say(i.message) ?? i.message).join('\n')
+      : null;
   }
 
   // --- gestures: each one a pure operation on the definition ------------------------------------
@@ -2110,7 +2116,7 @@ export class WorkflowEditor implements OnInit {
         this.busy.set(false);
         if (err instanceof HttpErrorResponse && err.status === 422) {
           const body = err.error as { details?: { issues?: ValidationIssue[] } } | null;
-          if (body?.details?.issues) this.issues.set(body.details.issues);
+          if (body?.details?.issues) this.issues.set(asSaid(body.details.issues));
           this.error.set(this.locale.t('workflowEditor.publishInvalid'));
         } else if (err instanceof HttpErrorResponse && err.status === 409) {
           this.load();

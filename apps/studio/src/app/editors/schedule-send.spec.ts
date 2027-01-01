@@ -492,6 +492,14 @@ describe('the send-to-air model', () => {
     expect(r.kind === 'faults' && r.faults[0]).toEqual({ text: 'm0' });
   });
 
+  it('knows a stale version by the service’s words, whatever language it is shown in (EP-45.12)', () => {
+    const words = `schedule ${SID} is at version 5, not 4: reload it`;
+    expect(refusalOf(refused(409, { message: 'عوض شده', words }), String).kind).toBe('stale');
+    expect(refusalOf(refused(409, { message: 'reload it', words: 'no' }), String).kind).toBe(
+      'message',
+    );
+  });
+
   it('does not take a 503 that says "reload it" for a stale version, nor break on an odd body', () => {
     expect(refusalOf(refused(503, { message: 'reload it' }), String).kind).toBe('message');
     for (const body of [null, 'text', { details: 'x' }, { details: { issues: 'x' } }]) {

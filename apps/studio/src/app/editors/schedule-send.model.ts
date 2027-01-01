@@ -4,6 +4,7 @@ import type {
   Schedule,
   ValidationIssue,
 } from '../core/generated/scheduling.types.ts';
+import { wordsOf } from '../core/refusals.ts';
 
 /** One reason a schedule may not be sent, and the item it is about when it is about one. */
 export interface Fault {
@@ -57,7 +58,7 @@ export function refusalOf(err: unknown, say: (blocked: Blocked) => string): Refu
   ];
   if (faults.length > 0) return { kind: 'faults', faults };
   const message = [body.message, body.detail].find((m): m is string => typeof m === 'string');
-  if (err instanceof HttpErrorResponse && err.status === 409 && /reload it/.test(message ?? '')) {
+  if (err instanceof HttpErrorResponse && err.status === 409 && /reload it/.test(wordsOf(err))) {
     return { kind: 'stale' };
   }
   return { kind: 'message', message: message ?? null };

@@ -693,12 +693,17 @@ describe('WorkflowEditor', () => {
     t.fake.publishes[0]?.result.error(
       new HttpErrorResponse({
         status: 422,
-        error: { code: 'VALIDATION', details: { issues: [issue] } },
+        error: {
+          code: 'VALIDATION',
+          // As the interceptor passes it on: the list keeps the service's words, and translates
+          // them where they are shown, like those a check finds (EP-45.12).
+          details: { issues: [{ ...issue, message: 'فرمان نیست', words: 'not a command' }] },
+        },
       }),
     );
     t.fixture.detectChanges();
     expect(t.component.error()).toBe('workflowEditor.publishInvalid');
-    expect(t.component.issues()).toEqual([issue]);
+    expect(t.component.issues()).toMatchObject([issue]);
     expect(t.root.querySelector('.step[data-marker="error"] .label')?.textContent).toBe('Review');
   });
 

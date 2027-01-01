@@ -113,8 +113,9 @@ async function open<T extends { id: string; version: number }>(
       api.calls.at(-1)!.result.next(row);
       await settle();
     },
-    refuse: async (status: number, message: string) => {
-      api.calls.at(-1)!.result.error({ status, error: { message } });
+    /** `words`: what the service said, where the message is a translation of it (EP-45.12). */
+    refuse: async (status: number, message: string, words = message) => {
+      api.calls.at(-1)!.result.error({ status, error: { message, words } });
       await settle();
     },
   };
@@ -222,7 +223,7 @@ for (const s of SCREENS) {
       await t.type(s.field, '/mnt/mine');
       expect((await t.save()).args[s.versionAt]).toBe(1);
       const reads = t.api.lists.length;
-      await t.refuse(409, s.stale);
+      await t.refuse(409, 'عوض شده است', s.stale);
       expect(t.api.lists.length, 'it is read again').toBe(reads + 1);
       await t.read(now);
       expect(t.alert()).toBe(s.conflict);
@@ -328,8 +329,8 @@ describe('Storage targets: its own', () => {
     await t.row(0);
     await t.type('root', '/mnt/mine');
     await t.save();
-    await t.refuse(409, 'storage target b changed; retry');
-    expect(t.alert()).toBe('storage target b changed; retry');
+    await t.refuse(409, 'مقصد b عوض شد', 'storage target b changed; retry');
+    expect(t.alert()).toBe('مقصد b عوض شد');
     expect(t.value('root')).toBe('/mnt/mine');
   });
 

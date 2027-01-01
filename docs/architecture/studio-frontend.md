@@ -265,7 +265,7 @@ refresh single-flight slot (two rotations of one token would end every session);
 while a tab has unsaved changes; after it every tab closes (their resources are the old
 channel's), the side-bar panel is re-created (keyed by the channel, so its lists are read again),
 the socket re-opens under the new token, and the workflow catalog and media types follow the
-session's channel. IAM's refusal is shown as IAM worded it.
+session's channel. IAM's refusal is shown like any other (§5.5).
 
 ## 3b. The workflow catalog — every user's copy (EP-22.11, decided 2026-10-13)
 
@@ -459,10 +459,44 @@ browser checks a field's spelling in the right language.
   they next sign in or reload.
 - **A service's description of its own settings is English**, and the Settings view says so.
 
-**Not covered: a service's own refusal.** About 80 places show one as it comes, in English and
-unmarked. In English that is right; in Arabic and Persian it is a sentence in another language, and a
-translation by its code would serve the reader better than a mark
-([conformance report §5.6](../requirements/wcag-conformance.md)).
+### 5.5 As built — a service's refusal in the reader's language (EP-45.12)
+
+The services speak English: a refusal is a problem document with an English `message`. An English
+Studio shows it as it comes. In Arabic and Persian, Studio translates it.
+
+**By its wording, not by its code.** The codes (`VALIDATION`, `CONFLICT`, …) are nine kinds of
+problem, and every reason a form can be refused for is the same `VALIDATION`. Translating by code
+would have said "the data is not valid" where the service said which field and why. So a catalogue per
+language, `locales/refusals/<locale>.json`, holds each sentence as an English pattern with its
+translation: `this channel already has an export profile named {name}`. No service changed.
+
+- **`refusalInterceptor`** (`core/refusals.ts`) is the outermost HTTP interceptor. It passes every
+  refusal on with `message`, `detail` and each `details.*.message` already translated, so a screen
+  shows `err.error.message` and needs to know nothing of this. The catalogue is fetched when the first
+  refusal needs it. An English Studio never fetches one. If it cannot be read, the English is shown.
+- **A placeholder's name says what it holds** (`core/refusals.model.ts`): `{n}` a number, written in
+  the reader's digits; `{when}` a moment; `{field}` and `{state}` the platform's own words, translated
+  too; `{id}` and `{permission}` codes, kept left to right; `{reason}` another sentence, translated in
+  its turn; `{cause}` the same, or a tool's own output quoted as it came. Anything else is somebody's
+  own text, kept apart from the sentence's direction. Where two patterns fit, the one with the most
+  fixed words wins.
+- **Recognise a refusal by `wordsOf(err)`, never by `message`.** The service's own words stay beside
+  the translation as `words`, and each reason with its words as `rules`. A form that places a reason
+  under its field gives `rulesOf(err, otherwise)` to `placeProblems`: placed by what the service said,
+  shown in the reader's language.
+- **What it does not know is never passed off as translated.** The screen says what kind of problem it
+  is and points to the status bar, which shows the service's sentence beside the error reference,
+  marked `lang="en"`.
+- **`[atlasWords]`** (`core/service-words.component.ts`) is for what a service *recorded* rather than
+  refused: why a job, a run or a sending failed, what a check found. It shows the translation, or the
+  English marked as English. `orPerson` is for a reason a person may have typed.
+
+**`npm run refusals:check` (CI) ties the catalogues to the services.** Rewording a sentence in a
+service breaks no test there, and would quietly put English back on an Arabic screen. The check reads
+every refusal and every recorded failure out of the services' source, and fails when one has no
+translation or a translation has no sentence left. It uses Studio's own matcher. A sentence no screen
+can show is listed in the script, with the reason. `core/refusals.spec.ts` holds the two languages to
+the same sentences and placeholders.
 
 ## 6. History & Diff
 

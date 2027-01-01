@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { map, type Observable } from 'rxjs';
 import type { StorageTarget, Tier } from '../../../core/generated/hsm.types.ts';
 import { StorageTargetsService } from '../../../core/storage-targets.service.ts';
+import { wordsOf } from '../../../core/refusals.ts';
 import { draftComplete, draftOf, emptyDraft, inputOf, type TargetDraft } from './storage.model.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
@@ -276,7 +277,7 @@ export class StorageCollection extends CollectionBase<StorageTarget> {
         const message = err.error?.message;
         // HSM's other 409 is about another target (the tier's default until now): nothing to read
         // again here, so what is typed stays and Save is there to try again.
-        if (err.status === 409 && !/changed; retry/.test(message ?? '')) {
+        if (err.status === 409 && !/changed; retry/.test(wordsOf(err))) {
           this.formConflict(this.locale.t('storage.conflict'));
         } else this.writeError.set(message ?? this.locale.t('admin.writeError'));
       },

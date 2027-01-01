@@ -21,6 +21,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { Num } from '../core/format.pipes.ts';
 import { formatWhen } from '../core/format.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 const STATUSES: readonly DeliveryStatus[] = ['announced', 'created', 'rejected'];
 const PAGE = 50;
@@ -35,7 +36,7 @@ const PAGE = 50;
 @Component({
   selector: 'atlas-feed-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [Num, ServiceWords],
   template: `
     <h3>{{ locale.t('feeds.runs') }}</h3>
     <div class="row">
@@ -81,7 +82,7 @@ const PAGE = 50;
                   }
                   @if (r.error) {
                     <div>
-                      <small class="error">{{ r.error }}</small>
+                      <small class="error" [atlasWords]="r.error"></small>
                     </div>
                   }
                 </td>

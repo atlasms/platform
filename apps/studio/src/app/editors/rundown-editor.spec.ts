@@ -512,6 +512,12 @@ describe('the details', () => {
     t.draw();
     expect(textOf(t.root, '.details .error')).toContain('at most 86400');
     expect(length(t)).toBe('28:30');
+    // In the reader's language it is placed by what the service said (EP-45.12).
+    const words = 'plannedSec must be at most 86400';
+    t.save();
+    t.api.last('updateRundown').refuse(422, { words, rules: [{ words, text: 'خیلی بلند' }] });
+    t.draw();
+    expect(textOf(t.root, '.details .error')).toBe('خیلی بلند');
   });
 
   it('deleting asks first, goes by the version on screen, and closes the tab', () => {

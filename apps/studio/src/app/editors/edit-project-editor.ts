@@ -43,6 +43,7 @@ import {
 import { formatTimecode, parseTimecode } from './shotlist.model.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { Num } from '../core/format.pipes.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 /**
  * The media editor, as an editor tab (EP-26.3 / 26.8's editor half; media-editor.md §3–5.1): an
@@ -66,7 +67,7 @@ import { Num } from '../core/format.pipes.ts';
 @Component({
   selector: 'atlas-edit-project-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, Problem, EditPlayer, EditorHeader],
+  imports: [Num, Problem, EditPlayer, EditorHeader, ServiceWords],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -120,7 +121,7 @@ import { Num } from '../core/format.pipes.ts';
         </div>
       } @else if (project()!.state === 'failed' && project()!.failure; as failure) {
         <p class="error" role="alert">
-          {{ locale.t('editProject.failed') }} {{ failure.message }}
+          {{ locale.t('editProject.failed') }} <span [atlasWords]="failure.message"></span>
           <span class="muted">({{ failure.code }})</span>
         </p>
       } @else if (project()!.state === 'rendered' && project()!.outputAssetId; as made) {
@@ -131,7 +132,9 @@ import { Num } from '../core/format.pipes.ts';
           </button>
         </p>
         @if (project()!.versionRefused; as why) {
-          <p class="muted">{{ locale.t('editProject.versionRefused') }} {{ why }}</p>
+          <p class="muted">
+            {{ locale.t('editProject.versionRefused') }} <span [atlasWords]="why"></span>
+          </p>
         }
       }
 

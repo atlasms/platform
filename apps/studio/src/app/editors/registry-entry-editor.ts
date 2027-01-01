@@ -21,6 +21,7 @@ import {
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /** The interface's languages — a label is written per language (as notification titles are). */
 export const LABEL_LANGUAGES = ['en', 'ar', 'fa'] as const;
@@ -285,7 +286,7 @@ export class RegistryEntryEditor implements OnInit {
         this.busy.set(false);
         const message = err.error?.message;
         if (err.status === 422 && message) {
-          this.problems.set(placeProblems(message, (path) => FIELDS.has(path)));
+          this.problems.set(placeProblems(rulesOf(err, message), (path) => FIELDS.has(path)));
         } else if (err.status === 409) {
           this.error.set(this.locale.t('registries.stale'));
         } else {

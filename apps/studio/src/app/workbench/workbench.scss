@@ -223,6 +223,12 @@
     font-size: 14px;
   }
 
+  /* A sentence, not a label: all of it, on as many lines as it takes. */
+  &.said {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   &:is(button, label):hover {
     color: var(--color-fg);
     background: var(--color-bg-status-hover);

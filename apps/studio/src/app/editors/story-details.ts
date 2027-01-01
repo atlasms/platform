@@ -12,6 +12,7 @@ import {
 import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { When } from '../core/format.pipes.ts';
+import { joinReasons } from '../core/format.ts';
 import type { Story, UpdateStory } from '../core/generated/newsroom.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { NamesStore } from '../core/names.store.ts';
@@ -19,6 +20,7 @@ import { newsroomRefusal } from '../core/newsroom-refusal.ts';
 import { NewsroomService } from '../core/newsroom.service.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
+import { rulesOf } from '../core/refusals.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { browserZone } from '../core/zoned.ts';
 import { formId } from './editor-header.ts';
@@ -374,7 +376,7 @@ export class StoryDetails {
         const refusal = newsroomRefusal(err);
         if (refusal.kind === 'stale' && attempt < ATTEMPTS)
           return this.again(changes, over, attempt);
-        this.refused(refusal.kind === 'message' ? refusal.message : null);
+        this.refused(refusal.kind === 'message' ? err : null);
       },
     });
   }
@@ -392,9 +394,9 @@ export class StoryDetails {
   }
 
   /** A reason about one field goes under it, and any other above the form. */
-  private refused(message: string | null): void {
+  private refused(err: unknown): void {
     this.saving.set(false);
-    const placed = placeProblems(message ?? this.locale.t('story.saveError'), (path) =>
+    const placed = placeProblems(rulesOf(err, this.locale.t('story.saveError')), (path) =>
       Object.hasOwn(STORY_FIELD_OF, path),
     );
     const fields: Record<string, readonly string[]> = {};
@@ -403,7 +405,9 @@ export class StoryDetails {
       if (control) fields[control] = [...(fields[control] ?? []), ...reasons];
     }
     this.problems.set({ fields, general: [] });
-    if (placed.general.length > 0) this.error.set(placed.general.join('; '));
+    if (placed.general.length > 0) {
+      this.error.set(joinReasons(this.locale.locale(), placed.general));
+    }
     this.outdated.emit();
   }
 }

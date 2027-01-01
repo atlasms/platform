@@ -15,6 +15,7 @@ import { PermissionService } from '../../../core/permission.service.ts';
 import { Problem } from '../../../core/problem.directive.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../../../core/problems.ts';
 import { SessionStore } from '../../../core/session.store.ts';
+import { rulesOf, wordsOf } from '../../../core/refusals.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn } from '../data-grid.ts';
@@ -354,12 +355,12 @@ export class ExportProfilesCollection extends CollectionBase<ExportProfile> {
   private refused(err: Refused): void {
     this.busy.set(false);
     const message = err.error?.message ?? this.locale.t('admin.writeError');
-    if (err.status === 404 || (err.status === 409 && /reload it/.test(message))) {
+    if (err.status === 404 || (err.status === 409 && /reload it/.test(wordsOf(err)))) {
       this.conflict.set(true);
     } else if (err.status === 409) {
       this.problems.set({ fields: { name: [message] }, general: [] });
     } else if (err.status === 422) {
-      this.problems.set(placeProblems(message, (path) => path in FIELD_CONTROL));
+      this.problems.set(placeProblems(rulesOf(err, message), (path) => path in FIELD_CONTROL));
     } else {
       this.problems.set({ fields: {}, general: [message] });
     }

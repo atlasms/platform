@@ -25,6 +25,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { formatWhen } from '../core/format.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 export type OutboundKind = OutboundFeedInput['kind'];
 export const OUTBOUND_KINDS: readonly OutboundKind[] = [
@@ -190,7 +191,7 @@ export function openOutboundFeed(
 @Component({
   selector: 'atlas-outbound-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContentText, FormsModule, EditorHeader],
+  imports: [ContentText, FormsModule, EditorHeader, ServiceWords],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -580,7 +581,9 @@ export function openOutboundFeed(
                 <dd>{{ ps.nextCheckAt ? when(ps.nextCheckAt) : '—' }}</dd>
                 @if (ps.lastError) {
                   <dt>{{ locale.t('outbound.push.lastError') }}</dt>
-                  <dd class="error">{{ ps.lastError }} ({{ ps.attempt }})</dd>
+                  <dd class="error">
+                    <span [atlasWords]="ps.lastError"></span> ({{ ps.attempt }})
+                  </dd>
                 }
               </dl>
               <div class="row">
@@ -646,7 +649,7 @@ export function openOutboundFeed(
                       <td>
                         {{ r.status === 0 ? locale.t('outbound.deliveries.noAnswer') : r.status }}
                         @if (r.detail) {
-                          <small class="muted"> · {{ r.detail }}</small>
+                          <small class="muted"> · <span [atlasWords]="r.detail"></span></small>
                         }
                       </td>
                       <td>{{ r.bytes !== undefined ? r.bytes : '—' }}</td>

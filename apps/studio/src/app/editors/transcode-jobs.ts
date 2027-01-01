@@ -20,6 +20,7 @@ import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { Num } from '../core/format.pipes.ts';
 import { formatWhen } from '../core/format.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 /** MTS's built-in presets (EP-16.3, EP-26.3) — offered before the channel's own profiles. */
 export const BUILT_IN_PRESETS = ['proxy', 'thumbnail', 'audio-proxy', 'broadcast', 'edit-proxy'];
@@ -46,7 +47,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
 @Component({
   selector: 'atlas-transcode-jobs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [Num, ServiceWords],
   template: `
     @if (!hidden()) {
       <section class="jobs" [attr.aria-label]="locale.t('assetEditor.jobs')">
@@ -103,7 +104,7 @@ const ACTIVE: ReadonlySet<Job['state']> = new Set(['queued', 'running', 'failed'
                 }
                 @if (job.state === 'failed' || job.state === 'dead-letter') {
                   <p class="reason">
-                    {{ job.reason }}
+                    <span [atlasWords]="job.reason"></span>
                     @if (job.state === 'failed' && job.retryAt) {
                       — {{ locale.t('assetEditor.jobRetryAt') }} {{ time(job.retryAt) }}
                     }

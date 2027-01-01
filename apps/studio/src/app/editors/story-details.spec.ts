@@ -218,6 +218,12 @@ describe('a story’s details (EP-38.9)', () => {
     t.draw();
     expect(textOf(t.root, 'small.error')).toContain('at most 7200');
     expect(t.value('estimate')).toBe('9:00:00');
+    // In the reader's language it is placed by what the service said (EP-45.12).
+    const words = 'estDurationSec must be at most 7200';
+    t.save();
+    t.api.last('updateStory').refuse(422, { words, rules: [{ words, text: 'خیلی بلند' }] });
+    t.draw();
+    expect(textOf(t.root, 'small.error')).toBe('خیلی بلند');
     t.save();
     t.api.last('updateStory').refuse(409, { message: 'story PORT is on air' });
     t.draw();

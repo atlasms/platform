@@ -18,7 +18,7 @@ This repo (`atlasms/platform`) is **one Nx monorepo** holding the design docs _a
 - `apps/` — one deployable per service, plus `studio` (the Angular SPA) and `walking-skeleton`.
 - `reference/` — a **frozen, validated prototype** (84 passing tests) that is being lifted into
   `libs/` package by package. Do not develop here; lift from it.
-- `scripts/` — GitHub project/backlog automation, the CI checks (`api:check`, `graph:check`, `tier0:check`, `schema:check`, and `check-changelog` on pull requests), and **`setup.sh` / `setup.ps1`** — a new machine from nothing to smoke-green, requirements check first ([`SETUP.md`](SETUP.md)).
+- `scripts/` — GitHub project/backlog automation, the CI checks (`api:check`, `graph:check`, `tier0:check`, `schema:check`, `refusals:check`, and `check-changelog` on pull requests), and **`setup.sh` / `setup.ps1`** — a new machine from nothing to smoke-green, requirements check first ([`SETUP.md`](SETUP.md)).
 - `tools/` — local Nx generators (**`npx nx g service <name>` is how a service starts**, [`tools/generators/README.md`](tools/generators/README.md)) and the reference-data CLI (`npm run ref`, [`tools/ref/README.md`](tools/ref/README.md)).
 - `seed/reference/` — the reviewed reference-data seed the drift report compares a live environment against.
 
@@ -175,6 +175,8 @@ listed after them.
   `SeenStore` INSIDE its transaction; a fan-out (the websocket bridge) uses `InMemorySeenStore`. _(services)_
 - **Never read back inside a transaction**, and **`return await` a handler inside its `try`**. Both
   pass every test and fail in production. _(services)_
+- **A refusal's wording is a translation key** (EP-45.12): Studio says it in Arabic and Persian by
+  its English. Word a new one, or reword one, and `refusals:check` asks for both translations. _(studio)_
 - **Log every 5xx where it is raised**, with the correlation id. A client-settable header is input:
   validate it at the edge. _(services)_
 - **In Studio, lenient `can()` is correct** (it decides what to show); a new string goes into
@@ -206,6 +208,7 @@ npm run format                            # prettier --write
 npm run graph:check                       # every cross-package import is a graph edge (consumer fanout)
 npm run tier0:check                       # every schema enum is inventoried (Tier 0) and defined once
 npm run schema:check                      # every table has one owner, both adapters, channel_id or a written reason
+npm run refusals:check                    # every refusal a person can meet has its Arabic and Persian (EP-45.12)
 npx nx g service <name> --db --broker     # a new service, compliant and wired in (tools/generators/README.md)
 npm run verify                            # lock, format, api, graph, lint, typecheck, test — what CI runs
 npm run smoke && npm run acceptance       # against a deployed cluster: every hop, then the MVP journey (EP-21.1)

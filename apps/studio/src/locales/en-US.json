@@ -34,6 +34,7 @@
       "unsavedChanges": "Unsaved changes",
       "panelsVisible": "of panels visible",
       "live": "Live",
+      "liveRefused": "Some live updates were refused.",
       "polling": "Polling",
       "pause": "Pause live updates",
       "resume": "Resume live updates",
@@ -514,6 +515,8 @@
     "expand": "Expand transfers",
     "clear": "Clear finished",
     "dismiss": "Dismiss",
+    "refused": "The server answered {status}.",
+    "unreachable": "The connection was lost.",
     "state": {
       "queued": "Queued",
       "uploading": "Uploading",

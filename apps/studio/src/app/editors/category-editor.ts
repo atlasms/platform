@@ -35,6 +35,7 @@ import {
   VocabulariesService,
   type TermField,
 } from '../core/vocabularies.service.ts';
+import { wordsOf } from '../core/refusals.ts';
 
 /** The media defaults a category may set (EP-28.2) — the order the editor shows them in. */
 const DEFAULT_FIELDS: readonly MediaDefaultField[] = [
@@ -1171,7 +1172,7 @@ export class CategoryEditor implements OnInit {
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
-        if (err.status === 409 && /changed since version/.test(err.error?.message ?? '')) {
+        if (err.status === 409 && /changed since version/.test(wordsOf(err))) {
           this.conflict.set(true);
         } else this.error.set(err.error?.message ?? this.locale.t('admin.writeError'));
       },

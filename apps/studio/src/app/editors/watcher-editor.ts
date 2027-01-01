@@ -20,6 +20,7 @@ import { WatchersService } from '../core/watchers.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /** The form's state: flat, one control per field; extensions as the text the operator types. */
 interface WatcherDraft {
@@ -297,7 +298,7 @@ export class WatcherEditor implements OnInit {
         this.busy.set(false);
         const message = err.error?.message;
         if (err.status === 422 && message) {
-          this.problems.set(placeProblems(message, (path) => FIELDS.has(path)));
+          this.problems.set(placeProblems(rulesOf(err, message), (path) => FIELDS.has(path)));
         } else {
           this.error.set(message ?? this.locale.t('admin.writeError'));
         }
