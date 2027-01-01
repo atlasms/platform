@@ -12,9 +12,16 @@ import {
 import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, ShotListItem } from '../core/generated/mam.types.ts';
+import { failureOf, FailureMessage, type Failure } from '../core/failure.component.ts';
+import { wordsOf } from '../core/refusals.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { bodyOf, changed, newRow, problemsOf, rowsOf, type ShotRow } from './shotlist.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+
+/** A problem one of the table's three controls shows under itself. */
+const IN_A_ROW = /^items\/\d+\/(startMs|endMs|description)$/;
+/** MAM's words for somebody else's write. Its other 409, a purged asset, is not that. */
+const STALE = / changed since version /;
 
 /**
  * The asset editor's Shot list section (EP-27.3; data-model §1.6): the asset's notable segments —
@@ -31,7 +38,7 @@ import { Problem } from '../core/problem.directive.ts';
 @Component({
   selector: 'atlas-asset-shotlist',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContentText, Problem],
+  imports: [ContentText, Problem, FailureMessage],
   template: `
     <section class="shotlist">
       @if (rows() === null) {
@@ -131,8 +138,8 @@ import { Problem } from '../core/problem.directive.ts';
           </div>
         }
       }
-      @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
+      @if (error(); as failed) {
+        <atlas-failure class="error" [failure]="failed" />
       }
     </section>
   `,
@@ -191,7 +198,7 @@ export class AssetShotList {
   protected readonly rows = signal<ShotRow[] | null>(null);
   private readonly problems = signal<Record<string, string>>({});
   protected readonly busy = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = signal<Failure | null>(null);
   protected readonly dirty = computed(() => {
     const rows = this.rows();
     return rows !== null && changed(rows, this.stored());
@@ -237,7 +244,7 @@ export class AssetShotList {
       return;
     }
     this.busy.set(true);
-    this.error.set('');
+    this.error.set(null);
     this.assets.setShotlist(this.asset().id, body.items).subscribe({
       next: (list) => {
         this.busy.set(false);
@@ -247,14 +254,20 @@ export class AssetShotList {
       },
       error: (err: unknown) => {
         this.busy.set(false);
-        if (err instanceof HttpErrorResponse && err.status === 422) {
-          this.problems.set(problemsOf(err.error?.details));
-          this.error.set(this.locale.t('shotlist.refused'));
-        } else if (err instanceof HttpErrorResponse && err.status === 409) {
-          this.error.set(this.locale.t('shotlist.conflict'));
+        const problems = err instanceof HttpErrorResponse ? problemsOf(err.error?.details) : {};
+        // What no row shows is said with the message: too many segments, an id of a row.
+        const elsewhere = Object.keys(problems).filter((path) => !IN_A_ROW.test(path));
+        this.problems.set(problems);
+        if (Object.keys(problems).length > elsewhere.length) {
+          this.error.set({
+            what: this.locale.t('shotlist.refused'),
+            why: elsewhere.map((path) => problems[path]!),
+          });
+        } else if (STALE.test(wordsOf(err))) {
+          this.error.set({ what: this.locale.t('shotlist.conflict'), why: [] });
           this.load(this.asset().id);
         } else {
-          this.error.set(this.locale.t('shotlist.failed'));
+          this.error.set(failureOf(err, this.locale.t('shotlist.failed')));
         }
       },
     });
@@ -267,7 +280,7 @@ export class AssetShotList {
         this.rows.set(rowsOf(list.items));
         this.problems.set({});
       },
-      error: () => this.error.set(this.locale.t('shotlist.failed')),
+      error: () => this.error.set({ what: this.locale.t('shotlist.failed'), why: [] }),
     });
   }
 }

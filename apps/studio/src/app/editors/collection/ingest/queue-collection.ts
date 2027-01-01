@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
+import { failureOf, FailureMessage, type Failure } from '../../../core/failure.component.ts';
 import { Announcer } from '../../../core/announcer.ts';
 import type { IngestJob } from '../../../core/generated/rim.types.ts';
 import { IfCanDirective } from '../../../core/if-can.directive.ts';
@@ -50,7 +51,7 @@ const TONE: Partial<Record<IngestJob['state'], Tone>> = {
 @Component({
   selector: 'atlas-queue-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CollectionLayout, DataGrid, IfCanDirective, ServiceWords],
+  imports: [FormsModule, CollectionLayout, DataGrid, IfCanDirective, ServiceWords, FailureMessage],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('ingest.view.queue')"
@@ -101,8 +102,8 @@ const TONE: Partial<Record<IngestJob['state'], Tone>> = {
           @if (job.reason) {
             <p class="job-reason" role="note" [atlasWords]="job.reason" orPerson></p>
           }
-          @if (actionError()) {
-            <p class="error" role="alert">{{ actionError() }}</p>
+          @if (actionError(); as failed) {
+            <atlas-failure class="error" [failure]="failed" />
           }
           @if (job.assetId) {
             <div class="buttons">
@@ -195,7 +196,7 @@ export class QueueCollection extends CollectionBase<IngestJob> {
   readonly rowId = (j: IngestJob): string => j.id;
 
   protected readonly names = signal<SourceNames>(NO_SOURCE_NAMES);
-  protected readonly actionError = signal<string | null>(null);
+  protected readonly actionError = signal<Failure | null>(null);
   protected readonly chosen = computed(() => this.rows().find((j) => j.id === this.selected()));
   protected reason = '';
 
@@ -326,9 +327,9 @@ export class QueueCollection extends CollectionBase<IngestJob> {
         this.announcer.say(this.locale.t('ingest.done.' + done));
         this.rows.update((rows) => rows.map((r) => (r.id === updated.id ? updated : r)));
       },
-      error: () => {
+      error: (err: unknown) => {
         this.busy.set(false);
-        this.actionError.set(this.locale.t(failure));
+        this.actionError.set(failureOf(err, this.locale.t(failure)));
       },
     });
   }

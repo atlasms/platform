@@ -31,6 +31,7 @@ import { INBOX_REFRESH_MS, InboxPanel, parseRecipients } from './inbox-panel.ts'
 import { PreferencesView } from './inbox/preferences-view.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 import { channelWritesIn, langsOf } from '../testing/language.ts';
+import { refusal } from '../testing/refusal.ts';
 
 const task = (overrides: Partial<InboxTask> = {}): InboxTask => ({
   id: '01K0000000000000000000TASK',
@@ -509,6 +510,20 @@ describe('NotificationsCollection', () => {
     expect(panel.root.querySelector('[data-node="notifications"] .badge')).toBeNull();
     (tab.root.querySelector('button.open-asset') as HTMLButtonElement).click();
     expect(t.editors.activeTab()?.resourceId).toBe('01K00000000000000000000AST');
+  });
+
+  it('one that could not be marked read says why, and still counts (EP-45.14)', () => {
+    const t = setup();
+    const panel = t.mount(InboxPanel);
+    const tab = t.mount(NotificationsCollection, 'inbox/notifications');
+    const n = notification();
+    t.deliver({ notifications: [n], unreadCount: 1 });
+    row(tab.root, n.id)!.click();
+    t.detect();
+    t.fake.reads[0]?.result.error(refusal(404, `notification ${n.id}`));
+    t.detect();
+    expect(tab.root.querySelector('[role="alert"]')?.textContent).toContain(`notification ${n.id}`);
+    expect(panel.root.querySelector('[data-node="notifications"] .badge')).not.toBeNull();
   });
 
   it('a story that was given to somebody opens from the pane (EP-38.10)', () => {

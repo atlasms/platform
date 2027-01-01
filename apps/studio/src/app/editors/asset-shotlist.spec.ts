@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, ShotList, ShotListItemInput } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 import { AssetShotList } from './asset-shotlist.ts';
 import { channelWritesIn, langsOf } from '../testing/language.ts';
 
@@ -159,6 +160,60 @@ describe('AssetShotList — the asset’s notable segments', () => {
     t.fixture.detectChanges();
     expect(t.root.querySelector('.field-error')?.textContent).toContain('past the end');
     expect(t.root.querySelector('[role=alert]')?.textContent).toContain('shotlist.refused');
+  });
+
+  describe('a list MAM refuses says why (EP-45.14)', () => {
+    const refused = (err: unknown) => {
+      const t = setup();
+      t.answer(LIST);
+      t.type(t.inputs()[2]!, 'Titles');
+      t.click('.save');
+      t.fake.saves[0]!.result.error(err);
+      t.fixture.detectChanges();
+      return { ...t, shown: failureIn(t.root) };
+    };
+    const MANY = { path: 'items', message: 'at most 500 segments' };
+    const END = { path: 'items/0/endMs', message: 'must be after startMs' };
+
+    it('what no row can show is said with the message, which points to marked fields only if there are some', () => {
+      const both = refused(
+        refusal(422, 'the shot list has 2 problems: …', { details: { problems: [END, MANY] } }),
+      );
+      expect(both.shown).toEqual({ what: 'shotlist.refused', why: [MANY.message] });
+      expect(both.root.querySelector('.field-error')?.textContent).toBe(END.message);
+
+      const said = 'the shot list has 1 problem: items at most 500 segments';
+      TestBed.resetTestingModule();
+      const none = refused(refusal(422, said, { details: { problems: [MANY] } }));
+      expect(none.shown).toEqual({ what: 'shotlist.failed', why: [said] });
+      expect(none.root.querySelector('.field-error')).toBeNull();
+    });
+
+    it('somebody else’s write is a conflict, and the list is read again', () => {
+      const t = refused(
+        // Translated: recognised by what MAM said, not by what is shown.
+        refusal(409, 'رسانه تغییر کرده است', {
+          words: `asset ${ASSET_ID} changed since version 4 was read`,
+        }),
+      );
+      expect(t.shown).toEqual({ what: 'shotlist.conflict', why: [] });
+      expect(t.fake.reads).toHaveLength(2);
+    });
+
+    it('a purged asset is not one: it says so, and keeps what was typed', () => {
+      const purged = `asset ${ASSET_ID} was purged — its record is kept, and it cannot change`;
+      const t = refused(refusal(409, purged));
+      expect(t.shown).toEqual({ what: 'shotlist.failed', why: [purged] });
+      expect(t.fake.reads).toHaveLength(1);
+      expect(t.inputs()[2]!.value).toBe('Titles');
+    });
+
+    it('one that cannot be read, only that', () => {
+      const t = setup();
+      t.fake.reads[0]!.error(refusal(403, 'no rule grants "asset:read"'));
+      t.fixture.detectChanges();
+      expect(failureIn(t.root)).toEqual({ what: 'shotlist.failed', why: [] });
+    });
   });
 
   it('read-only without the shotlist grant — and re-read when the asset moves on, unless edited', () => {

@@ -25,6 +25,7 @@ import { OVERLAY_REFRESH_MS } from './instance-overlay.model.ts';
 import { parseObject, VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
 import { inOf, outOf } from './workflow-graph.ts';
 import { channelWritesIn, langsOf } from '../testing/language.ts';
+import { refusal } from '../testing/refusal.ts';
 
 const definition = (): WorkflowDefinition => ({
   id: '01K00000000000000000000WF1',
@@ -676,6 +677,19 @@ describe('WorkflowEditor', () => {
     });
     expect(t.fake.saves.length).toBe(0);
     expect(t.component.error()).toBe('workflowEditor.publishInvalid');
+  });
+
+  it('…and no verdict at all says why it was not published (EP-45.14)', () => {
+    const t = setup();
+    t.load();
+    vi.advanceTimersByTime(0);
+    t.fake.validations[0]?.result.next({ valid: true, issues: [] });
+    t.component.rename('s_review', 'Renamed');
+    t.component.publish();
+    vi.advanceTimersByTime(VALIDATE_DEBOUNCE_MS);
+    t.fake.validations.at(-1)?.result.error(refusal(403, 'missing workflow:admin'));
+    expect(t.component.error()).toBe('missing workflow:admin');
+    expect(t.fake.publishes).toHaveLength(0);
   });
 
   it('a publish BMS refuses paints its issues where they belong', () => {

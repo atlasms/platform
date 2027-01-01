@@ -22,6 +22,7 @@ import type {
   ValidationReport,
 } from '../core/generated/scheduling.types.ts';
 import { announce } from '../core/announcer.ts';
+import { failureOf, FailureMessage, type Failure } from '../core/failure.component.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
@@ -121,7 +122,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContentText, Num, When, EditorHeader, ScheduleSend, ServiceWords],
+  imports: [ContentText, Num, When, EditorHeader, ScheduleSend, ServiceWords, FailureMessage],
   template: `
     @if (loading()) {
       <div class="state">
@@ -178,14 +179,14 @@ const EMPTY_FORM: NewItemForm = {
         <p class="message error" role="alert">
           {{ overlapCount() | num }} {{ locale.t('scheduleEditor.overlapsBlockSave') }}
         </p>
-      } @else if (saveError()) {
-        <p class="message error" role="alert">{{ saveError() }}</p>
+      } @else if (saveError(); as failed) {
+        <atlas-failure class="message error" [failure]="failed" />
       } @else if (saved()) {
         <p class="message success">{{ locale.t('scheduleEditor.saved') }}</p>
       }
 
-      @if (validateError()) {
-        <p class="message error" role="alert">{{ validateError() }}</p>
+      @if (validateError(); as failed) {
+        <atlas-failure class="message error" [failure]="failed" />
       }
       @if (report(); as r) {
         <section
@@ -556,8 +557,8 @@ const EMPTY_FORM: NewItemForm = {
             </button>
           </form>
           <p class="hint">{{ locale.t('scheduleEditor.copy.hint') }}</p>
-          @if (copyError()) {
-            <p class="message error" role="alert">{{ copyError() }}</p>
+          @if (copyError(); as failed) {
+            <atlas-failure class="message error" [failure]="failed" />
           } @else if (copyDone()) {
             <p class="message success">{{ copyDone() }}</p>
           }
@@ -585,7 +586,7 @@ export class ScheduleEditor implements OnInit {
   protected readonly saving = signal(false);
   protected readonly dirty = signal(false);
   protected readonly loadError = signal<string | null>(null);
-  protected readonly saveError = signal<string | null>(null);
+  protected readonly saveError = signal<Failure | null>(null);
   protected readonly saved = signal(false);
   protected readonly form = signal<NewItemForm>(EMPTY_FORM);
   protected readonly webFields = WEB_OVERRIDES;
@@ -599,13 +600,13 @@ export class ScheduleEditor implements OnInit {
     mode: 'merge',
   });
   protected readonly copying = signal(false);
-  protected readonly copyError = signal<string | null>(null);
+  protected readonly copyError = signal<Failure | null>(null);
   protected readonly copyDone = signal<string | null>(null);
   /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
   protected readonly announced = announce(() =>
     this.saved() ? this.locale.t('scheduleEditor.saved') : this.copyDone(),
   );
-  protected readonly validateError = signal<string | null>(null);
+  protected readonly validateError = signal<Failure | null>(null);
   /** The last run's report — shown only while it describes the version on screen. */
   private readonly lastReport = signal<ValidationReport | null>(null);
   protected readonly report = computed(() => {
@@ -798,11 +799,9 @@ export class ScheduleEditor implements OnInit {
         // The edits stay; nothing was stored. A 409 is someone else's save, a moment before this
         // one (EP-31.7): Discard shows theirs.
         this.saveError.set(
-          this.locale.t(
-            err instanceof HttpErrorResponse && err.status === 409
-              ? 'scheduleEditor.saveConflict'
-              : 'scheduleEditor.saveError',
-          ),
+          err instanceof HttpErrorResponse && err.status === 409
+            ? { what: this.locale.t('scheduleEditor.saveConflict'), why: [] }
+            : failureOf(err, this.locale.t('scheduleEditor.saveError')),
         );
         this.saving.set(false);
       },
@@ -827,11 +826,9 @@ export class ScheduleEditor implements OnInit {
       },
       error: (err: unknown) => {
         this.validateError.set(
-          this.locale.t(
-            err instanceof HttpErrorResponse && err.status === 409
-              ? 'scheduleEditor.validateConflict'
-              : 'scheduleEditor.validateError',
-          ),
+          err instanceof HttpErrorResponse && err.status === 409
+            ? { what: this.locale.t('scheduleEditor.validateConflict'), why: [] }
+            : failureOf(err, this.locale.t('scheduleEditor.validateError')),
         );
         this.validating.set(false);
       },
@@ -855,7 +852,7 @@ export class ScheduleEditor implements OnInit {
     const schedule = this.schedule();
     if (!schedule || this.copying() || this.dirty()) return;
     const f = this.copyForm();
-    const fail = (key: string): void => this.copyError.set(this.locale.t(key));
+    const fail = (key: string): void => this.copyError.set({ what: this.locale.t(key), why: [] });
     if ((f.from === '') !== (f.to === '')) return fail('scheduleEditor.copy.rangeBoth');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return fail('scheduleEditor.copy.dateRequired');
     const at = instantAt(f.date, f.at, schedule.timezone);
@@ -912,13 +909,7 @@ export class ScheduleEditor implements OnInit {
           if (err instanceof HttpErrorResponse && err.status === 409) {
             return fail('scheduleEditor.copy.conflict');
           }
-          const problem =
-            err instanceof HttpErrorResponse && err.status === 422
-              ? (err.error as { detail?: string; message?: string } | null)
-              : null;
-          this.copyError.set(
-            problem?.detail ?? problem?.message ?? this.locale.t('scheduleEditor.copy.error'),
-          );
+          this.copyError.set(failureOf(err, this.locale.t('scheduleEditor.copy.error')));
         },
       });
   }

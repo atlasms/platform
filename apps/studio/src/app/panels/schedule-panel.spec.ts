@@ -6,6 +6,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 import { SchedulePanel } from './schedule-panel.ts';
 
 const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
@@ -51,7 +52,6 @@ class FakeLocale {
 interface Internal {
   day: { set(v: string): void };
   missing: () => string | null;
-  error: () => string | null;
   recent: () => Schedule[];
   openDay(event: Event): void;
   create(day: string): void;
@@ -134,6 +134,24 @@ describe('SchedulePanel', () => {
     t.fake.creates[0]?.result.next(schedule({ id: 'new', broadcastDate: '2026-09-20' }));
     expect(t.editors.activeTab()?.resourceId).toBe('new');
     expect(t.component.recent()[0]?.id).toBe('new');
+  });
+
+  it('a day that cannot be created says why; one that cannot be read, only that (EP-45.14)', () => {
+    const t = setup();
+    const shown = () => {
+      t.fixture.detectChanges();
+      return failureIn(t.fixture.nativeElement as HTMLElement);
+    };
+    const taken = 'a schedule for 2026-09-20 already exists in this channel';
+    t.component.create('2026-09-20');
+    t.fake.creates[0]!.result.error(refusal(409, taken));
+    expect(shown()).toEqual({ what: 'schedulePanel.createError', why: [taken] });
+
+    t.component.day.set('2026-09-20');
+    t.component.openDay(new Event('submit'));
+    expect(shown(), 'the next action starts clean').toBeNull();
+    t.fake.lists[1]!.result.error(refusal(403, 'no rule grants "schedule:read"'));
+    expect(shown()).toEqual({ what: 'schedulePanel.loadError', why: [] });
   });
 
   it('a reader is not offered "create"', () => {

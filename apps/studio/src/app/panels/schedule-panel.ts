@@ -7,6 +7,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import type { Schedule } from '../core/generated/scheduling.types.ts';
+import { failureOf, FailureMessage, type Failure } from '../core/failure.component.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { formatWhen } from '../core/format.ts';
 import { PermissionService } from '../core/permission.service.ts';
@@ -33,7 +34,7 @@ import { collectionLeaf, openCollection, openExportProfiles } from './collection
 @Component({
   selector: 'atlas-schedule-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NavTree],
+  imports: [NavTree, FailureMessage],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.schedule') }}</h2>
     <form class="day" (submit)="openDay($event)">
@@ -44,8 +45,8 @@ import { collectionLeaf, openCollection, openExportProfiles } from './collection
       <button type="submit" [disabled]="busy()">{{ locale.t('schedulePanel.open') }}</button>
     </form>
 
-    @if (error()) {
-      <p class="error" role="alert">{{ error() }}</p>
+    @if (error(); as failed) {
+      <atlas-failure class="error" [failure]="failed" />
     }
     @if (missing(); as none) {
       <p class="muted">
@@ -98,7 +99,7 @@ export class SchedulePanel implements OnInit {
   protected readonly recent = signal<Schedule[]>([]);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly error = signal<Failure | null>(null);
   /** The day the user asked for that has no table yet. */
   protected readonly missing = signal<string | null>(null);
   protected readonly mayCreate = () => this.permissions.can('schedule:write');
@@ -151,7 +152,7 @@ export class SchedulePanel implements OnInit {
         this.loading.set(false);
       },
       error: () => {
-        this.error.set(this.locale.t('schedulePanel.loadError'));
+        this.error.set({ what: this.locale.t('schedulePanel.loadError'), why: [] });
         this.loading.set(false);
       },
     });
@@ -174,7 +175,7 @@ export class SchedulePanel implements OnInit {
       },
       error: () => {
         this.busy.set(false);
-        this.error.set(this.locale.t('schedulePanel.loadError'));
+        this.error.set({ what: this.locale.t('schedulePanel.loadError'), why: [] });
       },
     });
   }
@@ -192,9 +193,9 @@ export class SchedulePanel implements OnInit {
         this.recent.update((list) => [schedule, ...list]);
         this.open(schedule);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.busy.set(false);
-        this.error.set(this.locale.t('schedulePanel.createError'));
+        this.error.set(failureOf(err, this.locale.t('schedulePanel.createError')));
       },
     });
   }

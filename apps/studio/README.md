@@ -480,9 +480,11 @@ it goes on an element that holds none of Studio's words. A grid column says the 
 Rules and reasons: [studio-frontend §5.4](../../docs/architecture/studio-frontend.md#54-as-built--the-language-of-the-customers-text-ep-4511).
 
 **What a service said is English, and Studio translates it** (EP-45.12). A refusal arrives translated:
-show `err.error.message`, and recognise it by `wordsOf(err)`, never by the text. A reason a service wrote
-down for later (`job.reason`, `run.error`) goes on an element as `[atlasWords]="job.reason"`. The
-sentences are in `src/locales/refusals/`, and `npm run refusals:check` holds them to the services' source:
+show `err.error.message`, and recognise it by `wordsOf(err)`, never by the text. An action that failed
+shows `<atlas-failure [failure]="failureOf(err, t('…'))" />`: what failed, and every reason given. A
+reason a service wrote down for later (`job.reason`, `run.error`) goes on an element as
+`[atlasWords]="job.reason"`. The sentences are in `src/locales/refusals/`, and `npm run refusals:check`
+holds them to the services' source:
 [studio-frontend §5.5](../../docs/architecture/studio-frontend.md#55-as-built--a-services-refusal-in-the-readers-language-ep-4512).
 
 **RTL is more than `dir`.** The workbench is a CSS grid and grid tracks run along the **inline**

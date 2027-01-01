@@ -487,6 +487,11 @@ translation: `this channel already has an export profile named {name}`. No servi
 - **What it does not know is never passed off as translated.** The screen says what kind of problem it
   is and points to the status bar, which shows the service's sentence beside the error reference,
   marked `lang="en"`.
+- **A failed action says what and why, a failed read only what** (EP-45.14). `failureOf(err, what)` and
+  `<atlas-failure>` (`core/failure.component.ts`) hold the two: the sentence for what failed is
+  Studio's, since a service's reason can be as short as `schedule 01K…`, and under it is every reason
+  the service gave, or none when it never answered. A list that could not be loaded gives no reason:
+  the cause is the network or a permission, and there is nothing in it to correct.
 - **`[atlasWords]`** (`core/service-words.component.ts`) is for what a service *recorded* rather than
   refused: why a job, a run or a sending failed, what a check found. It shows the translation, or the
   English marked as English. `orPerson` is for a reason a person may have typed.

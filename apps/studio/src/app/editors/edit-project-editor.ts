@@ -41,6 +41,7 @@ import {
   type ClipRow,
 } from './edit-project.model.ts';
 import { formatTimecode, parseTimecode } from './shotlist.model.ts';
+import { failureOf, FailureMessage, type Failure } from '../core/failure.component.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { Num } from '../core/format.pipes.ts';
 import { ServiceWords } from '../core/service-words.component.ts';
@@ -67,7 +68,7 @@ import { ServiceWords } from '../core/service-words.component.ts';
 @Component({
   selector: 'atlas-edit-project-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, Problem, EditPlayer, EditorHeader, ServiceWords],
+  imports: [Num, Problem, EditPlayer, EditorHeader, ServiceWords, FailureMessage],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -146,8 +147,8 @@ import { ServiceWords } from '../core/service-words.component.ts';
           </button>
         </p>
       }
-      @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
+      @if (error(); as failed) {
+        <atlas-failure class="error" [failure]="failed" />
       }
 
       @if (project()!.mediaKind === 'video') {
@@ -467,7 +468,7 @@ export class EditProjectEditor {
   protected readonly percent = signal(0);
   protected readonly busy = signal(false);
   protected readonly conflict = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = signal<Failure | null>(null);
   protected readonly loadError = signal('');
   /** The clip the player's marks write into (EP-26.4). */
   protected readonly selected = signal<number | null>(null);
@@ -706,7 +707,7 @@ export class EditProjectEditor {
   private load(id: string): void {
     clearTimeout(this.timer);
     this.conflict.set(false);
-    this.error.set('');
+    this.error.set(null);
     this.api.get(id).subscribe({
       next: (project) => {
         if (this.destroyed || id !== this.projectId()) return;
@@ -785,7 +786,7 @@ export class EditProjectEditor {
 
   private begin(): void {
     this.busy.set(true);
-    this.error.set('');
+    this.error.set(null);
     this.conflict.set(false);
     this.problems.set({});
   }
@@ -795,12 +796,23 @@ export class EditProjectEditor {
     if (err instanceof HttpErrorResponse && err.status === 409) {
       // A save's 409 is someone else's save; a render's is its target replaced since — MAM says which.
       this.conflict.set(true);
-      if (typeof err.error?.message === 'string') this.error.set(err.error.message);
+      if (typeof err.error?.message === 'string') {
+        this.error.set({ what: err.error.message, why: [] });
+      }
     } else if (err instanceof HttpErrorResponse && err.status === 422) {
       this.problems.set(problemsOf(err.error?.details));
-      this.error.set(err.error?.message ?? this.locale.t('editProject.refused'));
+      // Its sentence names every problem already.
+      const what: unknown = err.error?.message;
+      this.error.set({
+        what: typeof what === 'string' ? what : this.locale.t('editProject.refused'),
+        why: [],
+      });
     } else {
-      this.error.set(this.locale.t('editProject.writeError'));
+      // "Try again" is for a service that did not answer, or failed: a refusal stays one.
+      const refused = err instanceof HttpErrorResponse && err.status >= 400 && err.status < 500;
+      this.error.set(
+        failureOf(err, this.locale.t(refused ? 'editProject.refused' : 'editProject.writeError')),
+      );
     }
   }
 }
