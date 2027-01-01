@@ -42,6 +42,8 @@ if (!URL) {
         cleanup: async () => {
           const { rows } = await pool.query<{ s: string }>('SELECT current_schema() AS s');
           await pool.query(`DROP SCHEMA IF EXISTS "${rows[0]!.s}" CASCADE`).catch(() => undefined);
+          // Every suite shares one server and its 100 connections: an idle pool keeps its own for 10 s.
+          await pool.end();
         },
       };
     },
