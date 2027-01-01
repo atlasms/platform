@@ -35,6 +35,18 @@ We run Node **24** (engines, CI `node-version`, `node:24-alpine`), so the types 
 
 CI installs with `npm ci`, which REFUSES a `package-lock.json` out of sync with `package.json`. Nothing else locally does — `npm install` silently reconciles the two, so an override or a dep edit passes every local check and fails CI in 6 seconds. That is what `lock:check` is for; do not drop it from `verify`.
 
+## An override for a package only a workspace asks for does not reach the lock
+
+The root `overrides` hold three packages above what their users ask for, because of security advisories: `minimatch` and `@isaacs/nonrecursive-glob-match` (`nx` and `@nx/devkit` pin exact old versions) and `glob` 15 (`@fastify/static` asks for `^14`, in 10 and 11 alike, and 14 has no fix).
+
+The first two work as expected. `glob` does not: only `@atlas/service-nest` declares `@fastify/static`, and npm 11.6 applies an override to such a package when it resolves without a lock, but ignores it when there is one. Nothing warns you.
+
+- **To move it,** resolve in a scratch copy of the `package.json` files with no lock, copy the entries for `glob` and what it needs into our lock, and run `npm install`. It then stays through an install, an added package and an update of a named one.
+- **A bare `npm update` puts `glob` 14 back.** Run `npm ls glob` after one. It should say 15, marked `invalid: "^14.0.0"`: that is the override, not a fault.
+- **Deleting only `glob`'s own lock entry removes the package.** `npm ci --dry-run` still passes, and `npm audit` reports 0 vulnerabilities, because it is not there. Every service then fails to start.
+
+The jump to 15 is safe here: `@fastify/static` calls `glob()` only with `wildcard: false`, and `@nestjs/swagger`, its one user, does not set that. Drop the override when `@fastify/static` asks for 15, and the other two when `nx` asks for the fixed versions.
+
 ## An Angular bump moves the root `overrides` too
 
 The root `package.json` pins the framework (`@angular/core`, `common`, `compiler`, `forms`,
