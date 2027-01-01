@@ -3909,6 +3909,46 @@ test('smoke: EP-38.6 — a bulletin handed over is one live item with its clip i
   assert.equal(last.status, 204, last.text);
 });
 
+test('smoke: EP-38.7 — a rundown made from a template has its slot, its length and its stories', async () => {
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const send = async (method, path, body) => {
+    const res = await get(path, {
+      method,
+      headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, text: res.text, body: res.text === '' ? undefined : json(res) };
+  };
+  const template = await send('POST', '/api/v1/rundown-templates', {
+    name: `Smoke ${randomUUID()}`,
+    slotTime: '18:00',
+    timezone: 'Europe/London',
+    plannedSec: 900,
+    stories: [{ slug: 'SMOKE-HEADLINES', estDurationSec: 45 }, { slug: 'SMOKE-WEATHER' }],
+  });
+  assert.equal(template.status, 201, template.text);
+  const listed = await send('GET', '/api/v1/rundown-templates');
+  assert.ok(listed.body.some((t) => t.id === template.body.id));
+  const made = await send('POST', '/api/v1/rundowns', {
+    templateId: template.body.id,
+    date: '2028-07-14',
+  });
+  assert.equal(made.status, 201, made.text);
+  const rundown = `/api/v1/rundowns/${made.body.id}`;
+  const { title, slotStart, plannedSec, stories } = (await send('GET', rundown)).body;
+  assert.deepEqual(
+    [title, slotStart, plannedSec, stories.map((s) => s.slug)],
+    [template.body.name, '2028-07-14T17:00:00.000Z', 900, ['SMOKE-HEADLINES', 'SMOKE-WEATHER']],
+  );
+  const gone = [`${rundown}?version=1`, ...stories.map((s) => `/api/v1/stories/${s.id}?version=2`)];
+  for (const path of [...gone, `/api/v1/rundown-templates/${template.body.id}?version=1`]) {
+    const res = await send('DELETE', path);
+    assert.equal(res.status, 204, `${path}: ${res.text}`);
+  }
+});
+
 test('smoke: EP-25.5 — an approval tells the asset’s creator, titled as the channel’s registry says', async () => {
   // The pipeline on a live cluster: the channel's `asset.approved` type is given a title (a CAS on
   // the version read), the smoke user creates and approves an asset, and their inbox — the

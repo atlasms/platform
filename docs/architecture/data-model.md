@@ -713,7 +713,7 @@ stale snapshot keeps an air-gapped site fully operable.
 | **Story** | `id, rundownId?, channelId, slug, status (assigned→writing→review→ready→onair), assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, embargoUntil?` | relational |
 | **Paragraph** | `id, storyId, seq, kind (read / clip / note), text, presenterId?, mediaRef? {assetId, inSec, outSec}, version` | relational |
 | **WireItem** | `id, channelId, source, sourceName?, itemId?, receivedAt, publishedAt?, headline, body?, language?, urgency?, embargoUntil?, usedInStoryId?` | relational |
-| **RundownTemplate** | `id, channelId, name, slot, plannedSec, standing stories[]` | relational |
+| **RundownTemplate** | `id, channelId, name, slotTime, nextDay, timezone, plannedSec, standing stories[]` | relational |
 
 - **Rundown ⇄ Story** is ordered (`orderedStoryIds[]`); a story may exist unslotted (`rundownId`
   null) and be placed later. Reordering is a `rundown.updated`; status changes are `story.updated`.

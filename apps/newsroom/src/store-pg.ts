@@ -30,6 +30,7 @@ import {
   type PresenceRow,
 } from './store.ts';
 import type { Story } from './story.ts';
+import { nameKey, type RundownTemplate } from './template.ts';
 import { sortedAt, type WireItem } from './wire.ts';
 
 export const pgMigrations: Migration[] = [
@@ -132,6 +133,17 @@ export const pgMigrations: Migration[] = [
          ALTER TABLE rundowns ADD COLUMN due_at timestamptz;
          CREATE INDEX IF NOT EXISTS rundowns_placed_idx ON rundowns (placed_in) WHERE placed_in IS NOT NULL;
          CREATE INDEX IF NOT EXISTS rundowns_due_idx ON rundowns (due_at) WHERE due_at IS NOT NULL;`,
+  },
+  {
+    id: 'newsroom_rundown_templates',
+    up: `CREATE TABLE IF NOT EXISTS rundown_templates (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           name_key   text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL,
+           UNIQUE (channel_id, name_key)
+         );`,
   },
 ];
 
@@ -308,6 +320,35 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             );
             return result.rowCount === 1;
           },
+          async putTemplate(t, ifVersion) {
+            const params = [t.channelId, nameKey(t.name), t.version, JSON.stringify(t), t.id];
+            try {
+              const result =
+                ifVersion === undefined
+                  ? await client.query(
+                      `INSERT INTO rundown_templates (channel_id, name_key, version, data, id)
+                       VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+                      params,
+                    )
+                  : await client.query(
+                      `UPDATE rundown_templates SET channel_id = $1, name_key = $2, version = $3,
+                         data = $4 WHERE id = $5 AND version = $6`,
+                      [...params, ifVersion],
+                    );
+              return result.rowCount === 1;
+            } catch (err) {
+              // The name was taken meanwhile. The transaction is lost, and whoever asked gives it up.
+              if ((err as { code?: string }).code === '23505') return false;
+              throw err;
+            }
+          },
+          async deleteTemplate(id, ifVersion) {
+            const result = await client.query(
+              'DELETE FROM rundown_templates WHERE id = $1 AND version = $2',
+              [id, ifVersion],
+            );
+            return result.rowCount === 1;
+          },
           async putWire(w, ifVersion) {
             const params = [
               w.channelId,
@@ -403,6 +444,22 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
       const { rows } = await pool.query<{ data: Rundown }>(
         'SELECT data FROM rundowns WHERE id = ANY($1::text[])',
         [[...ids]],
+      );
+      return rows.map((r) => r.data);
+    },
+
+    async template(id) {
+      const { rows } = await pool.query<{ data: RundownTemplate }>(
+        'SELECT data FROM rundown_templates WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
+    },
+
+    async templates(channelId) {
+      const { rows } = await pool.query<{ data: RundownTemplate }>(
+        'SELECT data FROM rundown_templates WHERE channel_id = $1',
+        [channelId],
       );
       return rows.map((r) => r.data);
     },

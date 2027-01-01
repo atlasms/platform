@@ -41,7 +41,7 @@ a MOS-style integration surface for newsroom/playout devices.
 | **Script** | storyId, channelId, orderedParagraphIds[], version | Relational |
 | **Paragraph** | id, storyId, channelId, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
 | **WireItem** | id, channelId, source (feedId), sourceName?, itemId?, receivedAt, publishedAt?, headline, body?, language?, urgency?, embargoUntil?, usedInStoryId?, version | Relational |
-| **RundownTemplate** | id, channelId, name, slot (local time), plannedSec, standing stories[] | Relational |
+| **RundownTemplate** | id, channelId, name, slotTime (local), nextDay, timezone, plannedSec, standing stories[], version | Relational |
 | **MediaState** | assetId, channelId, verdict, expiresAt?, durationSec? — a copy of what MAM announces | Relational |
 
 - **A script is a list of paragraphs**, each a row with its own version. That is what lets two people
@@ -224,8 +224,7 @@ assignment/status vocabularies; script formatting/prompter options.
 ### 13a. As built — EP-38.1: the service, rundowns and stories
 
 [`apps/newsroom`](../../../apps/newsroom/), behind the gateway under `/rundowns`, `/rundown-templates`,
-`/stories`, `/scripts` and `/wires`. The first and third are served; the rest is settled in the
-[stub](../openapi/newsroom.yaml) and marked there with its story.
+`/stories`, `/scripts` and `/wires`, as the [stub](../openapi/newsroom.yaml) has them.
 
 - **The order and the stories say the same.** A rundown's `orderedStoryIds` is the running order and a
   story's `rundownId` names its rundown. Both are written in one transaction, whichever way a story
@@ -364,6 +363,21 @@ assignment/status vocabularies; script formatting/prompter options.
   without the broker. Each rundown is moved by whichever is first, over the version it read.
 - **Not yet.** A day with a live item cannot be sent to the control room (§6.1). Nothing measures when a
   bulletin really began: on air and done are the schedule's times.
+
+### 13g. As built — EP-38.7: rundown templates
+
+- **A template's slot is a time on a clock** (`template.ts`), in a zone it names: a bulletin at six is at
+  six in summer and in winter. A slot after midnight says `nextDay`, and the rundown still belongs to the
+  broadcast day before.
+- **`POST /rundowns` with a `templateId`** takes the name as the title, the slot, the length and the
+  standing stories, and the body wins where it says something. The rundown and its stories are one
+  transaction. The stories are assigned to nobody yet.
+- **Made once, it is its own.** A later change of the template, or its removal, changes no rundown.
+  `templateId` stays as a record of where it came from.
+- **Reading takes `news:read` and writing `config:admin`**, as for the rest of a channel's configuration.
+  Every change is audited as `rundown-template`. No event announces one.
+- **Nothing makes rundowns by itself.** Someone makes the day's from the templates. Two of one template
+  for one day are not refused.
 
 ## 14. Open questions / future
 
