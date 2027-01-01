@@ -28,8 +28,9 @@ export function placeProblems(
   const general: string[] = [];
   for (const { words, text } of rules) {
     const path = /^([a-zA-Z]+(?:\.[a-zA-Z]+)?)\b/.exec(words)?.[1];
-    if (path !== undefined && isField(path)) (fields[path] ??= []).push(text);
-    else general.push(text);
+    const place = path !== undefined && isField(path) ? (fields[path] ??= []) : general;
+    // Two terms of one list refused for the same thing read alike: once says it.
+    if (!place.includes(text)) place.push(text);
   }
   return { fields, general };
 }

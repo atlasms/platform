@@ -150,7 +150,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | 3.2.2 On Input | A | Supports | The status bar's language, channel and palette pickers apply at once, as their names say they will. No other control changes the context when its value changes. Reviewers may want to confirm that the language picker is expected to re-render Studio at once. |
 | 3.2.3 Consistent Navigation | AA | Supports | The workbench's regions and order never change. |
 | 3.2.4 Consistent Identification | AA | Supports | The same function has the same name and icon everywhere: every editor header puts Save first, then Revert. |
-| 3.3.1 Error Identification | A | Supports | A field's problem is shown under it in words, marks it `aria-invalid` and is tied to it (EP-45.4). An error from the server is a `role="alert"`, in the server's words. |
+| 3.3.1 Error Identification | A | Supports | A field's problem is shown under it in words, marks it `aria-invalid` and is tied to it (EP-45.4). An error from the server is a `role="alert"`, in the server's words. Six actions say only what failed (§5.9). |
 | 3.3.2 Labels or Instructions | A | Supports | Every control has a label, and hints sit under their controls. Every required field shows an asterisk after its label; the control's own `required` tells assistive technology, so the asterisk itself is silent (EP-45.8, §5.7). |
 | 3.3.3 Error Suggestion | AA | Supports | Messages say what is wrong and what is accepted, such as a date in the past or a missing reason. The server's validation is shown in its own words. |
 | 3.3.4 Error Prevention (Legal, Financial, Data) | AA | Supports | Studio makes no legal or financial commitments. Data changes are explicit: Save and Revert, and every version is kept in the history and diff. A schedule day is validated before it is sent. A destructive action sits under its explanation and asks first. |
@@ -243,6 +243,14 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 ### 5.8 Not WCAG, noted for reviewers
 
 **The preview player shows no subtitle track.** An editor who relies on captions cannot follow a preview's audio. This is Studio as an authoring tool (ATAG territory), not WCAG content.
+
+### 5.9 Refusals shown without their reason (3.3.1, 3.3.3) — the asset form fixed
+
+**What failed:** when MAM refused a change to an asset, the form said only that it could not be saved. The reason was nowhere in the form, so a refused field could not be told from the others.
+
+**Fixed (EP-45.13):** the message above the form lists every reason, and each reason that names a field is under that field and tied to it. An edit clears its own field's reason and leaves the others.
+
+**What remains:** six actions still say what failed and not why. They are saving and validating a schedule, adding a schedule day, starting an edit project, a decision in the ingest queue, and a shot list refused for anything but its rows. What a person types there is checked before it is sent, so these refusals are about a state or a permission and not an input error; the failure itself is announced. The fix is the same as the asset form's.
 
 ## 6. Screen-reader pass — by people
 
