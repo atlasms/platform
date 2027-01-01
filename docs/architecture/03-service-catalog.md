@@ -224,7 +224,8 @@ media association.
 - Rundowns and stories; scripts with media/asset references; assignment and status.
 - Wire/feed ingestion (via Integration), collaborative editing, and handoff to Scheduling
   for bulletins.
-- MOS-style integration surface for newsroom/playout devices (v1.0 target).
+- MOS-style integration surface for newsroom/playout devices (Post-v1.0,
+  [FR-NRC-3](../requirements/05-functional-requirements.md#newsroom)).
 
 **API (sync).** `GET/POST/PATCH /rundowns`, `/stories`, `/scripts`, `GET /wires`.
 

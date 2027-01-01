@@ -46,13 +46,15 @@ guide §9 step 6, now doable in Studio).
 
 ## HSM — tiers, restores and integrity (EP-36)
 
-Not built. The service does all of this; Studio shows only where each of an asset's files is.
+Mostly not built, though the service does all of this. Studio shows where each of an asset's files is,
+and edits storage targets (Admin › Media processing) without their read speed and archive class; a
+save keeps both as they were.
 
 | Screen | Calls | Permission | Read first |
 |--------|-------|------------|------------|
 | **Restore** on an asset's storage section: for files below online, with the ETA and its progress | `POST /assets/{id}/restore`, `GET /restores/{id}` | `asset:restore` | [hsm.md §13d](../architecture/services/hsm.md) |
 | **Restores**: the channel's requests, who or what asked, the airing they are for, what is overdue or failed | `GET /restores` | `asset:read` | same |
-| **Storage targets**: tier, driver, speed, archive class, the default per tier | `/storage-targets` | `storage:admin` | same, and ADR-0009 |
+| **Storage targets**: what the form leaves out, the read speed and delay (`restore`), the archive class and how it is thawed | `/storage-targets` | `storage:admin` | same, and ADR-0009 |
 | **Tier policies**: the rules, near-air hours, on or off | `/tier-policies` | `storage:admin` | same |
 | **A copy's last check** on the asset's storage section, and a quarantined file said plainly | `GET /assets/{id}/location` (`lastVerifiedAt`, `replicas`) | `asset:read` | same |
 

@@ -174,13 +174,13 @@ has moved (§5b): every service reads the token's, and nothing a client sends na
 partition is not the mechanism: rows share tables, subjects share a stream, and the comparison
 above is the whole of the isolation, which is why it is tested end to end rather than per service.
 
-**Open (#577):** an MTS job may name another channel's asset with `inputFile`: HSM's internal
-content read compares no channel, and its placement refuses another channel only for the same
-(asset, kind, variant) — so a rival's job read the owner's proxy and placed a thumbnail for the
-owner's asset under its own channel. The suite's case is `todo` against #577; the fix is HSM
-file-operation code, reviewed and paired on by people (ADR-0009). **EP-25.7** must keep the
-addressed-not-looked-up row true on the per-user stream: a `user.<id>` frame for another channel's
-row would be the first to cross (noted on #456).
+**A job that names another channel's asset** (`inputFile`) gets none of its media. MTS sends the
+job's channel with every read, and HSM answers 404 for a file of any other channel, as for a missing
+one. HSM also refuses to place a file, whatever its kind, for an asset whose files are in another
+channel. The suite found both missing (#577), and both were fixed on 2026-11-13 (#583); the paired
+review that HSM file operations need is still owed (#835). **The per-user stream** (EP-25.7) keeps
+the addressed-not-looked-up row true: a message naming another channel's user never reaches that
+user's socket, and the suite checks it.
 
 ### 5b. Moving a session between channels (EP-30.4, decided 2026-12-05) {#5b-moving-a-session}
 
