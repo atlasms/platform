@@ -61,6 +61,10 @@ Every producer publishes `body: buildEnvelope({ type, channelId, payload })`, so
 
 `onHandled?.(subject, await handle(msg))` does not handle the message when nobody passes `onHandled`: an optional call that is skipped does not evaluate its arguments. The message is then acknowledged and gone. Every service's `main.ts` passes the callback, so none has lost a message this way; a test that did not pass it found it (EP-38.5). Await the handler on a line of its own, then report.
 
+## A Postgres suite ends the pool it opened
+
+Every service's store suite runs against ONE Postgres, four projects at a time, and that server takes 100 connections. A pool that is not ended keeps its idle connections for ten seconds, and a fast suite opens one per test: Newsroom's held 50 and MTS's 36, where the others hold 2 to 6. Nothing fails in the suite that leaks. Whichever suite asks next gets `sorry, too many clients already`, in code the pull request never touched. End it in the harness's `cleanup` (`await pool.end()`), or in the store's `close`.
+
 ## The gateway's routing table is `productionRoutes`, held to the contracts
 
 The production table is `productionRoutes` in `apps/api-gateway/src/routing.ts`; `defaultRoutes` beside it is a TEST fixture listing services that do not exist. EP-19.1 added a route to the fixture only and found it when smoke got the gateway's own `no route` 404; EP-21.1 found MAM's `/search`, `/tags` and `/field-schemas` had NO route at all while Studio called them. Now `test/routes.test.ts` reads every deployed service's OpenAPI contract and fails on a declared path that does not reach its owner — a new service means its contract in that test's `DEPLOYED` and its prefixes in `productionRoutes`.
