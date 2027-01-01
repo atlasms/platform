@@ -171,8 +171,12 @@ export class MediaBrowserStore {
       else this.onAssetEvent(subject, payload);
     });
     // The socket came back after a gap, or is down and this is the polling cadence (EP-09.4):
-    // either way what is on screen may be stale and there is no replay — read it again.
-    this.ws.resync$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.run());
+    // either way what is on screen may be stale and there is no replay — read it again, the tree
+    // as well: a category may have been added meanwhile.
+    this.ws.resync$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.loadCategories();
+      this.run();
+    });
   }
 
   setQuery(value: string): void {

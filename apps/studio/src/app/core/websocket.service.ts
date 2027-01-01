@@ -4,6 +4,7 @@ import { takeUntil } from 'rxjs/operators';
 import { AuthService } from './auth.service.ts';
 import { SessionStore } from './session.store.ts';
 import { API_BASE_URL } from './api.ts';
+import { LivePause } from './live-pause.ts';
 
 export type ClientFrameType = 'subscribe' | 'unsubscribe' | 'ping';
 
@@ -31,8 +32,11 @@ export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'rec
  *
  * `poll`: the socket has been down for a while. Live panels degrade to polling
  * (NFR-AVAIL-7) rather than sitting on data that stopped changing when the connection did.
+ *
+ * `resumed`: the person had paused live updates and turned them on again (EP-45.10). Nothing that
+ * came meanwhile was passed on, this stream's own two reasons included.
  */
-export type ResyncReason = 'reconnected' | 'poll';
+export type ResyncReason = 'reconnected' | 'poll' | 'resumed';
 
 export interface WebSocketTuning {
   /** First reconnect delay; doubles per attempt up to `maxDelayMs`, with jitter. */
@@ -91,6 +95,7 @@ export class WebSocketService {
   private readonly session = inject(SessionStore);
   private readonly baseUrl = inject(API_BASE_URL);
   private readonly tuning = inject(WEBSOCKET_TUNING);
+  private readonly pause = inject(LivePause);
 
   private ws: WebSocket | null = null;
   // Never completed for the service's lifetime: `disconnect()` is a pause, not the end of the
@@ -123,7 +128,7 @@ export class WebSocketService {
    */
   readonly degraded = computed(() => this.state() === 'reconnecting');
 
-  /** Emits every event frame received from the server. */
+  /** Emits every event frame received from the server — none while live updates are paused. */
   readonly events$ = new Subject<{ subject: string; payload: unknown }>();
 
   /**
@@ -139,6 +144,10 @@ export class WebSocketService {
 
   /** Emits when permissions change and a subscription is dropped. */
   readonly permissionsChanged$ = new Subject<{ pattern: string; message: string }>();
+
+  constructor() {
+    this.pause.resumed$.subscribe(() => this.resync$.next('resumed'));
+  }
 
   /** Connect if authenticated. Call once on app startup. */
   connect(): void {
@@ -243,7 +252,7 @@ export class WebSocketService {
       }
       this.startHeartbeat();
       // After the subscriptions, so a consumer's refetch cannot race a gap it is still in.
-      if (reconnected) this.resync$.next('reconnected');
+      if (reconnected && !this.pause.on()) this.resync$.next('reconnected');
     };
 
     this.ws.onmessage = (event) => {
@@ -282,7 +291,7 @@ export class WebSocketService {
         if (frame.subject !== undefined) this.subscriptions.delete(frame.subject);
         break;
       case 'event':
-        if (frame.subject !== undefined) {
+        if (frame.subject !== undefined && !this.pause.on()) {
           this.events$.next({ subject: frame.subject, payload: frame.payload ?? {} });
         }
         break;
@@ -339,6 +348,7 @@ export class WebSocketService {
       .subscribe(() => {
         if (this.state() !== 'reconnecting' || this.subscriptions.size === 0) return;
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (this.pause.on()) return;
         this.resync$.next('poll');
       });
   }

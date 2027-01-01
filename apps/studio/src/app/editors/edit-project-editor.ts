@@ -18,6 +18,7 @@ import type { Asset, EditProject, FileRef } from '../core/generated/mam.types.ts
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader } from './editor-header.ts';
@@ -449,6 +450,7 @@ export class EditProjectEditor {
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
+  private readonly pause = inject(LivePause);
   protected readonly locale = inject(LocaleService);
 
   protected readonly project = signal<EditProject | null>(null);
@@ -534,6 +536,11 @@ export class EditProjectEditor {
     this.ws.events$
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(({ subject, payload }) => this.onLive(subject, payload));
+    this.pause.resumed$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
+      if (this.project()?.state !== 'rendering') return;
+      clearTimeout(this.timer);
+      this.ask();
+    });
     effect(() => {
       const id = this.projectId();
       untracked(() => this.load(id));
@@ -736,22 +743,26 @@ export class EditProjectEditor {
   private schedule(): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      if (this.destroyed) return;
-      const id = this.projectId();
-      this.api.get(id).subscribe({
-        next: (project) => {
-          if (this.destroyed || id !== this.projectId()) return;
-          // Only the outcome moves the form: the rows of a rendering project cannot have changed.
-          if (project.state === 'rendering' && project.version === this.project()?.version) {
-            this.schedule();
-          } else {
-            this.adopt(project);
-          }
-        },
-        // A blip while rendering: keep asking.
-        error: () => this.schedule(),
-      });
+      // Paused, it waits for `resumed$`.
+      if (!this.destroyed && !this.pause.on()) this.ask();
     }, this.pollMs());
+  }
+
+  /** Is the render done? Only the outcome moves the form: a rendering project's rows cannot change. */
+  private ask(): void {
+    const id = this.projectId();
+    this.api.get(id).subscribe({
+      next: (project) => {
+        if (this.destroyed || id !== this.projectId()) return;
+        if (project.state === 'rendering' && project.version === this.project()?.version) {
+          this.schedule();
+        } else {
+          this.adopt(project);
+        }
+      },
+      // A blip while rendering: keep asking.
+      error: () => this.schedule(),
+    });
   }
 
   /** A progress frame for the asset the render becomes — forward only, as the jobs view does. */

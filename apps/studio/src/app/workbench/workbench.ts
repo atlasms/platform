@@ -19,6 +19,7 @@ import { switchableChannels } from '../core/channels.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { THEME_MODES, ThemeStore, type ThemeMode } from '../core/theme.store.ts';
 import { Viewport } from '../core/viewport.ts';
@@ -32,7 +33,7 @@ import { PANELS, type PanelDefinition } from './panels.ts';
 import { TransferTray } from './transfer-tray.ts';
 import { MAX_SIDE_BAR, MIN_SIDE_BAR } from './workspace.ts';
 import { WorkspaceStore } from './workspace.store.ts';
-import { Num } from '../core/format.pipes.ts';
+import { Num, When } from '../core/format.pipes.ts';
 
 /**
  * The workbench frame — Activity Bar, Primary Side Bar, Editor Area, Status Bar
@@ -50,7 +51,7 @@ import { Num } from '../core/format.pipes.ts';
   selector: 'atlas-workbench',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
-  imports: [Num, RouterLink, RouterOutlet, EditorArea, TransferTray],
+  imports: [Num, When, RouterLink, RouterOutlet, EditorArea, TransferTray],
   template: `
     <div
       class="workbench"
@@ -169,23 +170,47 @@ import { Num } from '../core/format.pipes.ts';
           <span class="status-item error channel-error" role="alert">{{ message }}</span>
         }
         @if (session.isAuthenticated()) {
-          <!-- Live updates, or the polling fallback while the socket is down (NFR-AVAIL-7). -->
+          <!-- Live updates, the polling fallback while the socket is down (NFR-AVAIL-7), or the
+               person's own pause (EP-45.10), which says since when: a screen held still looks like
+               one where nothing happens. -->
           <span
             class="status-item live"
-            [class.warning]="ws.degraded()"
+            [class.warning]="ws.degraded() || pause.on()"
             [class.degraded]="ws.degraded()"
-            [title]="ws.lastError() ?? (ws.degraded() ? '' : locale.t('workbench.statusBar.live'))"
+            [class.paused]="pause.on()"
+            [title]="liveTitle()"
           >
             <span
               class="codicon"
-              [class.codicon-pulse]="!ws.degraded()"
-              [class.codicon-sync]="ws.degraded()"
+              [class.codicon-pulse]="!ws.degraded() && !pause.on()"
+              [class.codicon-sync]="ws.degraded() && !pause.on()"
+              [class.codicon-debug-pause]="pause.on()"
               aria-hidden="true"
             ></span>
-            <span [class.words]="!ws.degraded()">{{
-              locale.t(ws.degraded() ? 'workbench.statusBar.polling' : 'workbench.statusBar.live')
-            }}</span>
+            @if (pause.since(); as since) {
+              <span
+                >{{ locale.t('workbench.statusBar.pausedSince') }} {{ since | when: 'time' }}</span
+              >
+            } @else {
+              <span [class.words]="!ws.degraded()">{{
+                locale.t(ws.degraded() ? 'workbench.statusBar.polling' : 'workbench.statusBar.live')
+              }}</span>
+            }
           </span>
+          <button
+            type="button"
+            class="status-item link pause"
+            [attr.aria-label]="pauseLabel()"
+            [title]="pauseLabel()"
+            (click)="togglePause()"
+          >
+            <span
+              class="codicon"
+              [class.codicon-debug-pause]="!pause.on()"
+              [class.codicon-debug-start]="pause.on()"
+              aria-hidden="true"
+            ></span>
+          </button>
         }
         <!-- The last refused or failed request's reference (EP-21.5): the string a bug report
              needs, the one that finds the request in every service's logs. Click copies it. -->
@@ -279,6 +304,27 @@ export class Workbench {
   private readonly permissions = inject(PermissionService);
   private readonly auth = inject(AuthService);
   protected readonly ws = inject(WebSocketService);
+  protected readonly pause = inject(LivePause);
+  protected readonly pauseLabel = computed(() =>
+    this.locale.t(this.pause.on() ? 'workbench.statusBar.resume' : 'workbench.statusBar.pause'),
+  );
+  protected readonly liveTitle = computed(() => {
+    if (this.pause.on()) return this.locale.t('workbench.statusBar.pausedHint');
+    return (
+      this.ws.lastError() ?? (this.ws.degraded() ? '' : this.locale.t('workbench.statusBar.live'))
+    );
+  });
+
+  protected togglePause(): void {
+    if (this.pause.on()) this.pause.resume();
+    else this.pause.pause();
+    this.announcer.say(
+      this.locale.t(
+        this.pause.on() ? 'workbench.statusBar.pausedHint' : 'workbench.statusBar.resumed',
+      ),
+    );
+  }
+
   /**
    * Every signed-in user's copy of the active workflows (EP-22.11): started here, the frame every
    * signed-in view lives in; it loads on sign-in and follows `workflow.changed` from then on.
@@ -419,6 +465,7 @@ export class Workbench {
       this.ws.connect();
     } else {
       this.ws.disconnect();
+      untracked(() => this.pause.clear());
     }
   });
 

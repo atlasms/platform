@@ -16,6 +16,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ProfilesService } from '../core/profiles.service.ts';
 import { TranscodeJobsService } from '../core/transcode-jobs.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { Num } from '../core/format.pipes.ts';
 import { formatWhen } from '../core/format.ts';
@@ -193,6 +194,7 @@ export class TranscodeJobs {
   private readonly api = inject(TranscodeJobsService);
   private readonly profiles = inject(ProfilesService);
   private readonly ws = inject(WebSocketService);
+  private readonly pause = inject(LivePause);
   private readonly session = inject(SessionStore);
   protected readonly locale = inject(LocaleService);
   /** The realtime factor each job last reported, live. Never polled: the row does not carry it. */
@@ -233,6 +235,10 @@ export class TranscodeJobs {
     this.ws.events$
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(({ subject, payload }) => this.onLive(subject, payload));
+    this.pause.resumed$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => {
+      clearTimeout(this.timer);
+      if (!this.hidden()) this.load(this.assetId());
+    });
     // The channel's own presets, once, when transcoding is offered at all.
     effect(() => {
       if (!this.canTranscode()) return;
@@ -344,8 +350,9 @@ export class TranscodeJobs {
     this.timer = setTimeout(
       () => {
         if (this.destroyed) return;
-        // Nobody is looking: skip the request, keep the cadence.
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        // Nobody is looking, or live updates are paused: skip the request, keep the cadence.
+        const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+        if (hidden || this.pause.on()) {
           this.schedule(assetId);
           return;
         }

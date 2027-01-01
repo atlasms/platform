@@ -79,6 +79,27 @@ Two parts depend on the **room they have**, not on the window, so that they also
 At every width, a **table** in an editor scrolls sideways by itself (`.table-scroll`, `_controls.scss`),
 so that the editor's header and forms stay where they are, and the tab in hand is scrolled onto its strip.
 
+### 1.4 Pausing live updates (EP-45.10)
+
+WCAG 2.2.2 asks that what changes by itself can be paused. A button beside the status bar's live item
+does that for the whole of Studio; `core/live-pause.ts` holds the state.
+
+- **While it is on, nothing changes by itself.** `WebSocketService` passes on no event and no resync,
+  and every timer that reads by itself (the inbox, transcode jobs, a run on the designer's canvas, a
+  render, who else is in a script) asks `LivePause` first. A new timer must do the same.
+- **What the person does is answered as always**: a save, a Refresh, a screen opened now, an upload's
+  progress. So is what the server rules: a permission taken away takes effect at once.
+- **It says that it is on, and since when**: the live item reads "Paused since 14:03" as a warning, its
+  words shown in a narrow window too, and both changes are spoken. An operator must never take a
+  screen held still for a quiet night.
+- **Resuming catches up by reading, not by replaying.** What arrived meanwhile was dropped; `resync$`
+  fires `resumed`, and every screen reads again what it shows, as after a reconnect. Unsaved edits
+  stay, as they do for a live event.
+- **It is not remembered.** A reload and a sign-in start live.
+
+A save made while paused is as safe as any other: it carries the version it was read at, so a change
+nobody saw yet is a conflict, never overwritten.
+
 ## 2. Panels (view containers) & their views
 
 Each Activity-Bar icon opens a container; views inside are collapsible sub-panels. Visibility is

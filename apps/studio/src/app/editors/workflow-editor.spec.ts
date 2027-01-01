@@ -15,6 +15,7 @@ import type {
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
 import { Announcer } from '../core/announcer.ts';
 import { expectAccessible } from '../testing/accessible.ts';
@@ -796,6 +797,27 @@ describe('WorkflowEditor', () => {
     vi.advanceTimersByTime(OVERLAY_REFRESH_MS * 3);
     expect(t.fake.instanceReads.length).toBe(3); // ended: no longer followed
     expect(t.component.overlay()?.state).toBe('completed');
+  });
+
+  it('a live run stands still while live updates are paused, and is read at once after (EP-45.10)', () => {
+    const t = setup();
+    t.load();
+    const pause = TestBed.inject(LivePause);
+    pause.pause();
+    pause.resume();
+    expect(t.fake.instanceReads.length).toBe(0); // no run on the canvas
+    t.component.watch(run().id);
+    t.fake.instanceReads[0]?.result.next(run());
+    t.fake.versions.at(-1)?.result.next(definition());
+    pause.pause();
+    vi.advanceTimersByTime(OVERLAY_REFRESH_MS * 3);
+    expect(t.fake.instanceReads.length).toBe(1);
+    pause.resume();
+    expect(t.fake.instanceReads.length).toBe(2);
+    t.fake.instanceReads[1]?.result.next(run({ state: 'completed', currentSteps: [] }));
+    pause.pause();
+    pause.resume();
+    expect(t.fake.instanceReads.length).toBe(2); // it ended: nothing more to read
   });
 
   it('leaving the overlay is back to designing the draft', () => {

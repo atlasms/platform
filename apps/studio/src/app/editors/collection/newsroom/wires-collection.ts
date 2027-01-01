@@ -276,7 +276,10 @@ export class WiresCollection extends CollectionBase<WireItem> {
       .pipe(takeUntilDestroyed())
       .subscribe(({ subject, payload }) => this.onEvent(subject, payload));
     this.heard.pipe(auditTime(SETTLE_MS), takeUntilDestroyed()).subscribe(() => this.load());
-    this.ws.resync$.pipe(takeUntilDestroyed()).subscribe(() => this.load());
+    this.ws.resync$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.readRundowns();
+      this.load();
+    });
     toObservable(this.filter)
       .pipe(skip(1), debounceTime(TYPING_MS), takeUntilDestroyed())
       .subscribe(() => this.narrow({}));

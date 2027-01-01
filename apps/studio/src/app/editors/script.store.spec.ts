@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Paragraph } from '../core/generated/newsroom.types.ts';
 import { NewsroomService } from '../core/newsroom.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { FakeNewsroom, paragraph, scriptOf } from '../testing/newsroom.ts';
 import { PRESENT_EVERY_MS, SAVE_AFTER_MS, ScriptStore } from './script.store.ts';
 
@@ -410,6 +411,23 @@ describe('an open script (EP-38.9)', () => {
       const mine = { userId: 'u1', sessionId: 's3', at };
       t.store.hear([{ userId: 'u1', sessionId: t.store.sessionId, at }, mine, other]);
       expect(t.store.others()).toEqual([mine, other]);
+    });
+
+    it('paused, it still says who is here, and leaves the others as they were shown (EP-45.10)', () => {
+      const t = setup();
+      const ben = { userId: 'u2', sessionId: 's2', at };
+      t.api.last('present').answer([ben]);
+      expect(t.store.others()).toEqual([ben]);
+      const pause = TestBed.inject(LivePause);
+      pause.pause();
+      vi.advanceTimersByTime(PRESENT_EVERY_MS);
+      expect(t.api.of('present')).toHaveLength(2);
+      t.api.last('present').answer([]);
+      expect(t.store.others()).toEqual([ben]);
+      pause.resume();
+      vi.advanceTimersByTime(PRESENT_EVERY_MS);
+      t.api.last('present').answer([]);
+      expect(t.store.others()).toEqual([]);
     });
 
     it('is the same window after a reload', () => {

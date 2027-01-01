@@ -148,7 +148,9 @@ If the socket is unavailable entirely, Studio **falls back to polling**
 one this section prescribes for that case: on reconnect it re-subscribes and then emits a
 **re-sync** signal, and every live panel refetches what it shows through REST. While the socket
 stays down the same signal fires on a cadence (30 s) for as long as something is subscribed and the
-tab is visible — that is the polling fallback, and the status bar says so (`○ polling`). Reconnects
+tab is visible — that is the polling fallback, and the status bar says so (`○ polling`). A person's
+own pause (EP-45.10) is Studio's alone: the subscriptions stay, the client drops what arrives, and a
+`resumed` has the screens read again ([studio-frontend §1.4](../studio-frontend.md#14-pausing-live-updates-ep-4510)). Reconnects
 use exponential backoff with **equal jitter** (`[cap/2, cap)`, 1 s → 30 s) so a restarted server is
 not hit by every open Studio at the same instant. The client also **heartbeats** (`ping`/`pong`
 frames, 30 s): the server's own ping is answered by the browser without telling the page, so page
