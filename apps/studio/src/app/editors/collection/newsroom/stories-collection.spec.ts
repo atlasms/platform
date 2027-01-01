@@ -27,7 +27,9 @@ import { StoriesCollection } from './stories-collection.ts';
 const PORT = story('PORT', { title: 'Port strike', assignee: 'u1', status: 'review' });
 const { rundownId: _, ...LOOSE } = story('WEATHER', { assignee: 'u2' });
 
-function setup(options: { permissions?: string[]; items?: Story[]; next?: string } = {}) {
+function setup(
+  options: { permissions?: string[]; items?: Story[]; next?: string; mine?: boolean } = {},
+) {
   const api = new FakeNewsroom();
   const socket = new FakeSocket();
   TestBed.configureTestingModule({
@@ -51,6 +53,7 @@ function setup(options: { permissions?: string[]; items?: Story[]; next?: string
   editors.open({ type: 'collection', resourceId: 'newsroom/stories', title: 'Stories' });
   const fixture = TestBed.createComponent(StoriesCollection);
   fixture.componentRef.setInput('tabId', editors.activeTab()!.id);
+  if (options.mine) fixture.componentRef.setInput('mine', true);
   const root = fixture.nativeElement as HTMLElement;
   const draw = () => fixture.detectChanges();
   const answer = (name: string, value: unknown) => {
@@ -176,6 +179,23 @@ describe('the Stories view (EP-38.9)', () => {
     submit();
     t.api.last('createStory').answer(story('FLOOD'));
     expect(t.tab()).toMatchObject({ type: 'story', title: 'FLOOD' });
+  });
+
+  it('a person’s own are the same view of those they have (EP-38.10)', () => {
+    const t = setup({ mine: true, items: [PORT] });
+    expect(textOf(t.root, 'h2')).toBe('My stories 1');
+    expect(t.api.last('stories').args).toEqual([{ limit: 100, assignee: 'me' }]);
+    expect(t.rows().map((r) => r.slice(0, 5))).toEqual([
+      ['PORT', 'Port strike', 'In review', 'News at six · Jan 1', '1:00'],
+    ]);
+    // A new one made here is this person's too.
+    t.press('button.new');
+    type(t.root, '[name=slug]', 'FLOOD');
+    t.root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(t.api.last('createStory').args).toEqual([{ slug: 'FLOOD', assignee: 'u1' }]);
+    type(t.root, '[name=status]', 'writing');
+    t.answer('stories', { items: [] });
+    expect(textOf(t.root, 'atlas-data-grid')).toContain('No story is with you.');
   });
 
   it('whoever may only read makes none', () => {

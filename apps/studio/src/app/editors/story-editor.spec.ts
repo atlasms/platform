@@ -23,6 +23,7 @@ import {
   story,
   textOf,
   type,
+  wire,
 } from '../testing/newsroom.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { StoryEditor } from './story-editor.ts';
@@ -339,6 +340,19 @@ describe('a story on screen (EP-38.9)', () => {
       expect(t.root.querySelector('.lost')).toBeNull();
       expect(t.tab()?.dirty).toBe(false);
     });
+  });
+
+  it('one that was made from a wire has it beside the script (EP-38.10)', () => {
+    expect(setup().root.querySelector('atlas-story-wire')).toBeNull();
+    TestBed.resetTestingModule();
+    const t = setup({ story: { ...S, wireId: 'w1' } });
+    expect(t.api.last('wire').args).toEqual(['w1']);
+    // Read once, and not again with every change of the story.
+    t.api.last('wire').answer(wire('w1'));
+    t.socket.resync$.next('ch12');
+    t.api.last('story').answer({ ...S, wireId: 'w1', version: 4 });
+    t.draw();
+    expect(t.api.of('wire').map((c) => c.args[0])).toEqual(['w1', 'w1']); // opened, and resynced
   });
 
   describe('kept current', () => {

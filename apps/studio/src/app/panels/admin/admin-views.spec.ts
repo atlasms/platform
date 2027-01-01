@@ -132,6 +132,20 @@ describe('AdminPanel', () => {
     ]);
   });
 
+  it('the rundown templates are for whoever may write configuration and read the news (EP-38.10)', () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: providers() });
+    signIn(['config:admin', 'news:read']);
+    const fixture = TestBed.createComponent(AdminPanel);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    (root.querySelector('[data-node="rundownTemplates"]') as HTMLElement).click();
+    expect(TestBed.inject(EditorStore).activeTab()?.resourceId).toBe('admin/rundownTemplates');
+    signIn(['config:read', 'news:read']);
+    fixture.detectChanges();
+    expect(treeRows(root)).not.toContain('admin.rundownTemplates');
+  });
+
   it('drops a view — and an emptied group — when its grant goes mid-session', () => {
     localStorage.clear();
     TestBed.configureTestingModule({ providers: providers() });

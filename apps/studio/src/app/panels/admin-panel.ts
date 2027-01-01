@@ -18,6 +18,7 @@ type AdminView =
   | 'settings'
   | 'registries'
   | 'notifications'
+  | 'rundownTemplates'
   | 'storage'
   | 'maintenance';
 
@@ -34,6 +35,8 @@ const VIEWS: readonly {
   permissions: readonly string[];
   /** The collection tab's key, when it is not `admin/<id>`: a view the Taxonomy panel offers too. */
   key?: string;
+  /** What reading its list takes, when that is a grant of another kind than {@link permissions}. */
+  reads?: string;
 }[] = [
   { id: 'users', group: 'users', icon: 'codicon-person', permissions: ['user:admin'] },
   { id: 'groups', group: 'users', icon: 'codicon-organization', permissions: ['user:admin'] },
@@ -96,6 +99,14 @@ const VIEWS: readonly {
     icon: 'codicon-bell',
     permissions: ['config:admin'],
   },
+  // EP-38.10: what a bulletin is made from. Configuration to write, and the newsroom's to read.
+  {
+    id: 'rundownTemplates',
+    group: 'configuration',
+    icon: 'codicon-list-ordered',
+    permissions: ['config:admin'],
+    reads: 'news:read',
+  },
   // HSM's storage targets (ADR-0009).
   { id: 'storage', group: 'processing', icon: 'codicon-database', permissions: ['storage:admin'] },
   // Operator actions with no other home: rebuilding the search index.
@@ -151,7 +162,11 @@ export class AdminPanel {
   /** The views this session may see — recomputed when the policy changes mid-session. */
   protected readonly views = computed(() => {
     this.session.policy(); // the dependency; the check reads it internally
-    return VIEWS.filter((v) => this.permissions.canAny(v.permissions));
+    return VIEWS.filter(
+      (v) =>
+        this.permissions.canAny(v.permissions) &&
+        (v.reads === undefined || this.permissions.can(v.reads)),
+    );
   });
 
   /** The groups that have a view this session may see, each with its views as leaves. */

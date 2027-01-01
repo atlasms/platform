@@ -19,6 +19,7 @@ import { PermissionService } from '../../../core/permission.service.ts';
 import { ReviewContextStore } from '../../../core/review-context.store.ts';
 import { SessionStore } from '../../../core/session.store.ts';
 import { reasonOf } from '../../../panels/inbox/inbox.model.ts';
+import { openStory } from '../../story.model.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn } from '../data-grid.ts';
@@ -189,6 +190,16 @@ const TASK_KINDS = ['generic', 'edit', 'review', 'approve'] as const;
               >
                 <span class="codicon codicon-file-media" aria-hidden="true"></span>
                 {{ locale.t('inboxPanel.openAsset') }}
+              </button>
+            }
+            @if (task.subjectRef?.entityType === 'story') {
+              <button
+                type="button"
+                class="open-story"
+                (click)="openStory(task.subjectRef!.entityId)"
+              >
+                <span class="codicon codicon-note" aria-hidden="true"></span>
+                {{ locale.t('stories.open') }}
               </button>
             }
             @if (mayCancel(task)) {
@@ -398,6 +409,11 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
         approving: task.approving !== false,
       });
     this.openAsset(assetId);
+  }
+
+  /** Its tab takes the story's own name as soon as that is read. */
+  protected openStory(id: string): void {
+    openStory(this.editors, { id, slug: id });
   }
 
   protected openAsset(assetId: string): void {

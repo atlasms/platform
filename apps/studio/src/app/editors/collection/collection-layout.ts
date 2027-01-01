@@ -175,6 +175,8 @@ const PANE_MIN = 320;
       display: none;
     }
     .body {
+      /* Always the row that fills the tab: an error above it, or none, would move it. */
+      grid-row: 4;
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       min-block-size: 0;

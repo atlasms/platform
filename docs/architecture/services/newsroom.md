@@ -428,6 +428,28 @@ assignment/status vocabularies; script formatting/prompter options.
   says "you". An administrator assigns a story from a list of people, and anybody else by id or with
   *Take it myself*. `core/names.store.ts` is the one place that decides it.
 
+### 13j. As built — EP-38.10: wires, my stories and templates in Studio
+
+- **Wires** is a view of the Newsroom panel: what the agencies sent, the newest first, with its urgency,
+  its feed, and whether it was used, corrected since, or is under embargo. The box in its toolbar asks
+  Newsroom, so it finds every wire by headline and text and not only those on screen. It can be narrowed
+  to one feed, or to those not used yet. A feed is offered once a wire of it was seen: the list of feeds
+  itself takes `feed:read`.
+- **A busy agency does not hurry the reader.** The list is read again every two seconds at most while
+  wires come in. The one being read keeps its place, also when it no longer fits what was asked for.
+- **A story is made from the pane**, under the headline or a slug, in a draft rundown or in none, and
+  opens. Where somebody was faster, theirs is offered instead (§6.3).
+- **A story made from a wire shows it** above the script. When the agency corrects the item, whoever has
+  the story open is told, and can read the version that was used and the latest one. The script is not
+  changed.
+- **My stories** is the Stories view of those the person has. A story made there is theirs.
+- **An inbox notification opens its story**: one that was assigned, or sent back.
+- **Rundown templates** are under *Admin › Configuration*, for whoever has `config:admin` and may read the
+  news. The form is saved over the version it was read at. What somebody else saved meanwhile is shown
+  instead, and the form's changes are gone, as in every form of a collection.
+- **The reading speed** is under *Admin › Settings*, with every other service's.
+- **Not yet.** A feed's delivery log does not open the wire an item became.
+
 ## 14. Open questions / future
 
 - Whether everyone in a channel may read its people's names. Until they may, a journalist sees who has a

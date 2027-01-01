@@ -66,7 +66,7 @@ the API.
 ## Settings — the areas Studio does not list
 
 The settings screen is generated from each service's descriptors, but `settings.service.ts` names the
-areas it asks for, and names only MAM's and Studio's own. Each of these needs a row there and the
+areas it asks for, and names only MAM's, Newsroom's and Studio's own. Each of these needs a row there and the
 area's name in the three languages: **HSM** (`/settings/hsm`: export destinations, copy and restore
 concurrency, the integrity sweep), **Integration** (`/settings/integration`) and **Scheduling**
 (`/settings/scheduling`: the playout's picture format and audio outputs).
