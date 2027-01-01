@@ -312,6 +312,8 @@ export interface AssetUpdatedPayload {
   source?: MetadataSource;
   /** Present exactly when `changedFields` names `allowedBroadcastCount`: the new value, or null when it was cleared. EP-36.3: how many airings the asset's rights allow; HSM keeps it to know when media is used up. */
   allowedBroadcastCount?: number | null;
+  /** Present exactly when `changedFields` names `durationSec`: the new length, or null when it was cleared. EP-38.4: Newsroom keeps it to tell a clip that runs past its media's end. */
+  durationSec?: number | null;
   /** Present exactly when `changedFields` names `expiresAt`: the new value, or null when the expiry was cleared. The one lifecycle value a metadata edit changes, carried so a consumer keeping approvals (Scheduling) never has to read it back from MAM. */
   expiresAt?: string | null;
 }

@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isUlid, ulid } from '@atlas/contracts';
+import { buildEnvelope, isUlid, subjectFor, ulid } from '@atlas/contracts';
+import { InMemoryBroker } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
 import { contractDrift } from '@atlas/service-nest/contract';
@@ -13,6 +14,7 @@ import {
   INTERNAL_HEADERS,
   NewsroomService,
   sqliteNewsroomStore,
+  startMediaConsumer,
   type Rundown,
   type StoryView,
 } from '../src/index.ts';
@@ -497,5 +499,44 @@ test('the reading speed over HTTP', async () => {
   assert.equal((await call('DELETE', `${url}/readingSpeed`)).status, 422);
   const reset = await call('DELETE', `${url}/readingSpeed?level=channel&version=1`);
   assert.deepEqual([reset.status, reset.body.resolved.value], [200, 180]);
+  await app.close();
+});
+
+test('MAM’s events come off the bus: one subscription over every asset event', async () => {
+  const { app, service, call } = await harness();
+  const broker = new InMemoryBroker();
+  const handled: string[] = [];
+  const errors: unknown[] = [];
+  startMediaConsumer({
+    broker,
+    clips: service.clips,
+    onHandled: (subject, outcome) => handled.push(`${outcome} ${subject}`),
+    onError: (err) => errors.push(err),
+    maxAttempts: 1,
+  });
+  const assetId = ulid();
+  const story = await call('POST', URL_STORIES, { slug: 'STRIKE' });
+  const url = `/api/v1/scripts/${story.body.id}`;
+  const mediaRef = { assetId, inSec: 0, outSec: 4 };
+  await call('POST', `${url}/paragraphs`, { kind: 'clip', mediaRef });
+  assert.equal((await call('GET', url)).body.issues[0].kind, 'not-approved');
+  const publish = (type: string, payload: object) => {
+    const actor = { kind: 'service' as const, id: 'mam' };
+    const envelope = buildEnvelope({ type, channelId: CH, payload, actor });
+    return broker.publish({
+      id: envelope.messageId,
+      subject: subjectFor(CH, type),
+      body: envelope,
+    });
+  };
+  await publish('asset.ready', { assetId });
+  await publish('asset.approved', { assetId, approver: 'user-9' });
+  assert.deepEqual(handled, [
+    'ignored atlas.ch12.asset.ready',
+    'applied atlas.ch12.asset.approved',
+  ]);
+  assert.deepEqual((await call('GET', url)).body.issues, []);
+  await publish('asset.approved', { assetId: 'x' });
+  assert.deepEqual([errors.length, broker.deadLetters.length], [1, 1], 'given back to the broker');
   await app.close();
 });

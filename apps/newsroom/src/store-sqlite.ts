@@ -5,13 +5,16 @@ import {
   openDb,
   outboxHeadersMigration,
   outboxMigration,
+  seenMigration,
   settingsMigration,
   SqliteOutboxStore,
+  SqliteSeenStore,
   SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
 } from '@atlas/data';
+import type { MediaState } from './media.ts';
 import type { Rundown } from './rundown.ts';
 import { sizeOf, type Paragraph } from './script.ts';
 import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
@@ -90,6 +93,15 @@ export const sqliteMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS script_presence_at_idx ON script_presence (at);`,
   },
+  seenMigration,
+  {
+    id: 'newsroom_media_states',
+    up: `CREATE TABLE IF NOT EXISTS media_states (
+           asset_id   TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           data       TEXT NOT NULL
+         );`,
+  },
 ];
 
 type Row = { data: string };
@@ -99,6 +111,7 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const seen = new SqliteSeenStore(db);
   const settings = new SqliteSettingsTable();
   const configVersion = (): number =>
     (
@@ -220,6 +233,21 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
     async deleteParagraph(id, ifVersion) {
       return wrote('DELETE FROM paragraphs WHERE id = ? AND version = ?', [id, ifVersion]);
     },
+    async markSeen(messageId) {
+      return seen.mark(db, messageId);
+    },
+    async mediaForUpdate(assetId) {
+      return all<MediaState>('SELECT data FROM media_states WHERE asset_id = ?', [assetId])[0];
+    },
+    async putMedia(m, existed) {
+      return wrote(
+        existed
+          ? 'UPDATE media_states SET channel_id = ?, data = ? WHERE asset_id = ?'
+          : `INSERT INTO media_states (channel_id, data, asset_id) VALUES (?, ?, ?)
+             ON CONFLICT (asset_id) DO NOTHING`,
+        [m.channelId, JSON.stringify(m), m.assetId],
+      );
+    },
     async putSetting(row, ifVersion) {
       settings.put(db, row, ifVersion);
       return configVersion();
@@ -252,6 +280,12 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         `SELECT data FROM rundowns WHERE ${where.join(' AND ')}
          ORDER BY slot_start DESC, id DESC LIMIT ?`,
         [...params, query.limit],
+      );
+    },
+    async rundownsById(ids) {
+      return all<Rundown>(
+        'SELECT data FROM rundowns WHERE id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(ids)],
       );
     },
     async story(id) {
@@ -303,6 +337,21 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         )
         .all(JSON.stringify(storyIds)) as { story_id: string; words: number; clip_sec: number }[];
       return new Map(rows.map((r) => [r.story_id, { words: r.words, clipSec: r.clip_sec }]));
+    },
+    async clips(storyIds) {
+      return all<Paragraph>(
+        `SELECT p.data AS data FROM scripts s, json_each(s.paragraph_ids) o
+         JOIN paragraphs p ON p.id = o.value
+         WHERE s.story_id IN (SELECT value FROM json_each(?)) AND p.data ->> 'kind' = 'clip'
+         ORDER BY s.story_id, o.key`,
+        [JSON.stringify(storyIds)],
+      );
+    },
+    async media(assetIds) {
+      return all<MediaState>(
+        'SELECT data FROM media_states WHERE asset_id IN (SELECT value FROM json_each(?))',
+        [JSON.stringify(assetIds)],
+      );
     },
     async present(storyId, since) {
       const rows = db

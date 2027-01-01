@@ -3691,6 +3691,79 @@ test('smoke: EP-38.3 — a script is written by paragraph: a stale save is shown
   }
 });
 
+test('smoke: EP-38.4 — a clip that is not approved is named in its story, until MAM approves it', async () => {
+  // MAM's outbox to Newsroom's own record, over the broker: nobody asks MAM when a story is read.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const send = async (method, path, body) => {
+    const res = await get(path, {
+      method,
+      headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, text: res.text, body: res.text === '' ? undefined : json(res) };
+  };
+  const asset = await send('POST', '/api/v1/assets', {
+    title: 'Smoke clip',
+    mediaType: 'video',
+    fileType: 'mp4',
+    durationSec: 20,
+    categoryId: await categoryFor(token),
+  });
+  assert.equal(asset.status, 201, asset.text);
+  const assetId = asset.body.id;
+  const story = await send('POST', '/api/v1/stories', { slug: 'SMOKE-CLIP' });
+  assert.equal(story.status, 201, story.text);
+  const script = `/api/v1/scripts/${story.body.id}`;
+  const clip = await send('POST', `${script}/paragraphs`, {
+    kind: 'clip',
+    mediaRef: { assetId, inSec: 0, outSec: 25 },
+  });
+  assert.equal(clip.status, 201, clip.text);
+  const issues = async () => (await send('GET', `/api/v1/stories/${story.body.id}`)).body.issues;
+  assert.deepEqual(await issues(), [{ paragraphId: clip.body.id, kind: 'not-approved', assetId }]);
+
+  const rendered = await send('POST', '/api/v1/jobs', {
+    assetId,
+    presetIds: ['proxy'],
+    inputPath: 'samples/smoke.mp4',
+  });
+  assert.equal(rendered.status, 202, rendered.text);
+  const until = async (check, what) => {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const value = await check();
+      if (value) return value;
+      assert.ok(Date.now() < deadline, what);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  await until(async () => {
+    const res = await get(`/api/v1/assets/${assetId}`, {
+      headers: { ...headers, 'cache-control': 'no-cache' },
+    });
+    return json(res).hasRenditions === true;
+  }, 'the asset never got its rendition');
+  for (const step of ['process', 'ready', 'approve']) {
+    const res = await send('POST', `/api/v1/assets/${assetId}/${step}`);
+    assert.equal(res.status, 200, `${step} failed: ${res.text}`);
+  }
+  const late = await until(async () => {
+    const found = await issues();
+    return found?.[0]?.kind === 'too-long' && found;
+  }, 'the approval never reached Newsroom');
+  assert.equal(typeof late[0].durationSec, 'number', 'the clip runs past its media');
+  const cut = await send('PATCH', `${script}/paragraphs/${clip.body.id}`, {
+    version: 1,
+    mediaRef: { assetId, inSec: 0, outSec: 0.5 },
+  });
+  assert.equal(cut.status, 200, cut.text);
+  assert.equal(await issues(), undefined, 'and now it can air');
+  const gone = await send('DELETE', `/api/v1/stories/${story.body.id}?version=1`);
+  assert.equal(gone.status, 204, gone.text);
+});
+
 test('smoke: EP-25.5 — an approval tells the asset’s creator, titled as the channel’s registry says', async () => {
   // The pipeline on a live cluster: the channel's `asset.approved` type is given a title (a CAS on
   // the version read), the smoke user creates and approves an asset, and their inbox — the

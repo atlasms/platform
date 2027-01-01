@@ -42,7 +42,7 @@ a MOS-style integration surface for newsroom/playout devices.
 | **Paragraph** | id, storyId, channelId, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
 | **WireItem** | id, channelId, source (feedId), itemId, receivedAt, headline, body, language?, urgency?, embargoUntil?, usedInStoryId? | Relational |
 | **RundownTemplate** | id, channelId, name, slot (local time), plannedSec, standing stories[] | Relational |
-| **MediaState** | assetId, approved, expiresAt?, durationSec?, title — a copy of what MAM announces | Relational |
+| **MediaState** | assetId, channelId, verdict, expiresAt?, durationSec? — a copy of what MAM announces | Relational |
 
 - **A script is a list of paragraphs**, each a row with its own version. That is what lets two people
   write one script (§6.2). There is no document store in the data plane (ADR-0005), and none is needed:
@@ -286,6 +286,26 @@ assignment/status vocabularies; script formatting/prompter options.
 - **Presence** is a row per person and open script, read by its age. It is announced live when someone
   comes, goes or moves to another paragraph, not each time they say they are still there. Nobody
   announces that somebody's time ran out: the others see it the next time they say they are here.
+
+### 13d. As built — EP-38.4: clips that can air
+
+- **MediaState is kept from MAM's events** (`media.ts`), as Scheduling keeps its approvals: one cursor
+  over every `asset.*`, the mark that a message was seen and the record it changed in one transaction,
+  each fact with the time MAM stated it, and an older fact ignored. The stream keeps everything, so a
+  new installation reads the past.
+- **There is no title in it.** Who may read an asset's title is decided by its category, in MAM, and
+  `news:read` is not that decision. An issue names the asset by id, and Studio asks MAM for the title
+  as the person who is looking.
+- **A story, a script and every story of a rundown carry `issues`**: the clips that cannot air, in
+  script order, with the reason (`ClipIssue` in the [stub](../openapi/newsroom.yaml)). They are worked
+  out when read. An approval that comes or lapses shows at the next read, and no row changes.
+- **A story in a rundown is judged by the end of its slot**, so that a clip whose approval lapses
+  during the bulletin is known beforehand. One in no rundown is judged by now.
+- **Nothing is refused here.** A story with a clip that is not approved yet can be written and can be
+  Ready. The hand-off is where it stops (§6.1).
+- **MAM now says the new length** when `asset.updated` names `durationSec`, as it does for the expiry.
+  Media whose length changed before this has the length it was created with, or none. None is not an
+  issue: only an out point past a known end is, with half a second of slack for a proxy's frames.
 
 ## 14. Open questions / future
 

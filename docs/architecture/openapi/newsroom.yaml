@@ -486,6 +486,7 @@ components:
         dueAt: { type: string, format: date-time }
         estDurationSec: { type: integer, minimum: 0, description: How long it is meant to be. }
         durationSec: { type: number, minimum: 0, description: 'Read-only: the length of its script, or the estimate while it has none. Absent when neither is known.' }
+        issues: { type: array, items: { $ref: '#/components/schemas/ClipIssue' }, description: 'Read-only: its clips that cannot air, in script order. In a rundown they are judged by the end of its slot, otherwise by now. Absent when every clip can.' }
         wireId: { $ref: '#/components/schemas/Ulid', description: The wire item it was made from (EP-38.5). }
         embargoUntil: { type: string, format: date-time, description: Carried from its wire item. }
         version: { type: integer, minimum: 1, description: The audit revision and the compare-and-set token. }
@@ -545,6 +546,22 @@ components:
         assetId: { $ref: '#/components/schemas/Ulid' }
         inSec: { type: number, minimum: 0 }
         outSec: { type: number, exclusiveMinimum: 0, description: After inSec. }
+    ClipIssue:
+      type: object
+      description: Why a clip cannot air, from what MAM has announced of its media (EP-38.4).
+      required: [paragraphId, kind]
+      properties:
+        paragraphId: { $ref: '#/components/schemas/Ulid' }
+        kind:
+          type: string
+          description: >-
+            Tier 0 — no-media: none chosen yet. not-approved: no approval in this channel. rejected,
+            deleted: as MAM said. expired: the approval has lapsed. expires: it lapses before the
+            rundown's slot ends. too-long: the out point is past the media's end.
+          enum: [no-media, not-approved, rejected, deleted, expired, expires, too-long]
+        assetId: { $ref: '#/components/schemas/Ulid' }
+        expiresAt: { type: string, format: date-time, description: With expired and expires. }
+        durationSec: { type: number, minimum: 0, description: 'With too-long: how long the media is.' }
     Paragraph:
       type: object
       required: [id, storyId, channelId, kind, text, version, updatedBy, updatedAt]
@@ -586,7 +603,7 @@ components:
         afterId: { type: [string, 'null'], description: 'Move it after this paragraph; null for the first place, absent to leave it.' }
     Script:
       type: object
-      required: [storyId, status, version, paragraphs, readingSpeed, present]
+      required: [storyId, status, version, paragraphs, readingSpeed, issues, present]
       properties:
         storyId: { $ref: '#/components/schemas/Ulid' }
         status: { $ref: '#/components/schemas/StoryStatus' }
@@ -594,6 +611,7 @@ components:
         paragraphs: { type: array, items: { $ref: '#/components/schemas/Paragraph' }, description: In order. }
         readingSpeed: { type: integer, minimum: 1, description: 'Words per minute, the channel''s setting `readingSpeed`.' }
         durationSec: { type: number, minimum: 0, description: 'Of what is read and played. Absent while there is nothing of either.' }
+        issues: { type: array, items: { $ref: '#/components/schemas/ClipIssue' }, description: 'Its clips that cannot air, in order; the same as the story''s.' }
         present: { type: array, items: { $ref: '#/components/schemas/Presence' } }
     AnnouncePresence:
       type: object

@@ -18,6 +18,7 @@ import {
   type RundownState,
   type Timing,
 } from './rundown.ts';
+import { Clips } from './clips.ts';
 import { Scripts } from './scripts.ts';
 import { NewsroomSettings } from './settings.ts';
 import type { NewsroomStore, StoryQuery } from './store.ts';
@@ -64,6 +65,7 @@ function parseCursor(cursor: string): { slotStart: string; id: string } {
 
 export class NewsroomService {
   readonly scripts: Scripts;
+  readonly clips: Clips;
   readonly settings: NewsroomSettings;
   private readonly store: NewsroomStore;
   private readonly writer: Writer;
@@ -83,10 +85,12 @@ export class NewsroomService {
     this.policyFor = options.policyFor;
     this.now = now;
     this.settings = new NewsroomSettings({ store, writer, now });
+    this.clips = new Clips({ store, now });
     this.scripts = new Scripts({
       store,
       writer,
       settings: this.settings,
+      clips: this.clips,
       now,
       ...(publishLive !== undefined ? { publishLive } : {}),
     });
@@ -432,13 +436,18 @@ export class NewsroomService {
 
   private async views(caller: Caller, stories: readonly Story[]): Promise<StoryView[]> {
     const ids = stories.map((s) => s.id);
-    const lengths = await this.scripts.lengthsOf(caller.channelId, ids);
-    return stories.map((s) => storyView(s, lengths.get(s.id)));
+    const [lengths, issues] = await Promise.all([
+      this.scripts.lengthsOf(caller.channelId, ids),
+      this.clips.issuesIn(stories),
+    ]);
+    return stories.map((s) =>
+      storyView(s, { scriptSec: lengths.get(s.id), issues: issues.get(s.id) }),
+    );
   }
 
   private async view(caller: Caller, story: Story): Promise<StoryView> {
-    const lengths = await this.scripts.lengthsOf(caller.channelId, [story.id]);
-    return storyView(story, lengths.get(story.id));
+    const [view] = await this.views(caller, [story]);
+    return view ?? storyView(story);
   }
 
   private placed(story: Story, rundownId: string | null): Story {

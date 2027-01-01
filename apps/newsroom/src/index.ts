@@ -18,6 +18,8 @@ export {
   type RundownDetail,
 } from './service.ts';
 export type { Caller } from './caller.ts';
+export { Clips, MEDIA_EVENTS_PATTERN, startMediaConsumer, type MediaOutcome } from './clips.ts';
+export type { ClipIssue, ClipIssueKind, MediaState } from './media.ts';
 export type { MediaRef, Paragraph, ParagraphKind, Presence, Script } from './script.ts';
 export type { ScriptView } from './scripts.ts';
 export type { Rundown, RundownState, Timing } from './rundown.ts';

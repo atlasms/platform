@@ -871,6 +871,10 @@ export class MamService {
         ...(changedFields.includes('allowedBroadcastCount')
           ? { allowedBroadcastCount: updated.allowedBroadcastCount ?? null }
           : {}),
+        // And for Newsroom, whose clips play a part of it (EP-38.4).
+        ...(changedFields.includes('durationSec')
+          ? { durationSec: updated.durationSec ?? null }
+          : {}),
       },
       // `title` and `description` are indexed, so this path must reindex. Tags and the extended
       // document are untouched here, and are read rather than assumed empty — assuming would
@@ -1567,6 +1571,9 @@ export class MamService {
             assetId,
             changedFields,
             source: 'technical',
+            ...(changedFields.includes('durationSec')
+              ? { durationSec: updated.durationSec ?? null }
+              : {}),
           })
         : undefined;
     const assetAudit = updated
