@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ulid, type Envelope } from '@atlas/contracts';
+import { buildEnvelope, subjectFor, ulid, type Envelope } from '@atlas/contracts';
 import type { Message, OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
@@ -1139,5 +1139,245 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     assert.equal(await service.settings.readingSpeed('ch99'), 180, 'another channel keeps its own');
     await service.settings.reset(admin, 'readingSpeed', 'channel', 1);
     assert.equal(await service.settings.readingSpeed(CH), 180);
+  });
+
+  // --- clips (EP-38.4) ---------------------------------------------------------------------------------
+
+  /** What each of MAM's events says besides the asset, whoever reads it. */
+  const ALWAYS: Readonly<Record<string, object>> = {
+    'asset.approved': { approver: 'user-9' },
+    'asset.rejected': { reason: 'Soft', rejectedBy: 'user-9' },
+    'asset.expired': { expiredAt: '2027-01-10T00:00:00.000Z' },
+    'asset.deleted': { reason: 'manual' },
+  };
+  /** What MAM says of an asset, at a time of our choosing. */
+  const mamSays = (
+    type: string,
+    assetId: string,
+    fields: object = {},
+    { at, channelId = CH }: { at?: string; channelId?: string } = {},
+  ): Message => {
+    const envelope = buildEnvelope({
+      type,
+      channelId,
+      payload: { assetId, ...ALWAYS[type], ...fields },
+      actor: { kind: 'service', id: 'mam' },
+    });
+    const body = at === undefined ? envelope : { ...envelope, occurredAt: at };
+    return { id: envelope.messageId, subject: subjectFor(channelId, type), body };
+  };
+  const core = (durationSec?: number) => ({
+    core: { title: 'Port', fileType: 'mp4', ...(durationSec !== undefined ? { durationSec } : {}) },
+  });
+  const clipOf = (assetId: string, outSec = 10) => ({
+    kind: 'clip' as const,
+    text: '',
+    mediaRef: { assetId, inSec: 0, outSec },
+  });
+
+  it('a clip can air while MAM says so, and its script says why when not', async ({
+    service,
+    store,
+  }) => {
+    const { clips, scripts } = service;
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const assetId = ulid();
+    const { id: paragraphId } = await scripts.add(caller(), id, clipOf(assetId));
+    const issues = async () => {
+      const script = await scripts.get(caller(), id);
+      const story = await service.getStory(caller(), id);
+      assert.deepEqual(script.issues, story.issues ?? [], 'the story and its script say the same');
+      return script.issues.map(({ paragraphId: about, ...rest }) => {
+        assert.equal(about, paragraphId);
+        return rest;
+      });
+    };
+    assert.deepEqual(await issues(), [{ kind: 'not-approved', assetId }], 'nobody has heard of it');
+    assert.equal(await clips.apply(mamSays('asset.created', assetId, core(12))), 'applied');
+    assert.deepEqual(await issues(), [{ kind: 'not-approved', assetId }]);
+    await clips.apply(mamSays('asset.approved', assetId));
+    assert.deepEqual(await issues(), []);
+    assert.ok(!('issues' in (await service.getStory(caller(), id))), 'nothing to say');
+
+    await clips.apply(mamSays('asset.rejected', assetId));
+    assert.deepEqual(await issues(), [{ kind: 'rejected', assetId }]);
+    await clips.apply(mamSays('asset.approved', assetId));
+    await clips.apply(mamSays('asset.expired', assetId));
+    assert.deepEqual(await issues(), [{ kind: 'expired', assetId }]);
+    await clips.apply(mamSays('asset.deleted', assetId));
+    assert.deepEqual(await issues(), [{ kind: 'deleted', assetId }]);
+
+    assert.equal(await clips.apply(mamSays('asset.ready', assetId)), 'ignored');
+    const named = { changedFields: ['title'], source: 'user' };
+    assert.equal(await clips.apply(mamSays('asset.updated', assetId, named)), 'unchanged');
+    assert.equal((await store.media([assetId, ulid()])).length, 1);
+  });
+
+  it('a clip that runs past its media is found, when its length is known', async ({ service }) => {
+    const { clips, scripts } = service;
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const assetId = ulid();
+    await scripts.add(caller(), id, clipOf(assetId, 30.4));
+    const kinds = async () =>
+      (await scripts.get(caller(), id)).issues.map((i) => [i.kind, i.durationSec]);
+    await clips.apply(mamSays('asset.created', assetId, core()));
+    await clips.apply(mamSays('asset.approved', assetId));
+    assert.deepEqual(await kinds(), [], 'no length known is no issue');
+    const measured = (durationSec: number | null) =>
+      mamSays('asset.updated', assetId, {
+        changedFields: ['durationSec'],
+        source: 'technical',
+        durationSec,
+      });
+    await clips.apply(measured(30));
+    assert.deepEqual(await kinds(), [], 'a few frames past is the proxy’s');
+    await clips.apply(measured(20));
+    assert.deepEqual(await kinds(), [['too-long', 20]]);
+    await clips.apply(measured(null));
+    assert.deepEqual(await kinds(), []);
+  });
+
+  it('in a rundown a clip has to stay approved until the slot ends', async ({ service, later }) => {
+    const { clips, scripts } = service;
+    const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const rundown = await service.createRundown(
+      caller(),
+      bulletin({ date: soon(60).slice(0, 10), slotStart: soon(60), plannedSec: 1800 }),
+    );
+    const [inside, loose] = [
+      await service.createStory(caller(), { slug: 'IN' }, rundown.id),
+      await service.createStory(caller(), { slug: 'LOOSE' }),
+    ];
+    const assetId = ulid();
+    const expiresAt = soon(75);
+    await clips.apply(mamSays('asset.approved', assetId, { expiresAt }));
+    for (const s of [inside, loose]) await scripts.add(caller(), s.id, clipOf(assetId));
+    const found = async (id: string) =>
+      (await service.getStory(caller(), id)).issues?.map((i) => [i.kind, i.expiresAt]);
+    assert.deepEqual(await found(inside.id), [['expires', expiresAt]], 'halfway through the slot');
+    assert.equal(await found(loose.id), undefined, 'in no rundown there is no slot to outlast');
+    const { stories } = await service.getRundown(caller(), rundown.id);
+    assert.deepEqual(
+      stories[0]?.issues?.map((i) => i.kind),
+      ['expires'],
+    );
+    const listed = await service.listStories(caller());
+    assert.deepEqual(
+      listed.items.map((s) => [s.slug, s.issues?.length]),
+      [
+        ['LOOSE', undefined],
+        ['IN', 1],
+      ],
+    );
+
+    const extended = { changedFields: ['expiresAt'], source: 'user', expiresAt: soon(90) };
+    await clips.apply(mamSays('asset.updated', assetId, extended));
+    assert.equal(await found(inside.id), undefined, 'until the very end is long enough');
+    later(91 * 60_000);
+    // MAM has not said it lapsed; the time it gave has passed.
+    assert.deepEqual((await found(loose.id))?.[0]?.[0], 'expired');
+    const forever = { changedFields: ['expiresAt'], source: 'user', expiresAt: null };
+    await clips.apply(mamSays('asset.updated', assetId, forever));
+    assert.equal(await found(loose.id), undefined);
+  });
+
+  it('issues are in script order, and a clip with nothing chosen is one', async ({ service }) => {
+    const { scripts } = service;
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const second = await scripts.add(caller(), id, clipOf(ulid()));
+    await scripts.add(caller(), id, read('Between them'), null);
+    const first = await scripts.add(caller(), id, { kind: 'clip', text: '' }, null);
+    assert.deepEqual(
+      (await scripts.get(caller(), id)).issues.map((i) => [i.paragraphId, i.kind]),
+      [
+        [first.id, 'no-media'],
+        [second.id, 'not-approved'],
+      ],
+    );
+    await scripts.update(caller(), id, second.id, { version: 1, patch: {}, afterId: null });
+    assert.deepEqual(
+      (await service.getStory(caller(), id)).issues?.map((i) => i.paragraphId),
+      [second.id, first.id],
+    );
+  });
+
+  it('what MAM said last stands, in whatever order it arrives', async ({ service, store }) => {
+    const { clips } = service;
+    const assetId = ulid();
+    const at = (minute: number) => ({
+      at: `2027-01-10T10:${String(minute).padStart(2, '0')}:00.000Z`,
+    });
+    const state = async () => {
+      const [m] = await store.media([assetId]);
+      return [m?.verdict, m?.expiresAt, m?.durationSec];
+    };
+    const expiry = (expiresAt: string | null) => ({
+      changedFields: ['expiresAt'],
+      source: 'user',
+      expiresAt,
+    });
+    const later1 = '2027-03-01T00:00:00.000Z';
+    await clips.apply(mamSays('asset.updated', assetId, expiry(later1), at(5)));
+    assert.deepEqual(await state(), ['unknown', later1, undefined]);
+    // The approval is from before that edit: its verdict is news, and its expiry is not.
+    const approved = mamSays('asset.approved', assetId, { expiresAt: '2027-02-01T00:00:00.000Z' }, at(3)); // prettier-ignore
+    assert.equal(await clips.apply(approved), 'applied');
+    assert.deepEqual(await state(), ['approved', later1, undefined]);
+    assert.equal(await clips.apply(approved), 'duplicate');
+    const old = mamSays('asset.rejected', assetId, {}, at(1));
+    assert.equal(await clips.apply(old), 'unchanged');
+    assert.deepEqual(await state(), ['approved', later1, undefined]);
+    await clips.apply(mamSays('asset.approved', assetId, {}, at(7)));
+    assert.deepEqual(await state(), ['approved', undefined, undefined], 'for good, this time');
+    await clips.apply(mamSays('asset.rejected', assetId, {}, at(7)));
+    assert.equal((await state())[0], 'rejected', 'of two at one moment, the one delivered later');
+  });
+
+  it('two events of one new asset at once both land, and another channel’s does not', async ({
+    service,
+    store,
+  }) => {
+    const { clips } = service;
+    const assetId = ulid();
+    // As the broker does: what fails is delivered again.
+    const deliver = (msg: Message) => clips.apply(msg).catch(() => clips.apply(msg));
+    await Promise.all([
+      deliver(mamSays('asset.created', assetId, core(12))),
+      deliver(mamSays('asset.approved', assetId)),
+    ]);
+    const [state] = await store.media([assetId]);
+    assert.deepEqual([state?.verdict, state?.durationSec], ['approved', 12]);
+    // Two replicas that both found nothing: the second is told, and reads the first's.
+    const unheard = { assetId, channelId: CH, verdict: 'unknown' as const, asOf: {} };
+    assert.equal(await store.transaction((tx) => tx.putMedia(unheard, false)), false);
+
+    const theirs = mamSays('asset.rejected', assetId, {}, { channelId: 'ch99' });
+    await assert.rejects(clips.apply(theirs), conflict());
+    await assert.rejects(clips.apply(theirs), conflict(), 'and it is not marked as seen');
+    assert.equal((await store.media([assetId]))[0]?.verdict, 'approved');
+    // Approved there is not approved here.
+    const foreign = ulid();
+    await clips.apply(mamSays('asset.approved', foreign, {}, { channelId: 'ch99' }));
+    assert.deepEqual(
+      (await store.media([foreign])).map((m) => m.channelId),
+      ['ch99'],
+    );
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    await service.scripts.add(caller(), id, clipOf(foreign));
+    const { issues } = await service.scripts.get(caller(), id);
+    assert.deepEqual(
+      issues.map((i) => i.kind),
+      ['not-approved'],
+    );
+  });
+
+  it('what is not MAM’s word is refused, not skipped', async ({ service }) => {
+    const { clips } = service;
+    const good = mamSays('asset.approved', ulid());
+    await assert.rejects(
+      clips.apply({ ...good, body: { assetId: 'x' } }),
+      invalid(/on atlas.ch12/),
+    );
+    await assert.rejects(clips.apply(mamSays('asset.approved', 'x')), invalid(/assetId/));
   });
 }

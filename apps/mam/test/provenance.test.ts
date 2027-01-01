@@ -232,6 +232,8 @@ test('MTS’s measured duration fills an asset that has none — announced as a 
     assetId: asset.id,
     changedFields: ['durationSec'],
     source: 'technical',
+    // EP-38.4: with its value, so that nobody who keeps it has to ask.
+    durationSec: 92.04,
   });
   const audit = sent.find(
     (e) => e.type === 'audit.recorded' && e.payload['entityType'] === 'asset',

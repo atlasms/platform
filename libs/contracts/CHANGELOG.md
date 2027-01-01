@@ -23,6 +23,8 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **How long an asset is, when that changes** (EP-38.4; newsroom.md §13d): `asset.updated` carries
+  `durationSec` when `changedFields` names it, as it does `expiresAt`. Optional, additive.
 - **What was written in a script, and who is in it** (EP-38.3; newsroom.md §6.2): `story.updated`
   carries `scriptVersion` and `paragraphIds` when a paragraph changed. New live event
   `story.presence`. All additive.

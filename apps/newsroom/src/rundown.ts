@@ -48,6 +48,9 @@ export interface RundownInput {
 /** On air or done, it is what aired: nothing about it changes any more (§3.2). */
 export const isOpen = (r: Rundown): boolean => r.state === 'draft' || r.state === 'ready';
 
+export const slotEnd = (r: Pick<Rundown, 'slotStart' | 'plannedSec'>): Date =>
+  new Date(Date.parse(r.slotStart) + r.plannedSec * 1000);
+
 export function timingOf(rundown: Rundown, stories: readonly StoryView[]): Timing {
   const lengths = stories.map((s) => s.durationSec);
   // To a tenth, as each length is: tenths added as binary fractions drift.

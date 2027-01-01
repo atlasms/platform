@@ -13,8 +13,9 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | `scripts`         | The order of a story's paragraphs, and the version any change of them moves    |
 | `paragraphs`      | One each, with its own version, its count of words and its clip's seconds      |
 | `script_presence` | Who has a script open: said every few seconds, and read by its age             |
+| `media_states`    | What MAM has said of each asset: approved or not, until when, how long         |
 
-`outbox` and `settings` are what every service has.
+`outbox`, `seen` and `settings` are what every service has.
 
 ## How it is put together
 
@@ -23,6 +24,7 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | `src/rundown.ts`, `src/story.ts`, `src/script.ts` | The rows, what a request may say of them, and what is worked out       |
 | `src/service.ts`                                  | Rundowns and stories: who may, and over which version                  |
 | `src/scripts.ts`                                  | Scripts: one paragraph at a time, and who else is there                |
+| `src/clips.ts`, `src/media.ts`                    | MAM's events, and which clips cannot air because of them               |
 | `src/settings.ts`                                 | The reading speed                                                      |
 | `src/writer.ts`                                   | The unit of work: the rows of a change, its events and audit records   |
 | `src/store.ts`                                    | The port; `store-pg.ts` in production, `store-sqlite.ts` in tests      |

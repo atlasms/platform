@@ -1,6 +1,7 @@
 // A story: one item of news, in a rundown or in none (newsroom.md §3).
 
 import { ValidationError } from '@atlas/service-kit';
+import type { ClipIssue } from './media.ts';
 import { bodyOf, clearable, id, instant, integer, required, text, versionOf } from './fields.ts';
 
 export type StoryStatus = 'assigned' | 'writing' | 'review' | 'ready' | 'onair';
@@ -69,12 +70,22 @@ export interface StoryMove {
   scriptVersion?: number;
 }
 
-export type StoryView = Story & { durationSec?: number };
+export type StoryView = Story & { durationSec?: number; issues?: ClipIssue[] };
 
-/** With how long it runs: its script, or the estimate while that has nothing to say. */
-export function storyView(s: Story, scriptSec?: number): StoryView {
+/**
+ * With how long it runs (its script, or the estimate while that has nothing to say) and the clips in
+ * it that cannot air.
+ */
+export function storyView(
+  s: Story,
+  { scriptSec, issues }: { scriptSec?: number | undefined; issues?: ClipIssue[] | undefined } = {},
+): StoryView {
   const durationSec = scriptSec ?? s.estDurationSec;
-  return { ...s, ...(durationSec !== undefined ? { durationSec } : {}) };
+  return {
+    ...s,
+    ...(durationSec !== undefined ? { durationSec } : {}),
+    ...(issues !== undefined ? { issues } : {}),
+  };
 }
 
 const slug = (v: unknown) => text(v, 'slug', 120);

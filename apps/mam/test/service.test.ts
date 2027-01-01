@@ -134,6 +134,18 @@ test('a no-op update changes nothing and emits nothing', async () => {
   );
 });
 
+test('EP-38.4: a changed length is in the event that names it, and only there', async () => {
+  const { service, caller, drain } = harness();
+  const created = await service.create(caller(), { ...NEW_ASSET, durationSec: 30 });
+  const said = async (patch: Parameters<typeof service.update>[2]) => {
+    await drain();
+    await service.update(caller(), created.id, patch);
+    return (await drain()).findLast((e) => e.type === 'asset.updated')?.payload;
+  };
+  assert.equal((await said({ durationSec: 42.5 }))?.['durationSec'], 42.5);
+  assert.ok(!('durationSec' in ((await said({ title: 'Renamed' })) ?? {})));
+});
+
 test('EP-36.3: allowedBroadcastCount reaches HSM — on the edit that changes it, and on the approval', async () => {
   const { service, caller, drain } = harness();
   const payloads = async (type: string) =>

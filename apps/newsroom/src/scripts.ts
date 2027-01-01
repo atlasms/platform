@@ -8,6 +8,8 @@ import { liveSubjectFor, ulid, type EventPayloads } from '@atlas/contracts';
 import type { Message } from '@atlas/messaging';
 import { Conflict, NotFound, ValidationError } from '@atlas/service-kit';
 import { authorize, storyOf, type Caller } from './caller.ts';
+import type { Clips } from './clips.ts';
+import type { ClipIssue } from './media.ts';
 import {
   MAX_PARAGRAPHS,
   MAX_SCRIPT_TEXT,
@@ -38,6 +40,8 @@ export interface ScriptView {
   paragraphs: ParagraphView[];
   readingSpeed: number;
   durationSec?: number;
+  /** The clips that cannot air, in order, and why. */
+  issues: ClipIssue[];
   present: Presence[];
 }
 
@@ -45,6 +49,7 @@ export interface ScriptsOptions {
   store: NewsroomStore;
   writer: Writer;
   settings: NewsroomSettings;
+  clips: Clips;
   now: () => Date;
   /** Where presence goes: `live.<channel>.story.presence`, kept by nothing. */
   publishLive?: (msg: Message) => Promise<void>;
@@ -54,6 +59,7 @@ export class Scripts {
   private readonly store: NewsroomStore;
   private readonly writer: Writer;
   private readonly settings: NewsroomSettings;
+  private readonly clips: Clips;
   private readonly now: () => Date;
   private readonly publishLive: ScriptsOptions['publishLive'];
 
@@ -61,6 +67,7 @@ export class Scripts {
     this.store = options.store;
     this.writer = options.writer;
     this.settings = options.settings;
+    this.clips = options.clips;
     this.now = options.now;
     this.publishLive = options.publishLive;
   }
@@ -68,10 +75,11 @@ export class Scripts {
   async get(caller: Caller, storyId: string): Promise<ScriptView> {
     authorize(caller, 'news:read');
     const story = await storyOf(this.store, caller, storyId);
-    const [script, readingSpeed, present] = await Promise.all([
+    const [script, readingSpeed, present, issues] = await Promise.all([
       this.store.script(storyId),
       this.settings.readingSpeed(caller.channelId),
       this.store.present(storyId, this.presentSince()),
+      this.clips.issuesIn([story]),
     ]);
     const paragraphs = script?.paragraphs ?? [];
     const sizes = paragraphs.map(sizeOf);
@@ -89,6 +97,7 @@ export class Scripts {
       paragraphs: paragraphs.map((p) => paragraphView(p, readingSpeed)),
       readingSpeed,
       ...(durationSec !== undefined ? { durationSec } : {}),
+      issues: issues.get(storyId) ?? [],
       present,
     };
   }

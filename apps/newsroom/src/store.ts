@@ -3,6 +3,7 @@
 
 import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
+import type { MediaState } from './media.ts';
 import type { Rundown, RundownState } from './rundown.ts';
 import type { Paragraph, Presence, Script, ScriptSize } from './script.ts';
 import type { Story, StoryStatus } from './story.ts';
@@ -46,6 +47,12 @@ export interface NewsroomTx {
   deleteScript(storyId: string, ifVersion: number): Promise<boolean>;
   putParagraph(paragraph: Paragraph, ifVersion: number | undefined): Promise<boolean>;
   deleteParagraph(id: string, ifVersion: number): Promise<boolean>;
+  /** Whether this message is new to us; marked with what it did, or not at all. */
+  markSeen(messageId: string): Promise<boolean>;
+  /** The record of an asset, kept from other writers until this unit of work is over. */
+  mediaForUpdate(assetId: string): Promise<MediaState | undefined>;
+  /** `false`: it was to be the first, and another was made meanwhile. */
+  putMedia(state: MediaState, existed: boolean): Promise<boolean>;
   /** Over `ifVersion`, or a StaleSetting; the area's config version after it. */
   putSetting(row: StoredSetting, ifVersion: number | undefined): Promise<number>;
   enqueue(record: OutboxRecord): Promise<void>;
@@ -56,6 +63,8 @@ export interface NewsroomStore {
   transaction<T>(fn: (tx: NewsroomTx) => Promise<T>): Promise<T>;
   rundown(id: string): Promise<Rundown | undefined>;
   rundowns(channelId: string, query: RundownQuery): Promise<Rundown[]>;
+  /** Those that exist, in no order. */
+  rundownsById(ids: readonly string[]): Promise<Rundown[]>;
   story(id: string): Promise<Story | undefined>;
   /** Those that exist, in no order. */
   storiesById(ids: readonly string[]): Promise<Story[]>;
@@ -64,6 +73,9 @@ export interface NewsroomStore {
   script(storyId: string): Promise<Script | undefined>;
   /** The words and clips of each of these stories that has a paragraph. */
   scriptSizes(storyIds: readonly string[]): Promise<Map<string, ScriptSize>>;
+  /** These stories' clips, each story's in script order. */
+  clips(storyIds: readonly string[]): Promise<Paragraph[]>;
+  media(assetIds: readonly string[]): Promise<MediaState[]>;
   /** Who said they are in this script since then. */
   present(storyId: string, since: string): Promise<Presence[]>;
   /** One open script's latest word, over its last; what anyone said before `since` is forgotten. */

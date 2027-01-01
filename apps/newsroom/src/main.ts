@@ -19,7 +19,13 @@ import {
   loadConfig,
   MetricRegistry,
 } from '@atlas/service-kit';
-import { buildNewsroomApp, NewsroomService, pgMigrations, pgNewsroomStore } from './index.ts';
+import {
+  buildNewsroomApp,
+  NewsroomService,
+  pgMigrations,
+  pgNewsroomStore,
+  startMediaConsumer,
+} from './index.ts';
 
 const config = loadConfig({
   port: { env: 'PORT', type: 'number', default: 3000 },
@@ -51,6 +57,13 @@ const tracer = createTracer({
 });
 
 const metrics = new MetricRegistry();
+const mediaEvents = metrics.counter({
+  name: 'atlas_newsroom_media_events_total',
+  help: 'MAM asset events taken into the record clips are judged by, by type and outcome.',
+  labelNames: ['type', 'outcome'],
+});
+/** `atlas.<channel>.asset.approved` → `asset.approved`. */
+const typeOf = (subject: string): string => subject.split('.').slice(2).join('.');
 
 const pool = openPool({ connectionString: config.databaseUrl, schema: config.pgSchema });
 
@@ -150,6 +163,22 @@ async function startBroker(): Promise<void> {
     retryTimer = setTimeout(() => void startBroker(), 5_000);
     return;
   }
+
+  // EP-38.4: MAM's word on the media in scripts. A new installation reads it from the beginning.
+  startMediaConsumer({
+    broker,
+    clips: service.clips,
+    onHandled: (subject, outcome) => mediaEvents.inc({ outcome, type: typeOf(subject) }),
+    onError: (err, msg) => {
+      mediaEvents.inc({ outcome: 'refused', type: typeOf(msg.subject) });
+      log.warn('media consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      });
+    },
+  });
+  log.info('media consumer started');
 
   const relay = new OutboxRelay(outbox, broker);
   log.info('outbox relay started', { intervalMs: config.relayIntervalMs });

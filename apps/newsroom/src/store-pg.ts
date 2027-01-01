@@ -8,11 +8,14 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSeenStore,
   PgSettingsTable,
+  seenMigration,
   settingsMigration,
   withTransaction,
   type PgPool,
 } from '@atlas/data-pg';
+import type { MediaState } from './media.ts';
 import type { Rundown } from './rundown.ts';
 import { sizeOf, type Paragraph } from './script.ts';
 import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
@@ -93,10 +96,20 @@ export const pgMigrations: Migration[] = [
          );
          CREATE INDEX IF NOT EXISTS script_presence_at_idx ON script_presence (at);`,
   },
+  seenMigration,
+  {
+    id: 'newsroom_media_states',
+    up: `CREATE TABLE IF NOT EXISTS media_states (
+           asset_id   text PRIMARY KEY,
+           channel_id text NOT NULL,
+           data       jsonb NOT NULL
+         );`,
+  },
 ];
 
 export function pgNewsroomStore(pool: PgPool): NewsroomStore {
   const outbox = new PgOutboxStore(pool);
+  const seen = new PgSeenStore(pool);
   const settings = new PgSettingsTable();
   const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
@@ -252,6 +265,26 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             );
             return result.rowCount === 1;
           },
+          async markSeen(messageId) {
+            return await seen.mark(client, messageId);
+          },
+          async mediaForUpdate(assetId) {
+            const { rows } = await client.query<{ data: MediaState }>(
+              'SELECT data FROM media_states WHERE asset_id = $1 FOR UPDATE',
+              [assetId],
+            );
+            return rows[0]?.data;
+          },
+          async putMedia(m, existed) {
+            const result = await client.query(
+              existed
+                ? 'UPDATE media_states SET channel_id = $1, data = $2 WHERE asset_id = $3'
+                : `INSERT INTO media_states (channel_id, data, asset_id) VALUES ($1, $2, $3)
+                   ON CONFLICT (asset_id) DO NOTHING`,
+              [m.channelId, JSON.stringify(m), m.assetId],
+            );
+            return result.rowCount === 1;
+          },
           async putSetting(row, ifVersion) {
             await settings.put(client, row, ifVersion);
             // On this client: the sum includes the row just written.
@@ -290,6 +323,15 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
         `SELECT data FROM rundowns WHERE ${where.join(' AND ')}
          ORDER BY slot_start DESC, id DESC LIMIT ${p(query.limit)}`,
         params,
+      );
+      return rows.map((r) => r.data);
+    },
+
+    async rundownsById(ids) {
+      if (ids.length === 0) return [];
+      const { rows } = await pool.query<{ data: Rundown }>(
+        'SELECT data FROM rundowns WHERE id = ANY($1::text[])',
+        [[...ids]],
       );
       return rows.map((r) => r.data);
     },
@@ -354,6 +396,27 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
         [[...storyIds]],
       );
       return new Map(rows.map((r) => [r.story_id, { words: r.words, clipSec: r.clip_sec }]));
+    },
+
+    async clips(storyIds) {
+      const { rows } = await pool.query<{ data: Paragraph }>(
+        `SELECT p.data FROM scripts s
+         CROSS JOIN LATERAL jsonb_array_elements_text(s.paragraph_ids) WITH ORDINALITY AS o (id, n)
+         JOIN paragraphs p ON p.id = o.id
+         WHERE s.story_id = ANY($1::text[]) AND p.data ->> 'kind' = 'clip'
+         ORDER BY s.story_id, o.n`,
+        [[...storyIds]],
+      );
+      return rows.map((r) => r.data);
+    },
+
+    async media(assetIds) {
+      if (assetIds.length === 0) return [];
+      const { rows } = await pool.query<{ data: MediaState }>(
+        'SELECT data FROM media_states WHERE asset_id = ANY($1::text[])',
+        [[...assetIds]],
+      );
+      return rows.map((r) => r.data);
     },
 
     async present(storyId, since) {
