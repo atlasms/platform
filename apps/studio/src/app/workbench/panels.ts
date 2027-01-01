@@ -95,9 +95,10 @@ export const PANELS: readonly PanelDefinition[] = [
     id: 'newsroom',
     titleKey: 'workbench.panels.newsroom',
     icon: 'codicon-note',
-    permission: 'story:read',
+    // EP-38.8: rundowns, stories and wires, all read under one grant (newsroom.md §4).
+    permission: 'news:read',
     route: '/newsroom',
-    available: false,
+    available: true,
   },
   {
     id: 'inbox',

@@ -109,6 +109,7 @@ export const EDITOR_ICONS: Readonly<Record<string, string>> = {
   'rights-window': 'codicon-law',
   role: 'codicon-shield',
   rules: 'codicon-checklist',
+  rundown: 'codicon-list-ordered',
   schedule: 'codicon-calendar',
   user: 'codicon-person',
   watcher: 'codicon-eye',

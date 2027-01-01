@@ -44,6 +44,12 @@ export const routes: Routes = [
         loadComponent: () => import('./panels/schedule-panel.ts').then((m) => m.SchedulePanel),
       },
       {
+        // EP-38.8: the channel's rundowns; each opens as an editor tab.
+        path: 'newsroom',
+        canMatch: [requirePermission('news:read')],
+        loadComponent: () => import('./panels/newsroom-panel.ts').then((m) => m.NewsroomPanel),
+      },
+      {
         path: 'ingest',
         canMatch: [requirePermission('ingest:read')],
         loadComponent: () => import('./panels/ingest-panel.ts').then((m) => m.IngestPanel),

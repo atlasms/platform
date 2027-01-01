@@ -4,6 +4,7 @@ import { Announcer } from '../core/announcer.ts';
 import { fill } from '../core/format.ts';
 import { codiconOf, tabTitle, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
+import { RundownEditor } from '../editors/rundown-editor.ts';
 import { ScheduleEditor } from '../editors/schedule-editor.ts';
 import { GroupEditor } from '../editors/group-editor.ts';
 import { ProfileEditor } from '../editors/profile-editor.ts';
@@ -55,6 +56,7 @@ import { TabList } from './tab-list.ts';
     AssetEditor,
     CollectionEditor,
     Dashboard,
+    RundownEditor,
     ScheduleEditor,
     UserEditor,
     GroupEditor,
@@ -216,6 +218,15 @@ import { TabList } from './tab-list.ts';
                     @case ('schedule') {
                       @defer (on immediate) {
                         <atlas-schedule-editor [scheduleId]="tab.resourceId" [tabId]="tab.id" />
+                      } @placeholder {
+                        <p class="muted">{{ locale.t('editor.loading') }}</p>
+                      } @error {
+                        <p class="error" role="alert">{{ locale.t('editor.loadFailed') }}</p>
+                      }
+                    }
+                    @case ('rundown') {
+                      @defer (on immediate) {
+                        <atlas-rundown-editor [rundownId]="tab.resourceId" [tabId]="tab.id" />
                       } @placeholder {
                         <p class="muted">{{ locale.t('editor.loading') }}</p>
                       } @error {

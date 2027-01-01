@@ -75,6 +75,13 @@ const SPECS = [
     ops: 'integration.operations.ts',
     title: 'Integration',
   },
+  // The Newsroom panel: rundowns, stories, scripts, wires and templates (EP-38.8 to EP-38.10).
+  {
+    file: 'newsroom.yaml',
+    out: 'newsroom.types.ts',
+    ops: 'newsroom.operations.ts',
+    title: 'Newsroom',
+  },
 ];
 
 /**
@@ -440,6 +447,14 @@ function tsType(schema, where, resolveRef = openApiRef) {
     if (ts.length > 1 && ts.every((t) => t !== undefined) && new Set(ts).size === ts.length) {
       return ts.join(' | ');
     }
+  }
+
+  // A `oneOf` of one schema and `{ type: 'null' }` is how 3.1 spells a nullable REFERENCE, which has
+  // no `type` to put "null" in: `T | null`, exact for any T that is not itself null (EP-38.8).
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length === 2) {
+    const isNull = (s) => s?.type === 'null' && Object.keys(s).length === 1;
+    const real = schema.oneOf.filter((s) => !isNull(s));
+    if (real.length === 1) return `${tsType(real[0], `${where}.oneOf`, resolveRef)} | null`;
   }
 
   // JSON Schema's own spelling of nullable, `type: [T, "null"]` (OpenAPI 3.0's is `nullable: true`,
