@@ -9,7 +9,10 @@
   "properties": {
     "storyId": { "$ref": "../common.schema.json#/$defs/Ulid" },
     "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The rundown this story is in after the change, if any." },
+    "slug": { "type": "string", "description": "What the newsroom calls it: what a notification names it by." },
     "status": { "enum": ["assigned", "writing", "review", "ready", "onair"] },
+    "assignee": { "type": "string", "description": "Who has it after the change, if anyone. With `assignee` in `changed` it was just given to them." },
+    "reason": { "type": "string", "description": "Why it was sent back to Writing; only on the change that did." },
     "version": { "type": "integer", "minimum": 1, "description": "The story's version after the change." },
     "deleted": { "type": "boolean", "description": "True when the story is gone; absent otherwise." },
     "changed": { "type": "array", "items": { "type": "string" }, "description": "Names of changed fields." },

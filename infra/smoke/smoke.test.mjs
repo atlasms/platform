@@ -3505,6 +3505,85 @@ test('smoke: EP-38.1 — a rundown takes its stories in order; the change is liv
   }
 });
 
+test('smoke: EP-38.2 — a journalist is given a story, writes it, cannot approve it, and is told when it comes back', async () => {
+  // Two people and three services: Newsroom asks IAM whether the assignee may write, the starter
+  // role says what a journalist may do, and Notifications hears the story's own event.
+  const token = await seedToken();
+  if (!token) return;
+  const as = (bearer) => async (method, path, body) => {
+    const res = await get(path, {
+      method,
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, text: res.text, body: res.text === '' ? undefined : json(res) };
+  };
+  const desk = as(token);
+  const username = `reporter-${Date.now().toString(36)}`;
+  const password = randomUUID();
+  const person = await desk('POST', '/api/v1/users', { username, password, name: username });
+  assert.equal(person.status, 201, person.text);
+  const reporterId = person.body.id;
+  try {
+    const refused = await desk('POST', '/api/v1/stories', {
+      slug: 'SMOKE',
+      assignee: '01H00000000000000000000000',
+    });
+    assert.equal(refused.status, 422, 'nobody has that id');
+    const grant = await desk('POST', `/api/v1/users/${reporterId}/assignments`, {
+      roleId: 'editor',
+    });
+    assert.equal(grant.status, 201, grant.text);
+    const login = await desk('POST', '/auth/login', { username, password });
+    assert.equal(login.status, 200, login.text);
+    const reporter = as(login.body.accessToken);
+
+    const made = await desk('POST', '/api/v1/stories', { slug: 'SMOKE', assignee: reporterId });
+    assert.equal(made.status, 201, made.text);
+    const url = `/api/v1/stories/${made.body.id}`;
+    const mine = await reporter('GET', '/api/v1/stories?assignee=me');
+    assert.deepEqual(
+      mine.body.items.map((s) => s.id),
+      [made.body.id],
+    );
+
+    const told = async (type) => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const inbox = await reporter('GET', '/api/v1/inbox');
+        assert.equal(inbox.status, 200, inbox.text);
+        const found = inbox.body.notifications.find(
+          (n) => n.type === type && n.subjectRef?.entityId === made.body.id,
+        );
+        if (found || Date.now() > deadline) return found;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+    assert.match((await told('story.assigned'))?.title ?? 'never told', /SMOKE/);
+
+    let version = 1;
+    const move = async (who, to, reason) => {
+      const res = await who('POST', `${url}/status`, { version, to, reason });
+      if (res.status === 200) version = res.body.version;
+      return res;
+    };
+    assert.equal((await move(reporter, 'writing')).status, 200);
+    assert.equal((await move(reporter, 'review')).status, 200);
+    assert.equal((await move(reporter, 'ready')).status, 403, 'who writes does not approve');
+    assert.equal((await move(desk, 'writing', 'No second source')).status, 200);
+    assert.match((await told('story.returned'))?.title ?? 'never told', /No second source/);
+    assert.equal((await move(reporter, 'review')).status, 200);
+    const approved = await move(desk, 'ready');
+    assert.equal(approved.status, 200, approved.text);
+    assert.equal(approved.body.status, 'ready');
+    const gone = await desk('DELETE', `${url}?version=${version}`);
+    assert.equal(gone.status, 204, gone.text);
+  } finally {
+    // Accounts are never deleted; this one is switched off.
+    await desk('PATCH', `/api/v1/users/${reporterId}`, { state: 'disabled' });
+  }
+});
+
 test('smoke: EP-25.5 — an approval tells the asset’s creator, titled as the channel’s registry says', async () => {
   // The pipeline on a live cluster: the channel's `asset.approved` type is given a title (a CAS on
   // the version read), the smoke user creates and approves an asset, and their inbox — the

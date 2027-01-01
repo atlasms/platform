@@ -8,6 +8,8 @@
 // | `asset.expired`      | `asset.re-review-due` | whoever approved it last                  |
 // | `transcode.failed`   | `transcode.failed`    | whoever asked for the transcode           |
 // | `message.sent`       | `message.mention`     | a user @-mentioned who can read it        |
+// | `story.updated`      | `story.assigned`      | whoever it was given to (EP-38.2)         |
+// | `story.updated`      | `story.returned`      | whoever has it, when it is sent back      |
 //
 // Every recipient is RE-CHECKED before anything is written: their policy (IAM's, as for a request)
 // must let them read the subject — an asset in its category, owned by its creator — or they are
@@ -312,6 +314,31 @@ export class NotificationPipeline {
       });
     });
     return outcome;
+  }
+
+  /**
+   * `story.updated` → the person who has it, when it was given to them or sent back to them
+   * (EP-38.2). Most changes to a story are neither, and nobody is told what they did themselves.
+   */
+  async consumeStoryUpdated(msg: BrokerMessage): Promise<RaiseOutcome> {
+    const e = this.envelopeOf<EventPayloads['story.updated']>(msg, 'story.updated');
+    const p = e.payload;
+    if (p.deleted === true || p.assignee === undefined || p.assignee === p.by) return 'skipped';
+    const type = p.changed?.includes('assignee')
+      ? 'story.assigned'
+      : p.reason !== undefined
+        ? 'story.returned'
+        : undefined;
+    if (type === undefined) return 'skipped';
+    return this.raise(
+      msg,
+      e,
+      type,
+      [p.assignee],
+      { entityType: 'story', entityId: p.storyId },
+      { permission: 'news:read', resource: { channelId: e.channelId } },
+      { story: p.slug, reason: p.reason },
+    );
   }
 
   /** `@<userId>` in a message → that person, when the message is theirs to read. */

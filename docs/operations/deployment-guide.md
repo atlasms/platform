@@ -544,6 +544,10 @@ helm upgrade atlas infra/helm/atlas -n atlas \
 Run `helm upgrade` from a checkout of the **same commit** as the images: the chart is generated from it.
 Deployments with two replicas, Studio among them, roll without an outage; IAM, RIM, HSM and the others
 with one are briefly unavailable, and Postgres, if its settings changed, restarts. Choose a quiet hour.
+**A new permission does not reach the roles you already have.** The starter roles are written once and
+are yours from then on. After an upgrade that brings the Newsroom (EP-38), add `news:read` and
+`news:write` to Journalist / Editor in Admin › Roles. The new role News producer is added for you.
+
 The gateway setting from §7 survives an upgrade and a rollback, but **not** an uninstall.
 
 Something wrong? Return to the previous release:

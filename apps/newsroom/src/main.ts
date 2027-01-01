@@ -100,8 +100,10 @@ const health = new HealthRegistry()
     critical: true,
   });
 
+const policies = new PolicyClient({ origin: config.iamOrigin, ttlMs: config.policyTtlMs });
 const service = new NewsroomService({
   store: pgNewsroomStore(pool),
+  policyFor: (userId) => policies.policyFor(userId),
   // The trace context is captured where the event is CREATED, inside the request (EP-13.3): the
   // relay publishes later on a timer with no ambient context at all.
   traceHeaders: () => {
@@ -109,7 +111,6 @@ const service = new NewsroomService({
     return traceparent ? { traceparent } : undefined;
   },
 });
-const policies = new PolicyClient({ origin: config.iamOrigin, ttlMs: config.policyTtlMs });
 
 const app = await buildNewsroomApp({
   service,

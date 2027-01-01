@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { ulid, type Envelope } from '@atlas/contracts';
 import type { OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
-import { Conflict, NotFound, ValidationError } from '@atlas/service-kit';
+import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
 import type { Rundown, RundownInput } from './rundown.ts';
 import { NewsroomService, type Caller } from './service.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
@@ -37,6 +37,36 @@ const caller = (channelId = CH): Caller => ({
   correlationId: ulid(),
 });
 
+/** The newsroom's people. The desk may do everything; the others only what their permissions say. */
+const [REPORTER, OTHER, READER, ELSEWHERE] = [ulid(), ulid(), ulid(), ulid()] as [string, string, string, string]; // prettier-ignore
+const PEOPLE: Readonly<Record<string, { permissions: string[]; channelId: string }>> = {
+  [REPORTER]: { permissions: ['news:read', 'news:write'], channelId: CH },
+  [OTHER]: { permissions: ['news:read', 'news:write'], channelId: CH },
+  [READER]: { permissions: ['news:read'], channelId: CH },
+  [ELSEWHERE]: { permissions: ['news:read', 'news:write'], channelId: 'ch99' },
+};
+const policyFor = (userId: string) => {
+  const person = PEOPLE[userId];
+  if (person === undefined) return undefined;
+  const { permissions, channelId } = person;
+  return compile({
+    subjectId: userId,
+    permVersion: 1,
+    rules: [{ id: 'r', permissions, scope: { channelIds: [channelId] } }],
+  });
+};
+/** Who approves, and does nothing else. */
+const approver = (): Caller => ({
+  userId: 'user-approver',
+  channelId: CH,
+  policy: compile({
+    subjectId: 'user-approver',
+    permVersion: 1,
+    rules: [{ id: 'r', permissions: ['news:read', 'news:approve'] }],
+  }),
+  correlationId: ulid(),
+});
+
 const DAY = '2027-01-15';
 const bulletin = (over: Partial<RundownInput> = {}): RundownInput => ({
   title: 'News at six',
@@ -55,6 +85,7 @@ const status =
   };
 const conflict = (message?: RegExp) => status(Conflict as never, message);
 const notFound = status(NotFound as never);
+const forbidden = status(Forbidden as never);
 const invalid = (message?: RegExp) => status(ValidationError as never, message);
 
 export function newsroomStoreConformance(name: string, harness: NewsroomStoreHarness): void {
@@ -72,7 +103,7 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
   const it = (title: string, fn: (f: Fixture) => Promise<void>): void => {
     test(`${name}: ${title}`, async () => {
       const { store, outbox, cleanup } = await harness.make();
-      const service = new NewsroomService({ store });
+      const service = new NewsroomService({ store, policyFor });
       try {
         await fn({
           service,
@@ -528,6 +559,134 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     assert.deepEqual(await said(), [], 'nothing changed, so nothing was written');
   });
 
+  it('a story goes along one step at a time, and back only with a reason', async ({
+    service,
+    said,
+    fill,
+  }) => {
+    const [id = ''] = await fill(undefined, 'STRIKE');
+    let version = 1;
+    const move = async (
+      who: Caller,
+      to: 'writing' | 'review' | 'ready',
+      reason?: string,
+    ): Promise<string> => {
+      const story = await service.moveStory(who, id, {
+        version,
+        to,
+        ...(reason !== undefined ? { reason } : {}),
+      });
+      version = story.version;
+      return story.status;
+    };
+    const no = conflict(/cannot go to/);
+    await assert.rejects(move(caller(), 'review'), no, 'Assigned to Review skips the writing');
+    await assert.rejects(move(approver(), 'ready'), no);
+    assert.equal(await move(caller(), 'writing'), 'writing');
+    await assert.rejects(move(caller(), 'writing'), no, 'where it already is');
+    await assert.rejects(move(approver(), 'ready'), no, 'nobody has read it yet');
+    await assert.rejects(move(caller(), 'review', 'done'), invalid(/only then/));
+    assert.equal(await move(caller(), 'review'), 'review');
+    await said();
+
+    await assert.rejects(move(caller(), 'ready'), forbidden, 'who writes does not approve');
+    await assert.rejects(
+      move(approver(), 'writing', 'x'),
+      forbidden,
+      'who approves need not write',
+    );
+    assert.deepEqual(await said(), []);
+    await assert.rejects(move(caller(), 'writing'), invalid(/needs a reason/));
+    assert.equal(await move(caller(), 'writing', 'No second source'), 'writing');
+    assert.equal((await service.getStory(caller(), id)).statusReason, 'No second source');
+    const [event] = await said();
+    const payload = event?.payload as Record<string, unknown>;
+    assert.equal(payload['reason'], 'No second source');
+    assert.deepEqual(payload['changed'], ['status', 'statusReason']);
+
+    // The reason stays while it is Writing, and is not announced again by other changes.
+    await service.updateStory(caller(), id, { version, title: 'Port strike' });
+    version++;
+    const [later] = await said();
+    assert.equal((later?.payload as Record<string, unknown>)['reason'], undefined);
+
+    await move(caller(), 'review');
+    assert.equal((await service.getStory(caller(), id)).statusReason, undefined, 'answered');
+    assert.equal(await move(approver(), 'ready'), 'ready');
+    await assert.rejects(move(caller(), 'review'), no);
+    await assert.rejects(move(caller(), 'writing'), invalid(/needs a reason/), 'it was approved');
+    assert.equal(await move(caller(), 'writing', 'Wrong name'), 'writing');
+    await assert.rejects(
+      service.moveStory(caller(), id, { version: 1, to: 'review' }),
+      conflict(/is at version/),
+    );
+    await assert.rejects(
+      service.moveStory(caller('ch99'), id, { version, to: 'review' }),
+      notFound,
+    );
+  });
+
+  it('a story is one person’s, who can write it, and is found by them', async ({
+    service,
+    store,
+    said,
+  }) => {
+    const dueAt = '2027-01-15T17:00:00.000Z';
+    const mine = await service.createStory(caller(), {
+      slug: 'MINE',
+      assignee: REPORTER,
+      assignedRole: 'reporter',
+      dueAt,
+    });
+    assert.deepEqual(
+      [mine.assignee, mine.assignedRole, mine.dueAt, mine.status],
+      [REPORTER, 'reporter', dueAt, 'assigned'],
+    );
+    const [event] = await said();
+    const payload = event?.payload as Record<string, unknown>;
+    assert.equal(payload['assignee'], REPORTER);
+    assert.equal(payload['slug'], 'MINE');
+    assert.ok((payload['changed'] as string[]).includes('assignee'));
+    const loose = await service.createStory(caller(), { slug: 'LOOSE' });
+    const held = async (assignee: string) =>
+      (await service.listStories(caller(), { assignee })).items.map((s) => s.slug);
+    assert.deepEqual(await held(REPORTER), ['MINE']);
+
+    // Someone who only reads, someone of another channel, nobody: one answer, naming no difference.
+    for (const who of [READER, ELSEWHERE, ulid()]) {
+      const refused = invalid(/no one here by that id writes news/);
+      await assert.rejects(service.createStory(caller(), { slug: 'x', assignee: who }), refused);
+      await assert.rejects(
+        service.updateStory(caller(), loose.id, { version: 1, assignee: who }),
+        refused,
+      );
+    }
+
+    await service.updateStory(caller(), mine.id, { version: 1, assignee: OTHER });
+    assert.deepEqual(await held(REPORTER), []);
+    assert.deepEqual(await held(OTHER), ['MINE']);
+    await service.updateStory(caller(), loose.id, { version: 1, assignee: REPORTER });
+
+    const role = invalid(/needs an assignee/);
+    await assert.rejects(service.createStory(caller(), { slug: 'x', assignedRole: 'r' }), role);
+    await assert.rejects(
+      service.updateStory(caller(), mine.id, { version: 2, assignee: null, assignedRole: 'r' }),
+      role,
+    );
+    // Whoever has it may have lost the grant since: the rest of their story still changes.
+    const row = await service.getStory(caller(), loose.id);
+    await store.transaction(async (tx) => {
+      assert.ok(await tx.putStory({ ...row, assignee: READER, version: 3 }, 2));
+    });
+    const changed = { version: 3, assignee: READER, title: 'Loose ends' };
+    assert.equal((await service.updateStory(caller(), loose.id, changed)).title, 'Loose ends');
+
+    const nobodys = await service.updateStory(caller(), mine.id, { version: 2, assignee: null });
+    assert.ok(!('assignee' in nobodys) && !('assignedRole' in nobodys), 'the role goes with them');
+    assert.equal(nobodys.dueAt, dueAt, 'when it is due does not');
+    assert.deepEqual(await held(OTHER), []);
+  });
+
   it('a rundown has a bound, and a slot belongs to its day', async ({ service, store }) => {
     const made = await service.createRundown(caller(), bulletin());
     await store.transaction(async (tx) => {
@@ -557,7 +716,7 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
           } satisfies NewsroomTx),
         ),
     };
-    const service = new NewsroomService({ store: failing });
+    const service = new NewsroomService({ store: failing, policyFor });
     const { id } = await service.createRundown(caller(), bulletin());
     await said();
     await assert.rejects(service.createStory(caller(), { slug: 'A' }, id), /no room/);

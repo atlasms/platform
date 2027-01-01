@@ -36,6 +36,19 @@ export const STARTER_ROLES: Role[] = [
       },
       // EP-25.2 (decided 2026-10-16): an editor hands work to a person, a group or a role.
       r('editor-flow', ['workflow:act', 'task:assign', 'message:send']),
+      // EP-38 (decided 2026-12-31): a journalist writes the news and does not approve it.
+      r('editor-news', ['news:read', 'news:write']),
+    ],
+  },
+  {
+    // EP-38 (decided 2026-12-31): who runs a bulletin. Approving a story and handing a rundown to
+    // Scheduling are this role's, and in no other starter role but the Administrator's.
+    id: 'news-producer',
+    name: 'News producer',
+    rules: [
+      r('producer-news', ['news:read', 'news:write', 'news:approve', 'news:send']),
+      r('producer-read', ['asset:read', 'schedule:read', 'people:read']),
+      r('producer-chat', ['message:send']),
     ],
   },
   {

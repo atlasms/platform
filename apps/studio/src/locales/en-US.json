@@ -982,6 +982,8 @@
       "asset.rejected": "An asset I created is rejected",
       "asset.re-review-due": "An approval I gave has expired",
       "transcode.failed": "A transcode I asked for failed",
+      "story.assigned": "A story is given to me",
+      "story.returned": "A story is sent back to me",
       "message.mention": "I am mentioned in a message",
       "alert": "Operations alerts",
       "task.escalated": "A task is overdue and was escalated"

@@ -236,6 +236,7 @@ async function seedAccount(
           // EP-38.1: the newsroom, so the smoke suite can make a rundown and its stories.
           'news:read',
           'news:write',
+          'news:approve',
         ],
         scope: { channelIds: [channelId] },
       },

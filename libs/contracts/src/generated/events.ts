@@ -801,7 +801,13 @@ export interface StoryUpdatedPayload {
   storyId: Ulid;
   /** The rundown this story is in after the change, if any. */
   rundownId?: Ulid;
+  /** What the newsroom calls it: what a notification names it by. */
+  slug?: string;
   status: 'assigned' | 'writing' | 'review' | 'ready' | 'onair';
+  /** Who has it after the change, if anyone. With `assignee` in `changed` it was just given to them. */
+  assignee?: string;
+  /** Why it was sent back to Writing; only on the change that did. */
+  reason?: string;
   /** The story's version after the change. */
   version?: number;
   /** True when the story is gone; absent otherwise. */
