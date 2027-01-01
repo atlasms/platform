@@ -24,45 +24,47 @@ import { AssetLocationService } from '../core/storage-targets.service.ts';
         @if (list.length === 0) {
           <p class="note">{{ locale.t('assetEditor.noStoredFiles') }}</p>
         } @else {
-          <table class="files-table">
-            <thead>
-              <tr>
-                <th scope="col">{{ locale.t('assetEditor.fileKind') }}</th>
-                <th scope="col">{{ locale.t('assetEditor.storageTarget') }}</th>
-                <th scope="col">{{ locale.t('assetEditor.fileTier') }}</th>
-                <th scope="col">{{ locale.t('assetEditor.fileStatus') }}</th>
-                <th scope="col">{{ locale.t('assetEditor.filePath') }}</th>
-                <th scope="col">{{ locale.t('assetEditor.replicas') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (f of list; track f.id) {
-                <tr [attr.data-status]="f.storage.status">
-                  <td>
-                    {{ locale.t('assetEditor.fileKind.' + f.kind)
-                    }}{{ f.variant ? ' / ' + f.variant : '' }}
-                  </td>
-                  <td>
-                    <code>{{ f.storage.targetId }}</code>
-                  </td>
-                  <td>{{ f.storage.tier }}</td>
-                  <td>{{ locale.t('assetEditor.fileStatuses.' + f.storage.status) }}</td>
-                  <td>
-                    <code>{{ f.storage.path }}</code>
-                  </td>
-                  <td class="replicas">
-                    @for (r of f.replicas; track r.targetId + r.path) {
-                      <div>
-                        <code>{{ r.targetId }}</code> · {{ r.tier }}
-                      </div>
-                    } @empty {
-                      <span class="note">—</span>
-                    }
-                  </td>
+          <div class="table-scroll">
+            <table class="files-table">
+              <thead>
+                <tr>
+                  <th scope="col">{{ locale.t('assetEditor.fileKind') }}</th>
+                  <th scope="col">{{ locale.t('assetEditor.storageTarget') }}</th>
+                  <th scope="col">{{ locale.t('assetEditor.fileTier') }}</th>
+                  <th scope="col">{{ locale.t('assetEditor.fileStatus') }}</th>
+                  <th scope="col">{{ locale.t('assetEditor.filePath') }}</th>
+                  <th scope="col">{{ locale.t('assetEditor.replicas') }}</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (f of list; track f.id) {
+                  <tr [attr.data-status]="f.storage.status">
+                    <td>
+                      {{ locale.t('assetEditor.fileKind.' + f.kind)
+                      }}{{ f.variant ? ' / ' + f.variant : '' }}
+                    </td>
+                    <td>
+                      <code>{{ f.storage.targetId }}</code>
+                    </td>
+                    <td>{{ f.storage.tier }}</td>
+                    <td>{{ locale.t('assetEditor.fileStatuses.' + f.storage.status) }}</td>
+                    <td>
+                      <code>{{ f.storage.path }}</code>
+                    </td>
+                    <td class="replicas">
+                      @for (r of f.replicas; track r.targetId + r.path) {
+                        <div>
+                          <code>{{ r.targetId }}</code> · {{ r.tier }}
+                        </div>
+                      } @empty {
+                        <span class="note">—</span>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       }
     </section>

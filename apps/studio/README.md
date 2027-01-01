@@ -210,6 +210,15 @@ The Basic-info form asks `PermissionService` separately for `core`, `taxonomy`, 
 role can edit a title without also changing expiry or classification. These checks are affordances;
 MAM repeats them server-side with strict resource context.
 
+### The narrow workbench
+
+Below 600px ([`viewport.ts`](src/app/core/viewport.ts)), which is a laptop at 400% zoom, the workbench
+shows one thing at a time: the side bar lies over the editor, one group of tabs is shown, and the status
+bar keeps its icons. A collection tab puts its pane in the grid's place when the tab itself has less than
+560px, whatever the window has. What each does with the focus is in
+[studio-frontend §1.3](../../docs/architecture/studio-frontend.md#13-the-narrow-workbench-ep-459). Look at
+a new screen at 320px and at 700px: no spec can see a layout.
+
 ### The Files tab: file rows and transcode jobs
 
 The **rows** are MAM's FileRef mirror (EP-17.8) — kind, tier, status, size, checksum, path — read on

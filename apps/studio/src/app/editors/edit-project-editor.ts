@@ -159,163 +159,165 @@ import { Num } from '../core/format.pipes.ts';
         @if (rows()!.length === 0) {
           <p class="muted">{{ locale.t('editProject.empty') }}</p>
         } @else {
-          <table>
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>{{ locale.t('editProject.file') }}</th>
-                <th>{{ locale.t('editProject.in') }}</th>
-                <th>{{ locale.t('editProject.out') }}</th>
-                <th>{{ locale.t('editProject.transition') }}</th>
-                <th>{{ locale.t('editProject.filters') }}</th>
-                <th>
-                  <span class="sr-only">{{ locale.t('editProject.arrange') }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of rows(); track row.key; let i = $index, first = $first, last = $last) {
-                <tr [attr.aria-selected]="selected() === i">
-                  <td class="n">
-                    <button
-                      type="button"
-                      class="link select"
-                      [attr.aria-label]="locale.t('editProject.select')"
-                      [attr.aria-pressed]="selected() === i"
-                      (click)="select(i)"
-                    >
-                      {{ i + 1 }}
-                    </button>
-                  </td>
-                  <td>
-                    <select
-                      [attr.aria-label]="locale.t('editProject.file')"
-                      [value]="row.renditionRef"
-                      (change)="edit(i, 'renditionRef', $any($event.target).value)"
-                    >
-                      @for (ref of refsFor(row); track ref) {
-                        <option [value]="ref" [selected]="ref === row.renditionRef">
-                          {{ ref }}
-                        </option>
-                      }
-                    </select>
-                    @if (problem(i, 'renditionRef'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td>
-                    <input
-                      class="tc"
-                      [attr.aria-label]="locale.t('editProject.in')"
-                      [value]="row.in"
-                      [attr.aria-invalid]="problem(i, 'inSec') ? 'true' : null"
-                      (input)="edit(i, 'in', $any($event.target).value)"
-                    />
-                    @if (problem(i, 'inSec'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td>
-                    <input
-                      class="tc"
-                      [attr.aria-label]="locale.t('editProject.out')"
-                      [value]="row.out"
-                      [attr.aria-invalid]="problem(i, 'outSec') ? 'true' : null"
-                      (input)="edit(i, 'out', $any($event.target).value)"
-                    />
-                    @if (problem(i, 'outSec'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td class="transition">
-                    <!-- The first clip has nothing to transition from (media-editor.md §5.3). -->
-                    <select
-                      [attr.aria-label]="locale.t('editProject.transition')"
-                      [disabled]="first && !row.transitionIn"
-                      (change)="setTransition(i, $any($event.target).value)"
-                    >
-                      <option value="" [selected]="!row.transitionIn">
-                        {{ locale.t('editProject.cut') }}
-                      </option>
-                      @for (t of transitions(); track t) {
-                        <option [value]="t" [selected]="t === row.transitionIn">
-                          {{ locale.t('editProject.transitions.' + t) }}
-                        </option>
-                      }
-                    </select>
-                    @if (row.transitionIn) {
-                      <input
-                        class="secs"
-                        inputmode="decimal"
-                        [attr.aria-label]="locale.t('editProject.transitionSec')"
-                        [placeholder]="defaultSec"
-                        [value]="row.transitionSec"
-                        [attr.aria-invalid]="problem(i, 'transitionSec') ? 'true' : null"
-                        (input)="setTransitionSec(i, $any($event.target).value)"
-                      />
-                      <span class="muted">s</span>
-                    }
-                    @if (problem(i, 'transitionIn'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                    @if (problem(i, 'transitionSec'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td class="filters">
-                    <details>
-                      <summary>
-                        {{
-                          row.filters.length > 0 ? filterNames(row) : locale.t('editProject.none')
-                        }}
-                      </summary>
-                      @for (f of filterChoices(); track f) {
-                        <label>
-                          <input
-                            type="checkbox"
-                            [checked]="row.filters.includes(f)"
-                            (change)="toggleFilter(i, f)"
-                          />
-                          {{ locale.t('editProject.filterNames.' + f) }}
-                        </label>
-                      }
-                    </details>
-                    @if (problem(i, 'filters'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td class="arrange">
-                    <button
-                      type="button"
-                      class="action up"
-                      [attr.aria-label]="locale.t('editProject.moveUp')"
-                      [disabled]="first"
-                      (click)="move(i, -1)"
-                    >
-                      <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="action down"
-                      [attr.aria-label]="locale.t('editProject.moveDown')"
-                      [disabled]="last"
-                      (click)="move(i, 1)"
-                    >
-                      <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="action remove"
-                      [attr.aria-label]="locale.t('editProject.remove')"
-                      (click)="remove(i)"
-                    >
-                      <span class="codicon codicon-close" aria-hidden="true"></span>
-                    </button>
-                  </td>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{{ locale.t('editProject.file') }}</th>
+                  <th>{{ locale.t('editProject.in') }}</th>
+                  <th>{{ locale.t('editProject.out') }}</th>
+                  <th>{{ locale.t('editProject.transition') }}</th>
+                  <th>{{ locale.t('editProject.filters') }}</th>
+                  <th>
+                    <span class="sr-only">{{ locale.t('editProject.arrange') }}</span>
+                  </th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (row of rows(); track row.key; let i = $index, first = $first, last = $last) {
+                  <tr [attr.aria-selected]="selected() === i">
+                    <td class="n">
+                      <button
+                        type="button"
+                        class="link select"
+                        [attr.aria-label]="locale.t('editProject.select')"
+                        [attr.aria-pressed]="selected() === i"
+                        (click)="select(i)"
+                      >
+                        {{ i + 1 }}
+                      </button>
+                    </td>
+                    <td>
+                      <select
+                        [attr.aria-label]="locale.t('editProject.file')"
+                        [value]="row.renditionRef"
+                        (change)="edit(i, 'renditionRef', $any($event.target).value)"
+                      >
+                        @for (ref of refsFor(row); track ref) {
+                          <option [value]="ref" [selected]="ref === row.renditionRef">
+                            {{ ref }}
+                          </option>
+                        }
+                      </select>
+                      @if (problem(i, 'renditionRef'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td>
+                      <input
+                        class="tc"
+                        [attr.aria-label]="locale.t('editProject.in')"
+                        [value]="row.in"
+                        [attr.aria-invalid]="problem(i, 'inSec') ? 'true' : null"
+                        (input)="edit(i, 'in', $any($event.target).value)"
+                      />
+                      @if (problem(i, 'inSec'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td>
+                      <input
+                        class="tc"
+                        [attr.aria-label]="locale.t('editProject.out')"
+                        [value]="row.out"
+                        [attr.aria-invalid]="problem(i, 'outSec') ? 'true' : null"
+                        (input)="edit(i, 'out', $any($event.target).value)"
+                      />
+                      @if (problem(i, 'outSec'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td class="transition">
+                      <!-- The first clip has nothing to transition from (media-editor.md §5.3). -->
+                      <select
+                        [attr.aria-label]="locale.t('editProject.transition')"
+                        [disabled]="first && !row.transitionIn"
+                        (change)="setTransition(i, $any($event.target).value)"
+                      >
+                        <option value="" [selected]="!row.transitionIn">
+                          {{ locale.t('editProject.cut') }}
+                        </option>
+                        @for (t of transitions(); track t) {
+                          <option [value]="t" [selected]="t === row.transitionIn">
+                            {{ locale.t('editProject.transitions.' + t) }}
+                          </option>
+                        }
+                      </select>
+                      @if (row.transitionIn) {
+                        <input
+                          class="secs"
+                          inputmode="decimal"
+                          [attr.aria-label]="locale.t('editProject.transitionSec')"
+                          [placeholder]="defaultSec"
+                          [value]="row.transitionSec"
+                          [attr.aria-invalid]="problem(i, 'transitionSec') ? 'true' : null"
+                          (input)="setTransitionSec(i, $any($event.target).value)"
+                        />
+                        <span class="muted">s</span>
+                      }
+                      @if (problem(i, 'transitionIn'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                      @if (problem(i, 'transitionSec'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td class="filters">
+                      <details>
+                        <summary>
+                          {{
+                            row.filters.length > 0 ? filterNames(row) : locale.t('editProject.none')
+                          }}
+                        </summary>
+                        @for (f of filterChoices(); track f) {
+                          <label>
+                            <input
+                              type="checkbox"
+                              [checked]="row.filters.includes(f)"
+                              (change)="toggleFilter(i, f)"
+                            />
+                            {{ locale.t('editProject.filterNames.' + f) }}
+                          </label>
+                        }
+                      </details>
+                      @if (problem(i, 'filters'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td class="arrange">
+                      <button
+                        type="button"
+                        class="action up"
+                        [attr.aria-label]="locale.t('editProject.moveUp')"
+                        [disabled]="first"
+                        (click)="move(i, -1)"
+                      >
+                        <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
+                      </button>
+                      <button
+                        type="button"
+                        class="action down"
+                        [attr.aria-label]="locale.t('editProject.moveDown')"
+                        [disabled]="last"
+                        (click)="move(i, 1)"
+                      >
+                        <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
+                      </button>
+                      <button
+                        type="button"
+                        class="action remove"
+                        [attr.aria-label]="locale.t('editProject.remove')"
+                        (click)="remove(i)"
+                      >
+                        <span class="codicon codicon-close" aria-hidden="true"></span>
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
         <p class="muted total">
           {{ counted() | num }} {{ locale.t('editProject.clips') }} · {{ total() }}

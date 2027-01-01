@@ -97,11 +97,18 @@ import { Num } from '../core/format.pipes.ts';
     }
   `,
   styles: `
+    /* Over the frame, in the corner above the status bar, however many lines that takes: its place
+       in the workbench's grid, over every column. */
+    :host {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      place-self: end;
+      inline-size: min(24rem, 100% - 2rem);
+      z-index: 10;
+      margin-inline-end: 1rem;
+      margin-block-end: 0.75rem;
+    }
     .tray {
-      position: fixed;
-      inset-inline-end: 1rem;
-      inset-block-end: calc(var(--size-status-bar) + 0.75rem);
-      inline-size: min(24rem, calc(100vw - 2rem));
       max-block-size: 60vh;
       display: grid;
       grid-template-rows: auto 1fr;
@@ -110,7 +117,6 @@ import { Num } from '../core/format.pipes.ts';
       background: var(--color-bg-notification);
       color: var(--color-fg);
       box-shadow: var(--shadow-lg);
-      z-index: 10;
     }
     header {
       display: flex;

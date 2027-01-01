@@ -77,48 +77,50 @@ export const PUBLICATION_STATES: readonly WebPublication['state'][] = [
     @if (loaded() && items().length === 0) {
       <p class="muted">{{ locale.t('webPublications.none') }}</p>
     } @else {
-      <table>
-        <thead>
-          <tr>
-            <th>{{ locale.t('webPublications.asset') }}</th>
-            <th>{{ locale.t('webPublications.site') }}</th>
-            <th>{{ locale.t('webPublications.source') }}</th>
-            <th>{{ locale.t('webPublications.state') }}</th>
-            <th>{{ locale.t('webPublications.when') }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (p of items(); track p.id) {
-            <tr [attr.data-state]="p.state">
-              <td dir="ltr">
-                <code>{{ p.assetId }}</code>
-              </td>
-              <td dir="ltr">{{ p.targetKey }}</td>
-              <td>
-                {{ locale.t('webPublications.sources.' + p.source) }}
-                @if (p.airing) {
-                  <small class="muted"> · {{ when(p.airing.start) }}</small>
-                }
-              </td>
-              <td>
-                {{ locale.t('webPublications.states.' + p.state) }}
-                @if (p.lastError) {
-                  <small class="muted"> · {{ p.lastError }}</small>
-                }
-              </td>
-              <td>{{ moment(p) }}</td>
-              <td>
-                @if (p.state === 'published' && !readOnly() && !p.withdrawRequested) {
-                  <button type="button" class="danger" [disabled]="busy()" (click)="withdraw(p)">
-                    {{ locale.t('webPublications.withdraw') }}
-                  </button>
-                }
-              </td>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ locale.t('webPublications.asset') }}</th>
+              <th>{{ locale.t('webPublications.site') }}</th>
+              <th>{{ locale.t('webPublications.source') }}</th>
+              <th>{{ locale.t('webPublications.state') }}</th>
+              <th>{{ locale.t('webPublications.when') }}</th>
+              <th></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (p of items(); track p.id) {
+              <tr [attr.data-state]="p.state">
+                <td dir="ltr">
+                  <code>{{ p.assetId }}</code>
+                </td>
+                <td dir="ltr">{{ p.targetKey }}</td>
+                <td>
+                  {{ locale.t('webPublications.sources.' + p.source) }}
+                  @if (p.airing) {
+                    <small class="muted"> · {{ when(p.airing.start) }}</small>
+                  }
+                </td>
+                <td>
+                  {{ locale.t('webPublications.states.' + p.state) }}
+                  @if (p.lastError) {
+                    <small class="muted"> · {{ p.lastError }}</small>
+                  }
+                </td>
+                <td>{{ moment(p) }}</td>
+                <td>
+                  @if (p.state === 'published' && !readOnly() && !p.withdrawRequested) {
+                    <button type="button" class="danger" [disabled]="busy()" (click)="withdraw(p)">
+                      {{ locale.t('webPublications.withdraw') }}
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     }
   `,
   styleUrls: ['./admin-editor.scss'],

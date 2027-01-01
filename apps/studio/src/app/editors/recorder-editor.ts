@@ -278,32 +278,34 @@ const FIELDS = new Set([
         } @else if (captures().length === 0) {
           <p class="muted">{{ locale.t('recorders.noCaptures') }}</p>
         } @else {
-          <table class="captures">
-            <thead>
-              <tr>
-                <th>{{ locale.t('recorders.file') }}</th>
-                <th>{{ locale.t('recorders.part') }}</th>
-                <th>{{ locale.t('recorders.state') }}</th>
-                <th>{{ locale.t('recorders.worker') }}</th>
-                <th>{{ locale.t('recorders.reason') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (c of captures(); track c.id) {
-                <tr [class.hole]="hole(c)">
-                  <td>{{ time(c.fileStart) }}–{{ time(c.fileEnd) }}</td>
-                  <td>{{ c.part }}</td>
-                  <td>
-                    <span class="state" [attr.data-state]="c.state">{{
-                      locale.t('recorders.captureState.' + c.state)
-                    }}</span>
-                  </td>
-                  <td>{{ c.holder ?? '—' }}</td>
-                  <td>{{ c.reason ?? '' }}</td>
+          <div class="table-scroll">
+            <table class="captures">
+              <thead>
+                <tr>
+                  <th>{{ locale.t('recorders.file') }}</th>
+                  <th>{{ locale.t('recorders.part') }}</th>
+                  <th>{{ locale.t('recorders.state') }}</th>
+                  <th>{{ locale.t('recorders.worker') }}</th>
+                  <th>{{ locale.t('recorders.reason') }}</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (c of captures(); track c.id) {
+                  <tr [class.hole]="hole(c)">
+                    <td>{{ time(c.fileStart) }}–{{ time(c.fileEnd) }}</td>
+                    <td>{{ c.part }}</td>
+                    <td>
+                      <span class="state" [attr.data-state]="c.state">{{
+                        locale.t('recorders.captureState.' + c.state)
+                      }}</span>
+                    </td>
+                    <td>{{ c.holder ?? '—' }}</td>
+                    <td>{{ c.reason ?? '' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </section>
     }

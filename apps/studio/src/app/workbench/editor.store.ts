@@ -42,8 +42,16 @@ export class EditorStore {
   readonly hasUnsavedChanges = computed(() => isDirty(this._layout()));
   readonly isEmpty = computed(() => this._layout().groups.length === 0);
 
+  private readonly _opened = signal(0);
+  /**
+   * Counts what was opened to be looked at, a tab that was already in front included: the layout
+   * does not change then, and a narrow workbench must still uncover it (EP-45.9).
+   */
+  readonly opened = this._opened.asReadonly();
+
   open(descriptor: OpenDescriptor): void {
     this.update(openTab(this._layout(), descriptor));
+    if (!descriptor.preserveFocus) this._opened.update((n) => n + 1);
   }
 
   focus(groupId: string, tabId: string): void {

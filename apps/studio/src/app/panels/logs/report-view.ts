@@ -212,6 +212,8 @@ const KEY_LABELS: Readonly<Record<string, string>> = {
     }
     .report {
       display: grid;
+      /* Not as wide as a table in it asks for: each scrolls in its own region. */
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--spacing-size200);
     }
     .stale {

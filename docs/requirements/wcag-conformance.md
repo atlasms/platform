@@ -5,8 +5,8 @@
 | **Product** | Atlas Studio, the browser workbench ([studio-frontend.md](../architecture/studio-frontend.md)) |
 | **Standard** | [WCAG 2.1](https://www.w3.org/TR/WCAG21/), Level A and AA — the target set by [NFR-USE-3](06-non-functional-requirements.md#usability) |
 | **Scope** | The core flows (§1), in English (en-US), Arabic (ar-AE) and Persian (fa-IR), in all four palettes |
-| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781) |
-| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 40 are supported, 3 partially supported, 1 not supported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
+| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781); reflow again on 2027-01-01, after EP-45.9 (#847) |
+| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 41 are supported, 3 partially supported, none is unsupported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
 | **Screen-reader pass** | **Not yet done.** It needs people, and §6 is its script. Until it is run, no claim here covers what a screen reader actually says |
 
 This report is the EP-45 deliverable ([doc 21](../roadmap/21-epic-breakdown.md#ep-45--accessibility--i18nrtl-qa-refined-2026-12-26)). Its WCAG table follows the usual layout of an accessibility conformance report: each criterion, how far it is met, and why. Update this report whenever a criterion's status moves (§7).
@@ -39,6 +39,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | **axe-core in a real browser** (headless Microsoft Edge over CDP, against the dev cluster) | Colour contrast on 11 core screens × 4 palettes × en-US and fa-IR (EP-45.7). |
 | **Keyboard walks** with real key presses in the browser | Tab lists, the navigation trees, the data grid and its pane, the workflow designer (move, connect, delete), and focus return after Escape (EP-45.2, 45.3, 45.5). |
 | **Layout probes** | The page width at 1024px, at 200% zoom (a 700px viewport) and at 320px. Text spacing set to WCAG 1.4.12's values on 7 core screens, with every element whose text is cut off counted before and after. |
+| **A narrow window** (EP-45.9) | Every panel, collection, pane, New form and rich editor in headless Chrome against a fake gateway, at 320×640 and 320×256 (1280×1024 at 400% zoom) and at 700px (200%), in English. The core screens also at 1440px, and at 320px in Arabic and Persian, with a sample in all four palettes. Each element that ends outside the window, and each box that scrolls sideways, was listed. Real Tab, arrow, Enter and Escape presses for the side bar, the grid and its pane, and the tab groups. |
 | **Forced colours** | Chromium's forced-colors emulation, dark and light. |
 | **Reading the code** | Every template, for the criteria a tool cannot judge: names, instructions, errors, timing, language, changes of context. |
 | **Arithmetic on the design tokens** | Non-text contrast of control edges, the focus ring and selection fills, in all four palettes. |
@@ -66,8 +67,11 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 - **1.4.11 Non-text contrast:** field edges, the segmented control's frame and a selected row's outline are 3:1 or more in every palette (§5.2, 2026-12-27).
 - **Found on the way:** after a reload, Split could give a new editor group the id of a restored one. From then on the two groups showed the same tabs and every move went to both. Group ids now come from the layout, and a workspace saved that way is repaired when it loads.
 
+**Fixed after the report (EP-45.9, 2027-01-01):**
+- **1.4.10 Reflow:** a narrow layout below 600px, and so at 400% zoom (§5.1).
+- **Found on the way:** between about 600 and 870px, which is 200% zoom on most laptops, the status bar cut off the language choice and Sign out, and the workflow designer's side pane left its canvas no room. The bar now wraps, and the designer puts the pane under the canvas. A table wider than its editor now scrolls by itself, where it used to drag the editor's header and forms along.
+
 **Known not to conform** (details in §5):
-- **1.4.10 Reflow** — at 320px, the collection pane is cut off.
 - **1.4.12 Text spacing** — some truncated text remains.
 - **2.2.2 Pause, stop, hide** — live counts update with no pause.
 - **3.1.2 Language of parts** — the customer's own text carries no language.
@@ -98,9 +102,9 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | 1.4.1 Use of Color | A | Supports | A state is a word in an outlined tag, never a colour alone. Errors are words. Selection and the current item carry `aria-selected` or `aria-current`, and forced colours draw them in the system's Highlight (EP-45.7). Toned grid cells hold the state's words. |
 | 1.4.2 Audio Control | A | Supports | Nothing plays on its own; the player starts only when the person starts it. |
 | 1.4.3 Contrast (Minimum) | AA | Supports | axe's contrast rule passes on 11 core screens in all four palettes, in English and Persian (EP-45.7). IAM refuses a channel's brand accent that would be illegible, using the same WCAG arithmetic. |
-| 1.4.4 Resize Text | AA | Supports | At 200% zoom nothing is lost and the page does not scroll sideways. A wide table scrolls inside its editor. The side bar takes at most 40% of the window. |
+| 1.4.4 Resize Text | AA | Supports | At 200% zoom nothing is lost and the page does not scroll sideways. A wide table scrolls by itself inside its editor. The side bar takes at most 40% of the window, the status bar wraps onto a second line, and the workflow designer puts its side pane under its canvas (the last two fixed in EP-45.9). |
 | 1.4.5 Images of Text | AA | Supports | Studio draws no text as images. |
-| 1.4.10 Reflow | AA | **Does not support** | It works at 640–700px (200% zoom of a laptop screen). It fails at 320px (400% zoom): the activity bar and side bar leave the editor area 140px wide, and a collection's pane, at least 371px wide, is cut off. The 2-D exception covers the grid, the reel and the designer canvas, but not the forms. Studio is designed desktop-first ([NFR-USE-1](06-non-functional-requirements.md#usability): usable at 1024px and above, graceful below). §5.1 |
+| 1.4.10 Reflow | AA | Supports | Below 600px, and so at 320px (400% zoom), the workbench shows one thing at a time: the side bar opens over the editor, one group of tabs is shown, and a collection's pane takes the place of its grid. No screen needs sideways scrolling to be read, except what the criterion leaves out because it needs two dimensions: data tables and grids, the reel and the designer's canvas. Each of those scrolls by itself. §5.1 |
 | 1.4.11 Non-text Contrast | AA | Supports | The focus ring: 3.6:1 in Dark Modern, 6.3:1 in Light Modern, 5.5–8.2:1 in the high-contrast palettes. The active tab's line passes. The edges of text fields, selects and checkboxes, and the segmented control's frame: 3.5:1 or more on every surface a control sits on, in Dark Modern (#767676) and Light Modern (#808080); 3.7–10.5:1 in the high-contrast palettes. A selected row, focused or not, has a 1px edge of the same contrast (`color-border-selected`), since its fill alone is 1.2–1.4:1. These depart from VS Code's colours, decided 2026-12-27 (§5.2). |
 | 1.4.12 Text Spacing | AA | Partially supports | With WCAG's spacing applied to 7 core screens, the grids' fixed columns no longer cut text off (fixed in EP-45.8). Still cut off with "…": an editor tab's title (its full name is in its tooltip and in its accessible name); a long value in a flexible grid column while the pane is open (the full value is in the cell's tooltip and in the pane); a long path in the category list box. §5.3 |
 | 1.4.13 Content on Hover or Focus | AA | Supports | The only content that appears on hover is the browser's own tooltip (`title`), which the browser controls. Studio has no hover popups of its own. |
@@ -154,15 +158,17 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 
 Each item names what fails, why it is so, and what would fix it. An item marked **decision** changes the design, so it is the product owner's call before anyone builds it.
 
-### 5.1 Reflow at 320px (1.4.10) — to be fixed (EP-45.9, decided 2026-12-31)
+### 5.1 Reflow at 320px (1.4.10) — fixed
 
-**What fails:** at 400% zoom, the workbench's three columns leave a 140px editor area, and a collection's side pane does not fit in it.
+**What failed:** at 400% zoom, the workbench's three columns left a 140px editor area, and a collection's side pane did not fit in it.
 
-**What would fix it:** a narrow layout below about 600px:
-- the side bar opens over the editor instead of beside it;
-- a collection's pane replaces its grid instead of sitting beside it.
+**Fixed (EP-45.9, decided 2026-12-31):** a narrow layout below 600px, described in [studio-frontend.md §1.3](../architecture/studio-frontend.md#13-the-narrow-workbench-ep-459). In short:
+- A panel's icon opens the side bar **over** the editor and takes the focus there. Escape gives the focus back to the icon. Pressing in the editor, tabbing into it, or opening something closes the side bar, so the focus is never on something covered (2.4.3, 2.4.7).
+- A collection's **pane takes the place of its grid**. The arrows still walk the grid without leaving it; Enter or a press opens the pane, and closing it gives the focus back to the row.
+- **One group of tabs** is shown, with a button for the next one that says which group it is.
+- **Words leave the status bar** for an icon, a tooltip and a screen reader.
 
-That is new design work beyond NFR-USE-1's "graceful below 1024px".
+The grid, the log's tables, the reel and the designer's canvas still scroll sideways by themselves. They are the two-dimensional content the criterion leaves out.
 
 ### 5.2 Input edges and selection fills in the Modern palettes (1.4.11) — fixed
 

@@ -2,12 +2,14 @@
 // Home and End to move, Enter and Space to select, Delete or Ctrl+F4 to close. The close mark is
 // the pointer's alone — a control inside a tab would be a control inside a control.
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { ProfilesService } from '../core/profiles.service.ts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { Viewport } from '../core/viewport.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
 import { expectAccessible } from '../testing/accessible.ts';
@@ -191,6 +193,28 @@ describe('EditorArea tabs', () => {
     await expectAccessible(root);
   });
 
+  it('the one in hand is brought onto the strip, whoever opened it (EP-45.9)', () => {
+    const seen: string[] = [];
+    const proto = Element.prototype as { scrollIntoView?: unknown };
+    const was = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element, how: unknown) {
+      seen.push(this.id + JSON.stringify(how));
+    };
+    try {
+      const { store, fixture } = setup();
+      const nearest = '{"block":"nearest","inline":"nearest"}';
+      expect(seen).toEqual(['tab-' + store.activeTab()!.id + nearest]);
+      store.open({ type: 'note', resourceId: 'c', title: 'C', icon: '·' });
+      fixture.detectChanges();
+      expect(seen[1]).toBe('tab-' + store.activeTab()!.id + nearest);
+      store.setDirty(store.activeTab()!.id, true);
+      fixture.detectChanges();
+      expect(seen, 'a change to the tab itself scrolls nothing').toHaveLength(2);
+    } finally {
+      proto.scrollIntoView = was;
+    }
+  });
+
   it('select on Enter and on Space, which does not scroll', () => {
     const { store, fixture, tab } = setup();
     key(tab('A'), 'Enter');
@@ -209,6 +233,52 @@ describe('EditorArea tabs', () => {
     fixture.detectChanges();
     expect(store.activeTab()?.resourceId).toBe('b');
     expect(tab('A')).toBeUndefined();
+  });
+});
+
+describe('EditorArea in a narrow window (EP-45.9)', () => {
+  const narrow = signal(true);
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: Viewport, useValue: { narrow } }] });
+    narrow.set(true);
+  });
+  const shown = (root: HTMLElement) =>
+    [...root.querySelectorAll('.group')].map((g) => !g.classList.contains('away'));
+  const next = (root: HTMLElement) =>
+    root.querySelector<HTMLButtonElement>('.group:not(.away) button.split');
+
+  it('one group is shown, the one in use; the button goes round them, with the focus and its place said', async () => {
+    const { store, fixture, root, tab } = setup();
+    expect(next(root), 'one group: nothing to go to, and no room to split').toBeNull();
+    store.splitTo(store.groups()[0]!.id, store.activeTab()!.id);
+    fixture.detectChanges();
+    expect(shown(root)).toEqual([false, true]);
+    expect(next(root)!.textContent).toContain('2/2');
+    expect(next(root)!.getAttribute('aria-label')).toBe('editor.nextGroup');
+    const say = vi.spyOn(TestBed.inject(Announcer), 'say');
+
+    next(root)!.click();
+    fixture.detectChanges();
+    expect(shown(root)).toEqual([true, false]);
+    expect(next(root)!.textContent).toContain('1/2');
+    await new Promise((r) => setTimeout(r));
+    expect(document.activeElement).toBe(tab('A'));
+    expect(say).toHaveBeenCalledWith('editor.movedToGroup');
+
+    next(root)!.click();
+    fixture.detectChanges();
+    expect(shown(root)).toEqual([false, true]);
+  });
+
+  it('a wider window shows them side by side again, and can split', () => {
+    const { store, fixture, root } = setup();
+    store.splitTo(store.groups()[0]!.id, store.activeTab()!.id);
+    narrow.set(false);
+    store.open({ type: 'note', resourceId: 'c', title: 'C', icon: '·' });
+    fixture.detectChanges();
+    expect(shown(root)).toEqual([true, true]);
+    expect(next(root)!.getAttribute('aria-label')).toBe('editor.split');
   });
 });
 

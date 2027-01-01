@@ -22,12 +22,15 @@ import { Num } from '../../core/format.pipes.ts';
 
 const PANE_WIDTH_KEY = 'atlas.collectionPane';
 const PANE_MIN = 320;
+/** What the pane's least width and a grid worth reading need side by side. Under it, one at a time. */
+const BESIDE_MIN = 560;
 
 /**
  * A collection tab (#768, decided 2026-12-25): a toolbar — the view's name, how many, a filter,
  * Refresh and New — over a grid of its items, and beside the grid a PANE where the chosen item is
  * edited (or a new one made). The pane is as wide as the person last dragged it, kept on this
- * device. studio-frontend.md §2.
+ * device. Where the tab is too narrow for both — a small window, 400% zoom, a tab split in two —
+ * the pane takes the grid's place (EP-45.9). studio-frontend.md §2.
  *
  * Projected: `[grid]` — the grid; `[detail]` — what the pane shows (an `atlas-collection-pane`);
  * `[tools]` — a view's own toolbar controls (a "show deprecated" switch), before Refresh;
@@ -36,7 +39,15 @@ const PANE_MIN = 320;
  */
 @Component({
   selector: 'atlas-collection-layout',
-  host: { '(keydown.enter)': 'openRow($event)' },
+  host: {
+    '(keydown.enter)': 'openRow($event)',
+    '(keydown.arrowdown)': 'browse($event)',
+    '(keydown.arrowup)': 'browse($event)',
+    '(click)': 'pick($event)',
+    '[class.single]': 'single()',
+    '[class.replaced]': 'replaced()',
+    '[class.browsing]': 'single() && browsing()',
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Num],
   template: `
@@ -105,6 +116,7 @@ const PANE_MIN = 320;
           tabindex="-1"
           [attr.aria-label]="paneTitle()"
           (keydown.escape)="close($event)"
+          (focusin)="browsing.set(false)"
         >
           <header class="pane-bar">
             <span class="pane-title">{{ paneTitle() }}</span>
@@ -126,9 +138,14 @@ const PANE_MIN = 320;
   styles: `
     :host {
       display: grid;
-      grid-template-rows: auto auto auto minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+      /* max-content, not auto: in a short window an auto row shrinks to its item's least height, and
+         a toolbar of two lines would lie over the grid. */
+      grid-template-rows: repeat(3, max-content) minmax(12rem, 1fr);
       block-size: 100%;
       min-block-size: 0;
+      /* A window too short for the toolbar and a few rows scrolls as a whole. */
+      overflow: auto;
     }
     .bar {
       display: flex;
@@ -184,6 +201,32 @@ const PANE_MIN = 320;
     .body.with-pane {
       grid-template-columns: minmax(0, 1fr) 4px minmax(${PANE_MIN}px, min(var(--pane-width), 70%));
     }
+    /* One at a time (EP-45.9): the pane in the grid's place, or the grid alone while the arrows go
+       through its rows. What is hidden stays made, so neither loses its place. */
+    :host(.single) .bar {
+      flex-wrap: wrap;
+      padding-block: var(--spacing-size40);
+      padding-inline: var(--spacing-size120);
+    }
+    :host(.single) .filter {
+      flex: 1 1 8rem;
+      margin-inline-start: 0;
+    }
+    :host(.single) .toolbar {
+      flex-wrap: wrap;
+      min-inline-size: 0;
+    }
+    :host(.single) .filters {
+      padding-inline: var(--spacing-size120);
+    }
+    :host(.single) .body.with-pane {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    :host(.single) .sash,
+    :host(.browsing) .pane,
+    :host(.replaced) :is(.grid-area, .bar, .filters) {
+      display: none;
+    }
     .grid-area {
       display: grid;
       grid-template-rows: minmax(0, 1fr);
@@ -204,6 +247,8 @@ const PANE_MIN = 320;
     }
     .pane {
       display: grid;
+      /* No wider than its column: a long title would push the close button out of it. */
+      grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
       min-block-size: 0;
       background: var(--color-bg);
@@ -264,11 +309,45 @@ export class CollectionLayout {
 
   /** Enter on a grid row: the row is chosen (the grid did it), and the pane takes the focus. */
   protected openRow(event: Event): void {
-    if (!(event.target as HTMLElement).closest('tr[data-row]')) return;
+    if (!onRow(event)) return;
+    this.browsing.set(false);
     this.afterRender(() => this.pane()?.focus());
   }
 
+  /*
+   * One at a time (EP-45.9). The pane takes the grid's place when there is no room for both. The
+   * arrows still go through the rows, though each choice opens its pane: until the person opens one
+   * — Enter, or a press — the grid stays, or the second row would be out of the keyboard's reach.
+   */
+  private readonly bodyWidth = signal(Number.POSITIVE_INFINITY);
+  protected readonly single = computed(() => this.bodyWidth() < BESIDE_MIN);
+  protected readonly browsing = signal(false);
+  /** The pane is where the grid was. */
+  protected readonly replaced = computed(
+    () => this.single() && this.paneOpen() && !this.browsing(),
+  );
+
+  protected browse(event: Event): void {
+    if (onRow(event)) this.browsing.set(true);
+  }
+
+  protected pick(event: Event): void {
+    if (onRow(event)) this.browsing.set(false);
+  }
+
+  /** What had the focus goes with the grid: the pane that took its place has it then. */
+  private readonly follow = effect(() => {
+    if (!this.replaced()) return;
+    const host = this.host.nativeElement;
+    if (!host.contains(document.activeElement)) return;
+    this.afterRender(() => {
+      const pane = this.pane();
+      if (!pane?.contains(document.activeElement)) pane?.focus();
+    });
+  });
+
   protected startCreate(): void {
+    this.browsing.set(false);
     this.create.emit();
     this.afterRender(() => {
       const pane = this.pane();
@@ -298,6 +377,19 @@ export class CollectionLayout {
     });
   }
 
+  /**
+   * The body's width, as it changes. A tab in the background has none, and keeps its layout. Where
+   * it narrows while the person is in the grid, the grid is what stays.
+   */
+  private measured(width: number): void {
+    if (width === 0) return;
+    const was = this.single();
+    this.bodyWidth.set(width);
+    const at = document.activeElement;
+    if (this.single() && !was && at && this.host.nativeElement.contains(at))
+      this.browsing.set(at.closest('.grid-area') !== null);
+  }
+
   private pane(): HTMLElement | null {
     return this.host.nativeElement.querySelector<HTMLElement>('aside.pane');
   }
@@ -319,7 +411,10 @@ export class CollectionLayout {
   private readonly watchBody = effect((onCleanup) => {
     const body = this.bodyRef()?.nativeElement;
     if (!body || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => this.paneMax.set(widestPane(body)));
+    const observer = new ResizeObserver(() => {
+      this.paneMax.set(widestPane(body));
+      this.measured(body.clientWidth);
+    });
     observer.observe(body);
     onCleanup(() => observer.disconnect());
   });
@@ -376,6 +471,10 @@ export class CollectionLayout {
     sash.addEventListener('pointerup', up);
     this.destroyRef.onDestroy(up);
   }
+}
+
+function onRow(event: Event): boolean {
+  return (event.target as HTMLElement).closest('tr[data-row]') !== null;
 }
 
 /** The pane may take at most 70% of the collection's body, and never less than its least. */

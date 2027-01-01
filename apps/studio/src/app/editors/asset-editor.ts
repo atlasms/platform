@@ -825,37 +825,42 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
           } @else if (files()!.length === 0) {
             <p class="files-note">{{ locale.t('assetEditor.noFiles') }}</p>
           } @else {
-            <table class="file-rows">
-              <thead>
-                <tr>
-                  <th>{{ locale.t('assetEditor.fileKind') }}</th>
-                  <th>{{ locale.t('assetEditor.fileTier') }}</th>
-                  <th>{{ locale.t('assetEditor.fileStatus') }}</th>
-                  <th>{{ locale.t('assetEditor.fileSize') }}</th>
-                  <th>{{ locale.t('assetEditor.fileChecksum') }}</th>
-                  <th>{{ locale.t('assetEditor.filePath') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (file of files(); track file.id) {
-                  <tr [attr.data-status]="file.storage.status">
-                    <td>
-                      {{ locale.t('assetEditor.fileKind.' + file.kind) }}
-                      @if (file.variant) {
-                        <span class="muted">· {{ file.variant }}</span>
-                      }
-                    </td>
-                    <td>{{ file.storage.tier }}</td>
-                    <td>{{ locale.t('assetEditor.fileStatuses.' + file.storage.status) }}</td>
-                    <td>{{ formatSize(file.sizeBytes) }}</td>
-                    <td class="mono" [title]="file.checksum.algorithm + ' ' + file.checksum.value">
-                      {{ file.checksum.algorithm }} {{ file.checksum.value.slice(0, 12) }}…
-                    </td>
-                    <td class="mono path" [title]="file.storage.path">{{ file.storage.path }}</td>
+            <div class="table-scroll">
+              <table class="file-rows">
+                <thead>
+                  <tr>
+                    <th>{{ locale.t('assetEditor.fileKind') }}</th>
+                    <th>{{ locale.t('assetEditor.fileTier') }}</th>
+                    <th>{{ locale.t('assetEditor.fileStatus') }}</th>
+                    <th>{{ locale.t('assetEditor.fileSize') }}</th>
+                    <th>{{ locale.t('assetEditor.fileChecksum') }}</th>
+                    <th>{{ locale.t('assetEditor.filePath') }}</th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  @for (file of files(); track file.id) {
+                    <tr [attr.data-status]="file.storage.status">
+                      <td>
+                        {{ locale.t('assetEditor.fileKind.' + file.kind) }}
+                        @if (file.variant) {
+                          <span class="muted">· {{ file.variant }}</span>
+                        }
+                      </td>
+                      <td>{{ file.storage.tier }}</td>
+                      <td>{{ locale.t('assetEditor.fileStatuses.' + file.storage.status) }}</td>
+                      <td>{{ formatSize(file.sizeBytes) }}</td>
+                      <td
+                        class="mono"
+                        [title]="file.checksum.algorithm + ' ' + file.checksum.value"
+                      >
+                        {{ file.checksum.algorithm }} {{ file.checksum.value.slice(0, 12) }}…
+                      </td>
+                      <td class="mono path" [title]="file.storage.path">{{ file.storage.path }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           }
           <!-- EP-16: what MTS is doing to produce these rows. -->
           <atlas-transcode-jobs

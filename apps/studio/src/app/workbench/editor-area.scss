@@ -133,14 +133,26 @@
 }
 
 .split {
+  display: inline-flex;
   align-self: center;
+  flex: none;
   margin-inline: var(--spacing-size40);
+}
+
+/* A narrow window shows one group, the one in use (EP-45.9). */
+.group.away {
+  display: none;
 }
 
 .editor-body {
   flex: 1 1 auto;
   padding: 0 var(--spacing-size160) var(--spacing-size160);
   overflow: auto;
+}
+
+/* An editor has its own padding, and there the two together are a fifth of the width. */
+.narrow .editor-body {
+  padding-inline: var(--spacing-size40);
 }
 
 /* The space above is the pane's, and scrolls away with it: the body's would stay, and what is

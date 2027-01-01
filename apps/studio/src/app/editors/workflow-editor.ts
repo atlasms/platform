@@ -760,6 +760,7 @@ const graphOf = (d: WorkflowDefinition) =>
       flex-direction: column;
       block-size: 100%;
       min-block-size: 0;
+      container-type: inline-size;
     }
 
     .versions,
@@ -988,6 +989,24 @@ const graphOf = (d: WorkflowDefinition) =>
       min-block-size: 0;
       overflow: auto;
       border-inline-start: 1px solid var(--color-border);
+    }
+    /* No room for both (a narrow window, 200% zoom, a split editor): the canvas takes the full width
+       and the rest goes under it, where the column above left it none (EP-45.9). It is shorter than
+       the window, so that there is always something beside it to scroll the editor by. */
+    @container (width < 640px) {
+      .body {
+        display: block;
+        flex: none;
+      }
+      f-flow {
+        block-size: min(24rem, 60vh);
+        min-block-size: 0;
+      }
+      .side {
+        overflow: visible;
+        border-block-start: 1px solid var(--color-border);
+        border-inline-start: none;
+      }
     }
     .side h3 {
       margin: var(--spacing-size80) 0 var(--spacing-size40);
