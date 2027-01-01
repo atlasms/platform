@@ -7,11 +7,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ulid, type Envelope } from '@atlas/contracts';
-import type { OutboxStore } from '@atlas/messaging';
+import type { Message, OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
 import type { Rundown, RundownInput } from './rundown.ts';
-import { NewsroomService, type Caller } from './service.ts';
+import type { Caller } from './caller.ts';
+import type { Paragraph } from './script.ts';
+import { NewsroomService } from './service.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
 
 export interface NewsroomStoreHarness {
@@ -67,6 +69,14 @@ const approver = (): Caller => ({
   correlationId: ulid(),
 });
 
+/** Someone of this channel, and nothing but what `permissions` say. */
+const person = (userId: string, ...permissions: string[]): Caller => ({
+  userId,
+  channelId: CH,
+  policy: compile({ subjectId: userId, permVersion: 1, rules: [{ id: 'r', permissions }] }),
+  correlationId: ulid(),
+});
+
 const DAY = '2027-01-15';
 const bulletin = (over: Partial<RundownInput> = {}): RundownInput => ({
   title: 'News at six',
@@ -94,6 +104,10 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     store: NewsroomStore;
     /** Every envelope committed since the last call, in the order it was written. */
     said: () => Promise<Envelope[]>;
+    /** What was published live and is not kept. */
+    live: Message[];
+    /** Moves the service's clock on. */
+    later: (ms: number) => void;
     /** Stories of these slugs at the end of a rundown, in that order. */
     fill: (rundownId: string | undefined, ...slugs: string[]) => Promise<string[]>;
     /** A rundown's order, having checked that its stories say the same. */
@@ -103,11 +117,20 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
   const it = (title: string, fn: (f: Fixture) => Promise<void>): void => {
     test(`${name}: ${title}`, async () => {
       const { store, outbox, cleanup } = await harness.make();
-      const service = new NewsroomService({ store, policyFor });
+      const live: Message[] = [];
+      let ahead = 0;
+      const service = new NewsroomService({
+        store,
+        policyFor,
+        publishLive: async (msg) => void live.push(msg),
+        now: () => new Date(Date.now() + ahead),
+      });
       try {
         await fn({
           service,
           store,
+          live,
+          later: (ms) => void (ahead += ms),
           said: async () => {
             const records = await outbox.listUnsent(1000);
             for (const r of records) await outbox.markSent(r.id, Date.now());
@@ -723,5 +746,398 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     assert.deepEqual((await service.getRundown(caller(), id)).orderedStoryIds, []);
     assert.deepEqual((await service.listStories(caller())).items, []);
     assert.deepEqual(await said(), []);
+  });
+
+  // --- scripts (EP-38.3) -------------------------------------------------------------------------------
+
+  /** Text of this many words. */
+  const words = (n: number): string => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
+  const read = (text: string) => ({ kind: 'read' as const, text });
+  const current = (pattern: RegExp, text: string) => (err: unknown) => {
+    conflict(pattern)(err);
+    const details = (err as Conflict).details as { current: Paragraph };
+    assert.equal(details.current.text, text, 'the answer carries what is there now');
+    return true;
+  };
+
+  it('a script is its paragraphs in order, and its length is what is read and played', async ({
+    service,
+  }) => {
+    const rundown = await service.createRundown(caller(), bulletin({ plannedSec: 100 }));
+    const input = { slug: 'STRIKE', estDurationSec: 90 };
+    const { id } = await service.createStory(caller(), input, rundown.id);
+    const { scripts } = service;
+    const empty = await scripts.get(caller(), id);
+    assert.deepEqual([empty.version, empty.paragraphs, empty.readingSpeed], [0, [], 180]);
+    assert.ok(!('durationSec' in empty), 'nothing to say is no length, not a length of zero');
+
+    const note = await scripts.add(caller(), id, { kind: 'note', text: words(500) });
+    assert.ok(!('durationSec' in note), 'a note is not read');
+    assert.equal(
+      (await service.getStory(caller(), id)).durationSec,
+      90,
+      'the estimate, until then',
+    );
+    const second = await scripts.add(caller(), id, read(words(90)), null);
+    const mediaRef = { assetId: ulid(), inSec: 2.5, outSec: 14.9 };
+    const clip = await scripts.add(caller(), id, { kind: 'clip', text: '', mediaRef }, second.id);
+    const first = await scripts.add(caller(), id, read(words(45)), null);
+    assert.deepEqual([second.durationSec, clip.durationSec, first.durationSec], [30, 12.4, 15]);
+
+    const script = await scripts.get(caller(), id);
+    assert.deepEqual(
+      script.paragraphs.map((p) => p.id),
+      [first.id, second.id, clip.id, note.id],
+    );
+    assert.deepEqual([script.version, script.durationSec], [4, 57.4]);
+    assert.equal((await service.getStory(caller(), id)).durationSec, 57.4);
+    assert.equal((await service.listStories(caller())).items[0]?.durationSec, 57.4);
+    const { timing, stories } = await service.getRundown(caller(), rundown.id);
+    assert.deepEqual([stories[0]?.durationSec, timing.totalSec], [57.4, 57.4]);
+    assert.equal(timing.differenceSec, -42.6);
+
+    // Slower presenters, and every script is longer at once.
+    const speed = { level: 'channel', value: 90 };
+    const admin = person('user-admin', 'config:admin');
+    await service.settings.put(admin, 'readingSpeed', speed, undefined);
+    assert.equal((await service.getStory(caller(), id)).durationSec, 102.4);
+    assert.equal((await scripts.get(caller(), id)).readingSpeed, 90);
+  });
+
+  it('two people in two paragraphs both save; in one, the second is shown the other’s text', async ({
+    service,
+    said,
+  }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const { scripts } = service;
+    const a = await scripts.add(caller(), id, read('The port is closed.'));
+    const b = await scripts.add(caller(), id, read('Ships are waiting.'));
+    await said();
+    const ana = person('ana', 'news:write');
+    const ben = person('ben', 'news:write');
+    const change = (text: string, version = 1) => ({ version, patch: { text } });
+    await Promise.all([
+      scripts.update(ana, id, a.id, change('The port is shut.')),
+      scripts.update(ben, id, b.id, change('Forty ships are waiting.')),
+    ]);
+    const { paragraphs, version } = await scripts.get(caller(), id);
+    assert.deepEqual(
+      paragraphs.map((p) => [p.text, p.version, p.updatedBy]),
+      [
+        ['The port is shut.', 2, 'ana'],
+        ['Forty ships are waiting.', 2, 'ben'],
+      ],
+    );
+    assert.equal(version, 4);
+
+    const shut = current(/changed meanwhile, by ana/, 'The port is shut.');
+    await assert.rejects(scripts.update(ben, id, a.id, change('The port reopened.')), shut);
+    await assert.rejects(scripts.remove(ben, id, a.id, 1), shut);
+    assert.equal((await scripts.get(caller(), id)).version, 4, 'neither wrote anything');
+    await scripts.update(ben, id, a.id, change('The port reopened.', 2));
+    assert.equal((await service.getStory(caller(), id)).version, 1, 'the story did not move');
+
+    // What is announced names the paragraph. What was written is the history's.
+    const all = await said();
+    const events = all.filter((e) => e.type === 'story.updated');
+    assert.deepEqual(
+      events.map((e) => {
+        const p = e.payload as Record<string, unknown>;
+        return [p['version'], p['changed'], p['scriptVersion']];
+      }),
+      [3, 4, 5].map((v) => [1, ['script'], v]),
+    );
+    assert.ok(!/port|ships/i.test(JSON.stringify(events)), 'no event carries the text');
+    const audits = all.filter((e) => e.type === 'audit.recorded').map((e) => e.payload);
+    assert.deepEqual(
+      audits.map((p) => {
+        const { entityType, entityId, revision, action } = p as Record<string, unknown>;
+        return [entityType, entityId, revision, action];
+      }),
+      [3, 4, 5].map((v) => ['script', id, v, 'script.updated']),
+    );
+    assert.deepEqual((audits[2] as { delta: unknown }).delta, {
+      [`paragraphs.${a.id}.text`]: { before: 'The port is shut.', after: 'The port reopened.' },
+    });
+  });
+
+  it('paragraphs added at once are all there', async ({ service }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const texts = ['one', 'two', 'three', 'four'];
+    await Promise.all(texts.map((t) => service.scripts.add(caller(), id, read(t), null)));
+    const { paragraphs, version } = await service.scripts.get(caller(), id);
+    assert.deepEqual(paragraphs.map((p) => p.text).sort(), [...texts].sort());
+    assert.equal(version, 4);
+  });
+
+  it('a paragraph is moved without a word of it changing', async ({ service, said }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const { scripts } = service;
+    const [a, b, c] = [
+      await scripts.add(caller(), id, read('a')),
+      await scripts.add(caller(), id, read('b')),
+      await scripts.add(caller(), id, read('c')),
+    ];
+    const order = async () =>
+      (await scripts.get(caller(), id)).paragraphs.map((p) => p.text).join('');
+    const move = (one: Paragraph, afterId: string | null) =>
+      scripts.update(caller(), id, one.id, { version: 1, patch: {}, afterId });
+    await said();
+    await move(a, b.id);
+    assert.equal(await order(), 'bac');
+    const [event, audit] = await said();
+    assert.ok(!('paragraphIds' in (event?.payload as object)), 'no paragraph changed');
+    assert.deepEqual((audit?.payload as { delta: unknown }).delta, {
+      orderedParagraphIds: { before: [a.id, b.id, c.id], after: [b.id, a.id, c.id] },
+    });
+    assert.equal((await move(c, null)).version, 1, 'whoever is writing in it still saves');
+    assert.equal(await order(), 'cba');
+    await scripts.update(caller(), id, a.id, { version: 1, patch: { text: 'A' }, afterId: null });
+    assert.equal(await order(), 'Acb');
+
+    await said();
+    await scripts.update(caller(), id, b.id, { version: 1, patch: { text: 'b' }, afterId: c.id });
+    assert.deepEqual(await said(), [], 'the same again is not a change');
+    await assert.rejects(move(b, b.id), invalid(/cannot follow itself/));
+    await assert.rejects(move(b, ulid()), invalid(/not a paragraph of this script/));
+  });
+
+  it('what goes with a kind goes when the kind does', async ({ service }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const { scripts } = service;
+    const presenterId = ulid();
+    const mediaRef = { assetId: ulid(), inSec: 0, outSec: 8 };
+    const { id: pid } = await scripts.add(caller(), id, { ...read('Hello'), presenterId });
+    const change = (version: number, patch: object) =>
+      scripts.update(caller(), id, pid, { version, patch });
+    await assert.rejects(change(1, { mediaRef }), invalid(/only a clip has one/));
+    const clip = await change(1, { kind: 'clip', mediaRef });
+    assert.deepEqual([clip.presenterId, clip.mediaRef, clip.text], [undefined, mediaRef, 'Hello']);
+    await assert.rejects(change(2, { presenterId }), invalid(/only a read paragraph/));
+    assert.equal((await change(2, { text: 'Out on "shut"' })).durationSec, 8, 'and it is kept');
+    const unchosen = await change(3, { mediaRef: null });
+    assert.ok(!('mediaRef' in unchosen) && !('durationSec' in unchosen));
+    await change(4, { mediaRef });
+    const note = await change(5, { kind: 'note' });
+    assert.ok(!('mediaRef' in note), 'the media went with the clip');
+  });
+
+  it('a Ready story’s script is what was read by whoever approved it, and closed', async ({
+    service,
+  }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const { scripts } = service;
+    const p = await scripts.add(caller(), id, read('The port is closed.'));
+    await service.moveStory(caller(), id, { version: 1, to: 'writing' });
+    await service.moveStory(caller(), id, { version: 2, to: 'review' });
+    const approve = (scriptVersion?: number) =>
+      service.moveStory(approver(), id, {
+        version: 3,
+        to: 'ready',
+        ...(scriptVersion !== undefined ? { scriptVersion } : {}),
+      });
+    await assert.rejects(approve(), invalid(/scriptVersion is required/));
+    await scripts.update(caller(), id, p.id, { version: 1, patch: { text: 'The port is open.' } });
+    await assert.rejects(approve(1), conflict(/was changed since you read it/));
+    assert.equal((await approve(2)).status, 'ready');
+
+    const closed = conflict(/is Ready and its script closed/);
+    await assert.rejects(scripts.add(caller(), id, read('More.')), closed);
+    await assert.rejects(
+      scripts.update(caller(), id, p.id, { version: 2, patch: { text: 'x' } }),
+      closed,
+    );
+    await assert.rejects(scripts.remove(caller(), id, p.id, 2), closed);
+    assert.equal((await scripts.get(caller(), id)).paragraphs[0]?.text, 'The port is open.');
+    await service.moveStory(caller(), id, { version: 4, to: 'writing', reason: 'A new figure' });
+    await scripts.remove(caller(), id, p.id, 2);
+    assert.deepEqual((await scripts.get(caller(), id)).paragraphs, []);
+    assert.ok(
+      !('durationSec' in (await service.getStory(caller(), id))),
+      'nor does it still count',
+    );
+  });
+
+  it('an approval and a save at once: never both', async ({ service, store }) => {
+    for (const first of [true, false, true, false, true, false]) {
+      const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+      // With and without a script to begin with: there is no row to hold until there is one.
+      if (first) await service.scripts.add(caller(), id, read('one'));
+      await service.moveStory(caller(), id, { version: 1, to: 'writing' });
+      await service.moveStory(caller(), id, { version: 2, to: 'review' });
+      const read1 = { version: 3, to: 'ready' as const, scriptVersion: first ? 1 : 0 };
+      const [approved, saved] = await Promise.allSettled([
+        service.moveStory(approver(), id, read1),
+        service.scripts.add(caller(), id, read('two')),
+      ]);
+      assert.notEqual(approved.status, saved.status, 'one of them was told');
+      const { status: now } = await service.getStory(caller(), id);
+      const version = (await store.script(id))?.version ?? 0;
+      assert.deepEqual(
+        [now, version],
+        approved.status === 'fulfilled'
+          ? ['ready', read1.scriptVersion]
+          : ['review', read1.scriptVersion + 1],
+      );
+    }
+  });
+
+  it('a row is held at the version it was read at, or not at all', async ({ service, store }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const held = () =>
+      store.transaction(async (tx) => [
+        await tx.holdStory(id, 1),
+        await tx.holdStory(id, 2),
+        await tx.holdScript(id, 0),
+        await tx.holdScript(id, 1),
+        await tx.holdScript(id, 2),
+      ]);
+    assert.deepEqual(await held(), [true, false, true, false, false]);
+    await service.scripts.add(caller(), id, read('one'));
+    assert.deepEqual(await held(), [true, false, false, true, false]);
+  });
+
+  it('a deleted story takes its script, which the history keeps', async ({
+    service,
+    store,
+    said,
+  }) => {
+    const [id, other] = (await Promise.all(
+      ['STRIKE', 'OTHER'].map(async (slug) => {
+        const story = await service.createStory(caller(), { slug });
+        await service.scripts.add(caller(), story.id, read(slug));
+        return story.id;
+      }),
+    )) as [string, string];
+    await service.scripts.add(caller(), id, { kind: 'note', text: 'Check the figure' });
+    await said();
+    await service.deleteStory(caller(), id, 1);
+    assert.equal(await store.script(id), undefined);
+    assert.deepEqual([...(await store.scriptSizes([id, other])).keys()], [other]);
+    assert.equal((await store.scriptSizes([id])).size, 0);
+    const last = (await said()).map((e) => e.payload as Record<string, unknown>);
+    const script = last.find((p) => p['entityType'] === 'script');
+    assert.deepEqual([script?.['action'], script?.['revision']], ['script.deleted', 3]);
+    assert.match(JSON.stringify(script?.['delta']), /"before":"Check the figure"/);
+    await assert.rejects(service.scripts.get(caller(), id), notFound);
+  });
+
+  it('a script has a bound', async ({ service, store }) => {
+    const { id } = await service.createStory(caller(), { slug: 'LONG' });
+    const row = (text: string): Paragraph => ({
+      id: ulid(),
+      storyId: id,
+      channelId: CH,
+      kind: 'note',
+      text,
+      version: 1,
+      updatedBy: 'user-1',
+      updatedAt: new Date().toISOString(),
+    });
+    const write = (paragraphs: Paragraph[], version: number) =>
+      store.transaction(async (tx) => {
+        const script = { storyId: id, channelId: CH, paragraphs, version };
+        assert.ok(await tx.putScript(script, version === 1 ? undefined : version - 1));
+        for (const p of paragraphs) assert.ok(await tx.putParagraph(p, undefined));
+      });
+    await write(
+      Array.from({ length: 200 }, () => row('x')),
+      1,
+    );
+    await assert.rejects(service.scripts.add(caller(), id, read('x')), invalid(/200 paragraphs/));
+    await write(
+      Array.from({ length: 5 }, () => row('x'.repeat(20_000))),
+      2,
+    );
+    await assert.rejects(
+      service.scripts.add(caller(), id, read('x')),
+      invalid(/100000 characters/),
+    );
+    await service.scripts.add(caller(), id, read(''));
+  });
+
+  it('who is in a script is known while they say so', async ({ service, store, live, later }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const [ana, ben] = [person('ana', 'news:read'), person('ben', 'news:read')];
+    const say = async (who: Caller, sessionId: string, more: object = {}) =>
+      (await service.scripts.announce(who, id, { sessionId, leaving: false, ...more })).map((p) => [
+        p.userId,
+        p.sessionId,
+        p.paragraphId,
+      ]);
+    const paragraphId = ulid();
+    assert.deepEqual(await say(ana, 'window-1'), [['ana', 'window-1', undefined]]);
+    await say(ana, 'window-2');
+    // One person's session id is theirs: another's use of it is another session.
+    assert.deepEqual(await say(ben, 'window-1', { paragraphId }), [
+      ['ana', 'window-1', undefined],
+      ['ana', 'window-2', undefined],
+      ['ben', 'window-1', paragraphId],
+    ]);
+    assert.equal((await service.scripts.get(ana, id)).present.length, 3);
+    assert.equal(live.length, 3);
+    await say(ben, 'window-1', { paragraphId });
+    assert.equal(live.length, 3, 'still there is not news');
+    const moved = await say(ben, 'window-1');
+    assert.deepEqual(moved[2], ['ben', 'window-1', undefined], 'out of the paragraph');
+    assert.equal(live.length, 4, 'and that is news');
+    const last = live.at(-1);
+    assert.equal(last?.subject, 'live.ch12.story.presence');
+    const { payload } = last?.body as Envelope<{ storyId: string; present: unknown[] }>;
+    assert.deepEqual([payload.storyId, payload.present.length], [id, 3]);
+
+    assert.equal((await say(ana, 'window-2', { leaving: true })).length, 2);
+    later(30_000);
+    assert.equal((await say(ben, 'window-1')).length, 2, 'ana missed one, and is still there');
+    later(20_000);
+    assert.equal((await say(ben, 'window-1')).length, 1, 'ana said nothing for 50 seconds');
+    assert.equal((await store.present(id, '')).length, 1, 'and no row of it is kept');
+    assert.equal((await service.scripts.get(ana, id)).present.length, 1);
+  });
+
+  it('another channel’s script is not there, and reading is not writing', async ({ service }) => {
+    const { id } = await service.createStory(caller(), { slug: 'STRIKE' });
+    const { scripts } = service;
+    const p = await scripts.add(caller(), id, read('one'));
+    const rival = caller('ch99');
+    const change = { version: 1, patch: { text: 'x' } };
+    const here = { sessionId: 'window-1', leaving: false };
+    await assert.rejects(scripts.get(rival, id), notFound);
+    await assert.rejects(scripts.add(rival, id, read('x')), notFound);
+    await assert.rejects(scripts.update(rival, id, p.id, change), notFound);
+    await assert.rejects(scripts.remove(rival, id, p.id, 1), notFound);
+    await assert.rejects(scripts.announce(rival, id, here), notFound);
+    const reader = person('ana', 'news:read');
+    await assert.rejects(scripts.add(reader, id, read('x')), forbidden);
+    await assert.rejects(scripts.update(reader, id, p.id, change), forbidden);
+    await assert.rejects(scripts.remove(reader, id, p.id, 1), forbidden);
+    const nobody = person('eve', 'schedule:read');
+    await assert.rejects(scripts.get(nobody, id), forbidden);
+    await assert.rejects(scripts.announce(nobody, id, here), forbidden);
+    // A paragraph of one story is not reached through another.
+    const other = await service.createStory(caller(), { slug: 'OTHER' });
+    await assert.rejects(scripts.update(caller(), other.id, p.id, change), notFound);
+  });
+
+  it('the reading speed is the channel’s, and its changes are recorded', async ({
+    service,
+    said,
+  }) => {
+    const admin = person('user-admin', 'config:admin');
+    const put = (who: Caller, value: unknown, version?: number) =>
+      service.settings.put(who, 'readingSpeed', { level: 'channel', value }, version);
+    const set = await put(admin, 150);
+    assert.deepEqual([set.resolved.value, set.levels.channel?.version], [150, 1]);
+    assert.deepEqual(
+      (await said()).map((e) => e.type),
+      ['audit.recorded', 'config.changed'],
+    );
+    await assert.rejects(put(admin, 160), conflict());
+    await assert.rejects(put(admin, 20, 1), invalid());
+    await assert.rejects(put(caller(), 160, 1), forbidden);
+    await assert.rejects(service.settings.view(caller()), forbidden);
+    assert.equal(await service.settings.readingSpeed('ch99'), 180, 'another channel keeps its own');
+    await service.settings.reset(admin, 'readingSpeed', 'channel', 1);
+    assert.equal(await service.settings.readingSpeed(CH), 180);
   });
 }

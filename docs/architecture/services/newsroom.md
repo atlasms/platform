@@ -38,7 +38,8 @@ a MOS-style integration surface for newsroom/playout devices.
 |--------|-----------|-------|
 | **Rundown** | id, channelId, title, date, slotStart, plannedSec, state, orderedStoryIds[], templateId?, handoff?, version | Relational |
 | **Story** | id, channelId, rundownId?, slug, title?, status, assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, version | Relational |
-| **Paragraph** (the script) | id, storyId, seq, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
+| **Script** | storyId, channelId, orderedParagraphIds[], version | Relational |
+| **Paragraph** | id, storyId, channelId, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
 | **WireItem** | id, channelId, source (feedId), itemId, receivedAt, headline, body, language?, urgency?, embargoUntil?, usedInStoryId? | Relational |
 | **RundownTemplate** | id, channelId, name, slot (local time), plannedSec, standing stories[] | Relational |
 | **MediaState** | assetId, approved, expiresAt?, durationSec?, title — a copy of what MAM announces | Relational |
@@ -68,7 +69,8 @@ stateDiagram-v2
   not hold. Everything else takes `news:write`. Reopening a Ready story is a change to what was
   approved, so it takes a reason and the story has to be approved again.
 - **The script of a Ready story is closed.** A correction reopens it. Otherwise what airs would not be
-  what was approved.
+  what was approved. For the same reason, whoever passes a story to Ready says which version of its
+  script they read, and a script changed since is a `409`.
 
 ### 3.2 Rundown state
 
@@ -96,6 +98,7 @@ stateDiagram-v2
 | `GET` | `/scripts/{storyId}` | The script: its paragraphs, its timing, and who is in it. | `news:read` |
 | `POST/PATCH/DELETE` | `/scripts/{storyId}/paragraphs[/{id}]` | Add, change, move or remove one paragraph (§6.2). | `news:write` |
 | `POST` | `/scripts/{storyId}/presence` | "I am here", and in which paragraph; answers who else is. | `news:read` |
+| `GET/PUT/DELETE` | `/settings/newsroom[/{key}]` | The reading speed (§6.4). | `config:read` / `config:admin` |
 | `GET` | `/wires`, `/wires/{id}` | Incoming wire items, newest first, by source and text. | `news:read` |
 | `POST` | `/wires/{id}/promote` | Make a story from a wire item. | `news:write` |
 | `GET/POST/PUT/DELETE` | `/rundown-templates[/{id}]` | The channel's templates. | `news:read` / `config:admin` |
@@ -147,8 +150,8 @@ per field. True co-typing (CRDT/OT) stays Post-v1.0.
   paragraphs both land.
 - A save over a paragraph that changed meanwhile is refused with a `409` that carries the paragraph as
   it is now. The writer sees the other text beside their own and decides.
-- A saved paragraph is announced as `story.updated`, and an open script reads that paragraph again.
-  The event names the paragraph, never its text.
+- A saved paragraph is announced as `story.updated`, and an open script is read again. The event names
+  the paragraph, never its text.
 - **Presence:** an open script says so every 15 seconds and is forgotten after 45. The others see who
   is there and in which paragraph. It is a courtesy, not a lock, and it is held in the database so
   that it does not depend on which replica answers.
@@ -164,9 +167,9 @@ are read with ready-made mappings.
 ### 6.4 Timing
 
 A paragraph that is read takes its words divided by the channel's reading speed, a setting
-(`newsroom.readingSpeed`, words per minute). A clip takes its out point less its in point. A story's
-length is its script's, or the estimate while it has none. The rundown shows its total against the
-slot's length.
+(`newsroom.readingSpeed`, words per minute, 180 until it is set). A clip takes its out point less its
+in point. A story's length is its script's, or the estimate while it has none. The rundown shows its
+total against the slot's length.
 
 ## 7. Dependencies
 
@@ -255,6 +258,34 @@ assignment/status vocabularies; script formatting/prompter options.
 - **Roles.** Journalist / Editor holds `news:read` and `news:write`; the new News producer holds all
   four. Seeding never changes a role that is there, so an install made before this gives journalists
   their two permissions in Admin › Roles ([deployment guide §12](../../operations/deployment-guide.md)).
+
+### 13c. As built — EP-38.3: scripts
+
+- **Three versions, each for one thing.** A paragraph's is its writer's compare-and-set. The script's
+  goes up with every change of any paragraph, and is what its history counts by and what an approval
+  names. The story's does not move when its script is written, so that whoever edits the title or the
+  assignee is not refused because somebody is typing.
+- **A `409` on a paragraph carries the paragraph as it is now** in `details.current`. A paragraph that
+  was removed meanwhile is a `404`.
+- **Writes of one script wait for each other.** The order is one row, written over the version it was
+  read at, and a write that lost that race is read again and repeated, five times at most. Two people
+  adding a paragraph in one place both succeed.
+- **An approval and a save cannot both land.** A save holds the story as it was read, and passing a
+  story to Ready holds the script. Whichever is second is looked at again: the save finds the script
+  closed, or the approval finds a script nobody approved.
+- **Moving a paragraph leaves its version**, so whoever is writing in it still saves.
+- **What goes with the kind.** A presenter is on a `read` paragraph and media on a `clip`; they go when
+  the kind changes. A clip may be without media until it is chosen. `note` is never timed.
+- **Words are counted by Unicode's rules**, not by spaces, so that Persian, Arabic and languages
+  without spaces are timed too. The count is kept with the paragraph and the seconds are not: a changed
+  reading speed re-times every script at once.
+- **Bounds:** 200 paragraphs, 20 000 characters in one, 100 000 in a script. One audit record then
+  always fits in one message.
+- **History** is under the entity type `script` and the story's id, each paragraph's fields by name
+  (`paragraphs.<id>.text`). Deleting a story records the script as it was.
+- **Presence** is a row per person and open script, read by its age. It is announced live when someone
+  comes, goes or moves to another paragraph, not each time they say they are still there. Nobody
+  announces that somebody's time ran out: the others see it the next time they say they are here.
 
 ## 14. Open questions / future
 

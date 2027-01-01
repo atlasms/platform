@@ -50,7 +50,8 @@ published on core NATS under `live.`, which no stream captures:
   WebSocket bridge relays `live.<ch>.…` through the same tenant and permission gates as `atlas.<ch>.…`.
 
 Example: `live.ch12.transcode.progress`. State never travels this way: the job row, `GET /jobs/{id}`
-and `transcode.completed` are the truth; progress only moves a bar between them.
+and `transcode.completed` are the truth; progress only moves a bar between them. `live.ch12.story.presence` (EP-38.3) is the other: who has a
+script open, which the next announcement replaces.
 
 ### 1.2 Delivery guarantees & idempotency
 
@@ -196,6 +197,7 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | Event | Emitter | Key payload | Consumers |
 |-------|---------|-------------|-----------|
 | `story.updated` | Newsroom | storyId, status | WebSocket, Logging |
+| `story.presence` | Newsroom | storyId, present[] (on `live.`) | WebSocket |
 | `rundown.updated` | Newsroom | rundownId | WebSocket, Logging |
 | `rundown.ready` | Newsroom | rundownId | Scheduling, Notifications, Logging |
 | `feed.item.received` | Integration | feedId, itemId, targetType | Newsroom, MAM, Logging |

@@ -248,6 +248,41 @@ paths:
       responses:
         '200': { description: Everyone in the script, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Presence' } } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /settings/newsroom:
+    # EP-38.3: how fast the channel's presenters read, through EP-33.2's machinery (the shapes are
+    # MAM's). One key, channel scope: readingSpeed, in words a minute.
+    get:
+      operationId: getNewsroomSettings
+      tags: [settings]
+      summary: Every Newsroom setting, resolved for the caller, with the rows behind it (config:read or config:admin)
+      responses:
+        '200': { description: The settings, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingsView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /settings/newsroom/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: 'The setting key, e.g. readingSpeed.' }
+    put:
+      operationId: putNewsroomSetting
+      tags: [settings]
+      summary: >-
+        Set one level — compare-and-set on version, validated from the descriptor, audited and
+        announced (config.changed) in one transaction (config:admin at that level)
+      parameters:
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingWriteInput' } } } }
+      responses:
+        '200': { description: The setting after the write, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: resetNewsroomSetting
+      tags: [settings]
+      summary: Reset one level to inherited — the same permission and compare-and-set as a write
+      parameters:
+        - { name: level, in: query, required: true, schema: { $ref: './mam.yaml#/components/schemas/SettingLevel' } }
+        - { name: version, in: query, required: false, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: The setting after the reset, content: { application/json: { schema: { $ref: './mam.yaml#/components/schemas/SettingView' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
   /wires:
     # EP-38.5
     get:
@@ -496,6 +531,7 @@ components:
         version: { type: integer, minimum: 1 }
         to: { type: string, enum: [writing, review, ready] }
         reason: { type: string, minLength: 1, maxLength: 1000, description: Required to go back to Writing. }
+        scriptVersion: { type: integer, minimum: 0, description: 'To ready only, and required there once the story has a script: the version that was read. A script changed since is a 409.' }
     ParagraphKind:
       type: string
       description: Tier 0 — `read` is spoken and timed by its words, `clip` plays media, `note` is for the gallery and never airs.
@@ -511,16 +547,17 @@ components:
         outSec: { type: number, exclusiveMinimum: 0, description: After inSec. }
     Paragraph:
       type: object
-      required: [id, storyId, kind, text, version, updatedBy, updatedAt]
+      required: [id, storyId, channelId, kind, text, version, updatedBy, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         storyId: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
         kind: { $ref: '#/components/schemas/ParagraphKind' }
         text: { type: string, description: 'Plain text, never HTML.' }
-        presenterId: { $ref: '#/components/schemas/Ulid', description: 'Who reads it, from the people register.' }
-        mediaRef: { $ref: '#/components/schemas/MediaRef' }
+        presenterId: { $ref: '#/components/schemas/Ulid', description: 'Who reads it, from the people register. On a read paragraph only.' }
+        mediaRef: { $ref: '#/components/schemas/MediaRef', description: 'What it plays. On a clip only, and absent until it is chosen.' }
         durationSec: { type: number, minimum: 0, description: 'Read-only: its words at the channel''s reading speed, or its clip''s length.' }
-        version: { type: integer, minimum: 1 }
+        version: { type: integer, minimum: 1, description: 'The compare-and-set token. Moving a paragraph does not change it.' }
         updatedBy: { type: string }
         updatedAt: { type: string, format: date-time }
     AddParagraph:
@@ -549,12 +586,13 @@ components:
         afterId: { type: [string, 'null'], description: 'Move it after this paragraph; null for the first place, absent to leave it.' }
     Script:
       type: object
-      required: [storyId, status, paragraphs, readingSpeed, present]
+      required: [storyId, status, version, paragraphs, readingSpeed, present]
       properties:
         storyId: { $ref: '#/components/schemas/Ulid' }
         status: { $ref: '#/components/schemas/StoryStatus' }
+        version: { type: integer, minimum: 0, description: 'One more with every change of any paragraph; 0 while nothing was written. Its history is under `script` and the story''s id.' }
         paragraphs: { type: array, items: { $ref: '#/components/schemas/Paragraph' }, description: In order. }
-        readingSpeed: { type: integer, minimum: 1, description: 'Words per minute, the channel''s `newsroom.readingSpeed`.' }
+        readingSpeed: { type: integer, minimum: 1, description: 'Words per minute, the channel''s setting `readingSpeed`.' }
         durationSec: { type: number, minimum: 0, description: 'Of what is read and played. Absent while there is nothing of either.' }
         present: { type: array, items: { $ref: '#/components/schemas/Presence' } }
     AnnouncePresence:
@@ -562,7 +600,7 @@ components:
       required: [sessionId]
       additionalProperties: false
       properties:
-        sessionId: { type: string, minLength: 8, maxLength: 64, description: 'This open script, so that one person in two windows is two and leaves one by one.' }
+        sessionId: { type: string, minLength: 8, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: 'This open script, so that one person in two windows is two and leaves one by one.' }
         paragraphId: { $ref: '#/components/schemas/Ulid' }
         leaving: { type: boolean, description: Closed; forget this session now. }
     Presence:

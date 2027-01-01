@@ -696,6 +696,20 @@ test('isolation: Newsroom — another channel’s rundown and stories are not fo
   hidden(await rival.get(storyUrl), 'a story');
   hidden(await rival.patch(storyUrl, { version: 1, slug: 'x' }), 'a story, changed');
   hidden(await rival.del(`${storyUrl}?version=1`), 'a story, deleted');
+  hidden(await rival.post(`${storyUrl}/status`, { version: 1, to: 'writing' }), 'a story, moved');
+
+  const scriptUrl = `/api/v1/scripts/${story.body.id}`;
+  const paragraph = await owner.post(`${scriptUrl}/paragraphs`, { kind: 'read', text: run });
+  assert.equal(paragraph.status, 201, paragraph.text);
+  const paragraphUrl = `${scriptUrl}/paragraphs/${paragraph.body.id}`;
+  hidden(await rival.get(scriptUrl), 'a script');
+  hidden(await rival.post(`${scriptUrl}/paragraphs`, { kind: 'read' }), 'a script, added to');
+  hidden(await rival.patch(paragraphUrl, { version: 9, text: 'x' }), 'a paragraph, changed');
+  hidden(await rival.del(`${paragraphUrl}?version=1`), 'a paragraph, deleted');
+  hidden(
+    await rival.post(`${scriptUrl}/presence`, { sessionId: 'rival-window' }),
+    'who is in a script',
+  );
 
   // The rival's own rundown, naming the owner's story: told what an id nobody made is told.
   const theirs = await rival.post('/api/v1/rundowns', bulletin);

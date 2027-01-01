@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.example/schemas/events/story.presence.payload.schema.json",
+  "title": "story.presence payload",
+  "description": "Who has a story's script open, and where in it (newsroom.md §6.2). On live.<channel>.story.presence when that changes: best effort, never stored, and a courtesy rather than a lock. Read under news:read, as the story is.",
+  "type": "object",
+  "required": ["storyId", "present"],
+  "additionalProperties": false,
+  "properties": {
+    "storyId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "present": {
+      "type": "array",
+      "description": "Everyone in it after the change.",
+      "items": {
+        "type": "object",
+        "required": ["userId", "sessionId", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": { "type": "string" },
+          "sessionId": { "type": "string", "description": "One open script: a person in two windows is there twice." },
+          "paragraphId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The paragraph they are in, if any." },
+          "at": { "type": "string", "format": "date-time", "description": "When they last said so." }
+        }
+      }
+    }
+  }
+}

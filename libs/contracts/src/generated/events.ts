@@ -796,6 +796,13 @@ export interface ScheduleValidatedPayload {
   version?: number;
 }
 
+/** Who has a story's script open, and where in it (newsroom.md §6.2). On live.<channel>.story.presence when that changes: best effort, never stored, and a courtesy rather than a lock. Read under news:read, as the story is. */
+export interface StoryPresencePayload {
+  storyId: Ulid;
+  /** Everyone in it after the change. */
+  present: { userId: string; sessionId: string; paragraphId?: Ulid; at: string }[];
+}
+
 /** Emitted by Newsroom when a story is made, changed (its fields, its rundown, status, assignment, script) or deleted. Consumed by the WebSocket service (an open story or rundown reads again) and Logging; read under news:read. */
 export interface StoryUpdatedPayload {
   storyId: Ulid;
@@ -812,8 +819,12 @@ export interface StoryUpdatedPayload {
   version?: number;
   /** True when the story is gone; absent otherwise. */
   deleted?: boolean;
-  /** Names of changed fields. */
+  /** Names of changed fields; `script` when a paragraph was saved, moved or removed, which leaves the story's own version as it was. */
   changed?: string[];
+  /** The script's version after the change; only when `script` changed. */
+  scriptVersion?: number;
+  /** The paragraphs added, changed or removed, never their text. Absent when only the order changed. */
+  paragraphIds?: Ulid[];
   by?: string;
   at: string;
 }
@@ -1101,6 +1112,7 @@ export interface EventPayloads {
   'schedule.sent-to-air': ScheduleSentToAirPayload;
   'schedule.updated': ScheduleUpdatedPayload;
   'schedule.validated': ScheduleValidatedPayload;
+  'story.presence': StoryPresencePayload;
   'story.updated': StoryUpdatedPayload;
   'task.created': TaskCreatedPayload;
   'task.updated': TaskUpdatedPayload;

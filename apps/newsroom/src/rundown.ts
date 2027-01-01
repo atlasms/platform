@@ -5,7 +5,7 @@
 
 import { ValidationError } from '@atlas/service-kit';
 import { bodyOf, day, id, instant, integer, required, text, versionOf } from './fields.ts';
-import { lengthOf, type Story } from './story.ts';
+import type { StoryView } from './story.ts';
 
 export type RundownState = 'draft' | 'ready' | 'onair' | 'done';
 export const RUNDOWN_STATES: readonly RundownState[] = ['draft', 'ready', 'onair', 'done'];
@@ -48,13 +48,15 @@ export interface RundownInput {
 /** On air or done, it is what aired: nothing about it changes any more (§3.2). */
 export const isOpen = (r: Rundown): boolean => r.state === 'draft' || r.state === 'ready';
 
-export function timingOf(rundown: Rundown, stories: readonly Story[]): Timing {
-  const lengths = stories.map(lengthOf);
-  const totalSec = lengths.reduce<number>((sum, n) => sum + (n ?? 0), 0);
+export function timingOf(rundown: Rundown, stories: readonly StoryView[]): Timing {
+  const lengths = stories.map((s) => s.durationSec);
+  // To a tenth, as each length is: tenths added as binary fractions drift.
+  const tenths = (n: number) => Math.round(n * 10) / 10;
+  const totalSec = tenths(lengths.reduce<number>((sum, n) => sum + (n ?? 0), 0));
   return {
     plannedSec: rundown.plannedSec,
     totalSec,
-    differenceSec: totalSec - rundown.plannedSec,
+    differenceSec: tenths(totalSec - rundown.plannedSec),
     // Left out of the total and counted here: a bulletin that "fits" because half of it has no
     // length yet does not fit.
     untimedStories: lengths.filter((n) => n === undefined).length,

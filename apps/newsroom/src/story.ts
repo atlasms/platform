@@ -65,14 +65,15 @@ export interface StoryMove {
   version: number;
   to: 'writing' | 'review' | 'ready';
   reason?: string;
+  /** The script that was read, by whoever passes the story to Ready. */
+  scriptVersion?: number;
 }
 
-/** How long it runs: the estimate, until it has a script (EP-38.3). */
-export const lengthOf = (s: Story): number | undefined => s.estDurationSec;
+export type StoryView = Story & { durationSec?: number };
 
-/** The story as the API serves it: the row, and what is worked out from it. */
-export function storyView(s: Story): Story & { durationSec?: number } {
-  const durationSec = lengthOf(s);
+/** With how long it runs: its script, or the estimate while that has nothing to say. */
+export function storyView(s: Story, scriptSec?: number): StoryView {
+  const durationSec = scriptSec ?? s.estDurationSec;
   return { ...s, ...(durationSec !== undefined ? { durationSec } : {}) };
 }
 
@@ -151,11 +152,23 @@ export function parseUpdateStory(value: unknown): StoryPatch {
 }
 
 export function parseMoveStory(value: unknown): StoryMove {
-  const b = bodyOf(value, ['version', 'to', 'reason']);
+  const b = bodyOf(value, ['version', 'to', 'reason', 'scriptVersion']);
   const to = b['to'];
   if (to !== 'writing' && to !== 'review' && to !== 'ready') {
     throw new ValidationError('to must be one of writing, review, ready');
   }
   const reason = text(b['reason'], 'reason', 1000);
-  return { version: versionOf(b['version']), to, ...(reason !== undefined ? { reason } : {}) };
+  const scriptVersion = integer(b['scriptVersion'], 'scriptVersion', {
+    min: 0,
+    max: Number.MAX_SAFE_INTEGER,
+  });
+  if (scriptVersion !== undefined && to !== 'ready') {
+    throw new ValidationError('scriptVersion is for passing a story to ready, and only then');
+  }
+  return {
+    version: versionOf(b['version']),
+    to,
+    ...(reason !== undefined ? { reason } : {}),
+    ...(scriptVersion !== undefined ? { scriptVersion } : {}),
+  };
 }

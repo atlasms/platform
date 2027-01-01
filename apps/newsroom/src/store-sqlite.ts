@@ -7,12 +7,22 @@ import {
   outboxMigration,
   settingsMigration,
   SqliteOutboxStore,
+  SqliteSettingsTable,
   withTransactionAsync,
   type Db,
   type Migration,
 } from '@atlas/data';
 import type { Rundown } from './rundown.ts';
-import { searchText, type NewsroomStore, type NewsroomTx } from './store.ts';
+import { sizeOf, type Paragraph } from './script.ts';
+import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
+import {
+  presenceOf,
+  scriptFrom,
+  searchText,
+  type NewsroomStore,
+  type NewsroomTx,
+  type PresenceRow,
+} from './store.ts';
 import type { Story } from './story.ts';
 
 export const sqliteMigrations: Migration[] = [
@@ -49,6 +59,37 @@ export const sqliteMigrations: Migration[] = [
     up: `ALTER TABLE stories ADD COLUMN assignee TEXT;
          CREATE INDEX IF NOT EXISTS stories_assignee_idx ON stories (channel_id, assignee);`,
   },
+  {
+    // `scripts` is the order, and the version one paragraph's change moves. Who is present is not
+    // part of it: those rows are said again every few seconds and go by their age.
+    id: 'newsroom_scripts',
+    up: `CREATE TABLE IF NOT EXISTS scripts (
+           story_id      TEXT PRIMARY KEY,
+           channel_id    TEXT NOT NULL,
+           version       INTEGER NOT NULL,
+           paragraph_ids TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS paragraphs (
+           id         TEXT PRIMARY KEY,
+           story_id   TEXT NOT NULL,
+           channel_id TEXT NOT NULL,
+           words      INTEGER NOT NULL,
+           clip_sec   REAL NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS paragraphs_story_idx ON paragraphs (story_id);
+         CREATE TABLE IF NOT EXISTS script_presence (
+           story_id     TEXT NOT NULL,
+           user_id      TEXT NOT NULL,
+           session_id   TEXT NOT NULL,
+           channel_id   TEXT NOT NULL,
+           paragraph_id TEXT,
+           at           TEXT NOT NULL,
+           PRIMARY KEY (story_id, user_id, session_id)
+         );
+         CREATE INDEX IF NOT EXISTS script_presence_at_idx ON script_presence (at);`,
+  },
 ];
 
 type Row = { data: string };
@@ -58,6 +99,15 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
   const db = openDb(path);
   migrate(db, sqliteMigrations);
   const outbox = new SqliteOutboxStore(db);
+  const settings = new SqliteSettingsTable();
+  const configVersion = (): number =>
+    (
+      db
+        .prepare('SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = ?')
+        .get(NEWSROOM_SETTINGS_AREA) as { v: number }
+    ).v;
+  const there = (sql: string, params: Param[]): boolean =>
+    db.prepare(sql).get(...params) !== undefined;
   type Param = string | number | null;
   /** Whether the statement touched its one row. */
   const wrote = (sql: string, params: Param[]): boolean =>
@@ -118,6 +168,62 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
     async deleteStory(id, ifVersion) {
       return wrote('DELETE FROM stories WHERE id = ? AND version = ?', [id, ifVersion]);
     },
+    async holdStory(id, version) {
+      return there('SELECT 1 FROM stories WHERE id = ? AND version = ?', [id, version]);
+    },
+    async putScript(s, ifVersion) {
+      const params = [
+        s.channelId,
+        s.version,
+        JSON.stringify(s.paragraphs.map((p) => p.id)),
+        s.storyId,
+      ];
+      return ifVersion === undefined
+        ? wrote(
+            `INSERT INTO scripts (channel_id, version, paragraph_ids, story_id)
+             VALUES (?, ?, ?, ?) ON CONFLICT (story_id) DO NOTHING`,
+            params,
+          )
+        : wrote(
+            `UPDATE scripts SET channel_id = ?, version = ?, paragraph_ids = ?
+             WHERE story_id = ? AND version = ?`,
+            [...params, ifVersion],
+          );
+    },
+    async holdScript(storyId, version) {
+      return version === 0
+        ? !there('SELECT 1 FROM scripts WHERE story_id = ?', [storyId])
+        : there('SELECT 1 FROM scripts WHERE story_id = ? AND version = ?', [storyId, version]);
+    },
+    async deleteScript(storyId, ifVersion) {
+      if (!wrote('DELETE FROM scripts WHERE story_id = ? AND version = ?', [storyId, ifVersion])) {
+        return false;
+      }
+      db.prepare('DELETE FROM paragraphs WHERE story_id = ?').run(storyId);
+      return true;
+    },
+    async putParagraph(p, ifVersion) {
+      const { words, clipSec } = sizeOf(p);
+      const params = [p.storyId, p.channelId, words, clipSec, p.version, JSON.stringify(p), p.id];
+      return ifVersion === undefined
+        ? wrote(
+            `INSERT INTO paragraphs (story_id, channel_id, words, clip_sec, version, data, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+            params,
+          )
+        : wrote(
+            `UPDATE paragraphs SET story_id = ?, channel_id = ?, words = ?, clip_sec = ?,
+               version = ?, data = ? WHERE id = ? AND version = ?`,
+            [...params, ifVersion],
+          );
+    },
+    async deleteParagraph(id, ifVersion) {
+      return wrote('DELETE FROM paragraphs WHERE id = ? AND version = ?', [id, ifVersion]);
+    },
+    async putSetting(row, ifVersion) {
+      settings.put(db, row, ifVersion);
+      return configVersion();
+    },
     async enqueue(record) {
       outbox.enqueue(record);
     },
@@ -173,6 +279,61 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         `SELECT data FROM stories WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`,
         [...params, query.limit],
       );
+    },
+    async script(storyId) {
+      const row = db
+        .prepare('SELECT channel_id, version, paragraph_ids FROM scripts WHERE story_id = ?')
+        .get(storyId) as { channel_id: string; version: number; paragraph_ids: string } | undefined;
+      if (row === undefined) return undefined;
+      return scriptFrom(
+        {
+          storyId,
+          channelId: row.channel_id,
+          version: row.version,
+          paragraphIds: JSON.parse(row.paragraph_ids) as string[],
+        },
+        all<Paragraph>('SELECT data FROM paragraphs WHERE story_id = ?', [storyId]),
+      );
+    },
+    async scriptSizes(storyIds) {
+      const rows = db
+        .prepare(
+          `SELECT story_id, SUM(words) AS words, SUM(clip_sec) AS clip_sec FROM paragraphs
+           WHERE story_id IN (SELECT value FROM json_each(?)) GROUP BY story_id`,
+        )
+        .all(JSON.stringify(storyIds)) as { story_id: string; words: number; clip_sec: number }[];
+      return new Map(rows.map((r) => [r.story_id, { words: r.words, clipSec: r.clip_sec }]));
+    },
+    async present(storyId, since) {
+      const rows = db
+        .prepare(
+          `SELECT user_id, session_id, paragraph_id, at FROM script_presence
+           WHERE story_id = ? AND at >= ? ORDER BY user_id, session_id`,
+        )
+        .all(storyId, since) as unknown as PresenceRow[];
+      return rows.map(presenceOf);
+    },
+    async announce(channelId, storyId, here, since) {
+      db.prepare('DELETE FROM script_presence WHERE at < ?').run(since);
+      db.prepare(
+        `INSERT INTO script_presence (story_id, user_id, session_id, channel_id, paragraph_id, at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (story_id, user_id, session_id)
+         DO UPDATE SET paragraph_id = excluded.paragraph_id, at = excluded.at`,
+      ).run(storyId, here.userId, here.sessionId, channelId, here.paragraphId ?? null, here.at);
+    },
+    async leave(storyId, userId, sessionId) {
+      db.prepare(
+        'DELETE FROM script_presence WHERE story_id = ? AND user_id = ? AND session_id = ?',
+      ).run(storyId, userId, sessionId);
+    },
+    async settings(filter) {
+      return settings.list(db, { area: NEWSROOM_SETTINGS_AREA, ...filter });
+    },
+    async setting(key, level, scopeId) {
+      return settings.get(db, NEWSROOM_SETTINGS_AREA, key, level, scopeId);
+    },
+    async configVersion() {
+      return configVersion();
     },
   };
 }

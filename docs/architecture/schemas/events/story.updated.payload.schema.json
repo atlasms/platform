@@ -15,7 +15,9 @@
     "reason": { "type": "string", "description": "Why it was sent back to Writing; only on the change that did." },
     "version": { "type": "integer", "minimum": 1, "description": "The story's version after the change." },
     "deleted": { "type": "boolean", "description": "True when the story is gone; absent otherwise." },
-    "changed": { "type": "array", "items": { "type": "string" }, "description": "Names of changed fields." },
+    "changed": { "type": "array", "items": { "type": "string" }, "description": "Names of changed fields; `script` when a paragraph was saved, moved or removed, which leaves the story's own version as it was." },
+    "scriptVersion": { "type": "integer", "minimum": 1, "description": "The script's version after the change; only when `script` changed." },
+    "paragraphIds": { "type": "array", "items": { "$ref": "../common.schema.json#/$defs/Ulid" }, "description": "The paragraphs added, changed or removed, never their text. Absent when only the order changed." },
     "by": { "type": "string" },
     "at": { "type": "string", "format": "date-time" }
   }
