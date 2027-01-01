@@ -189,6 +189,6 @@ describe('the details as a form', () => {
   });
 
   it('its tab says the day, since a bulletin has the same name every day', () => {
-    expect(rundownTitle(r, 'en-US')).toBe('News at six · Jan 1');
+    expect(rundownTitle(r, 'en-US')).toBe('\u2068News at six\u2069 · Jan 1');
   });
 });

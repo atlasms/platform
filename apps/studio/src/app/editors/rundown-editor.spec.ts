@@ -66,10 +66,10 @@ function setup(options: { permissions?: string[]; rundown?: RundownDetail | null
   };
   if (options.rundown !== null) answer('rundown', options.rundown ?? rundownOf([A, B, C]));
   const slugs = () =>
-    [...root.querySelectorAll('tbody tr[data-story] .slug')].map((e) => e.textContent);
+    [...root.querySelectorAll('tbody tr[data-story] .slug')].map((e) => e.textContent!.trim());
   const button = (slug: string, which: string) => {
     const row = [...root.querySelectorAll('tbody tr')].find(
-      (r) => r.querySelector('.slug')?.textContent === slug,
+      (r) => r.querySelector('.slug')?.textContent?.trim() === slug,
     );
     return row!.querySelector<HTMLButtonElement>(`button.${which}`)!;
   };
@@ -110,6 +110,12 @@ afterEach(() => {
 });
 
 describe('a rundown on screen (EP-38.8)', () => {
+  it('a row opens its story', () => {
+    const t = setup();
+    t.press(t.button('BUDGET', 'slug'));
+    expect(t.tab()).toMatchObject({ type: 'story', resourceId: B.id, title: 'BUDGET' });
+  });
+
   it('shows its order with starts and lengths, and how it fits the slot', () => {
     const untimed = story('FLOOD');
     delete untimed.durationSec;
@@ -124,7 +130,7 @@ describe('a rundown on screen (EP-38.8)', () => {
     expect(textOf(t.root, '.timing')).toBe(
       'Stories: 3 · 2:35 of 30:00 · 27:25 short · 1 with no length yet, not counted',
     );
-    expect(t.tab()?.title).toBe('News at six · Jan 1');
+    expect(t.tab()?.title).toBe('\u2068News at six\u2069 · Jan 1');
   });
 
   it('says when it is too long, and when it fits', () => {
@@ -393,7 +399,7 @@ describe('the details', () => {
     expect(t.api.last('updateRundown').args).toEqual([RID, { version: 5, title: 'News at seven' }]);
     const saved = rundownOf([A, B, C], { version: 6, title: 'News at seven' });
     t.answer('updateRundown', saved);
-    expect(t.tab()).toMatchObject({ dirty: false, title: 'News at seven · Jan 1' });
+    expect(t.tab()).toMatchObject({ dirty: false, title: '\u2068News at seven\u2069 · Jan 1' });
     expect(t.say).toHaveBeenCalledWith('Saved.');
   });
 
@@ -525,7 +531,11 @@ describe('kept current', () => {
 
   it('a burst of events about it is one reading; another rundown’s, or another channel’s, is none', () => {
     const t = setup();
-    expect(t.socket.patterns).toEqual(['atlas.ch12.rundown.>', 'atlas.ch12.story.>']);
+    expect(t.socket.patterns).toEqual([
+      'atlas.ch12.rundown.>',
+      'atlas.ch12.story.>',
+      'atlas.ch12.asset.>',
+    ]);
     const reads = () => t.api.of('rundown').length;
     t.socket.hear('rundown.updated', { rundownId: 'another' });
     t.socket.hear('rundown.updated', { rundownId: RID }, 'ch99');
@@ -536,6 +546,17 @@ describe('kept current', () => {
     for (let i = 0; i < 5; i++) t.socket.hear('story.updated', { storyId: A.id, rundownId: RID });
     vi.advanceTimersByTime(1000);
     expect(reads()).toBe(2);
+  });
+
+  it('the review of media that is in the way is heard of, and no other', () => {
+    const issue = { paragraphId: 'p1', kind: 'not-approved' as const, assetId: 'm1' };
+    const t = setup({ rundown: rundownOf([{ ...A, issues: [issue] }, B]) });
+    t.socket.hear('asset.approved', { assetId: 'another' });
+    vi.advanceTimersByTime(5000);
+    expect(t.api.of('rundown')).toHaveLength(1);
+    t.socket.hear('asset.approved', { assetId: 'm1' });
+    vi.advanceTimersByTime(5000);
+    expect(t.api.of('rundown')).toHaveLength(2);
   });
 
   it('a story that left it for another one is news here too', () => {

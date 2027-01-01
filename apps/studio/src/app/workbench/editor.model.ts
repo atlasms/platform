@@ -58,6 +58,7 @@ const COLLECTION_TITLES: readonly (readonly [prefix: string, key: string])[] = [
   ['logs/', 'logs.view.'],
   ['inbox/', 'inboxPanel.view.'],
   ['schedule/', 'schedulePanel.view.'],
+  ['newsroom/', 'newsroomPanel.view.'],
 ];
 
 /**
@@ -111,6 +112,7 @@ export const EDITOR_ICONS: Readonly<Record<string, string>> = {
   rules: 'codicon-checklist',
   rundown: 'codicon-list-ordered',
   schedule: 'codicon-calendar',
+  story: 'codicon-note',
   user: 'codicon-person',
   watcher: 'codicon-eye',
   'web-publications': 'codicon-link-external',

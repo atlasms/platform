@@ -28,6 +28,10 @@ import {
 } from '../editors/rundown.model.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { NavTree, type NavNode } from '../workbench/nav-tree.ts';
+import { collectionLeaf, openCollection } from './collection-leaf.ts';
+
+/** The views that are a grid of their own, above the days. */
+const VIEWS = [{ id: 'stories', icon: 'codicon-note' }] as const;
 
 const PAGE = 50;
 /** The most one reading may ask Newsroom for. */
@@ -39,7 +43,8 @@ const today = (): string =>
 
 /**
  * The Newsroom panel (EP-38.8; studio-frontend.md §2): the channel's rundowns by broadcast day, the
- * latest first, each opening as an editor tab, and a new one, from a template or from nothing.
+ * latest first, each opening as an editor tab, and a new one, from a template or from nothing. Above
+ * them, every story of the channel (EP-38.9).
  *
  * It is kept current: a bulletin somebody else makes, hands over or takes off the day shows here
  * without a refresh.
@@ -252,17 +257,26 @@ export class NewsroomPanel implements OnInit {
       };
       days.set(r.date, [row, ...(days.get(r.date) ?? [])]);
     }
-    return [...days]
-      .sort(([a], [b]) => (a < b ? 1 : -1))
-      .map(([date, children]) => ({
-        id: 'day:' + date,
-        label: formatWhen(locale, date, 'date'),
-        children,
-      }));
+    return [
+      ...VIEWS.map((v) => ({
+        id: 'view:' + v.id,
+        label: this.locale.t('newsroomPanel.view.' + v.id),
+        icon: v.icon,
+      })),
+      ...[...days]
+        .sort(([a], [b]) => (a < b ? 1 : -1))
+        .map(([date, children]) => ({
+          id: 'day:' + date,
+          label: formatWhen(locale, date, 'date'),
+          children,
+        })),
+    ];
   });
   protected readonly active = computed(() => {
     const tab = this.editors.activeTab();
-    return tab?.type === 'rundown' ? 'rundown:' + tab.resourceId : null;
+    if (tab?.type === 'rundown') return 'rundown:' + tab.resourceId;
+    const view = collectionLeaf(this.editors, 'newsroom/');
+    return view === null ? null : 'view:' + view;
   });
 
   // --- a new one ------------------------------------------------------------------------------------
@@ -354,6 +368,11 @@ export class NewsroomPanel implements OnInit {
   }
 
   protected openNode(id: string): void {
+    const view = VIEWS.find((v) => 'view:' + v.id === id);
+    if (view) {
+      const title = this.locale.t('newsroomPanel.view.' + view.id);
+      return openCollection(this.editors, 'newsroom/' + view.id, title, view.icon);
+    }
     const rundown = this.rundowns().find((r) => 'rundown:' + r.id === id);
     if (rundown) openRundown(this.editors, rundown, this.locale.locale());
   }

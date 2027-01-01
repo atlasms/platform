@@ -1,0 +1,127 @@
+/* A script (EP-38.9): a column of paragraphs, wide enough to read and no wider. */
+:host {
+  display: block;
+}
+
+.bar,
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-size40) var(--spacing-size80);
+}
+
+.bar {
+  margin-block-end: var(--spacing-size80);
+}
+
+h3,
+p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-body2);
+}
+
+.length {
+  font-weight: 600;
+}
+
+.others,
+.here {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5em;
+  font-size: var(--font-size-body2);
+  color: var(--color-info);
+}
+
+.closed,
+.refused {
+  margin-block-end: var(--spacing-size80);
+}
+
+.paragraphs {
+  display: grid;
+  gap: var(--spacing-size80);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paragraph {
+  display: grid;
+  gap: var(--spacing-size80);
+  min-inline-size: 0;
+  padding: var(--spacing-size80) var(--spacing-size120);
+  border: var(--size-stroke) solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+
+.paragraph[data-state='conflict'],
+.paragraph[data-state='removed'],
+.paragraph[data-state='failed'] {
+  border-color: var(--color-danger-border);
+}
+
+.number {
+  min-inline-size: 1.5em;
+}
+
+.actions {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+/* As tall as its text, where the browser can: a script is read as a whole, not through a slot. */
+textarea {
+  field-sizing: content;
+  inline-size: 100%;
+  min-block-size: 3.5rem;
+  font-size: var(--font-size-label1);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.text {
+  font-size: var(--font-size-label1);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-size80);
+}
+
+.decide > p,
+.decide > blockquote {
+  flex: 1 0 100%;
+}
+
+.decide > p {
+  color: var(--color-danger-text);
+}
+
+.decide .muted {
+  color: var(--color-fg-muted);
+}
+
+blockquote {
+  margin: 0;
+  padding: var(--spacing-size80) var(--spacing-size120);
+  border-inline-start: 3px solid var(--color-border);
+}
+
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-size80);
+  margin-block-start: var(--spacing-size120);
+}

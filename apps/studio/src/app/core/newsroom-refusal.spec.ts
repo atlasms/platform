@@ -25,6 +25,18 @@ describe('why Newsroom refused a write (EP-38.8)', () => {
     });
   });
 
+  it('a paragraph somebody changed comes with what it is now', () => {
+    const current = { id: 'p1', text: 'theirs', version: 3 };
+    expect(refused(409, { message: 'changed', details: { current } })).toEqual({
+      kind: 'changed',
+      current,
+    });
+  });
+
+  it('a script changed since it was read is no stale story', () => {
+    expect(refused(409, { details: { scriptVersion: 4 } })).toEqual({ kind: 'script' });
+  });
+
   it('a deleted one is gone', () => {
     expect(refused(404, { message: 'rundown r1' })).toEqual({ kind: 'gone' });
   });

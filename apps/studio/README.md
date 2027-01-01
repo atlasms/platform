@@ -110,6 +110,15 @@ its program table) and the reel editor tab — add, move, resize, remove, and on
 the details as a form, and the hand-off to the schedule. Every rule that is not about the screen is
 in [`rundown.model.ts`](src/app/editors/rundown.model.ts); the rest is in
 [newsroom §13h](../../docs/architecture/services/newsroom.md#13h-as-built--ep-388-rundowns-in-studio).
+
+**EP-38.9** — the Stories view and the story editor: a story's next step, its details, and its script.
+[`script.store.ts`](src/app/editors/script.store.ts) holds an open script and decides what is saved,
+joined or asked about when several people write in it; [`story.model.ts`](src/app/editors/story.model.ts)
+has the rules that need no screen
+([newsroom §13i](../../docs/architecture/services/newsroom.md#13i-as-built--ep-389-stories-and-scripts-in-studio)).
+Show a person with `<atlas-person>` and media with `<atlas-media-title>`: each says a name where it may be
+read, and the id where it may not.
+
 Specs of these screens share [`testing/newsroom.ts`](src/app/testing/newsroom.ts): a Newsroom that
 answers when the spec says so, a socket, and the real English texts.
 
