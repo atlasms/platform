@@ -86,12 +86,18 @@ export interface NewsroomStore {
   rundowns(channelId: string, query: RundownQuery): Promise<Rundown[]>;
   /** Those that exist, in no order. */
   rundownsById(ids: readonly string[]): Promise<Rundown[]>;
+  /** Those whose bulletin is in this schedule: `ready` and `onair`. */
+  rundownsPlacedIn(scheduleId: string): Promise<Rundown[]>;
+  /** Those the clock has to move (`dueAt`) by then, the longest due first. */
+  rundownsDue(by: string, limit: number): Promise<Rundown[]>;
   story(id: string): Promise<Story | undefined>;
   /** Those that exist, in no order. */
   storiesById(ids: readonly string[]): Promise<Story[]>;
   stories(channelId: string, query: StoryQuery): Promise<Story[]>;
   /** With its paragraphs in order, all of one moment; `undefined` when none was ever written. */
   script(storyId: string): Promise<Script | undefined>;
+  /** The version of each of these stories' scripts that was ever written. */
+  scriptVersions(storyIds: readonly string[]): Promise<Map<string, number>>;
   /** The words and clips of each of these stories that has a paragraph. */
   scriptSizes(storyIds: readonly string[]): Promise<Map<string, ScriptSize>>;
   /** These stories' clips, each story's in script order. */

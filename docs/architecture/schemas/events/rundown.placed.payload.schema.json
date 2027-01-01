@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.example/schemas/events/rundown.placed.payload.schema.json",
+  "title": "rundown.placed payload",
+  "description": "Emitted by Scheduling when a bulletin that was handed over is in the schedule of its day (EP-38.6; scheduling.md §13h). Consumed by Newsroom, by the WebSocket service and by Logging; read under news:read.",
+  "type": "object",
+  "required": ["rundownId", "rundownVersion", "scheduleId", "scheduleVersion", "start", "end", "at"],
+  "additionalProperties": false,
+  "properties": {
+    "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "Also the id of the live item." },
+    "rundownVersion": { "type": "integer", "minimum": 1, "description": "Of the hand-off this answers." },
+    "scheduleId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+    "scheduleVersion": { "type": "integer", "minimum": 1, "description": "The schedule's version with the bulletin in it. A schedule.updated of a later one may say that it was moved or taken out." },
+    "start": { "type": "string", "format": "date-time" },
+    "end": { "type": "string", "format": "date-time" },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

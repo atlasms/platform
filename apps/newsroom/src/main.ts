@@ -20,12 +20,14 @@ import {
   MetricRegistry,
 } from '@atlas/service-kit';
 import {
+  ANSWER_PATTERNS,
   buildNewsroomApp,
   FEED_ITEMS_PATTERN,
   MEDIA_EVENTS_PATTERN,
   NewsroomService,
   pgMigrations,
   pgNewsroomStore,
+  SCHEDULES_PATTERN,
   startConsumer,
 } from './index.ts';
 
@@ -43,6 +45,8 @@ const config = loadConfig({
   pgSchema: { env: 'ATLAS_PG_SCHEMA', type: 'string', default: 'newsroom' },
   natsUrl: { env: 'ATLAS_NATS_URL', type: 'string', default: 'nats://nats:4222' },
   relayIntervalMs: { env: 'ATLAS_RELAY_INTERVAL_MS', type: 'number', default: 250 },
+  // EP-38.6: how often the clock is looked at, to put bulletins on air and to end them.
+  clockIntervalMs: { env: 'ATLAS_CLOCK_INTERVAL_MS', type: 'number', default: 5_000 },
   policyTtlMs: { env: 'ATLAS_POLICY_TTL_MS', type: 'number', default: 30_000 },
   // EP-04.7 / ADR-0004. No endpoint means no export: spans are still created and `traceparent`
   // still propagates, so a site without a collector pays only the cost of an id.
@@ -190,6 +194,15 @@ async function startBroker(): Promise<void> {
     pattern: FEED_ITEMS_PATTERN,
     handle: (msg) => service.wires.take(msg),
   });
+  // EP-38.6: what Scheduling says to a hand-off, and what is done to a bulletin there afterwards.
+  for (const pattern of ANSWER_PATTERNS) {
+    startConsumer({ ...counted, pattern, handle: (msg) => service.handoffs.answered(msg) });
+  }
+  startConsumer({
+    ...counted,
+    pattern: SCHEDULES_PATTERN,
+    handle: (msg) => service.handoffs.scheduleChanged(msg),
+  });
   log.info('consumers started');
 
   const relay = new OutboxRelay(outbox, broker);
@@ -210,6 +223,24 @@ async function startBroker(): Promise<void> {
 
 void startBroker();
 
+// --- the clock (EP-38.6) -----------------------------------------------------------------------------
+//
+// Not the broker's business: with NATS down a bulletin still begins and ends. Every replica runs it, and
+// each rundown is moved by whichever is first.
+
+let clockTimer: NodeJS.Timeout | undefined;
+let draining = false;
+async function clock(): Promise<void> {
+  try {
+    const moved = await service.handoffs.advance();
+    if (moved.onair + moved.done > 0) log.info('bulletins moved by the clock', { ...moved });
+  } catch (err) {
+    log.error('a bulletin could not be moved by the clock', { error: (err as Error).message });
+  }
+  if (!draining) clockTimer = setTimeout(() => void clock(), config.clockIntervalMs);
+}
+void clock();
+
 await app.listen({ port: config.port, host: config.host });
 log.info('newsroom listening', { port: config.port, host: config.host });
 
@@ -219,6 +250,8 @@ log.info('newsroom listening', { port: config.port, host: config.host });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     log.info(`${signal} received, draining`);
+    draining = true;
+    if (clockTimer) clearTimeout(clockTimer);
     if (retryTimer) clearTimeout(retryTimer);
     void app
       .close()

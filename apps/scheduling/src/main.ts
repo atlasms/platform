@@ -30,6 +30,7 @@ import {
   SchedulingService,
   startApprovalConsumer,
   startPlayoutConsumer,
+  startRundownConsumer,
 } from './index.ts';
 
 const config = loadConfig({
@@ -82,6 +83,11 @@ const playoutEvents = metrics.counter({
   name: 'atlas_scheduling_playout_events_total',
   help: "HSM's export results taken by the send-to-air consumer, by type and outcome.",
   labelNames: ['type', 'outcome'],
+});
+const rundownEvents = metrics.counter({
+  name: 'atlas_scheduling_rundown_events_total',
+  help: "The newsroom's bulletins taken by the rundown consumer, by outcome.",
+  labelNames: ['outcome'],
 });
 const handOvers = metrics.counter({
   name: 'atlas_scheduling_hand_overs_total',
@@ -252,6 +258,24 @@ async function startBroker(): Promise<void> {
     onError: (err, msg) => {
       playoutEvents.inc({ outcome: 'refused', type: typeOf(msg.subject) });
       log.warn('send-to-air consumer refused a message', {
+        subject: msg.subject,
+        messageId: msg.id,
+        error: (err as Error).message,
+      });
+    },
+  });
+
+  // EP-38.6: the newsroom's bulletins, into the schedule of their day.
+  startRundownConsumer({
+    broker,
+    service,
+    onHandled: (subject, outcome) => {
+      rundownEvents.inc({ outcome });
+      log.info('rundown handed over', { subject, outcome });
+    },
+    onError: (err, msg) => {
+      rundownEvents.inc({ outcome: 'error' });
+      log.warn('rundown consumer refused a message', {
         subject: msg.subject,
         messageId: msg.id,
         error: (err as Error).message,

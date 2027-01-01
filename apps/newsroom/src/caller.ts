@@ -2,6 +2,7 @@
 
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound } from '@atlas/service-kit';
+import { mustBeOpen, type Rundown } from './rundown.ts';
 import type { NewsroomStore } from './store.ts';
 import type { Story } from './story.ts';
 
@@ -27,6 +28,30 @@ export function authorize(caller: Caller, permission: string): void {
 }
 
 /** Another channel's is "not found", not "forbidden": a 403 would confirm it exists. */
+export async function rundownOf(
+  store: NewsroomStore,
+  caller: Caller,
+  id: string,
+): Promise<Rundown> {
+  const rundown = await store.rundown(id);
+  if (rundown?.channelId !== caller.channelId) throw new NotFound(`rundown ${id}`);
+  return rundown;
+}
+
+/** Open, and at the version the caller read. */
+export async function rundownToChange(
+  store: NewsroomStore,
+  caller: Caller,
+  id: string,
+  version: number,
+): Promise<Rundown> {
+  const rundown = await rundownOf(store, caller, id);
+  mustBeOpen(rundown);
+  mustBeAt(rundown, version, `rundown ${rundown.title}`);
+  return rundown;
+}
+
+/** As `rundownOf`. */
 export async function storyOf(store: NewsroomStore, caller: Caller, id: string): Promise<Story> {
   const story = await store.story(id);
   if (story?.channelId !== caller.channelId) throw new NotFound(`story ${id}`);

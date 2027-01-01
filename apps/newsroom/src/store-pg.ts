@@ -16,6 +16,7 @@ import {
   type PgPool,
 } from '@atlas/data-pg';
 import type { MediaState } from './media.ts';
+import { dueAt } from './handoff.ts';
 import type { Rundown } from './rundown.ts';
 import { sizeOf, type Paragraph } from './script.ts';
 import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
@@ -124,6 +125,14 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS wires_at_idx ON wires (channel_id, at DESC, id DESC);
          CREATE INDEX IF NOT EXISTS wires_item_idx ON wires (source, item_id, at, id);`,
   },
+  {
+    // Where a handed-over bulletin is, and when the clock moves it next (`dueAt`).
+    id: 'newsroom_handoffs',
+    up: `ALTER TABLE rundowns ADD COLUMN placed_in text;
+         ALTER TABLE rundowns ADD COLUMN due_at timestamptz;
+         CREATE INDEX IF NOT EXISTS rundowns_placed_idx ON rundowns (placed_in) WHERE placed_in IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS rundowns_due_idx ON rundowns (due_at) WHERE due_at IS NOT NULL;`,
+  },
 ];
 
 /** The latest version of the item in `w`, unless that is it. */
@@ -153,6 +162,8 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
               r.date,
               r.slotStart,
               r.state,
+              dueAt(r) === undefined ? null : r.handoff!.placed!.scheduleId,
+              dueAt(r) ?? null,
               r.version,
               JSON.stringify(r),
               r.id,
@@ -160,13 +171,15 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             const result =
               ifVersion === undefined
                 ? await client.query(
-                    `INSERT INTO rundowns (channel_id, date, slot_start, state, version, data, id)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+                    `INSERT INTO rundowns
+                       (channel_id, date, slot_start, state, placed_in, due_at, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
                     params,
                   )
                 : await client.query(
                     `UPDATE rundowns SET channel_id = $1, date = $2, slot_start = $3, state = $4,
-                       version = $5, data = $6 WHERE id = $7 AND version = $8`,
+                       placed_in = $5, due_at = $6, version = $7, data = $8
+                     WHERE id = $9 AND version = $10`,
                     [...params, ifVersion],
                   );
             return result.rowCount === 1;
@@ -394,6 +407,22 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
       return rows.map((r) => r.data);
     },
 
+    async rundownsPlacedIn(scheduleId) {
+      const { rows } = await pool.query<{ data: Rundown }>(
+        'SELECT data FROM rundowns WHERE placed_in = $1',
+        [scheduleId],
+      );
+      return rows.map((r) => r.data);
+    },
+
+    async rundownsDue(by, limit) {
+      const { rows } = await pool.query<{ data: Rundown }>(
+        'SELECT data FROM rundowns WHERE due_at <= $1 ORDER BY due_at, id LIMIT $2',
+        [by, limit],
+      );
+      return rows.map((r) => r.data);
+    },
+
     async story(id) {
       const { rows } = await pool.query<{ data: Story }>('SELECT data FROM stories WHERE id = $1', [
         id,
@@ -445,6 +474,14 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
       if (row === undefined) return undefined;
       const { channel_id: channelId, version, paragraph_ids: paragraphIds, paragraphs } = row;
       return scriptFrom({ storyId, channelId, version, paragraphIds }, paragraphs);
+    },
+
+    async scriptVersions(storyIds) {
+      const { rows } = await pool.query<{ story_id: string; version: number }>(
+        'SELECT story_id, version FROM scripts WHERE story_id = ANY($1::text[])',
+        [[...storyIds]],
+      );
+      return new Map(rows.map((r) => [r.story_id, r.version]));
     },
 
     async scriptSizes(storyIds) {

@@ -2,14 +2,37 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/rundown.ready.payload.schema.json",
   "title": "rundown.ready payload",
-  "description": "Emitted by Newsroom when a rundown is marked ready for air. Consumed by Scheduling (bulletin hand-off), Notifications and Logging.",
+  "description": "Emitted by Newsroom when a rundown is handed over, or handed over again (EP-38.6; newsroom.md §6.1). Consumed by Scheduling, which puts the bulletin into the schedule of its day as one live item under the rundown's id, with the clips as its sub-schedule, and answers with rundown.placed or rundown.refused. It carries all that Scheduling needs: nothing is asked of Newsroom.",
   "type": "object",
-  "required": ["rundownId", "readyAt"],
+  "required": ["rundownId", "rundownVersion", "title", "date", "start", "durationSec", "clips", "by", "readyAt"],
   "additionalProperties": false,
   "properties": {
     "rundownId": { "$ref": "../common.schema.json#/$defs/Ulid" },
-    "date": { "type": "string", "format": "date" },
-    "readyAt": { "type": "string", "format": "date-time" },
-    "by": { "type": "string" }
+    "rundownVersion": { "type": "integer", "minimum": 1, "description": "The rundown's version as it was handed over. The answer names it, and a later hand-off has a higher one." },
+    "title": { "type": "string" },
+    "date": { "type": "string", "format": "date", "description": "The broadcast day." },
+    "start": { "type": "string", "format": "date-time", "description": "The slot's start." },
+    "durationSec": { "type": "number", "exclusiveMinimum": 0, "description": "The slot's length." },
+    "clips": {
+      "type": "array",
+      "maxItems": 500,
+      "description": "In running order. They do not overlap and none ends after the slot.",
+      "items": {
+        "type": "object",
+        "required": ["storyId", "paragraphId", "title", "assetId", "inSec", "outSec", "offsetSec"],
+        "additionalProperties": false,
+        "properties": {
+          "storyId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+          "paragraphId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+          "title": { "type": "string", "description": "The story's slug. Newsroom does not know the asset's own title." },
+          "assetId": { "$ref": "../common.schema.json#/$defs/Ulid" },
+          "inSec": { "type": "number", "minimum": 0 },
+          "outSec": { "type": "number", "exclusiveMinimum": 0 },
+          "offsetSec": { "type": "number", "minimum": 0, "description": "From the slot's start: the time it takes to read and play what comes before." }
+        }
+      }
+    },
+    "by": { "type": "string", "description": "Who handed it over." },
+    "readyAt": { "type": "string", "format": "date-time" }
   }
 }

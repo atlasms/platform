@@ -77,8 +77,10 @@ stateDiagram-v2
 `draft → ready → onair → done`.
 
 - **Ready** is the hand-off (§6.1): every story in it is Ready, and `news:send` sent it to Scheduling.
-- **On air** and **done** follow the clock, from the slot's start and end as Scheduling placed it. The
-  rundown's stories go on air with it.
+  With nothing of it in the schedule (refused, or taken out there by hand) it is a draft again.
+- **On air** and **done** follow the clock, from the start and the end that the schedule has for it. The
+  Ready stories of the rundown go on air with it. One that is being corrected at that moment can still be
+  approved while the bulletin runs. If it is not, it did not air: it leaves the rundown and is in none.
 - **A ready rundown can still change** until it is on air. It then says that Scheduling has an older
   version, and handing it over again replaces what was placed.
 
@@ -117,7 +119,8 @@ through IAM.
   Presence is `live.<channel>.story.presence`: kept by nothing, like progress.
 - **Consumes:** `feed.item.received` whose target is a wire, and answers one it cannot keep with
   `feed.item.rejected`; MAM's `asset.*` for §3's MediaState;
-  Scheduling's answer to a hand-off, `rundown.placed` or `rundown.refused`.
+  Scheduling's answer to a hand-off, `rundown.placed` or `rundown.refused`, and its `schedule.updated`,
+  for what is done to a bulletin there by hand.
 - **Who receives them:** the socket and the audit log read `story`, `rundown` and `wire` under
   `news:read`, the grant this service enforces.
 
@@ -128,8 +131,9 @@ through IAM.
 *Decided 2026-12-31:* a bulletin is **one live item in the day's schedule, with its clips as the
 sub-schedule** ([data-model §3.5](../data-model.md#35-live-items--sub-schedules)).
 
-1. Hand-off refuses a rundown with a story that is not Ready, or with a clip that is not approved, has
-   expired or would expire before the slot ends. It names every one of them at once.
+1. Hand-off refuses a rundown with a story that is not Ready or is under an embargo past the slot's
+   start, and one with a clip that is not approved, has expired, would expire before the slot ends, or
+   would itself end after the slot. It names every one of them at once.
 2. `rundown.ready` carries what Scheduling needs: the slot, the length, the title, and each clip in
    running order with its in and out points and its offset. Scheduling asks Newsroom for nothing.
 3. Scheduling puts the live item into the schedule of that broadcast day under the **rundown's own id**,
@@ -137,6 +141,8 @@ sub-schedule** ([data-model §3.5](../data-model.md#35-live-items--sub-schedules
    are fixed. The schedule goes back to `draft`, as after any edit.
 4. Scheduling answers `rundown.placed`, or `rundown.refused` with a reason: no schedule for the day, or
    the day is being sent or was already sent. The rundown shows the answer.
+5. What is done to the bulletin in the schedule by hand is followed: moved, it is on air at its new
+   time; taken out, the rundown says so and is a draft again.
 
 A day with a live item cannot be sent to the control room yet
 ([scheduling §13e](scheduling.md)): that needs a real playlist with one in it. The air gate checks a
@@ -188,7 +194,7 @@ total against the slot's length.
 |---------|--------|-----------|
 | Newsroom down | News production halts (news customers) | HA for news deployments; non-news customers unaffected (optional service). |
 | WebSocket down | No live collab | Fall back to polling/refresh; edits still save. |
-| Handoff to Scheduling fails | Bulletin not scheduled | Retry; surface error; manual schedule fallback. |
+| Handoff to Scheduling fails | Bulletin not scheduled | The message waits for Scheduling. Until its answer comes the rundown says `sent`. A live item can be put into the schedule by hand. |
 
 ## 10. Security & data sensitivity
 
@@ -335,6 +341,29 @@ assignment/status vocabularies; script formatting/prompter options.
 - **Deleting the story frees the wire**, so that another can be made from it.
 - **Not yet.** Wires are kept for good (§14), and an item that an agency cancels shows as a later
   version like any other: what a feed says of an item's status is not read.
+
+### 13f. As built — EP-38.6: the hand-off
+
+- **Each side decides its own half** (`handoff.ts`, `handoffs.ts`; [scheduling §13h](scheduling.md)).
+  Newsroom knows whether a bulletin may air, Scheduling whether the day can take it. The answer names the
+  version of the rundown it is to, so an answer to an earlier hand-off never passes for one to the last.
+- **The refusal is one `409`** whose `details.problems` is the whole list. Every story is held in the
+  transaction that hands the bulletin over. One that is reopened at that moment either stops it, or is
+  seen afterwards as a change.
+- **A clip's offset** is the time it takes to read and play what comes before it, at the channel's
+  reading speed (§6.4). A clip that would end after the slot is refused here: in the schedule it would
+  lie outside its bulletin, and [validation](scheduling.md) would then refuse the whole day.
+- **`handoff.changed`** compares a digest: the title, the slot, the order, and of each story the slug, the
+  status, the estimate and the version of its script. Approved again as it was, a story is no change. It
+  is worked out for one rundown and not in a list.
+- **A refusal keeps what was placed before it.** The earlier bulletin is still in the schedule and is
+  what will air. The rundown stays Ready and shows both.
+- **Followed in the schedule.** `schedule.updated` names a day's live items. Only one newer than what the
+  rundown knows counts, and once the bulletin is on air its being taken out changes nothing.
+- **The clock** is looked at every five seconds (`ATLAS_CLOCK_INTERVAL_MS`) on every replica, with or
+  without the broker. Each rundown is moved by whichever is first, over the version it read.
+- **Not yet.** A day with a live item cannot be sent to the control room (§6.1). Nothing measures when a
+  bulletin really began: on air and done are the schedule's times.
 
 ## 14. Open questions / future
 

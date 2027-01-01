@@ -168,7 +168,7 @@ export class Writer {
     switch (c.kind) {
       case 'rundown': {
         const row = c.after ?? c.before;
-        const { said, audit } = this.revision(author, 'rundown', row.id, c, fieldsOf);
+        const { said, audit } = this.revision(author, 'rundown', row.id, c, withoutDigest);
         const event = {
           rundownId: row.id,
           date: row.date,
@@ -300,6 +300,14 @@ export class Writer {
     };
   }
 }
+
+/** What a hand-off is compared by says nothing to whoever reads the history. */
+const withoutDigest = ({ handoff, ...rundown }: Rundown): Record<string, unknown> => {
+  if (handoff === undefined) return rundown;
+  const { digest: _mark, ...rest } = handoff;
+  void _mark;
+  return { ...rundown, handoff: rest };
+};
 
 /** The text is the item's own and never changes: the history says that it came, not all it said. */
 const withoutText = ({ body: _text, ...wire }: WireItem): Record<string, unknown> => {

@@ -20,10 +20,11 @@ import {
 import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
+import type { KnownRundown } from './rundowns.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 import type { ExportRecord } from './sending.ts';
 import { SCHEDULING_SETTINGS_AREA } from './settings.ts';
-import type { ScheduleStore, ScheduleTx } from './store.ts';
+import { ItemElsewhere, type ScheduleStore, type ScheduleTx } from './store.ts';
 
 export const sqliteMigrations: Migration[] = [
   outboxMigration,
@@ -123,6 +124,16 @@ export const sqliteMigrations: Migration[] = [
            PRIMARY KEY (schedule_id, element)
          );`,
   },
+  {
+    // EP-38.6: the newest hand-off of each of the newsroom's bulletins that was dealt with.
+    id: 'scheduling_rundowns',
+    up: `CREATE TABLE IF NOT EXISTS schedule_rundowns (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL
+         );`,
+  },
 ];
 
 const toItem = (r: { data: string }): ScheduleItem => JSON.parse(r.data) as ScheduleItem;
@@ -145,25 +156,29 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
     );
 
   const putItem = (item: ScheduleItem, channelId: string, broadcastDate: string): void => {
-    db.prepare(
-      `INSERT INTO schedule_items
+    const result = db
+      .prepare(
+        `INSERT INTO schedule_items
          (id, schedule_id, channel_id, broadcast_date, parent_item_id, seq, start, duration_sec, "end", data)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET
          parent_item_id = excluded.parent_item_id, seq = excluded.seq, start = excluded.start,
-         duration_sec = excluded.duration_sec, "end" = excluded."end", data = excluded.data`,
-    ).run(
-      item.id,
-      item.scheduleId,
-      channelId,
-      broadcastDate,
-      item.parentItemId ?? null,
-      item.seq,
-      item.start,
-      item.durationSec,
-      item.end,
-      JSON.stringify(item),
-    );
+         duration_sec = excluded.duration_sec, "end" = excluded."end", data = excluded.data
+       WHERE schedule_id = excluded.schedule_id`,
+      )
+      .run(
+        item.id,
+        item.scheduleId,
+        channelId,
+        broadcastDate,
+        item.parentItemId ?? null,
+        item.seq,
+        item.start,
+        item.durationSec,
+        item.end,
+        JSON.stringify(item),
+      );
+    if (Number(result.changes) === 0) throw new ItemElsewhere(item.id);
   };
   const header = (scheduleId: string): { channel_id: string; broadcast_date: string } => {
     const row = db
@@ -205,6 +220,22 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
       db.prepare(
         'DELETE FROM schedule_items WHERE schedule_id = ? AND (id = ? OR parent_item_id = ?)',
       ).run(scheduleId, itemId, itemId);
+    },
+    async putRundown(r, ifVersion) {
+      const params = [r.channelId, r.version, JSON.stringify(r), r.id];
+      const result =
+        ifVersion === undefined
+          ? db
+              .prepare(
+                'INSERT INTO schedule_rundowns (channel_id, version, data, id) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
+              )
+              .run(...params)
+          : db
+              .prepare(
+                'UPDATE schedule_rundowns SET channel_id = ?, version = ?, data = ? WHERE id = ? AND version = ?',
+              )
+              .run(...params, ifVersion);
+      return Number(result.changes) === 1;
     },
     async enqueue(record) {
       outbox.enqueue(record);
@@ -388,6 +419,11 @@ export function sqliteScheduleStore(path = ':memory:'): ScheduleStore & { db: Db
         )
         .all(channelId, ...assetIds) as { data: string }[];
       return rows.map((r) => JSON.parse(r.data) as MediaApproval);
+    },
+    async rundown(id) {
+      const row = db.prepare('SELECT data FROM schedule_rundowns WHERE id = ?').get(id) as
+        { data: string } | undefined;
+      return row ? (JSON.parse(row.data) as KnownRundown) : undefined;
     },
     async rightsWindow(id) {
       const row = db.prepare('SELECT data FROM rights_windows WHERE id = ?').get(id) as

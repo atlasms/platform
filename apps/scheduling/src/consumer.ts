@@ -14,6 +14,9 @@ export const ASSET_EVENTS_PATTERN = 'atlas.*.asset.*';
 /** How HSM says a playlist's export ended (EP-31.7): `completed` and `failed`, one cursor. */
 export const PLAYOUT_EVENTS_PATTERN = 'atlas.*.playout.export.*';
 
+/** The newsroom's bulletins (EP-38.6). */
+export const RUNDOWNS_PATTERN = 'atlas.*.rundown.ready';
+
 export interface ApprovalConsumerOptions {
   broker: Broker;
   service: SchedulingService;
@@ -57,6 +60,32 @@ export function startPlayoutConsumer(options: {
     async (msg) => {
       try {
         const outcome = await options.service.applyPlayoutEvent(msg);
+        options.onHandled?.(msg.subject, outcome);
+      } catch (err) {
+        options.onError?.(err, msg);
+        throw err;
+      }
+    },
+    { maxAttempts: options.maxAttempts ?? 5 },
+  );
+}
+
+/** Each bulletin that was handed over, into the schedule of its day. Refused is thrown, as above. */
+export function startRundownConsumer(options: {
+  broker: Broker;
+  service: SchedulingService;
+  maxAttempts?: number;
+  onHandled?: (
+    subject: string,
+    outcome: Awaited<ReturnType<SchedulingService['placeRundown']>>,
+  ) => void;
+  onError?: (err: unknown, msg: Message) => void;
+}): Subscription {
+  return options.broker.subscribe(
+    RUNDOWNS_PATTERN,
+    async (msg) => {
+      try {
+        const outcome = await options.service.placeRundown(msg);
         options.onHandled?.(msg.subject, outcome);
       } catch (err) {
         options.onError?.(err, msg);

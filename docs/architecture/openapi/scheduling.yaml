@@ -82,6 +82,7 @@ paths:
       responses:
         '200': { description: The reel as stored, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ScheduleItem' } } } } }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'Changed meanwhile, or an item has an id that is used in another schedule: leave it out for a new item', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/Error' }
     post:
       operationId: addScheduleItem
@@ -91,6 +92,7 @@ paths:
       responses:
         '201': { description: Added, content: { application/json: { schema: { $ref: '#/components/schemas/ScheduleItem' } } } }
         '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'Changed meanwhile, or an item has an id that is used in another schedule: leave it out for a new item', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/Error' }
   /schedules/{id}/items/{itemId}:
     parameters:

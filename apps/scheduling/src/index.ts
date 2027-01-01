@@ -111,8 +111,10 @@ export {
 export {
   ASSET_EVENTS_PATTERN,
   PLAYOUT_EVENTS_PATTERN,
+  RUNDOWNS_PATTERN,
   startApprovalConsumer,
   startPlayoutConsumer,
+  startRundownConsumer,
 } from './consumer.ts';
 export {
   parseCopyRequest,

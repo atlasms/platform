@@ -23,6 +23,10 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **A bulletin handed over, and Scheduling's answer** (EP-38.6; newsroom.md §6.1): new events
+  `rundown.placed` and `rundown.refused`. **Breaking:** `rundown.ready` now requires what Scheduling
+  needs (`rundownVersion`, `title`, `date`, `start`, `durationSec`, `clips`, `by`). Nothing emitted or
+  read it before this story.
 - **Wires** (EP-38.5; newsroom.md §6.3): new event `wire.received`. `feed.item.received` may have the
   `targetType` `wire`, with `mappedWireId`, and carries `feedName` for either type. `story.updated`
   carries `wireId`. All additive.

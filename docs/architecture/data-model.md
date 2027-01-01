@@ -726,7 +726,7 @@ stale snapshot keeps an air-gapped site fully operable.
   the id Integration minted for it, and is promoted into a Story by an editor. Nobody edits one.
 - **Hand-off:** `rundown.ready` → [Scheduling](services/scheduling.md) places the bulletin as **one live
   item with its clips as the sub-schedule** ([§3.5](#35-live-items--sub-schedules)), under the
-  rundown's own id (decided 2026-12-31).
+  rundown's own id (decided 2026-12-31), and answers `rundown.placed` or `rundown.refused`.
 
 ## 7. The Notifications, Tasks & Inbox aggregate {#7-the-notifications-tasks--inbox-aggregate}
 

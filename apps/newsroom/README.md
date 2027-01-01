@@ -27,7 +27,8 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | `src/service.ts`                                  | Rundowns and stories: who may, and over which version                  |
 | `src/scripts.ts`                                  | Scripts: one paragraph at a time, and who else is there                |
 | `src/clips.ts`, `src/media.ts`                    | MAM's events, and which clips cannot air because of them               |
-| `src/events.ts`                                   | What both consumers do alike: read an envelope, subscribe              |
+| `src/handoff.ts`, `src/handoffs.ts`               | To Scheduling, its answers, and on air and done by the clock           |
+| `src/events.ts`                                   | What the consumers do alike: read an envelope, subscribe               |
 | `src/settings.ts`                                 | The reading speed                                                      |
 | `src/writer.ts`                                   | The unit of work: the rows of a change, its events and audit records   |
 | `src/store.ts`                                    | The port; `store-pg.ts` in production, `store-sqlite.ts` in tests      |
@@ -50,8 +51,8 @@ npm run k8s:up                     # builds atlas/newsroom:dev and deploys it wi
 
 ## Permissions
 
-`news:read` for every read, `news:write` for every change, and `news:approve` to pass a story to Ready.
-The socket and the audit log read `rundown`, `story`, `script` and `wire` under the same `news:read`. The
+`news:read` for every read, `news:write` for every change, `news:approve` to pass a story to Ready, and
+`news:send` to hand a bulletin over. The socket and the audit log read `rundown`, `story`, `script` and `wire` under the same `news:read`. The
 reading speed is `config:read` and `config:admin`, like every setting.
 
 ## Configuration
@@ -65,4 +66,5 @@ reading speed is `config:read` and `config:admin`, like every setting.
 | `ATLAS_PG_SCHEMA`         | `newsroom`                         | The service's own schema                     |
 | `ATLAS_NATS_URL`          | `nats://nats:4222`                 | Retried, never a readiness check             |
 | `ATLAS_RELAY_INTERVAL_MS` | `250`                              | How often the outbox is relayed              |
+| `ATLAS_CLOCK_INTERVAL_MS` | `5000`                             | How often bulletins are put on air and ended |
 | `ATLAS_OTLP_ENDPOINT`     | _(unset: no export)_               | ADR-0004                                     |

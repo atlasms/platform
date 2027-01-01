@@ -99,7 +99,9 @@ ExportRecord, not the schedule.
   longer schedulable**; flag affected schedule items for re-review), `asset.deleted` (drop item
   references), `asset.replaced` (WARN on items still naming the old version and carry its rights
   windows — never re-point an item, §6.3), `restore.completed` (a needed rendition is
-  back online), `playout.export.completed` (mark Sent), `playout.export.failed` (mark Failed).
+  back online), `playout.export.completed` (mark Sent), `playout.export.failed` (mark Failed),
+  `rundown.ready` (a bulletin from the newsroom; answered with `rundown.placed` or `rundown.refused`,
+  [§13h](#13h-as-built--ep-386-the-newsrooms-bulletins)).
 
 See [Messaging §Workflow/scheduling](../04-messaging-and-data.md#workflow--scheduling--people).
 
@@ -480,6 +482,31 @@ with an older one. A save that loses to someone else's says so and keeps the edi
   profile someone else changed must be read again before it can be saved.
 - **No event announces a profile.** An open schedule reads them again when one is written in the same
   Studio, and otherwise when it is opened.
+
+## 13h. As built — EP-38.6, the newsroom's bulletins
+
+`rundown.ready` puts a bulletin into the schedule of its broadcast day (`rundowns.ts`,
+[newsroom §6.1](newsroom.md#61-rundown-to-air)).
+
+- **One live item under the rundown's id**, at a fixed start, titled as the rundown, with the clips as
+  its sub-schedule ([data-model §3.5](../data-model.md#35-live-items--sub-schedules)). A clip carries its
+  story's slug as its title and plays whole frames within its marks, at 25 to the second. An item that it
+  overlaps is not refused: like any edit, the schedule is a draft again and validation names it.
+- **Handed over again, it is replaced.** The clips that are the same keep their ids, and the item keeps
+  what the control room wrote on it: category, episode, description, flags and web texts. A hand-off that
+  changes nothing leaves the schedule as it is, validated if it was. For another day, the bulletin leaves
+  the one it was in, in the same transaction.
+- **Refused** when there is no schedule for the day, or while that day, or the one the bulletin would
+  have to leave, is being sent or was sent. Nothing is changed then.
+- **The newest hand-off stands.** `schedule_rundowns` keeps the version last dealt with, so an older one
+  that is delivered late is passed over.
+- **No grant of Scheduling is asked for.** Who may hand a bulletin over is Newsroom's to enforce
+  (`news:send`), and the schedule's history names them (`schedule.rundown-placed`).
+- **Copied to another day**, a bulletin is a live item like any other: the copy has its own id, and no
+  rundown follows it.
+
+**An item's id belongs to its schedule.** A save that gives an item an id that is used in another schedule
+is now a `409` and writes nothing. The id used to be taken over from the other one.
 
 ## 14. Open questions / future
 

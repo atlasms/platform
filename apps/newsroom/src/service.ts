@@ -4,12 +4,12 @@
 import { ulid } from '@atlas/contracts';
 import type { Message } from '@atlas/messaging';
 import { canEnforce, type EffectivePolicy } from '@atlas/policy';
-import { Conflict, NotFound, ValidationError } from '@atlas/service-kit';
-import { authorize, mustBeAt, storyOf, type Caller } from './caller.ts';
+import { Conflict, ValidationError } from '@atlas/service-kit';
+import { authorize, mustBeAt, rundownOf, rundownToChange, storyOf, type Caller } from './caller.ts';
 import {
   checkSlot,
-  isOpen,
   MAX_STORIES,
+  mustBeOpen,
   timingOf,
   type Rundown,
   type RundownInput,
@@ -19,12 +19,15 @@ import {
   type Timing,
 } from './rundown.ts';
 import { Clips } from './clips.ts';
+import { handoffView, type HandoffView } from './handoff.ts';
+import { Handoffs } from './handoffs.ts';
 import { cursorOf, pageSize, parseCursor, type Page } from './page.ts';
 import type { Paragraph, Script } from './script.ts';
 import { Scripts } from './scripts.ts';
 import { NewsroomSettings } from './settings.ts';
 import type { NewsroomStore, StoryQuery } from './store.ts';
 import {
+  inRundown,
   moveOf,
   storyView,
   type Story,
@@ -48,12 +51,14 @@ export interface NewsroomServiceOptions {
   traceHeaders?: () => Record<string, string> | undefined;
 }
 
-export type RundownDetail = Rundown & { stories: StoryView[]; timing: Timing };
+export type RundownView = Omit<Rundown, 'handoff'> & { handoff?: HandoffView };
+export type RundownDetail = RundownView & { stories: StoryView[]; timing: Timing };
 
 export class NewsroomService {
   readonly scripts: Scripts;
   readonly clips: Clips;
   readonly wires: Wires;
+  readonly handoffs: Handoffs;
   readonly settings: NewsroomSettings;
   private readonly store: NewsroomStore;
   private readonly writer: Writer;
@@ -75,6 +80,13 @@ export class NewsroomService {
     this.settings = new NewsroomSettings({ store, writer, now });
     this.clips = new Clips({ store, now });
     this.wires = new Wires({ store, writer });
+    this.handoffs = new Handoffs({
+      store,
+      writer,
+      settings: this.settings,
+      clips: this.clips,
+      now,
+    });
     this.scripts = new Scripts({
       store,
       writer,
@@ -90,7 +102,7 @@ export class NewsroomService {
   async listRundowns(
     caller: Caller,
     query: { date?: string; state?: RundownState; after?: string; limit?: number } = {},
-  ): Promise<Page<Rundown>> {
+  ): Promise<Page<RundownView>> {
     authorize(caller, 'news:read');
     const { after, limit: asked, ...filter } = query;
     const limit = pageSize(asked);
@@ -101,7 +113,7 @@ export class NewsroomService {
     });
     const last = items[items.length - 1];
     return {
-      items,
+      items: items.map((r) => rundownView(r)),
       ...(items.length === limit && last
         ? { nextCursor: cursorOf({ at: last.slotStart, id: last.id }) }
         : {}),
@@ -110,10 +122,10 @@ export class NewsroomService {
 
   async getRundown(caller: Caller, id: string): Promise<RundownDetail> {
     authorize(caller, 'news:read');
-    return await this.detail(caller, await this.rundownIn(caller, id));
+    return await this.detail(caller, await rundownOf(this.store, caller, id));
   }
 
-  async createRundown(caller: Caller, input: RundownInput): Promise<Rundown> {
+  async createRundown(caller: Caller, input: RundownInput): Promise<RundownView> {
     authorize(caller, 'news:write');
     const at = this.now().toISOString();
     const rundown: Rundown = {
@@ -128,18 +140,18 @@ export class NewsroomService {
       updatedAt: at,
     };
     await this.writer.commit(caller, [{ kind: 'rundown', after: rundown }]);
-    return rundown;
+    return rundownView(rundown);
   }
 
-  async updateRundown(caller: Caller, id: string, patch: RundownPatch): Promise<Rundown> {
+  async updateRundown(caller: Caller, id: string, patch: RundownPatch): Promise<RundownView> {
     authorize(caller, 'news:write');
     return await this.writer.retrying(async () => {
-      const before = await this.rundownToChange(caller, id, patch.version);
+      const before = await rundownToChange(this.store, caller, id, patch.version);
       const after = this.writer.next<Rundown>(before, patch.fields);
       checkSlot(after);
-      if (!differs(before, after)) return before;
+      if (!differs(before, after)) return rundownView(before);
       await this.writer.commit(caller, [{ kind: 'rundown', before, after }]);
-      return after;
+      return rundownView(after);
     });
   }
 
@@ -147,7 +159,7 @@ export class NewsroomService {
   async orderRundown(caller: Caller, id: string, order: RundownOrder): Promise<RundownDetail> {
     authorize(caller, 'news:write');
     return await this.writer.retrying(async () => {
-      const before = await this.rundownToChange(caller, id, order.version);
+      const before = await rundownToChange(this.store, caller, id, order.version);
       const after = this.writer.next(before, { orderedStoryIds: order.orderedStoryIds });
       const all = [...new Set([...before.orderedStoryIds, ...after.orderedStoryIds])];
       const stories = new Map((await this.storiesIn(caller, all)).map((s) => [s.id, s]));
@@ -171,7 +183,7 @@ export class NewsroomService {
           );
         }
         if (wanted === (story.rundownId === id)) continue;
-        const moved = this.placed(story, wanted ? id : null);
+        const moved = this.placed(story, wanted ? id : undefined);
         now.set(storyId, moved);
         changes.push({ kind: 'story', before: story, after: moved });
       }
@@ -181,18 +193,27 @@ export class NewsroomService {
     });
   }
 
+  /** To Scheduling (handoffs.ts). */
+  async handOffRundown(caller: Caller, id: string, version: number): Promise<RundownView> {
+    return rundownView(await this.handoffs.send(caller, id, version), false);
+  }
+
   /** A draft only: what was handed over or aired is a record. Its stories stay, in no rundown. */
   async deleteRundown(caller: Caller, id: string, version: number): Promise<void> {
     authorize(caller, 'news:write');
     await this.writer.retrying(async () => {
-      const before = await this.rundownToChange(caller, id, version);
+      const before = await rundownToChange(this.store, caller, id, version);
       if (before.state !== 'draft') {
         throw new Conflict(`rundown ${before.title} was handed over; only a draft can be deleted`);
       }
       const stories = await this.storiesIn(caller, before.orderedStoryIds);
       await this.writer.commit(caller, [
         { kind: 'rundown', before },
-        ...stories.map((s): Change => ({ kind: 'story', before: s, after: this.placed(s, null) })),
+        ...stories.map((s): Change => ({
+          kind: 'story',
+          before: s,
+          after: this.placed(s, undefined),
+        })),
       ]);
     });
   }
@@ -354,8 +375,8 @@ export class NewsroomService {
           : { kind: 'held-script', storyId: id, version: 0 },
       ];
       if (before.rundownId !== undefined) {
-        const rundown = await this.rundownIn(caller, before.rundownId);
-        this.mustBeOpen(rundown);
+        const rundown = await rundownOf(this.store, caller, before.rundownId);
+        mustBeOpen(rundown);
         const orderedStoryIds = rundown.orderedStoryIds.filter((s) => s !== id);
         changes.push({
           kind: 'rundown',
@@ -396,8 +417,8 @@ export class NewsroomService {
     const changes: Change[] = [{ kind: 'story', after: story }];
     if (story.rundownId === undefined) return changes;
     // No version is asked for: the end of a rundown is the end, whoever moved the rest.
-    const before = await this.rundownIn(caller, story.rundownId);
-    this.mustBeOpen(before);
+    const before = await rundownOf(this.store, caller, story.rundownId);
+    mustBeOpen(before);
     if (before.orderedStoryIds.length >= MAX_STORIES) {
       throw new ValidationError(`a rundown has at most ${MAX_STORIES} stories`);
     }
@@ -408,22 +429,8 @@ export class NewsroomService {
 
   // --- reading rows --------------------------------------------------------------------------------
 
-  private async rundownIn(caller: Caller, id: string): Promise<Rundown> {
-    const rundown = await this.store.rundown(id);
-    // Another channel's is "not found", not "forbidden": a 403 would confirm it exists.
-    if (rundown?.channelId !== caller.channelId) throw new NotFound(`rundown ${id}`);
-    return rundown;
-  }
-
   private async storiesIn(caller: Caller, ids: readonly string[]): Promise<Story[]> {
     return (await this.store.storiesById(ids)).filter((s) => s.channelId === caller.channelId);
-  }
-
-  private async rundownToChange(caller: Caller, id: string, version: number): Promise<Rundown> {
-    const rundown = await this.rundownIn(caller, id);
-    this.mustBeOpen(rundown);
-    mustBeAt(rundown, version, `rundown ${rundown.title}`);
-    return rundown;
   }
 
   private async storyToChange(caller: Caller, id: string, version: number): Promise<Story> {
@@ -449,14 +456,6 @@ export class NewsroomService {
     }
   }
 
-  private mustBeOpen(rundown: Rundown): void {
-    if (!isOpen(rundown)) {
-      throw new Conflict(
-        `rundown ${rundown.title} ${rundown.state === 'onair' ? 'is on air' : 'has aired'}`,
-      );
-    }
-  }
-
   private async detail(caller: Caller, rundown: Rundown): Promise<RundownDetail> {
     const rows = await this.store.storiesById(rundown.orderedStoryIds);
     return await this.assemble(caller, rundown, new Map(rows.map((s) => [s.id, s])));
@@ -467,11 +466,12 @@ export class NewsroomService {
     rundown: Rundown,
     rows: ReadonlyMap<string, Story>,
   ): Promise<RundownDetail> {
-    const stories = await this.views(
-      caller,
-      rundown.orderedStoryIds.flatMap((id) => rows.get(id) ?? []),
-    );
-    return { ...rundown, stories, timing: timingOf(rundown, stories) };
+    const lineup = rundown.orderedStoryIds.flatMap((id) => rows.get(id) ?? []);
+    const [stories, changed] = await Promise.all([
+      this.views(caller, lineup),
+      this.handoffs.changed(rundown, lineup),
+    ]);
+    return { ...rundownView(rundown, changed), stories, timing: timingOf(rundown, stories) };
   }
 
   private async views(caller: Caller, stories: readonly Story[]): Promise<StoryView[]> {
@@ -490,11 +490,17 @@ export class NewsroomService {
     return view ?? storyView(story);
   }
 
-  private placed(story: Story, rundownId: string | null): Story {
-    const { rundownId: _was, ...rest } = story;
-    void _was;
-    return this.writer.next(rundownId === null ? rest : { ...rest, rundownId }, {});
+  private placed(story: Story, rundownId: string | undefined): Story {
+    return this.writer.next(inRundown(story, rundownId), {});
   }
+}
+
+/** `changed` is worked out for one rundown, and not for each of a list. */
+function rundownView({ handoff, ...rundown }: Rundown, changed?: boolean): RundownView {
+  return {
+    ...rundown,
+    ...(handoff !== undefined ? { handoff: handoffView(handoff, changed) } : {}),
+  };
 }
 
 function usedIn(wire: WireItem, storyId: string | undefined): WireItem {

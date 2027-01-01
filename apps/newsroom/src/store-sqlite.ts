@@ -15,6 +15,7 @@ import {
   type Migration,
 } from '@atlas/data';
 import type { MediaState } from './media.ts';
+import { dueAt } from './handoff.ts';
 import type { Rundown } from './rundown.ts';
 import { sizeOf, type Paragraph } from './script.ts';
 import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
@@ -121,6 +122,14 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS wires_at_idx ON wires (channel_id, at DESC, id DESC);
          CREATE INDEX IF NOT EXISTS wires_item_idx ON wires (source, item_id, at, id);`,
   },
+  {
+    // Where a handed-over bulletin is, and when the clock moves it next (`dueAt`).
+    id: 'newsroom_handoffs',
+    up: `ALTER TABLE rundowns ADD COLUMN placed_in TEXT;
+         ALTER TABLE rundowns ADD COLUMN due_at TEXT;
+         CREATE INDEX IF NOT EXISTS rundowns_placed_idx ON rundowns (placed_in) WHERE placed_in IS NOT NULL;
+         CREATE INDEX IF NOT EXISTS rundowns_due_idx ON rundowns (due_at) WHERE due_at IS NOT NULL;`,
+  },
 ];
 
 type Row = { data: string };
@@ -165,19 +174,22 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         r.date,
         r.slotStart,
         r.state,
+        dueAt(r) === undefined ? null : r.handoff!.placed!.scheduleId,
+        dueAt(r) ?? null,
         r.version,
         JSON.stringify(r),
         r.id,
       ];
       return ifVersion === undefined
         ? wrote(
-            `INSERT INTO rundowns (channel_id, date, slot_start, state, version, data, id)
-             VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+            `INSERT INTO rundowns
+               (channel_id, date, slot_start, state, placed_in, due_at, version, data, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
             params,
           )
         : wrote(
-            `UPDATE rundowns SET channel_id = ?, date = ?, slot_start = ?, state = ?, version = ?,
-               data = ? WHERE id = ? AND version = ?`,
+            `UPDATE rundowns SET channel_id = ?, date = ?, slot_start = ?, state = ?, placed_in = ?,
+               due_at = ?, version = ?, data = ? WHERE id = ? AND version = ?`,
             [...params, ifVersion],
           );
     },
@@ -343,6 +355,15 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         [JSON.stringify(ids)],
       );
     },
+    async rundownsPlacedIn(scheduleId) {
+      return all<Rundown>('SELECT data FROM rundowns WHERE placed_in = ?', [scheduleId]);
+    },
+    async rundownsDue(by, limit) {
+      return all<Rundown>(
+        'SELECT data FROM rundowns WHERE due_at <= ? ORDER BY due_at, id LIMIT ?',
+        [by, limit],
+      );
+    },
     async story(id) {
       return all<Story>('SELECT data FROM stories WHERE id = ?', [id])[0];
     },
@@ -383,6 +404,14 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         },
         all<Paragraph>('SELECT data FROM paragraphs WHERE story_id = ?', [storyId]),
       );
+    },
+    async scriptVersions(storyIds) {
+      const rows = db
+        .prepare(
+          'SELECT story_id, version FROM scripts WHERE story_id IN (SELECT value FROM json_each(?))',
+        )
+        .all(JSON.stringify(storyIds)) as { story_id: string; version: number }[];
+      return new Map(rows.map((r) => [r.story_id, r.version]));
     },
     async scriptSizes(storyIds) {
       const rows = db
