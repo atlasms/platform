@@ -23,6 +23,16 @@ describe('EditorStore', () => {
     expect(s.activeTab()?.title).toBe('Clip 42');
   });
 
+  it('counts what was opened to be looked at, also what was in front already (EP-45.9)', () => {
+    const s = store();
+    const clip = { type: 'asset', resourceId: '42', title: 'Clip 42' } as const;
+    s.open(clip);
+    s.open(clip);
+    expect(s.opened()).toBe(2);
+    s.open({ type: 'asset', resourceId: '43', title: 'Behind', preserveFocus: true });
+    expect(s.opened()).toBe(2);
+  });
+
   it('reports unsaved changes across every group', () => {
     const s = store();
     s.open({ type: 'asset', resourceId: '1', title: 'One' });

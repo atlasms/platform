@@ -1,11 +1,16 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  type ElementRef,
   inject,
+  Injector,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
@@ -16,6 +21,7 @@ import { ErrorReferenceStore } from '../core/error-reference.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { THEME_MODES, ThemeStore, type ThemeMode } from '../core/theme.store.ts';
+import { Viewport } from '../core/viewport.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { Announcer } from '../core/announcer.ts';
 import { isLocale, LOCALES, LocaleService } from '../core/locale.service.ts';
@@ -46,8 +52,17 @@ import { Num } from '../core/format.pipes.ts';
   host: { '(window:beforeunload)': 'onBeforeUnload($event)' },
   imports: [Num, RouterLink, RouterOutlet, EditorArea, TransferTray],
   template: `
-    <div class="workbench" [style.--side-bar-width.px]="sideBarWidth()">
-      <nav class="activity-bar" [attr.aria-label]="locale.t('workbench.activityBar.panels')">
+    <div
+      class="workbench"
+      [class.narrow]="narrow()"
+      [class.side-open]="sideOver()"
+      [style.--side-bar-width.px]="sideBarWidth()"
+    >
+      <nav
+        #activity
+        class="activity-bar"
+        [attr.aria-label]="locale.t('workbench.activityBar.panels')"
+      >
         @for (panel of visiblePanels(); track panel.id) {
           <a
             class="activity-item"
@@ -56,8 +71,11 @@ import { Num } from '../core/format.pipes.ts';
             [routerLink]="panel.available ? panel.route : null"
             [attr.aria-disabled]="!panel.available"
             [attr.aria-current]="panel.id === activePanelId() ? 'page' : null"
+            [attr.aria-expanded]="
+              narrow() && panel.available ? panel.id === activePanelId() && sideOver() : null
+            "
             [title]="panelTitle(panel)"
-            (click)="panel.available && activePanelId.set(panel.id)"
+            (click)="choosePanel(panel)"
           >
             <span class="codicon {{ panel.icon }}" aria-hidden="true"></span>
             <span class="sr-only">{{ locale.t(panel.titleKey) }}</span>
@@ -69,7 +87,13 @@ import { Num } from '../core/format.pipes.ts';
         }
       </nav>
 
-      <aside class="side-bar" [attr.aria-label]="locale.t('workbench.sideBar.label')">
+      <aside
+        #side
+        class="side-bar"
+        [attr.tabindex]="narrow() ? -1 : null"
+        [attr.aria-label]="locale.t('workbench.sideBar.label')"
+        (keydown.escape)="leaveSide($event)"
+      >
         <!-- Keyed by the channel (EP-30.4): a switch re-creates the panel, so every list and tree
              it loaded is read again in the new channel rather than shown from the old one. -->
         @for (channel of [session.channelId()]; track channel) {
@@ -92,7 +116,9 @@ import { Num } from '../core/format.pipes.ts';
         (keydown)="onResizeKey($event)"
       ></div>
 
-      <main class="editor-area">
+      <!-- In a narrow window the side bar lies over the editor: reaching for the editor, by a press
+           or by Tab, puts it away, so the focus is never on something covered (EP-45.9). -->
+      <main class="editor-area" (pointerdown)="sideOpen.set(false)" (focusin)="sideOpen.set(false)">
         <atlas-editor-area />
       </main>
 
@@ -133,9 +159,11 @@ import { Num } from '../core/format.pipes.ts';
             >
           </span>
         }
-        <span class="status-item">
+        <!-- In a narrow window an item's words (.words) are left to its icon, its tooltip and a
+             screen reader, so that the bar takes two rows at most (EP-45.9). -->
+        <span class="status-item" [title]="session.userId() ?? ''">
           <span class="codicon codicon-account" aria-hidden="true"></span>
-          <span>{{ session.userId() ?? '—' }}</span>
+          <span class="words">{{ session.userId() ?? '—' }}</span>
         </span>
         @if (channelError(); as message) {
           <span class="status-item error channel-error" role="alert">{{ message }}</span>
@@ -146,7 +174,7 @@ import { Num } from '../core/format.pipes.ts';
             class="status-item live"
             [class.warning]="ws.degraded()"
             [class.degraded]="ws.degraded()"
-            [title]="ws.lastError() ?? ''"
+            [title]="ws.lastError() ?? (ws.degraded() ? '' : locale.t('workbench.statusBar.live'))"
           >
             <span
               class="codicon"
@@ -154,9 +182,9 @@ import { Num } from '../core/format.pipes.ts';
               [class.codicon-sync]="ws.degraded()"
               aria-hidden="true"
             ></span>
-            {{
+            <span [class.words]="!ws.degraded()">{{
               locale.t(ws.degraded() ? 'workbench.statusBar.polling' : 'workbench.statusBar.live')
-            }}
+            }}</span>
           </span>
         }
         <!-- The last refused or failed request's reference (EP-21.5): the string a bug report
@@ -184,13 +212,13 @@ import { Num } from '../core/format.pipes.ts';
           </button>
         }
         @if (editors.hasUnsavedChanges()) {
-          <span class="status-item">
+          <span class="status-item" [title]="locale.t('workbench.statusBar.unsavedChanges')">
             <span class="codicon codicon-circle-filled" aria-hidden="true"></span>
-            {{ locale.t('workbench.statusBar.unsavedChanges') }}
+            <span class="words">{{ locale.t('workbench.statusBar.unsavedChanges') }}</span>
           </span>
         }
         <span class="spacer"></span>
-        <span class="status-item"
+        <span class="status-item panels"
           >{{ visiblePanels().length | num }}
           {{ locale.t('workbench.statusBar.panelsVisible') }}</span
         >
@@ -226,9 +254,14 @@ import { Num } from '../core/format.pipes.ts';
           </select>
         </label>
         @if (session.isAuthenticated()) {
-          <button type="button" class="status-item link" (click)="signOut()">
+          <button
+            type="button"
+            class="status-item link"
+            [title]="locale.t('auth.signOut')"
+            (click)="signOut()"
+          >
             <span class="codicon codicon-sign-out flip" aria-hidden="true"></span>
-            {{ locale.t('auth.signOut') }}
+            <span class="words">{{ locale.t('auth.signOut') }}</span>
           </button>
         }
       </footer>
@@ -425,6 +458,65 @@ export class Workbench {
       (panel) => panel.permission === null || this.permissions.canAny(panel.permission),
     );
   });
+
+  /*
+   * The narrow workbench (EP-45.9, WCAG 1.4.10): the side bar has no column of its own. A panel's
+   * icon brings it over the editor and takes the focus there; the same icon again, Escape, a press
+   * or Tab into the editor, or opening something puts it away. Closed is where it starts: what the
+   * person was reading is the editor's.
+   */
+  protected readonly narrow = inject(Viewport).narrow;
+  protected readonly sideOpen = signal(false);
+  /** The side bar is over the editor now. In a wide window it never is: it stands beside it. */
+  protected readonly sideOver = computed(() => this.narrow() && this.sideOpen());
+  private readonly side = viewChild<ElementRef<HTMLElement>>('side');
+  private readonly activity = viewChild<ElementRef<HTMLElement>>('activity');
+  private readonly injector = inject(Injector);
+
+  /** A window narrowed while the person is in the side bar keeps it open under them. */
+  private readonly narrowed = effect(() => {
+    if (this.narrow()) untracked(() => this.sideOpen.set(this.inSide()));
+  });
+
+  /** What was opened from the side bar is uncovered, and has the focus its row had. */
+  private readonly uncover = effect(() => {
+    this.editors.opened();
+    untracked(() => {
+      if (!this.sideOver()) return;
+      const follow = this.inSide();
+      this.sideOpen.set(false);
+      if (follow) this.afterRender(() => this.activeTabElement()?.focus());
+    });
+  });
+
+  protected choosePanel(panel: PanelDefinition): void {
+    if (!panel.available) return;
+    const again = panel.id === this.activePanelId() && this.sideOver();
+    this.activePanelId.set(panel.id);
+    if (!this.narrow()) return;
+    this.sideOpen.set(!again);
+    if (!again) this.afterRender(() => this.side()?.nativeElement.focus());
+  }
+
+  /** Escape in the side bar over the editor: back to the icon that brought it. */
+  protected leaveSide(event: Event): void {
+    if (!this.sideOver() || event.defaultPrevented) return;
+    this.sideOpen.set(false);
+    this.activity()?.nativeElement.querySelector<HTMLElement>('[aria-current]')?.focus();
+  }
+
+  private inSide(): boolean {
+    return this.side()?.nativeElement.contains(this.doc.activeElement) ?? false;
+  }
+
+  private activeTabElement(): HTMLElement | null {
+    const tab = this.editors.activeTab();
+    return tab ? this.doc.getElementById('tab-' + tab.id) : null;
+  }
+
+  private afterRender(then: () => void): void {
+    afterNextRender({ read: then }, { injector: this.injector });
+  }
 
   /** The icon's tooltip: the translated name, and for an unbuilt panel, why it does nothing. */
   protected panelTitle(panel: PanelDefinition): string {

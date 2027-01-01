@@ -56,6 +56,12 @@ export function formId(): string {
       border-block-end: var(--size-stroke) solid var(--color-border);
       background: var(--color-bg);
     }
+    /* In a short window, 400% zoom on a laptop, it would cover half of the form: it scrolls away. */
+    @media (max-height: 400px) {
+      :host {
+        position: static;
+      }
+    }
     .name {
       display: flex;
       flex: 1 1 16rem;

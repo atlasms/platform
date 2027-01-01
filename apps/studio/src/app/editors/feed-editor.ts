@@ -253,136 +253,138 @@ const SAMPLE_MAX = 524_288;
                 <option [value]="t"></option>
               }
             </datalist>
-            <table class="rows">
-              <thead>
-                <tr>
-                  <th>{{ locale.t('feeds.source') }}</th>
-                  <th>{{ locale.t('feeds.target') }}</th>
-                  <th>{{ locale.t('feeds.transform') }}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of d().rows; track $index; let i = $index) {
+            <div class="table-scroll">
+              <table class="rows">
+                <thead>
                   <tr>
-                    <td>
-                      <input
-                        [name]="'source' + i"
-                        dir="ltr"
-                        [attr.aria-label]="locale.t('feeds.source')"
-                        [placeholder]="
-                          row.transform.kind === 'default' ? locale.t('feeds.constant') : ''
-                        "
-                        [ngModel]="row.source"
-                        (ngModelChange)="setRow(i, { source: $event })"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        [name]="'target' + i"
-                        dir="ltr"
-                        list="feed-targets"
-                        [attr.aria-label]="locale.t('feeds.target')"
-                        [ngModel]="row.target"
-                        (ngModelChange)="setRow(i, { target: $event })"
-                      />
-                    </td>
-                    <td>
-                      <div class="transform">
-                        <select
-                          [name]="'kind' + i"
-                          [attr.aria-label]="locale.t('feeds.transform')"
-                          [ngModel]="row.transform.kind"
-                          (ngModelChange)="setTransform(i, { kind: $event })"
-                        >
-                          <option value="">{{ locale.t('feeds.kinds.none') }}</option>
-                          @for (k of kinds; track k) {
-                            <option [value]="k">{{ locale.t('feeds.kinds.' + k) }}</option>
-                          }
-                        </select>
-                        @switch (row.transform.kind) {
-                          @case ('case') {
-                            <select
-                              [name]="'to' + i"
-                              [attr.aria-label]="locale.t('feeds.kinds.case')"
-                              [ngModel]="row.transform.to"
-                              (ngModelChange)="setTransform(i, { to: $event })"
-                            >
-                              <option value="upper">{{ locale.t('feeds.upper') }}</option>
-                              <option value="lower">{{ locale.t('feeds.lower') }}</option>
-                            </select>
-                          }
-                          @case ('date') {
-                            <input
-                              [name]="'format' + i"
-                              dir="ltr"
-                              list="feed-date-formats"
-                              [attr.aria-label]="locale.t('feeds.dateFormat')"
-                              [ngModel]="row.transform.format"
-                              (ngModelChange)="setTransform(i, { format: $event })"
-                            />
-                            <input
-                              [name]="'zone' + i"
-                              dir="ltr"
-                              class="short"
-                              placeholder="Z"
-                              [attr.aria-label]="locale.t('feeds.zone')"
-                              [ngModel]="row.transform.zone"
-                              (ngModelChange)="setTransform(i, { zone: $event })"
-                            />
-                          }
-                          @case ('split') {
-                            <input
-                              [name]="'sep' + i"
-                              class="short"
-                              [attr.aria-label]="locale.t('feeds.separator')"
-                              [ngModel]="row.transform.separator"
-                              (ngModelChange)="setTransform(i, { separator: $event })"
-                            />
-                          }
-                          @case ('join') {
-                            <input
-                              [name]="'sep' + i"
-                              class="short"
-                              [attr.aria-label]="locale.t('feeds.separator')"
-                              [ngModel]="row.transform.separator"
-                              (ngModelChange)="setTransform(i, { separator: $event })"
-                            />
-                          }
-                          @case ('default') {
-                            <input
-                              [name]="'value' + i"
-                              [attr.aria-label]="locale.t('feeds.defaultValue')"
-                              [ngModel]="row.transform.value"
-                              (ngModelChange)="setTransform(i, { value: $event })"
-                            />
-                          }
-                        }
-                      </div>
-                    </td>
-                    <td>
-                      @if (!readOnly()) {
-                        <button
-                          type="button"
-                          class="action"
-                          [attr.aria-label]="locale.t('feeds.removeRow')"
-                          (click)="removeRow(i)"
-                        >
-                          <span class="codicon codicon-close" aria-hidden="true"></span>
-                        </button>
-                      }
-                    </td>
+                    <th>{{ locale.t('feeds.source') }}</th>
+                    <th>{{ locale.t('feeds.target') }}</th>
+                    <th>{{ locale.t('feeds.transform') }}</th>
+                    <th></th>
                   </tr>
-                  @for (m of rowProblems(i); track m) {
-                    <tr class="row-problem">
-                      <td colspan="4">
-                        <small class="error" atlasProblem>{{ m }}</small>
+                </thead>
+                <tbody>
+                  @for (row of d().rows; track $index; let i = $index) {
+                    <tr>
+                      <td>
+                        <input
+                          [name]="'source' + i"
+                          dir="ltr"
+                          [attr.aria-label]="locale.t('feeds.source')"
+                          [placeholder]="
+                            row.transform.kind === 'default' ? locale.t('feeds.constant') : ''
+                          "
+                          [ngModel]="row.source"
+                          (ngModelChange)="setRow(i, { source: $event })"
+                        />
+                      </td>
+                      <td>
+                        <input
+                          [name]="'target' + i"
+                          dir="ltr"
+                          list="feed-targets"
+                          [attr.aria-label]="locale.t('feeds.target')"
+                          [ngModel]="row.target"
+                          (ngModelChange)="setRow(i, { target: $event })"
+                        />
+                      </td>
+                      <td>
+                        <div class="transform">
+                          <select
+                            [name]="'kind' + i"
+                            [attr.aria-label]="locale.t('feeds.transform')"
+                            [ngModel]="row.transform.kind"
+                            (ngModelChange)="setTransform(i, { kind: $event })"
+                          >
+                            <option value="">{{ locale.t('feeds.kinds.none') }}</option>
+                            @for (k of kinds; track k) {
+                              <option [value]="k">{{ locale.t('feeds.kinds.' + k) }}</option>
+                            }
+                          </select>
+                          @switch (row.transform.kind) {
+                            @case ('case') {
+                              <select
+                                [name]="'to' + i"
+                                [attr.aria-label]="locale.t('feeds.kinds.case')"
+                                [ngModel]="row.transform.to"
+                                (ngModelChange)="setTransform(i, { to: $event })"
+                              >
+                                <option value="upper">{{ locale.t('feeds.upper') }}</option>
+                                <option value="lower">{{ locale.t('feeds.lower') }}</option>
+                              </select>
+                            }
+                            @case ('date') {
+                              <input
+                                [name]="'format' + i"
+                                dir="ltr"
+                                list="feed-date-formats"
+                                [attr.aria-label]="locale.t('feeds.dateFormat')"
+                                [ngModel]="row.transform.format"
+                                (ngModelChange)="setTransform(i, { format: $event })"
+                              />
+                              <input
+                                [name]="'zone' + i"
+                                dir="ltr"
+                                class="short"
+                                placeholder="Z"
+                                [attr.aria-label]="locale.t('feeds.zone')"
+                                [ngModel]="row.transform.zone"
+                                (ngModelChange)="setTransform(i, { zone: $event })"
+                              />
+                            }
+                            @case ('split') {
+                              <input
+                                [name]="'sep' + i"
+                                class="short"
+                                [attr.aria-label]="locale.t('feeds.separator')"
+                                [ngModel]="row.transform.separator"
+                                (ngModelChange)="setTransform(i, { separator: $event })"
+                              />
+                            }
+                            @case ('join') {
+                              <input
+                                [name]="'sep' + i"
+                                class="short"
+                                [attr.aria-label]="locale.t('feeds.separator')"
+                                [ngModel]="row.transform.separator"
+                                (ngModelChange)="setTransform(i, { separator: $event })"
+                              />
+                            }
+                            @case ('default') {
+                              <input
+                                [name]="'value' + i"
+                                [attr.aria-label]="locale.t('feeds.defaultValue')"
+                                [ngModel]="row.transform.value"
+                                (ngModelChange)="setTransform(i, { value: $event })"
+                              />
+                            }
+                          }
+                        </div>
+                      </td>
+                      <td>
+                        @if (!readOnly()) {
+                          <button
+                            type="button"
+                            class="action"
+                            [attr.aria-label]="locale.t('feeds.removeRow')"
+                            (click)="removeRow(i)"
+                          >
+                            <span class="codicon codicon-close" aria-hidden="true"></span>
+                          </button>
+                        }
                       </td>
                     </tr>
+                    @for (m of rowProblems(i); track m) {
+                      <tr class="row-problem">
+                        <td colspan="4">
+                          <small class="error" atlasProblem>{{ m }}</small>
+                        </td>
+                      </tr>
+                    }
                   }
-                }
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
             <datalist id="feed-date-formats">
               @for (f of dateFormats; track f) {
                 <option [value]="f"></option>

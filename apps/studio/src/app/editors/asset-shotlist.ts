@@ -39,77 +39,79 @@ import { Problem } from '../core/problem.directive.ts';
         @if (rows()!.length === 0) {
           <p class="muted">{{ locale.t('shotlist.empty') }}</p>
         } @else {
-          <table>
-            <thead>
-              <tr>
-                <th>{{ locale.t('shotlist.start') }}</th>
-                <th>{{ locale.t('shotlist.end') }}</th>
-                <th>{{ locale.t('shotlist.description') }}</th>
-                @if (canEdit()) {
-                  <th>
-                    <span class="sr-only">{{ locale.t('shotlist.remove') }}</span>
-                  </th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of rows(); track row.key; let i = $index) {
+          <div class="table-scroll">
+            <table>
+              <thead>
                 <tr>
-                  <td>
-                    <input
-                      class="tc"
-                      [attr.aria-label]="locale.t('shotlist.start')"
-                      [value]="row.start"
-                      [readOnly]="!canEdit()"
-                      [attr.aria-invalid]="problem(i, 'startMs') ? 'true' : null"
-                      (input)="edit(i, 'start', $any($event.target).value)"
-                    />
-                    @if (problem(i, 'startMs'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td>
-                    <input
-                      class="tc"
-                      [attr.aria-label]="locale.t('shotlist.end')"
-                      [value]="row.end"
-                      [readOnly]="!canEdit()"
-                      [attr.aria-invalid]="problem(i, 'endMs') ? 'true' : null"
-                      (input)="edit(i, 'end', $any($event.target).value)"
-                    />
-                    @if (problem(i, 'endMs'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
-                  <td>
-                    <input
-                      class="description"
-                      [attr.aria-label]="locale.t('shotlist.description')"
-                      [value]="row.description"
-                      [readOnly]="!canEdit()"
-                      [attr.aria-invalid]="problem(i, 'description') ? 'true' : null"
-                      (input)="edit(i, 'description', $any($event.target).value)"
-                    />
-                    @if (problem(i, 'description'); as p) {
-                      <p class="field-error" atlasProblem>{{ p }}</p>
-                    }
-                  </td>
+                  <th>{{ locale.t('shotlist.start') }}</th>
+                  <th>{{ locale.t('shotlist.end') }}</th>
+                  <th>{{ locale.t('shotlist.description') }}</th>
                   @if (canEdit()) {
-                    <td>
-                      <button
-                        type="button"
-                        class="action remove"
-                        [attr.aria-label]="locale.t('shotlist.remove')"
-                        (click)="remove(i)"
-                      >
-                        <span class="codicon codicon-close" aria-hidden="true"></span>
-                      </button>
-                    </td>
+                    <th>
+                      <span class="sr-only">{{ locale.t('shotlist.remove') }}</span>
+                    </th>
                   }
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (row of rows(); track row.key; let i = $index) {
+                  <tr>
+                    <td>
+                      <input
+                        class="tc"
+                        [attr.aria-label]="locale.t('shotlist.start')"
+                        [value]="row.start"
+                        [readOnly]="!canEdit()"
+                        [attr.aria-invalid]="problem(i, 'startMs') ? 'true' : null"
+                        (input)="edit(i, 'start', $any($event.target).value)"
+                      />
+                      @if (problem(i, 'startMs'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td>
+                      <input
+                        class="tc"
+                        [attr.aria-label]="locale.t('shotlist.end')"
+                        [value]="row.end"
+                        [readOnly]="!canEdit()"
+                        [attr.aria-invalid]="problem(i, 'endMs') ? 'true' : null"
+                        (input)="edit(i, 'end', $any($event.target).value)"
+                      />
+                      @if (problem(i, 'endMs'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    <td>
+                      <input
+                        class="description"
+                        [attr.aria-label]="locale.t('shotlist.description')"
+                        [value]="row.description"
+                        [readOnly]="!canEdit()"
+                        [attr.aria-invalid]="problem(i, 'description') ? 'true' : null"
+                        (input)="edit(i, 'description', $any($event.target).value)"
+                      />
+                      @if (problem(i, 'description'); as p) {
+                        <p class="field-error" atlasProblem>{{ p }}</p>
+                      }
+                    </td>
+                    @if (canEdit()) {
+                      <td>
+                        <button
+                          type="button"
+                          class="action remove"
+                          [attr.aria-label]="locale.t('shotlist.remove')"
+                          (click)="remove(i)"
+                        >
+                          <span class="codicon codicon-close" aria-hidden="true"></span>
+                        </button>
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
         @if (canEdit()) {
           <div class="actions">

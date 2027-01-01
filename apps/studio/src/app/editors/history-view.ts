@@ -101,38 +101,40 @@ import { changesOf, nameIn, type FieldChange } from './history-values.ts';
               ></button>
             </div>
             @if (changes(r).length > 0) {
-              <table class="delta">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ locale.t('history.field') }}</th>
-                    <th scope="col">{{ locale.t('history.before') }}</th>
-                    <th scope="col">{{ locale.t('history.after') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (c of changes(r); track c.field) {
+              <div class="table-scroll">
+                <table class="delta">
+                  <thead>
                     <tr>
-                      <th scope="row">
-                        <code>{{ c.field }}</code>
-                      </th>
-                      <td class="before">
-                        @if (c.before !== undefined) {
-                          <del>{{ c.before }}</del>
-                        } @else {
-                          <span class="muted">—</span>
-                        }
-                      </td>
-                      <td class="after">
-                        @if (c.after !== undefined) {
-                          <ins>{{ c.after }}</ins>
-                        } @else {
-                          <span class="muted">{{ locale.t('history.removed') }}</span>
-                        }
-                      </td>
+                      <th scope="col">{{ locale.t('history.field') }}</th>
+                      <th scope="col">{{ locale.t('history.before') }}</th>
+                      <th scope="col">{{ locale.t('history.after') }}</th>
                     </tr>
-                  }
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    @for (c of changes(r); track c.field) {
+                      <tr>
+                        <th scope="row">
+                          <code>{{ c.field }}</code>
+                        </th>
+                        <td class="before">
+                          @if (c.before !== undefined) {
+                            <del>{{ c.before }}</del>
+                          } @else {
+                            <span class="muted">—</span>
+                          }
+                        </td>
+                        <td class="after">
+                          @if (c.after !== undefined) {
+                            <ins>{{ c.after }}</ins>
+                          } @else {
+                            <span class="muted">{{ locale.t('history.removed') }}</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             }
           </li>
         }

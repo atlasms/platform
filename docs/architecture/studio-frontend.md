@@ -40,7 +40,7 @@ not a skin.
 | **Activity Bar** (left icon rail) | One icon per **view container**; click switches the Primary Side Bar. Badges show counts (inbox, tasks). |
 | **Primary Side Bar** | Hosts the active view container's **views** — each a **collapsible sub-panel** (`▸/▾`), reorderable, resizable. |
 | **Editor Area** | **Tabbed**, and **splittable into editor groups** (side-by-side). Any number of items open at once ([FR-UI-7](../requirements/05-functional-requirements.md#studio)). |
-| **Status Bar** (bottom) | System health, current channel, live-sync indicator, background-job summary, notifications bell, current user ([FR-UI-8](../requirements/05-functional-requirements.md#studio)); and the **last error's reference** — `error ref <status> · <correlation id>`, click to copy — the string a bug report needs to find the request in every service's logs ([pilot feedback](../operations/pilot-feedback.md), EP-21.5). |
+| **Status Bar** (bottom; wraps onto a second line where it does not fit) | System health, current channel, live-sync indicator, background-job summary, notifications bell, current user ([FR-UI-8](../requirements/05-functional-requirements.md#studio)); and the **last error's reference** — `error ref <status> · <correlation id>`, click to copy — the string a bug report needs to find the request in every service's logs ([pilot feedback](../operations/pilot-feedback.md), EP-21.5). |
 | **Notifications / Toasts** (bottom-right) | Transient alerts; **grouped transfer tray** for uploads/downloads, **minimizable** ([FR-UI-9](../requirements/05-functional-requirements.md#studio)). |
 | **Command Palette** (Ctrl/Cmd-P style) | Quick navigation + actions, permission-filtered. *(Should)* |
 
@@ -51,6 +51,33 @@ edits, restored on next login (workspace persistence, [FR-UI-3](../requirements/
 and can be **dragged between split groups**.
 
 **As built — closing a tab (#795, 2026-12-27).** A tab closes on its close mark, on a **middle click** (as a browser's and VS Code's do; the press is held back, so Windows does not start autoscroll and Linux does not paste), and from the keyboard on Delete or Ctrl+F4. A **dirty** tab — its editor has unsaved changes, a collection tab's pane included — asks first, whichever way it is closed: “*Title* has unsaved changes. Close it and discard them?” Cancelled, the tab stays. The question is the browser's own confirm, as the collection pane's discard is. An editor that closes its own tab after deleting its item is not asked. **What counts as unsaved** in a collection tab: its pane's item editor reports for itself, and a form the collection shows in the pane itself (`form[detail]`: the New form, an inline edit) is unsaved from the first thing typed or chosen in it, until it is saved or replaced; leaving it for another row, a New form or a closed pane asks first. **Leaving Studio** with unsaved changes asks too: closing or reloading the browser tab brings the browser's own "Leave site?" question (`beforeunload`; the browser's words, never Studio's), and signing out asks "Some open tabs have unsaved changes. Sign out and discard them?". Switching channel already refused while a tab held unsaved changes.
+
+### 1.3 The narrow workbench (EP-45.9)
+
+Studio is desktop-first ([NFR-USE-1](../requirements/06-non-functional-requirements.md#usability)), but a
+1280px window at 400% zoom is 320px wide, and WCAG 1.4.10 asks that nothing be lost there. **Below
+600px** (`core/viewport.ts`, one signal) the workbench shows **one thing at a time**:
+
+- **The side bar lies over the editor.** It starts closed. A panel's icon opens it and puts the focus
+  in it; the icon says whether it is open (`aria-expanded`). The same icon again or Escape closes it.
+  So does reaching for the editor, by a press or by Tab, and so does opening something from it, which
+  gives the focus to the new tab. What opens behind (`preserveFocus`) closes nothing. A window
+  narrowed while the person is in the side bar keeps it open.
+- **One editor group is shown**, the one in use. Where there are several, a button (`1/2`) brings the
+  next and says which it is. Nothing is merged: in a wider window the groups stand side by side again.
+  Splitting is not offered.
+- **The status bar keeps its icons and drops its words**, which stay in the tooltip and for a screen
+  reader.
+
+Two parts depend on the **room they have**, not on the window, so that they also work in a split editor:
+
+- **A collection tab** with less than 560px puts its pane **in the grid's place**. The arrows walk the
+  grid as before; Enter, a press or New brings the pane, with the focus in it, and closing it gives the
+  focus back to the row.
+- **The workflow designer** with less than 640px puts its side pane **under the canvas**.
+
+At every width, a **table** in an editor scrolls sideways by itself (`.table-scroll`, `_controls.scss`),
+so that the editor's header and forms stay where they are, and the tab in hand is scrolled onto its strip.
 
 ## 2. Panels (view containers) & their views
 
@@ -86,7 +113,8 @@ The product owner's decisions for laying the screens out on the design kit (§5.
 - **A collection tab is a master-detail view.** A toolbar (the view's name and count, a filter
   over every column, the view's own switches, Refresh, New) over a sortable grid; choosing a row
   edits that item in a **pane beside the grid**, in the same tab, and New puts the create form
-  there. The pane is resizable and keeps its width on the device. Unsaved edits in the pane mark
+  there. The pane is resizable and keeps its width on the device; without room for both it takes
+  the grid's place (§1.3). Unsaved edits in the pane mark
   the tab dirty, and choosing another row or closing the pane asks first; "no" changes nothing. A
   form kept in the pane itself (Storage targets, People, Vocabularies) is over the row it was filled
   from (#830): the row read again reaches it only while nothing in it is unsaved, and after a

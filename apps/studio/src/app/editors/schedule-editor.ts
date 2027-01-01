@@ -229,176 +229,184 @@ const EMPTY_FORM: NewItemForm = {
         (moved)="refresh()"
       />
 
-      <table class="reel" [attr.aria-label]="locale.t('scheduleEditor.reel')">
-        <thead>
-          <tr>
-            <th scope="col">#</th>
-            <th scope="col">{{ locale.t('scheduleEditor.start') }}</th>
-            <th scope="col">{{ locale.t('scheduleEditor.end') }}</th>
-            <th scope="col">{{ locale.t('scheduleEditor.duration') }}</th>
-            <th scope="col">{{ locale.t('scheduleEditor.typeHeading') }}</th>
-            <th scope="col">{{ locale.t('scheduleEditor.title') }}</th>
-            <th scope="col">{{ locale.t('scheduleEditor.fixed') }}</th>
-            <th scope="col">
-              <span class="sr-only">{{ locale.t('scheduleEditor.actions') }}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (row of top(); track row.key; let i = $index; let first = $first; let last = $last) {
-            @if (gapBefore(row.key); as gap) {
-              <tr class="gap" role="note">
-                <td colspan="8">{{ locale.t('scheduleEditor.gap') }} {{ minutes(gap) }}</td>
-              </tr>
-            }
-            <tr
-              [class.overlap]="isOverlap(row.key)"
-              [class.unsaved]="!row.id"
-              [class.flagged]="issuesOf(row.id).length > 0 || airFault(row.id) !== null"
-            >
-              <td class="seq">{{ i + 1 }}</td>
-              <td class="time">{{ clock(row.start) }}</td>
-              <td class="time">{{ clock(endOf(row.start, row.durationSec)) }}</td>
-              <td class="dur">
-                @if (mayEdit()) {
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    class="minutes"
-                    [attr.aria-label]="locale.t('scheduleEditor.minutes')"
-                    [value]="row.durationSec / 60"
-                    (change)="setDuration(row.key, $any($event.target).value)"
-                  />
-                } @else {
-                  {{ minutes(row.durationSec) }}
-                }
-              </td>
-              <td>{{ locale.t(typeLabel(row.itemType)) }}</td>
-              <td class="title">
-                {{ row.mediaTitle || row.description || row.mediaId || '—' }}
-                @if (row.itemType === 'media' || row.itemType === 'live') {
-                  <details class="web" [attr.data-row]="row.key">
-                    <summary [class.set]="hasWeb(row)">
-                      {{ locale.t('scheduleEditor.web') }}
-                    </summary>
-                    <p class="muted">{{ locale.t('scheduleEditor.webWhy') }}</p>
-                    @for (field of webFields; track field) {
-                      @if (mayEdit() && field === 'webDescription') {
-                        <label>
-                          <span>{{ locale.t('scheduleEditor.' + field) }}</span>
-                          <textarea
-                            rows="2"
-                            maxlength="5000"
-                            [attr.data-field]="field"
-                            [value]="row[field] ?? ''"
-                            (change)="setWeb(row.key, field, $any($event.target).value)"
-                          ></textarea>
-                        </label>
-                      } @else if (mayEdit()) {
-                        <label>
-                          <span>{{ locale.t('scheduleEditor.' + field) }}</span>
-                          <input
-                            [attr.maxlength]="field === 'webTitle' ? 200 : 500"
-                            [attr.data-field]="field"
-                            [value]="row[field] ?? ''"
-                            (change)="setWeb(row.key, field, $any($event.target).value)"
-                          />
-                        </label>
-                      } @else {
-                        <div class="read">
-                          <span class="muted">{{ locale.t('scheduleEditor.' + field) }}</span>
-                          <span>{{ row[field] ?? '—' }}</span>
-                        </div>
-                      }
-                    }
-                  </details>
-                }
-                @if (isOverlap(row.key)) {
-                  <span class="flag">{{ locale.t('scheduleEditor.overlap') }}</span>
-                }
-                @for (issue of issuesOf(row.id); track $index) {
-                  <span class="flag" [attr.data-severity]="issue.severity">{{
-                    locale.t(issueLabel(issue.kind))
-                  }}</span>
-                }
-                @if (airFault(row.id); as why) {
-                  <span class="flag air-fault" [title]="why">{{
-                    locale.t('sendToAir.rowFault')
-                  }}</span>
-                }
-              </td>
-              <td>
-                <input
-                  type="checkbox"
-                  [attr.aria-label]="locale.t('scheduleEditor.fixed')"
-                  [checked]="row.fixed"
-                  [disabled]="!mayEdit()"
-                  (change)="toggleFixed(row.key, $any($event.target).checked)"
-                />
-              </td>
-              <td class="row-actions">
-                @if (mayEdit()) {
-                  <button
-                    class="action"
-                    type="button"
-                    [disabled]="first"
-                    [title]="locale.t('scheduleEditor.moveUp')"
-                    (click)="moveRow(row.key, 'up')"
-                  >
-                    <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
-                  </button>
-                  <button
-                    class="action"
-                    type="button"
-                    [disabled]="last"
-                    [title]="locale.t('scheduleEditor.moveDown')"
-                    (click)="moveRow(row.key, 'down')"
-                  >
-                    <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
-                  </button>
-                  <button
-                    type="button"
-                    class="action"
-                    [title]="locale.t('scheduleEditor.remove')"
-                    (click)="removeRow(row.key)"
-                  >
-                    <span class="codicon codicon-close" aria-hidden="true"></span>
-                  </button>
-                }
-              </td>
+      <div class="table-scroll">
+        <table class="reel" [attr.aria-label]="locale.t('scheduleEditor.reel')">
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">{{ locale.t('scheduleEditor.start') }}</th>
+              <th scope="col">{{ locale.t('scheduleEditor.end') }}</th>
+              <th scope="col">{{ locale.t('scheduleEditor.duration') }}</th>
+              <th scope="col">{{ locale.t('scheduleEditor.typeHeading') }}</th>
+              <th scope="col">{{ locale.t('scheduleEditor.title') }}</th>
+              <th scope="col">{{ locale.t('scheduleEditor.fixed') }}</th>
+              <th scope="col">
+                <span class="sr-only">{{ locale.t('scheduleEditor.actions') }}</span>
+              </th>
             </tr>
-            @for (child of childrenOf(row.key); track child.key; let j = $index) {
-              <tr class="child">
-                <td class="seq">{{ i + 1 }}.{{ j + 1 }}</td>
-                <td class="time">{{ clock(child.start) }}</td>
-                <td class="time">{{ clock(endOf(child.start, child.durationSec)) }}</td>
-                <td class="dur">{{ minutes(child.durationSec) }}</td>
-                <td>{{ locale.t(typeLabel(child.itemType)) }}</td>
+          </thead>
+          <tbody>
+            @for (
+              row of top();
+              track row.key;
+              let i = $index;
+              let first = $first;
+              let last = $last
+            ) {
+              @if (gapBefore(row.key); as gap) {
+                <tr class="gap" role="note">
+                  <td colspan="8">{{ locale.t('scheduleEditor.gap') }} {{ minutes(gap) }}</td>
+                </tr>
+              }
+              <tr
+                [class.overlap]="isOverlap(row.key)"
+                [class.unsaved]="!row.id"
+                [class.flagged]="issuesOf(row.id).length > 0 || airFault(row.id) !== null"
+              >
+                <td class="seq">{{ i + 1 }}</td>
+                <td class="time">{{ clock(row.start) }}</td>
+                <td class="time">{{ clock(endOf(row.start, row.durationSec)) }}</td>
+                <td class="dur">
+                  @if (mayEdit()) {
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      class="minutes"
+                      [attr.aria-label]="locale.t('scheduleEditor.minutes')"
+                      [value]="row.durationSec / 60"
+                      (change)="setDuration(row.key, $any($event.target).value)"
+                    />
+                  } @else {
+                    {{ minutes(row.durationSec) }}
+                  }
+                </td>
+                <td>{{ locale.t(typeLabel(row.itemType)) }}</td>
                 <td class="title">
-                  {{ child.mediaTitle || child.description || child.mediaId || '—' }}
-                  @for (issue of issuesOf(child.id); track $index) {
+                  {{ row.mediaTitle || row.description || row.mediaId || '—' }}
+                  @if (row.itemType === 'media' || row.itemType === 'live') {
+                    <details class="web" [attr.data-row]="row.key">
+                      <summary [class.set]="hasWeb(row)">
+                        {{ locale.t('scheduleEditor.web') }}
+                      </summary>
+                      <p class="muted">{{ locale.t('scheduleEditor.webWhy') }}</p>
+                      @for (field of webFields; track field) {
+                        @if (mayEdit() && field === 'webDescription') {
+                          <label>
+                            <span>{{ locale.t('scheduleEditor.' + field) }}</span>
+                            <textarea
+                              rows="2"
+                              maxlength="5000"
+                              [attr.data-field]="field"
+                              [value]="row[field] ?? ''"
+                              (change)="setWeb(row.key, field, $any($event.target).value)"
+                            ></textarea>
+                          </label>
+                        } @else if (mayEdit()) {
+                          <label>
+                            <span>{{ locale.t('scheduleEditor.' + field) }}</span>
+                            <input
+                              [attr.maxlength]="field === 'webTitle' ? 200 : 500"
+                              [attr.data-field]="field"
+                              [value]="row[field] ?? ''"
+                              (change)="setWeb(row.key, field, $any($event.target).value)"
+                            />
+                          </label>
+                        } @else {
+                          <div class="read">
+                            <span class="muted">{{ locale.t('scheduleEditor.' + field) }}</span>
+                            <span>{{ row[field] ?? '—' }}</span>
+                          </div>
+                        }
+                      }
+                    </details>
+                  }
+                  @if (isOverlap(row.key)) {
+                    <span class="flag">{{ locale.t('scheduleEditor.overlap') }}</span>
+                  }
+                  @for (issue of issuesOf(row.id); track $index) {
                     <span class="flag" [attr.data-severity]="issue.severity">{{
                       locale.t(issueLabel(issue.kind))
                     }}</span>
                   }
-                  @if (airFault(child.id); as why) {
+                  @if (airFault(row.id); as why) {
                     <span class="flag air-fault" [title]="why">{{
                       locale.t('sendToAir.rowFault')
                     }}</span>
                   }
                 </td>
-                <td></td>
-                <td></td>
+                <td>
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="locale.t('scheduleEditor.fixed')"
+                    [checked]="row.fixed"
+                    [disabled]="!mayEdit()"
+                    (change)="toggleFixed(row.key, $any($event.target).checked)"
+                  />
+                </td>
+                <td class="row-actions">
+                  @if (mayEdit()) {
+                    <button
+                      class="action"
+                      type="button"
+                      [disabled]="first"
+                      [title]="locale.t('scheduleEditor.moveUp')"
+                      (click)="moveRow(row.key, 'up')"
+                    >
+                      <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
+                    </button>
+                    <button
+                      class="action"
+                      type="button"
+                      [disabled]="last"
+                      [title]="locale.t('scheduleEditor.moveDown')"
+                      (click)="moveRow(row.key, 'down')"
+                    >
+                      <span class="codicon codicon-arrow-down" aria-hidden="true"></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="action"
+                      [title]="locale.t('scheduleEditor.remove')"
+                      (click)="removeRow(row.key)"
+                    >
+                      <span class="codicon codicon-close" aria-hidden="true"></span>
+                    </button>
+                  }
+                </td>
+              </tr>
+              @for (child of childrenOf(row.key); track child.key; let j = $index) {
+                <tr class="child">
+                  <td class="seq">{{ i + 1 }}.{{ j + 1 }}</td>
+                  <td class="time">{{ clock(child.start) }}</td>
+                  <td class="time">{{ clock(endOf(child.start, child.durationSec)) }}</td>
+                  <td class="dur">{{ minutes(child.durationSec) }}</td>
+                  <td>{{ locale.t(typeLabel(child.itemType)) }}</td>
+                  <td class="title">
+                    {{ child.mediaTitle || child.description || child.mediaId || '—' }}
+                    @for (issue of issuesOf(child.id); track $index) {
+                      <span class="flag" [attr.data-severity]="issue.severity">{{
+                        locale.t(issueLabel(issue.kind))
+                      }}</span>
+                    }
+                    @if (airFault(child.id); as why) {
+                      <span class="flag air-fault" [title]="why">{{
+                        locale.t('sendToAir.rowFault')
+                      }}</span>
+                    }
+                  </td>
+                  <td></td>
+                  <td></td>
+                </tr>
+              }
+            } @empty {
+              <tr>
+                <td colspan="8" class="muted">{{ locale.t('scheduleEditor.emptyReel') }}</td>
               </tr>
             }
-          } @empty {
-            <tr>
-              <td colspan="8" class="muted">{{ locale.t('scheduleEditor.emptyReel') }}</td>
-            </tr>
-          }
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
 
       @if (mayEdit()) {
         <form

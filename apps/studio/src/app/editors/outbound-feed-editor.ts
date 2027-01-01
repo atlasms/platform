@@ -310,48 +310,50 @@ export function openOutboundFeed(
                 </label>
               </div>
               <p class="muted">{{ locale.t('outbound.custom.fieldsWhy') }}</p>
-              <table class="rows">
-                <thead>
-                  <tr>
-                    <th>{{ locale.t('outbound.custom.from') }}</th>
-                    <th>{{ locale.t('outbound.custom.as') }}</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (f of d().custom.fields; track $index; let i = $index) {
+              <div class="table-scroll">
+                <table class="rows">
+                  <thead>
                     <tr>
-                      <td>
-                        <select
-                          [name]="'from-' + i"
-                          [attr.aria-label]="locale.t('outbound.custom.from')"
-                          [ngModel]="f.from"
-                          (ngModelChange)="setField(i, 'from', $event)"
-                        >
-                          @for (x of sourceFields(); track x) {
-                            <option [value]="x">{{ x }}</option>
-                          }
-                        </select>
-                      </td>
-                      <td>
-                        <input
-                          [name]="'as-' + i"
-                          [attr.aria-label]="locale.t('outbound.custom.as')"
-                          dir="ltr"
-                          maxlength="64"
-                          [ngModel]="f.as"
-                          (ngModelChange)="setField(i, 'as', $event)"
-                        />
-                      </td>
-                      <td>
-                        <button type="button" class="link" (click)="removeField(i)">
-                          {{ locale.t('outbound.remove') }}
-                        </button>
-                      </td>
+                      <th>{{ locale.t('outbound.custom.from') }}</th>
+                      <th>{{ locale.t('outbound.custom.as') }}</th>
+                      <th></th>
                     </tr>
-                  }
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    @for (f of d().custom.fields; track $index; let i = $index) {
+                      <tr>
+                        <td>
+                          <select
+                            [name]="'from-' + i"
+                            [attr.aria-label]="locale.t('outbound.custom.from')"
+                            [ngModel]="f.from"
+                            (ngModelChange)="setField(i, 'from', $event)"
+                          >
+                            @for (x of sourceFields(); track x) {
+                              <option [value]="x">{{ x }}</option>
+                            }
+                          </select>
+                        </td>
+                        <td>
+                          <input
+                            [name]="'as-' + i"
+                            [attr.aria-label]="locale.t('outbound.custom.as')"
+                            dir="ltr"
+                            maxlength="64"
+                            [ngModel]="f.as"
+                            (ngModelChange)="setField(i, 'as', $event)"
+                          />
+                        </td>
+                        <td>
+                          <button type="button" class="link" (click)="removeField(i)">
+                            {{ locale.t('outbound.remove') }}
+                          </button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
               <button
                 type="button"
                 class="link"
@@ -368,60 +370,62 @@ export function openOutboundFeed(
               <h3>{{ locale.t('outbound.apps.title') }}</h3>
               <p class="muted">{{ locale.t('outbound.apps.why') }}</p>
               @if (d().apps.length > 0) {
-                <table class="rows">
-                  <thead>
-                    <tr>
-                      <th>{{ locale.t('outbound.apps.name') }}</th>
-                      <th>{{ locale.t('outbound.apps.url') }}</th>
-                      <th>{{ locale.t('outbound.apps.category') }}</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (a of d().apps; track $index; let i = $index) {
+                <div class="table-scroll">
+                  <table class="rows">
+                    <thead>
                       <tr>
-                        <td>
-                          <input
-                            [name]="'app-name-' + i"
-                            [attr.aria-label]="locale.t('outbound.apps.name')"
-                            maxlength="120"
-                            [ngModel]="a.name"
-                            (ngModelChange)="setApp(i, 'name', $event)"
-                          />
-                        </td>
-                        <td>
-                          <input
-                            [name]="'app-url-' + i"
-                            [attr.aria-label]="locale.t('outbound.apps.url')"
-                            dir="ltr"
-                            type="url"
-                            maxlength="2048"
-                            [ngModel]="a.url"
-                            (ngModelChange)="setApp(i, 'url', $event)"
-                          />
-                        </td>
-                        <td>
-                          <select
-                            [name]="'app-category-' + i"
-                            [attr.aria-label]="locale.t('outbound.apps.category')"
-                            [ngModel]="a.categoryId"
-                            (ngModelChange)="setApp(i, 'categoryId', $event)"
-                          >
-                            <option value="">{{ locale.t('outbound.apps.always') }}</option>
-                            @for (c of categories(); track c.id) {
-                              <option [value]="c.id">{{ c.path }}</option>
-                            }
-                          </select>
-                        </td>
-                        <td>
-                          <button type="button" class="link" (click)="removeApp(i)">
-                            {{ locale.t('outbound.remove') }}
-                          </button>
-                        </td>
+                        <th>{{ locale.t('outbound.apps.name') }}</th>
+                        <th>{{ locale.t('outbound.apps.url') }}</th>
+                        <th>{{ locale.t('outbound.apps.category') }}</th>
+                        <th></th>
                       </tr>
-                    }
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      @for (a of d().apps; track $index; let i = $index) {
+                        <tr>
+                          <td>
+                            <input
+                              [name]="'app-name-' + i"
+                              [attr.aria-label]="locale.t('outbound.apps.name')"
+                              maxlength="120"
+                              [ngModel]="a.name"
+                              (ngModelChange)="setApp(i, 'name', $event)"
+                            />
+                          </td>
+                          <td>
+                            <input
+                              [name]="'app-url-' + i"
+                              [attr.aria-label]="locale.t('outbound.apps.url')"
+                              dir="ltr"
+                              type="url"
+                              maxlength="2048"
+                              [ngModel]="a.url"
+                              (ngModelChange)="setApp(i, 'url', $event)"
+                            />
+                          </td>
+                          <td>
+                            <select
+                              [name]="'app-category-' + i"
+                              [attr.aria-label]="locale.t('outbound.apps.category')"
+                              [ngModel]="a.categoryId"
+                              (ngModelChange)="setApp(i, 'categoryId', $event)"
+                            >
+                              <option value="">{{ locale.t('outbound.apps.always') }}</option>
+                              @for (c of categories(); track c.id) {
+                                <option [value]="c.id">{{ c.path }}</option>
+                              }
+                            </select>
+                          </td>
+                          <td>
+                            <button type="button" class="link" (click)="removeApp(i)">
+                              {{ locale.t('outbound.remove') }}
+                            </button>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
               }
               <button
                 type="button"
@@ -496,43 +500,45 @@ export function openOutboundFeed(
           @if (keys().length === 0) {
             <p class="muted">{{ locale.t('outbound.noKeys') }}</p>
           } @else {
-            <table>
-              <thead>
-                <tr>
-                  <th>{{ locale.t('outbound.prefix') }}</th>
-                  <th>{{ locale.t('outbound.label') }}</th>
-                  <th>{{ locale.t('outbound.issued') }}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (k of keys(); track k.id) {
-                  <tr [class.revoked]="k.revokedAt">
-                    <td dir="ltr">
-                      <code>afk_{{ k.prefix }}…</code>
-                    </td>
-                    <td>{{ k.label ?? '' }}</td>
-                    <td>{{ when(k.createdAt) }} · {{ k.createdBy }}</td>
-                    <td>
-                      @if (k.revokedAt) {
-                        <span class="state" data-state="disabled"
-                          >{{ locale.t('outbound.revoked') }} {{ when(k.revokedAt) }}</span
-                        >
-                      } @else {
-                        <button
-                          type="button"
-                          class="danger"
-                          [disabled]="busy()"
-                          (click)="revoke(k)"
-                        >
-                          {{ locale.t('outbound.revoke') }}
-                        </button>
-                      }
-                    </td>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ locale.t('outbound.prefix') }}</th>
+                    <th>{{ locale.t('outbound.label') }}</th>
+                    <th>{{ locale.t('outbound.issued') }}</th>
+                    <th></th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  @for (k of keys(); track k.id) {
+                    <tr [class.revoked]="k.revokedAt">
+                      <td dir="ltr">
+                        <code>afk_{{ k.prefix }}…</code>
+                      </td>
+                      <td>{{ k.label ?? '' }}</td>
+                      <td>{{ when(k.createdAt) }} · {{ k.createdBy }}</td>
+                      <td>
+                        @if (k.revokedAt) {
+                          <span class="state" data-state="disabled"
+                            >{{ locale.t('outbound.revoked') }} {{ when(k.revokedAt) }}</span
+                          >
+                        } @else {
+                          <button
+                            type="button"
+                            class="danger"
+                            [disabled]="busy()"
+                            (click)="revoke(k)"
+                          >
+                            {{ locale.t('outbound.revoke') }}
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           }
         </section>
 
@@ -612,39 +618,41 @@ export function openOutboundFeed(
           @if (receipts().length === 0) {
             <p class="muted">{{ locale.t('outbound.deliveries.none') }}</p>
           } @else {
-            <table>
-              <thead>
-                <tr>
-                  <th>{{ locale.t('outbound.deliveries.at') }}</th>
-                  <th>{{ locale.t('outbound.deliveries.kind') }}</th>
-                  <th>{{ locale.t('outbound.deliveries.who') }}</th>
-                  <th>{{ locale.t('outbound.deliveries.status') }}</th>
-                  <th>{{ locale.t('outbound.deliveries.size') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (r of receipts(); track r.id) {
-                  <tr [class.failed]="r.status === 0 || r.status >= 400">
-                    <td>{{ when(r.at) }}</td>
-                    <td>{{ locale.t('outbound.deliveries.' + r.kind) }}</td>
-                    <td dir="ltr">
-                      @if (r.keyId) {
-                        <code>afk_{{ keyPrefix(r.keyId) }}…</code>
-                      } @else {
-                        —
-                      }
-                    </td>
-                    <td>
-                      {{ r.status === 0 ? locale.t('outbound.deliveries.noAnswer') : r.status }}
-                      @if (r.detail) {
-                        <small class="muted"> · {{ r.detail }}</small>
-                      }
-                    </td>
-                    <td>{{ r.bytes !== undefined ? r.bytes : '—' }}</td>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ locale.t('outbound.deliveries.at') }}</th>
+                    <th>{{ locale.t('outbound.deliveries.kind') }}</th>
+                    <th>{{ locale.t('outbound.deliveries.who') }}</th>
+                    <th>{{ locale.t('outbound.deliveries.status') }}</th>
+                    <th>{{ locale.t('outbound.deliveries.size') }}</th>
                   </tr>
-                }
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  @for (r of receipts(); track r.id) {
+                    <tr [class.failed]="r.status === 0 || r.status >= 400">
+                      <td>{{ when(r.at) }}</td>
+                      <td>{{ locale.t('outbound.deliveries.' + r.kind) }}</td>
+                      <td dir="ltr">
+                        @if (r.keyId) {
+                          <code>afk_{{ keyPrefix(r.keyId) }}…</code>
+                        } @else {
+                          —
+                        }
+                      </td>
+                      <td>
+                        {{ r.status === 0 ? locale.t('outbound.deliveries.noAnswer') : r.status }}
+                        @if (r.detail) {
+                          <small class="muted"> · {{ r.detail }}</small>
+                        }
+                      </td>
+                      <td>{{ r.bytes !== undefined ? r.bytes : '—' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
             @if (receiptsNext()) {
               <button type="button" class="link" (click)="moreReceipts()">
                 {{ locale.t('outbound.deliveries.more') }}

@@ -55,56 +55,58 @@ const PAGE = 50;
     @if (runs().length === 0) {
       <p class="muted">{{ locale.t('feeds.noRuns') }}</p>
     } @else {
-      <table class="runs">
-        <thead>
-          <tr>
-            <th>{{ locale.t('feeds.when') }}</th>
-            <th>{{ locale.t('feeds.state') }}</th>
-            <th>{{ locale.t('feeds.itemsCol') }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of runs(); track r.id) {
-            <tr [attr.aria-selected]="runFilter() === r.id">
-              <td>
-                {{ when(r.startedAt ?? r.createdAt) }}
-                <small class="muted">{{ locale.t('feeds.trigger.' + r.trigger) }}</small>
-              </td>
-              <td>
-                <span class="chip" [attr.data-state]="r.state">{{
-                  locale.t('feeds.runState.' + r.state)
-                }}</span>
-                @if (r.attempt > 1) {
-                  <small class="muted">{{ locale.t('feeds.attempt') }} {{ r.attempt }}</small>
-                }
-                @if (r.error) {
-                  <div>
-                    <small class="error">{{ r.error }}</small>
-                  </div>
-                }
-              </td>
-              <td>
-                @if (r.itemCount !== undefined) {
-                  {{ r.itemCount | num }}
-                  <small class="muted">
-                    · {{ locale.t('feeds.new') }} {{ r.itemsNew ?? 0 }} ·
-                    {{ locale.t('feeds.duplicate') }} {{ r.itemsDuplicate ?? 0 }} ·
-                    {{ locale.t('feeds.withProblems') }} {{ r.itemsWithProblems ?? 0 }}
-                  </small>
-                }
-              </td>
-              <td>
-                @if ((r.itemsNew ?? 0) > 0) {
-                  <button type="button" class="link" (click)="filterRun(r.id)">
-                    {{ locale.t('feeds.itsItems') }}
-                  </button>
-                }
-              </td>
+      <div class="table-scroll">
+        <table class="runs">
+          <thead>
+            <tr>
+              <th>{{ locale.t('feeds.when') }}</th>
+              <th>{{ locale.t('feeds.state') }}</th>
+              <th>{{ locale.t('feeds.itemsCol') }}</th>
+              <th></th>
             </tr>
-          }
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            @for (r of runs(); track r.id) {
+              <tr [attr.aria-selected]="runFilter() === r.id">
+                <td>
+                  {{ when(r.startedAt ?? r.createdAt) }}
+                  <small class="muted">{{ locale.t('feeds.trigger.' + r.trigger) }}</small>
+                </td>
+                <td>
+                  <span class="chip" [attr.data-state]="r.state">{{
+                    locale.t('feeds.runState.' + r.state)
+                  }}</span>
+                  @if (r.attempt > 1) {
+                    <small class="muted">{{ locale.t('feeds.attempt') }} {{ r.attempt }}</small>
+                  }
+                  @if (r.error) {
+                    <div>
+                      <small class="error">{{ r.error }}</small>
+                    </div>
+                  }
+                </td>
+                <td>
+                  @if (r.itemCount !== undefined) {
+                    {{ r.itemCount | num }}
+                    <small class="muted">
+                      · {{ locale.t('feeds.new') }} {{ r.itemsNew ?? 0 }} ·
+                      {{ locale.t('feeds.duplicate') }} {{ r.itemsDuplicate ?? 0 }} ·
+                      {{ locale.t('feeds.withProblems') }} {{ r.itemsWithProblems ?? 0 }}
+                    </small>
+                  }
+                </td>
+                <td>
+                  @if ((r.itemsNew ?? 0) > 0) {
+                    <button type="button" class="link" (click)="filterRun(r.id)">
+                      {{ locale.t('feeds.itsItems') }}
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
     }
 
     <h3>{{ locale.t('feeds.deliveries') }}</h3>

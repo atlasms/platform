@@ -306,7 +306,8 @@
     "notYet": "This kind of tab has no editor yet.",
     "movedTo": "Position {n} of {count}.",
     "movedToGroup": "Group {n} of {count}.",
-    "closeDirty": "“{title}” has unsaved changes. Close it and discard them?"
+    "closeDirty": "“{title}” has unsaved changes. Close it and discard them?",
+    "nextGroup": "Next group of tabs"
   },
   "common": {
     "retry": "Retry",

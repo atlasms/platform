@@ -11,7 +11,7 @@
       0,
       1fr
     );
-  grid-template-rows: 1fr var(--size-status-bar);
+  grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas:
     'activity side resizer editor'
     'status status status status';
@@ -26,12 +26,16 @@
   grid-area: activity;
   display: flex;
   flex-direction: column;
+  /* More panels than a short window has room for: the bar scrolls. */
+  overflow: hidden auto;
+  scrollbar-width: none;
   background: var(--color-bg-activity);
   border-inline-end: var(--size-stroke) solid var(--color-border);
 }
 
 .activity-item {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
   inline-size: var(--size-activity-bar);
@@ -117,11 +121,72 @@
   }
 }
 
+/* ------------------------------------------------------------------ a narrow window (EP-45.9) */
+
+/* Under 600px, so at 400% zoom too: the side bar lies over the editor instead of beside it, and
+ * only when it was asked for (workbench.ts). The activity bar is always there to ask with. */
+.workbench.narrow {
+  grid-template-columns: var(--size-activity-bar) minmax(0, 1fr);
+  grid-template-areas:
+    'activity editor'
+    'status status';
+
+  .resizer {
+    display: none;
+  }
+
+  /* What an editor stacks inside itself, a sticky header, stays under the side bar. */
+  .editor-area {
+    isolation: isolate;
+  }
+
+  .side-bar {
+    grid-area: editor;
+    z-index: 1;
+    inline-size: min(100%, max(var(--side-bar-width), 20rem));
+    border-inline-end: var(--size-stroke) solid var(--color-border-widget);
+    box-shadow: var(--shadow-lg);
+
+    &:focus-visible {
+      outline: none;
+    }
+  }
+
+  &:not(.side-open) .side-bar {
+    display: none;
+  }
+
+  /* Uploads are told of over the editor: across the window they would cover the panels' icons. */
+  atlas-transfer-tray {
+    grid-column: 2;
+  }
+
+  .status-item {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .panels {
+    display: none;
+  }
+
+  .words {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 /* ------------------------------------------------------------------ status bar (statusbarpart.css) */
 
 .status-bar {
   grid-area: status;
   display: flex;
+  /* A second line where one is too short (200% zoom): cut off, Sign out was out of sight. */
+  flex-wrap: wrap;
   align-items: stretch;
   min-inline-size: 0;
   font-size: var(--font-size-label1);
@@ -136,6 +201,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-size40);
+  min-block-size: var(--size-status-bar);
   margin-inline: 3px;
   padding: 0 5px;
   border: 0;

@@ -1,7 +1,15 @@
 import { CdkDrag, CdkDropList, CdkDropListGroup, type CdkDragDrop } from '@angular/cdk/drag-drop';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  Injector,
+} from '@angular/core';
 import { Announcer } from '../core/announcer.ts';
-import { fill } from '../core/format.ts';
+import { fill, formatNumber } from '../core/format.ts';
 import { codiconOf, tabTitle, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { RundownEditor } from '../editors/rundown-editor.ts';
@@ -29,6 +37,7 @@ import { MediaResults } from '../editors/media-results.ts';
 import { Dashboard } from '../panels/dashboard.ts';
 import { CollectionEditor } from '../editors/collection/collection-editor.ts';
 import { LocaleService } from '../core/locale.service.ts';
+import { Viewport } from '../core/viewport.ts';
 import { EditorStore } from './editor.store.ts';
 import { TabList } from './tab-list.ts';
 
@@ -89,7 +98,7 @@ import { TabList } from './tab-list.ts';
         </p>
       </div>
     } @else {
-      <div class="groups" cdkDropListGroup>
+      <div class="groups" [class.narrow]="narrow()" cdkDropListGroup>
         @for (group of store.groups(); track group.id) {
           <!-- A click anywhere in a group makes it the active one — a pointer convenience. Its
                keyboard equivalent is (focusin): focus moving into the group by any key does the
@@ -98,6 +107,7 @@ import { TabList } from './tab-list.ts';
           <section
             class="group"
             [class.focused]="group.id === store.activeGroupId()"
+            [class.away]="narrow() && group.id !== store.activeGroupId()"
             (click)="store.focusGroup(group.id)"
             (focusin)="store.focusGroup(group.id)"
           >
@@ -163,7 +173,20 @@ import { TabList } from './tab-list.ts';
                   </div>
                 }
               </div>
-              @if (group.tabs.length > 1 && group.activeTabId) {
+              @if (narrow()) {
+                @if (store.groups().length > 1) {
+                  <button
+                    type="button"
+                    class="action split"
+                    [title]="locale.t('editor.nextGroup')"
+                    [attr.aria-label]="locale.t('editor.nextGroup')"
+                    (click)="nextGroup($event)"
+                  >
+                    <span class="codicon codicon-split-horizontal" aria-hidden="true"></span>
+                    {{ groupNumber() }}
+                  </button>
+                }
+              } @else if (group.tabs.length > 1 && group.activeTabId) {
                 <button
                   type="button"
                   class="action split"
@@ -435,6 +458,53 @@ export class EditorArea {
   protected readonly store = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
   private readonly announcer = inject(Announcer);
+  private readonly injector = inject(Injector);
+
+  /**
+   * In a narrow window one group is shown at a time, the one in use (EP-45.9): side by side, two
+   * would each have half of 270px. The others keep what they hold, and the button goes round them.
+   */
+  protected readonly narrow = inject(Viewport).narrow;
+  private readonly groupAt = computed(() =>
+    this.store.groups().findIndex((g) => g.id === this.store.activeGroupId()),
+  );
+  /** Which group is shown, of how many: `1/2`. */
+  protected readonly groupNumber = computed(() =>
+    [this.groupAt() + 1, this.store.groups().length]
+      .map((n) => formatNumber(this.locale.locale(), n))
+      .join('/'),
+  );
+
+  protected nextGroup(event: Event): void {
+    // The click would reach the group being left, and make it the one in use again.
+    event.stopPropagation();
+    const groups = this.store.groups();
+    const next = groups[(this.groupAt() + 1) % groups.length];
+    if (!next) return;
+    this.store.focusGroup(next.id);
+    // The button goes with its group: the focus moves to the tab now shown, and where that is is said.
+    setTimeout(() => document.getElementById('tab-' + next.activeTabId)?.focus());
+    if (next.activeTabId) this.sayWhere(next.activeTabId, true);
+  }
+
+  /**
+   * The tab in hand is on the strip, not scrolled off it: a strip has room for two tabs in a narrow
+   * window, and a tab opened from a panel goes to its end.
+   */
+  private readonly activeTabId = computed(() => this.store.activeTab()?.id);
+  private readonly showTab = effect(() => {
+    const id = this.activeTabId();
+    if (id === undefined) return;
+    afterNextRender(
+      {
+        read: () =>
+          document
+            .getElementById('tab-' + id)
+            ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
+      },
+      { injector: this.injector },
+    );
+  });
 
   /** A tab of Studio's own reads in the language chosen now; any other keeps its title (EP-45.6). */
   protected titleOf(tab: EditorTab): string {
