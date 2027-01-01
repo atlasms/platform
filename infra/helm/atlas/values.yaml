@@ -46,6 +46,9 @@ images:
   nats:
     repository: nats
     tag: 2.12-alpine
+  newsroom:
+    repository: atlas/newsroom
+    tag: ""
   notifications:
     repository: atlas/notifications
     tag: ""
@@ -93,6 +96,7 @@ replicas:
   logging: 1
   mam: 2
   mts: 1
+  newsroom: 1
   notifications: 1
   rimRecorder: 2
   scheduling: 1
@@ -154,6 +158,12 @@ resources:
       memory: 128Mi
     limits:
       memory: 512Mi
+  newsroom:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
   notifications:
     requests:
       cpu: 50m

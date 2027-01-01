@@ -229,6 +229,8 @@ test('smoke: every PROXIED upstream answers through the gateway before anything 
     ['notifications', '/api/v1/inbox'],
     // Integration (EP-32.1): the channel's inbound feeds.
     ['integration', '/api/v1/feeds/in'],
+    // Newsroom (EP-38.1): the channel's rundowns.
+    ['newsroom', '/api/v1/rundowns?limit=1'],
   ];
   const budgetMs = Number(process.env.ATLAS_SMOKE_UPSTREAM_BUDGET_MS ?? 30_000);
 
@@ -3395,6 +3397,111 @@ test('smoke: #833 — an audit record is never sent live, not even to someone wh
       headers,
       body: JSON.stringify({ state: 'disabled' }),
     });
+  }
+});
+
+test('smoke: EP-38.1 — a rundown takes its stories in order; the change is live and in its history', async () => {
+  // The Newsroom on the cluster: its schema in Postgres, its route through the gateway, its events
+  // over the outbox to a socket, and its audit records in the log under `news:read`.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const ch = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).channelId;
+  const send = (method, path, body) =>
+    get(path, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
+
+  const socket = new WebSocket(`${WS_BASE}/ws?token=${encodeURIComponent(token)}`);
+  const frames = [];
+  socket.addEventListener('message', (e) => frames.push(JSON.parse(String(e.data))));
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error('no socket')), { once: true });
+    });
+    for (const noun of ['rundown', 'story']) {
+      const pattern = `atlas.${ch}.${noun}.>`;
+      socket.send(JSON.stringify({ type: 'subscribe', pattern }));
+      assert.ok(
+        await waitFor(() => frames.some((f) => f.type === 'subscribed' && f.subject === pattern)),
+        `not subscribed to ${pattern}`,
+      );
+    }
+
+    const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const made = await send('POST', '/api/v1/rundowns', {
+      title: 'Smoke at six',
+      date: day,
+      slotStart: `${day}T18:00:00.000Z`,
+      plannedSec: 600,
+    });
+    assert.equal(made.status, 201, made.text);
+    const { id } = json(made);
+    const stories = [];
+    for (const slug of ['SMOKE-A', 'SMOKE-B']) {
+      const res = await send('POST', '/api/v1/stories', {
+        slug,
+        estDurationSec: 60,
+        ...(slug === 'SMOKE-A' ? { rundownId: id } : {}),
+      });
+      assert.equal(res.status, 201, res.text);
+      stories.push(json(res).id);
+    }
+    // B, which is in no rundown, comes in before A.
+    const ordered = await send('PATCH', `/api/v1/rundowns/${id}/order`, {
+      version: 2,
+      orderedStoryIds: [...stories].reverse(),
+    });
+    assert.equal(ordered.status, 200, ordered.text);
+    const read = json(await send('GET', `/api/v1/rundowns/${id}`));
+    assert.deepEqual(
+      read.stories.map((s) => s.slug),
+      ['SMOKE-B', 'SMOKE-A'],
+    );
+    assert.deepEqual(read.timing, {
+      plannedSec: 600,
+      totalSec: 120,
+      differenceSec: -480,
+      untimedStories: 0,
+    });
+    const stale = await send('PATCH', `/api/v1/rundowns/${id}`, { version: 1, title: 'x' });
+    assert.equal(stale.status, 409, stale.text);
+
+    const live = (match) =>
+      frames.some((f) => f.type === 'event' && match(f.payload?.payload ?? {}));
+    assert.ok(
+      await waitFor(() => live((p) => p.rundownId === id && p.version === 3), 30_000),
+      'the new order never reached the socket',
+    );
+    assert.ok(
+      await waitFor(() => live((p) => p.storyId === stories[1] && p.rundownId === id), 30_000),
+      'nor did the story that came in',
+    );
+
+    const deadline = Date.now() + 20_000;
+    let revisions = [];
+    while (revisions.length < 3 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const res = await send('GET', `/api/v1/history/rundown/${id}`);
+      assert.equal(res.status, 200, res.text);
+      revisions = json(res).revisions;
+    }
+    assert.deepEqual(
+      revisions.map((r) => r.action).sort(),
+      ['rundown.created', 'rundown.updated', 'rundown.updated'],
+      'its history never reached the log',
+    );
+
+    for (const story of stories) {
+      const { version } = json(await send('GET', `/api/v1/stories/${story}`));
+      const gone = await send('DELETE', `/api/v1/stories/${story}?version=${version}`);
+      assert.equal(gone.status, 204, gone.text);
+    }
+    const { version, orderedStoryIds } = json(await send('GET', `/api/v1/rundowns/${id}`));
+    assert.deepEqual(orderedStoryIds, [], 'a deleted story leaves its rundown');
+    const gone = await send('DELETE', `/api/v1/rundowns/${id}?version=${version}`);
+    assert.equal(gone.status, 204, gone.text);
+  } finally {
+    socket.close();
   }
 });
 

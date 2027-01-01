@@ -43,6 +43,7 @@
   "events/ingest.detected.payload.schema.json#/properties/sourceKind": "Each source kind is a distinct ingest mechanism; the SOURCES (a folder, a recorder) are a Tier-1 registry.",
   "events/schedule.updated.payload.schema.json#/properties/state": "Schedule state machine with coded transitions; send-to-air is gated on it.",
   "events/schedule.validated.payload.schema.json#/properties/issues/items/properties/kind": "Each issue kind is a validator with its own rule.",
+  "events/rundown.updated.payload.schema.json#/properties/state": "Newsroom's rundown life: what may still be edited, and what the hand-off and the clock move, is code.",
   "events/story.updated.payload.schema.json#/properties/status": "Newsroom story state machine with coded transitions.",
   "events/workflow.task.resolved.payload.schema.json#/properties/state": "Notifications closes the task done (with the verdict) or cancelled — two state transitions, two notifications.",
   "events/task.updated.payload.schema.json#/properties/state": "Task lifecycle state machine; forwarded and cancelled have distinct notification behaviour.",

@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **What Newsroom says of a rundown and a story** (EP-38.1; newsroom.md §5): `rundown.updated` and
+  `story.updated` carry `version` and, when it is gone, `deleted`. `rundown.updated`'s `state` is the
+  closed set `draft`, `ready`, `onair`, `done`. Nothing emitted either event before this story.
 - **A setting descriptor may be `writersOnly`** (#829; configuration §2.4, §8): a stored value is
   shown only to a caller who may write the level it is stored at, and is `redacted` to the rest.
   Optional, additive.

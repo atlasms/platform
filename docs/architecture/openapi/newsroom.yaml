@@ -1,10 +1,13 @@
 openapi: 3.1.0
 info:
   title: Atlas Newsroom API
-  version: 0.1.0
+  version: 0.2.0
   description: >-
-    Stub contract for the Newsroom — rundowns, stories, scripts, wires, and handoff to
-    Scheduling. See ../services/newsroom.md.
+    Newsroom — rundowns, stories, scripts by paragraph, wires, templates, and the hand-off of a
+    bulletin to Scheduling (EP-38). See ../services/newsroom.md. Everything is the caller's channel's:
+    another channel's row is a 404. Every write is a compare-and-set on the version that was read —
+    `version` in a PATCH or PUT body, `?version=` on a DELETE — and a change made meanwhile is a 409.
+    A path marked with a later story is settled here and not served yet.
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -16,99 +19,646 @@ tags:
   - name: stories
   - name: scripts
   - name: wires
+  - name: templates
 paths:
   /rundowns:
     get:
       operationId: listRundowns
       tags: [rundowns]
-      summary: List rundowns (scope news:read)
+      summary: The channel's rundowns, the latest slot first (scope news:read)
+      parameters:
+        - { name: date, in: query, description: One broadcast day only., schema: { type: string, format: date } }
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/RundownState' } }
+        - { name: after, in: query, description: The `nextCursor` of the previous page., schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
-        '200': { description: Rundowns, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Rundown' } } } } }
+        '200': { description: One page, content: { application/json: { schema: { $ref: '#/components/schemas/RundownPage' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
     post:
       operationId: createRundown
       tags: [rundowns]
       summary: Create a rundown (scope news:write)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
+      description: >-
+        A draft with no stories, or, from a template (EP-38.7), with the template's title, slot,
+        length and standing stories where the body gives none.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateRundown' } } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
-  /rundowns/{id}/order:
+        '4XX': { $ref: '#/components/responses/Error' }
+  /rundowns/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getRundown
+      tags: [rundowns]
+      summary: One rundown with its stories, in running order, and its timing (scope news:read)
+      responses:
+        '200': { description: The rundown, content: { application/json: { schema: { $ref: '#/components/schemas/RundownDetail' } } } }
+        '404': { $ref: '#/components/responses/Error' }
     patch:
-      operationId: reorderRundown
+      operationId: updateRundown
       tags: [rundowns]
-      summary: Reorder stories within a rundown
-      parameters:
-        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { orderedStoryIds: { type: array, items: { $ref: '#/components/schemas/Ulid' } } } } } } }
+      summary: Change the title, the day, the slot or the length (scope news:write)
+      description: The state is not writable; it moves with the hand-off and the clock. A rundown on air or done is a 409.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateRundown' } } } }
       responses:
-        '200': { description: Reordered }
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteRundown
+      tags: [rundowns]
+      summary: Delete a draft; its stories stay, in no rundown (scope news:write)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /rundowns/{id}/order:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    patch:
+      operationId: orderRundown
+      tags: [rundowns]
+      summary: The running order — every story id, once (scope news:write)
+      description: >-
+        The whole order as it should be. A story it adds comes into the rundown, one it leaves out
+        goes to no rundown, in the same transaction. A story that is in another rundown is a 409 that
+        names it: a story is in at most one.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OrderRundown' } } } }
+      responses:
+        '200': { description: The rundown as it is now, content: { application/json: { schema: { $ref: '#/components/schemas/RundownDetail' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /rundowns/{id}/handoff:
+    # EP-38.6
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
     post:
-      operationId: handoffRundown
+      operationId: handOffRundown
       tags: [rundowns]
-      summary: Send a ready rundown to Scheduling (scope news:send)
-      parameters:
-        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      summary: Send the rundown to Scheduling (scope news:send)
+      description: >-
+        Refused, naming every reason at once, while a story is not Ready or a clip cannot air.
+        Handing over again replaces what was placed. Scheduling's answer arrives later, on `handoff`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AtVersion' } } } }
       responses:
-        '202': { description: Handed off }
+        '202': { description: Handed over, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /stories:
-    get: { operationId: listStories, tags: [stories], summary: List stories, responses: { '200': { description: Stories } } }
+    get:
+      operationId: listStories
+      tags: [stories]
+      summary: The channel's stories, newest first (scope news:read)
+      parameters:
+        - { name: rundownId, in: query, description: 'The stories of one rundown, or `none` for those in no rundown.', schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/StoryStatus' } }
+        - { name: assignee, in: query, description: 'A user id, or `me` (EP-38.2).', schema: { type: string } }
+        - { name: q, in: query, description: Text in the slug or the title., schema: { type: string, maxLength: 200 } }
+        - { name: after, in: query, description: The `nextCursor` of the previous page., schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: One page, content: { application/json: { schema: { $ref: '#/components/schemas/StoryPage' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
     post:
       operationId: createStory
       tags: [stories]
-      summary: Create a story (scope news:write)
-      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+      summary: Create a story, at the end of a rundown or in none (scope news:write)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateStory' } } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /stories/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getStory
+      tags: [stories]
+      summary: One story (scope news:read)
+      responses:
+        '200': { description: The story, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    patch:
+      operationId: updateStory
+      tags: [stories]
+      summary: Change a story (scope news:write)
+      description: >-
+        Its rundown changes with that rundown's order, and its status with POST /stories/{id}/status,
+        not here. A story on air is a 409.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateStory' } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteStory
+      tags: [stories]
+      summary: Delete a story that has not aired; it leaves its rundown (scope news:write)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /stories/{id}/status:
+    # EP-38.2
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: moveStory
+      tags: [stories]
+      summary: Move a story along — news:write, and news:approve to pass it to Ready
+      description: A move the state machine does not have (newsroom.md §3.1) is a 409; a move back without a reason a 422.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MoveStory' } } } }
+      responses:
+        '200': { description: The story as it is now, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
   /scripts/{storyId}:
+    # EP-38.3
     parameters:
       - { name: storyId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
     get:
       operationId: getScript
       tags: [scripts]
-      summary: Get a story's script
+      summary: A story's script — its paragraphs, its timing and who is in it (scope news:read)
       responses:
-        '200': { description: Script, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
-    put:
-      operationId: putScript
+        '200': { description: The script, content: { application/json: { schema: { $ref: '#/components/schemas/Script' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /scripts/{storyId}/paragraphs:
+    # EP-38.3
+    parameters:
+      - { name: storyId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: addParagraph
       tags: [scripts]
-      summary: Edit a script (collaborative; scope news:write)
-      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      summary: Add one paragraph (scope news:write)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AddParagraph' } } } }
       responses:
-        '200': { description: Saved }
+        '201': { description: Added, content: { application/json: { schema: { $ref: '#/components/schemas/Paragraph' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /scripts/{storyId}/paragraphs/{id}:
+    # EP-38.3
+    parameters:
+      - { name: storyId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    patch:
+      operationId: updateParagraph
+      tags: [scripts]
+      summary: Change or move one paragraph (scope news:write)
+      description: >-
+        Compare-and-set on the PARAGRAPH, so two people in two paragraphs never meet. A paragraph
+        changed meanwhile is a 409 whose `details.current` is the paragraph as it is now.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpdateParagraph' } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Paragraph' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: removeParagraph
+      tags: [scripts]
+      summary: Remove one paragraph (scope news:write)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Removed }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /scripts/{storyId}/presence:
+    # EP-38.3
+    parameters:
+      - { name: storyId, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: announcePresence
+      tags: [scripts]
+      summary: '"I am here", and in which paragraph; answers who else is (scope news:read)'
+      description: Said every 15 seconds and forgotten after 45. A courtesy, not a lock.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AnnouncePresence' } } } }
+      responses:
+        '200': { description: Everyone in the script, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Presence' } } } } }
+        '404': { $ref: '#/components/responses/Error' }
   /wires:
+    # EP-38.5
     get:
       operationId: listWires
       tags: [wires]
-      summary: Incoming wire/feed items (scope news:read)
+      summary: Incoming wire items, newest first (scope news:read)
+      parameters:
+        - { name: source, in: query, description: One feed's items., schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: q, in: query, description: Text in the headline or the body., schema: { type: string, maxLength: 200 } }
+        - { name: unused, in: query, description: Only those no story was made from., schema: { type: boolean } }
+        - { name: after, in: query, description: The `nextCursor` of the previous page., schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
-        '200': { description: Wires }
+        '200': { description: One page, content: { application/json: { schema: { $ref: '#/components/schemas/WirePage' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /wires/{id}:
+    # EP-38.5
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getWire
+      tags: [wires]
+      summary: One wire item, whole (scope news:read)
+      responses:
+        '200': { description: The item, content: { application/json: { schema: { $ref: '#/components/schemas/WireItem' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /wires/{id}/promote:
+    # EP-38.5
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    post:
+      operationId: promoteWire
+      tags: [wires]
+      summary: Make a story from a wire item; a second one from the same item is a 409 (scope news:write)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromoteWire' } } } }
+      responses:
+        '201': { description: The story, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /rundown-templates:
+    # EP-38.7
+    get:
+      operationId: listRundownTemplates
+      tags: [templates]
+      summary: The channel's rundown templates, by name (scope news:read)
+      responses:
+        '200': { description: The templates, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/RundownTemplate' } } } } }
+        '403': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createRundownTemplate
+      tags: [templates]
+      summary: Define a template; its name is the channel's own (scope config:admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RundownTemplateInput' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/RundownTemplate' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /rundown-templates/{id}:
+    # EP-38.7
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
+    get:
+      operationId: getRundownTemplate
+      tags: [templates]
+      summary: One template (scope news:read)
+      responses:
+        '200': { description: The template, content: { application/json: { schema: { $ref: '#/components/schemas/RundownTemplate' } } } }
+        '404': { $ref: '#/components/responses/Error' }
+    put:
+      operationId: replaceRundownTemplate
+      tags: [templates]
+      summary: Replace a template over the version read; rundowns made from it do not change (scope config:admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RundownTemplateReplace' } } } }
+      responses:
+        '200': { description: Replaced, content: { application/json: { schema: { $ref: '#/components/schemas/RundownTemplate' } } } }
+        '4XX': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteRundownTemplate
+      tags: [templates]
+      summary: Remove a template at the version read (scope config:admin)
+      parameters:
+        - { name: version, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Removed }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
   schemas:
     Ulid: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+    AtVersion:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1, description: The version that was read. }
+    RundownState:
+      type: string
+      description: Tier 0 — draft is being made, ready was handed to Scheduling, on air and done follow the clock (newsroom.md §3.2).
+      enum: [draft, ready, onair, done]
+    StoryStatus:
+      type: string
+      description: Tier 0 — the story's state machine (newsroom.md §3.1).
+      enum: [assigned, writing, review, ready, onair]
     Rundown:
       type: object
-      required: [channelId]
+      description: One bulletin's running order.
+      required: [id, channelId, title, date, slotStart, plannedSec, state, orderedStoryIds, version, createdBy, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         channelId: { type: string }
-        state: { type: string, enum: [draft, ready, onair] }
-        orderedStoryIds: { type: array, items: { $ref: '#/components/schemas/Ulid' } }
+        title: { type: string, example: News at six }
+        date: { type: string, format: date, description: The broadcast day it belongs to; a slot after midnight may belong to the day before. }
+        slotStart: { type: string, format: date-time }
+        plannedSec: { type: integer, minimum: 1, description: The slot's length. }
+        state: { $ref: '#/components/schemas/RundownState' }
+        orderedStoryIds: { type: array, items: { $ref: '#/components/schemas/Ulid' }, description: The running order. }
+        templateId: { $ref: '#/components/schemas/Ulid' }
+        handoff: { $ref: '#/components/schemas/Handoff' }
+        version: { type: integer, minimum: 1, description: The audit revision and the compare-and-set token. }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Handoff:
+      type: object
+      description: The last hand-off to Scheduling and what it answered (EP-38.6).
+      required: [state, rundownVersion, by, at]
+      properties:
+        state: { type: string, enum: [sent, placed, refused] }
+        rundownVersion: { type: integer, minimum: 1, description: The version handed over. A rundown at a later one has changed since. }
+        by: { type: string }
+        at: { type: string, format: date-time }
+        answeredAt: { type: string, format: date-time }
+        scheduleId: { $ref: '#/components/schemas/Ulid' }
+        reason: { type: string, description: Why Scheduling refused. }
+    Timing:
+      type: object
+      description: The rundown against its slot (newsroom.md §6.4).
+      required: [plannedSec, totalSec, differenceSec, untimedStories]
+      properties:
+        plannedSec: { type: integer, minimum: 1 }
+        totalSec: { type: number, minimum: 0, description: The stories' lengths together. }
+        differenceSec: { type: number, description: 'totalSec less plannedSec: above zero is too long, below is short.' }
+        untimedStories: { type: integer, minimum: 0, description: 'Stories with no length yet: totalSec leaves them out.' }
+    RundownDetail:
+      allOf:
+        - $ref: '#/components/schemas/Rundown'
+        - type: object
+          required: [stories, timing]
+          properties:
+            stories: { type: array, items: { $ref: '#/components/schemas/Story' }, description: In running order. }
+            timing: { $ref: '#/components/schemas/Timing' }
+    RundownPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Rundown' } }
+        nextCursor: { type: string }
+    CreateRundown:
+      type: object
+      required: [date]
+      additionalProperties: false
+      description: Without a template, `title`, `slotStart` and `plannedSec` are required.
+      properties:
+        templateId: { $ref: '#/components/schemas/Ulid' }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        date: { type: string, format: date }
+        slotStart: { type: string, format: date-time }
+        plannedSec: { type: integer, minimum: 1, maximum: 86400 }
+    UpdateRundown:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        date: { type: string, format: date }
+        slotStart: { type: string, format: date-time }
+        plannedSec: { type: integer, minimum: 1, maximum: 86400 }
+    OrderRundown:
+      type: object
+      required: [version, orderedStoryIds]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        orderedStoryIds: { type: array, maxItems: 200, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' } }
     Story:
       type: object
-      required: [slug]
+      description: One item of news.
+      required: [id, channelId, slug, status, version, createdBy, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
-        slug: { type: string }
-        assignee: { type: string }
-        status: { type: string, enum: [assigned, writing, review, ready, onair] }
-        estDurationSec: { type: number }
-    Error:
+        channelId: { type: string }
+        rundownId: { $ref: '#/components/schemas/Ulid', description: The rundown it is in; absent when it is in none. }
+        slug: { type: string, description: What the newsroom calls it., example: PORT-STRIKE }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/StoryStatus' }
+        statusReason: { type: string, description: 'Why it was sent back, while it is Writing again (EP-38.2).' }
+        assignee: { type: string, description: The person who has it (EP-38.2). }
+        assignedRole: { type: string, description: 'What they are on it: reporter, editor, producer.' }
+        dueAt: { type: string, format: date-time }
+        estDurationSec: { type: integer, minimum: 0, description: How long it is meant to be. }
+        durationSec: { type: number, minimum: 0, description: 'Read-only: the length of its script, or the estimate while it has none. Absent when neither is known.' }
+        wireId: { $ref: '#/components/schemas/Ulid', description: The wire item it was made from (EP-38.5). }
+        embargoUntil: { type: string, format: date-time, description: Carried from its wire item. }
+        version: { type: integer, minimum: 1, description: The audit revision and the compare-and-set token. }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    StoryPage:
       type: object
-      required: [code, message]
-      properties: { code: { type: string }, message: { type: string }, correlationId: { type: string } }
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Story' } }
+        nextCursor: { $ref: '#/components/schemas/Ulid' }
+    CreateStory:
+      type: object
+      required: [slug]
+      additionalProperties: false
+      properties:
+        slug: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        estDurationSec: { type: integer, minimum: 0, maximum: 86400 }
+        rundownId: { $ref: '#/components/schemas/Ulid', description: Put at the end of this rundown. }
+        assignee: { type: string }
+        assignedRole: { type: string, maxLength: 60 }
+        dueAt: { type: string, format: date-time }
+    UpdateStory:
+      type: object
+      required: [version]
+      additionalProperties: false
+      description: A field left out stays; `null` clears one that may be absent.
+      properties:
+        version: { type: integer, minimum: 1 }
+        slug: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: [string, 'null'], minLength: 1, maxLength: 300 }
+        estDurationSec: { type: [integer, 'null'], minimum: 0, maximum: 86400 }
+        assignee: { type: [string, 'null'] }
+        assignedRole: { type: [string, 'null'], maxLength: 60 }
+        dueAt: { type: [string, 'null'], format: date-time }
+    MoveStory:
+      type: object
+      required: [version, to]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        to: { type: string, enum: [writing, review, ready] }
+        reason: { type: string, minLength: 1, maxLength: 1000, description: Required to go back to Writing. }
+    ParagraphKind:
+      type: string
+      description: Tier 0 — `read` is spoken and timed by its words, `clip` plays media, `note` is for the gallery and never airs.
+      enum: [read, clip, note]
+    MediaRef:
+      type: object
+      description: A clip's media and the part of it that plays.
+      required: [assetId, inSec, outSec]
+      additionalProperties: false
+      properties:
+        assetId: { $ref: '#/components/schemas/Ulid' }
+        inSec: { type: number, minimum: 0 }
+        outSec: { type: number, exclusiveMinimum: 0, description: After inSec. }
+    Paragraph:
+      type: object
+      required: [id, storyId, kind, text, version, updatedBy, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        storyId: { $ref: '#/components/schemas/Ulid' }
+        kind: { $ref: '#/components/schemas/ParagraphKind' }
+        text: { type: string, description: 'Plain text, never HTML.' }
+        presenterId: { $ref: '#/components/schemas/Ulid', description: 'Who reads it, from the people register.' }
+        mediaRef: { $ref: '#/components/schemas/MediaRef' }
+        durationSec: { type: number, minimum: 0, description: 'Read-only: its words at the channel''s reading speed, or its clip''s length.' }
+        version: { type: integer, minimum: 1 }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+    AddParagraph:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: { $ref: '#/components/schemas/ParagraphKind' }
+        text: { type: string, maxLength: 20000 }
+        presenterId: { $ref: '#/components/schemas/Ulid' }
+        mediaRef: { $ref: '#/components/schemas/MediaRef' }
+        afterId: { type: [string, 'null'], description: 'The paragraph it follows; null for the first place, absent for the last.' }
+    UpdateParagraph:
+      type: object
+      required: [version]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 1 }
+        kind: { $ref: '#/components/schemas/ParagraphKind' }
+        text: { type: string, maxLength: 20000 }
+        presenterId: { type: [string, 'null'] }
+        mediaRef:
+          oneOf:
+            - $ref: '#/components/schemas/MediaRef'
+            - type: 'null'
+        afterId: { type: [string, 'null'], description: 'Move it after this paragraph; null for the first place, absent to leave it.' }
+    Script:
+      type: object
+      required: [storyId, status, paragraphs, readingSpeed, present]
+      properties:
+        storyId: { $ref: '#/components/schemas/Ulid' }
+        status: { $ref: '#/components/schemas/StoryStatus' }
+        paragraphs: { type: array, items: { $ref: '#/components/schemas/Paragraph' }, description: In order. }
+        readingSpeed: { type: integer, minimum: 1, description: 'Words per minute, the channel''s `newsroom.readingSpeed`.' }
+        durationSec: { type: number, minimum: 0, description: 'Of what is read and played. Absent while there is nothing of either.' }
+        present: { type: array, items: { $ref: '#/components/schemas/Presence' } }
+    AnnouncePresence:
+      type: object
+      required: [sessionId]
+      additionalProperties: false
+      properties:
+        sessionId: { type: string, minLength: 8, maxLength: 64, description: 'This open script, so that one person in two windows is two and leaves one by one.' }
+        paragraphId: { $ref: '#/components/schemas/Ulid' }
+        leaving: { type: boolean, description: Closed; forget this session now. }
+    Presence:
+      type: object
+      required: [userId, sessionId, at]
+      properties:
+        userId: { type: string }
+        sessionId: { type: string }
+        paragraphId: { $ref: '#/components/schemas/Ulid' }
+        at: { type: string, format: date-time }
+    WireItem:
+      type: object
+      required: [id, channelId, source, itemId, receivedAt, headline, body]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        channelId: { type: string }
+        source: { $ref: '#/components/schemas/Ulid', description: The inbound feed. }
+        sourceName: { type: string }
+        itemId: { type: string, description: The agency's own id. }
+        receivedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time }
+        headline: { type: string }
+        body: { type: string, description: 'Plain text; a blank line parts paragraphs.' }
+        language: { type: string, description: BCP 47. }
+        urgency: { type: integer, minimum: 1, maximum: 9, description: 'IPTC: 1 is the most urgent.' }
+        embargoUntil: { type: string, format: date-time }
+        usedInStoryId: { $ref: '#/components/schemas/Ulid' }
+    WirePage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/WireItem' } }
+        nextCursor: { $ref: '#/components/schemas/Ulid' }
+    PromoteWire:
+      type: object
+      additionalProperties: false
+      properties:
+        slug: { type: string, minLength: 1, maxLength: 120, description: The headline when absent. }
+        rundownId: { $ref: '#/components/schemas/Ulid', description: Put at the end of this rundown. }
+    StandingStory:
+      type: object
+      description: A story every rundown of this template starts with.
+      required: [slug]
+      additionalProperties: false
+      properties:
+        slug: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        estDurationSec: { type: integer, minimum: 0, maximum: 86400 }
+    RundownTemplateInput:
+      type: object
+      required: [name, slotTime, timezone, plannedSec, stories]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120, description: Unique in the channel. }
+        slotTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: The slot's start on the channel's clock., example: '18:00' }
+        timezone: { type: string, description: IANA zone the slot is told in., example: Europe/London }
+        plannedSec: { type: integer, minimum: 1, maximum: 86400 }
+        stories: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/StandingStory' } }
+    RundownTemplateReplace:
+      allOf:
+        - $ref: '#/components/schemas/RundownTemplateInput'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1, description: The version being replaced. }
+    RundownTemplate:
+      allOf:
+        - $ref: '#/components/schemas/RundownTemplateInput'
+        - type: object
+          required: [id, channelId, version, createdBy, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Ulid' }
+            channelId: { type: string }
+            version: { type: integer, minimum: 1 }
+            createdBy: { type: string }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    Error:
+      description: >-
+        RFC 9457 Problem Details, served as application/problem+json, with the platform's keys kept:
+        `code` is the machine key (a closed enum), `message` the text. `type` is
+        https://atlas.example/problems/<code>, `title` constant per code, `detail` equals `message`,
+        `instance` is urn:atlas:correlation:<correlationId>.
+      type: object
+      required: [type, title, status, detail, code, message]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer, minimum: 100, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri }
+        code: { type: string, enum: [VALIDATION, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, PAYLOAD_TOO_LARGE, RATE_LIMITED, UNAVAILABLE, INTERNAL] }
+        message: { type: string }
+        details: {}
+        correlationId: { type: string }
   responses:
     Error:
       description: Error response
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Error' } } }

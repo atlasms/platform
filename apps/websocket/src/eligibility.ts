@@ -35,6 +35,10 @@ const DOMAIN_READ: Readonly<Record<string, { permission: string; fieldGroup?: st
   // EP-31.7: `playout.export.*`, how a schedule's delivery to the control room ended, is the
   // schedule's news. `playout:read` exists nowhere, so by default it reached nobody.
   playout: { permission: 'schedule:read' },
+  // EP-38: the newsroom's nouns are read under one permission, the grant it enforces. By default
+  // they were `rundown:read` and `story:read`, which no catalogue defines.
+  rundown: { permission: 'news:read' },
+  story: { permission: 'news:read' },
 };
 
 /**

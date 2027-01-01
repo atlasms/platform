@@ -377,6 +377,15 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
   assert.deepEqual(requiredRule({ ...base, type: 'playout.export.failed' }), {
     permission: 'schedule:read',
   });
+  // The newsroom's nouns (EP-38) read as Newsroom serves them, the change and its record alike.
+  for (const entityType of ['rundown', 'story']) {
+    assert.deepEqual(requiredRule({ ...base, type: 'audit.recorded', payload: { entityType } }), {
+      permission: 'news:read',
+    });
+    assert.deepEqual(requiredRule({ ...base, type: `${entityType}.updated` }), {
+      permission: 'news:read',
+    });
+  }
   // An alert is operations' (EP-39's recording holes are its first producer).
   assert.deepEqual(requiredRule({ ...base, type: 'alert.raised' }), { permission: 'ops:read' });
   // An ingest JOB is not administration: it stays under ingest:read.

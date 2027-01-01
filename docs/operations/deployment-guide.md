@@ -79,7 +79,7 @@ version for every release: nodes keep an image they already have, so a reused ta
 
 ```sh
 npm run k8s:build
-for s in api-gateway bms hsm iam integration logging mam mts notifications rim scheduling websocket; do
+for s in api-gateway bms hsm iam integration logging mam mts newsroom notifications rim scheduling websocket; do
   docker tag atlas/$s:dev $REGISTRY/atlas/$s:$VERSION
   docker push $REGISTRY/atlas/$s:$VERSION
 done
