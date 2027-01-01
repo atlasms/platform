@@ -655,6 +655,25 @@ Source: [integration-feeds.md](../architecture/services/integration-feeds.md) §
 
 **Decided 2026-12-08:** 37.1. 37.4 and 37.5 authenticate partners — held for the product owner's review.
 
+### EP-38 — Newsroom (refined 2026-12-31)
+
+Source: [newsroom.md](../architecture/services/newsroom.md); [newsroom-plan](services/newsroom-plan.md) (v1); [data-model §6](../architecture/data-model.md#6-the-newsroom-aggregate); FR-NRC-1, FR-NRC-2, FR-STD-7. MOS (FR-NRC-3) is Post-v1.0.
+
+| ID | Story | Est |
+|----|-------|:---:|
+| 38.1 | The service, rundowns and stories — `apps/newsroom` generated and deployed behind the gateway; a rundown with its ordered stories, stories in no rundown, compare-and-set, `rundown.updated` / `story.updated`, audited, read under `news:read` live and in the log | 8 |
+| 38.2 | Story status and assignment — assigned → writing → review → ready, `news:approve` to Ready, a reason to go back; one assignee with a role and a due time, told in their inbox; the News producer role, and Journalists' grants | 5 |
+| 38.3 | Scripts by paragraph — read, clip and note paragraphs, each its own compare-and-set, a conflict answered with the other text; timing from the channel's reading speed; who else is in the script | 8 |
+| 38.4 | Clips that can air — approval, expiry and length kept from MAM's events; a script, a story and a rundown say what is not airable and why | 3 |
+| 38.5 | Wires — an inbound feed may target a wire; Newsroom keeps them and makes a story from one; embargo; ninjs and NewsML-G2 mappings | 5 |
+| 38.6 | Hand-off to Scheduling — `rundown.ready` places one live item with the clips inside, replaced when handed over again; `rundown.placed` / `rundown.refused`; on air and done by the clock | 8 |
+| 38.7 | Rundown templates — per channel: slot, planned length, standing stories; a rundown made from one | 3 |
+| 38.8 | Studio: rundowns — the Newsroom panel, the rundown editor (running order by drag and by keyboard, timing against the slot, status, hand-off) | 8 |
+| 38.9 | Studio: stories and scripts — the story editor, writing by paragraph with live changes, presence and conflicts, clips from the media browser | 8 |
+| 38.10 | Studio: wires, my stories and templates — read and promote wires, a journalist's own stories, templates under Admin | 5 |
+
+**Decided 2026-12-31** (product owner): a bulletin is one live item with its clips inside; `news:approve` and a News producer role; two people write one script by paragraph, and a conflict is shown, never overwritten. The backend freeze does not apply to this epic.
+
 ### EP-39 — RIM v2 (refined 2026-12-08)
 
 Source: [ADR-0007](../adr/0007-recorders.md); [rim.md](../architecture/services/rim.md); [rim-plan](services/rim-plan.md) (v2); FR-ING-1, FR-ING-3.
@@ -747,6 +766,9 @@ Already sound: the navigation tree and the data grid move by arrow keys (one tab
 | 45.6 | ✅ Full RTL QA — every core flow in Arabic and Persian: directional icons mirrored, codes, timecodes and ids kept left-to-right (`dir="ltr"`, `<bdi>`), dates and numbers localised; findings fixed (each locale's own calendar and digits, decided 2026-12-26; tab titles from their keys; raw states translated; date columns sort by moment — [studio-frontend §5](../architecture/studio-frontend.md#5-theming)) | 5 |
 | 45.7 | ✅ Contrast, zoom and reflow — every core flow passes contrast in all four palettes; usable at 200% zoom and at 1024px (NFR-USE-1); Windows' forced colours respected (the selected tree row's decoration; a hidden header that widened the page at 200%; the side bar capped at 40% of the window; selection drawn in the system's Highlight under forced colours — [studio-frontend §5.3](../architecture/studio-frontend.md#53-as-built--the-design-kit-763-decided-2026-12-25)) | 3 |
 | 45.8 | 🟡 Conformance report — WCAG 2.1 AA for the core flows, criterion by criterion, with what is known not to conform; a screen-reader pass (NVDA, JAWS or VoiceOver) **by people** (the report is written — [wcag-conformance.md](../requirements/wcag-conformance.md): partially conforms, 40 of 50 supported, 1 not (reflow at 320px); found on the way and fixed: the window title names the tab, a verdict, a task action and an ingest decision are spoken, two weak focus rings, grid columns cut off under text spacing, language on per-language fields; then an editor tab and the pane's divider moved by keyboard, every required field marked, and editor group ids that collided after a reload; then the Modern palettes' field and selection edges raised to 3:1, decided 2026-12-27. The screen-reader pass, its §6, is still owed by people) | 3 |
+| 45.9 | Narrow layout — below about 600px, and so at 400% zoom, the side bar opens over the editor and a collection's pane takes the place of its grid (WCAG 1.4.10; decided 2026-12-31) | 5 |
+| 45.10 | Pause live updates — a switch in the status bar that holds live counts and lists still, says plainly that it is on, and catches up when turned off (WCAG 2.2.2; decided 2026-12-31) | 3 |
+| 45.11 | The language of a title and a description — recorded on the asset, inherited from its category or channel, so a screen reader pronounces it (WCAG 3.1.2; decided 2026-12-31, a change to MAM) | 5 |
 
 ---
 

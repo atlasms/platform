@@ -154,7 +154,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 
 Each item names what fails, why it is so, and what would fix it. An item marked **decision** changes the design, so it is the product owner's call before anyone builds it.
 
-### 5.1 Reflow at 320px (1.4.10) — decision
+### 5.1 Reflow at 320px (1.4.10) — to be fixed (EP-45.9, decided 2026-12-31)
 
 **What fails:** at 400% zoom, the workbench's three columns leave a 140px editor area, and a collection's side pane does not fit in it.
 
@@ -192,13 +192,13 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 - On a focused editor tab, **Ctrl+Shift+←/→** moves it along its group and **Ctrl+Alt+←/→** moves it into the previous or next group (VS Code's keys for the second). Past the last group it opens a new one, as Split does. The arrows follow the reading direction, and the tab says where it went ("Position 2 of 5.", "Group 2 of 2."). The tab carries the keys in `aria-keyshortcuts`.
 - The collection pane's divider takes the focus. The arrows move it 10px, or 50px with Shift, as the side bar's divider does, and it carries its value and range.
 
-### 5.5 Live counts without a pause (2.2.2) — decision
+### 5.5 Live counts without a pause (2.2.2) — to be fixed (EP-45.10, decided 2026-12-31)
 
 **What fails:** the counts update as events arrive, and nothing can pause them.
 
 **What would fix it:** a "pause live updates" toggle in the status bar would settle the question. Holding updates back could mislead an operator, so it is a product call.
 
-### 5.6 The customer's text has no language (3.1.2) — decision
+### 5.6 The customer's text has no language (3.1.2) — to be fixed (EP-45.11, decided 2026-12-31)
 
 **What fails:** an asset's title or description is shown without a language, so a screen reader reads it with the interface's language rules.
 

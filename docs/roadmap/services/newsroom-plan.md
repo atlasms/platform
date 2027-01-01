@@ -21,11 +21,12 @@ Newsroom composes references and hands off. Wire/feed intake comes via [Integrat
    references; assignment + editorial **status**; `GET/POST/PATCH /rundowns|/stories|/scripts`.
 2. **Media association** — reference [MAM](mam-plan.md) assets in scripts; react to `asset.ready`;
    show availability.
-3. **Collaborative editing** — real-time co-editing of scripts/rundowns via [WebSocket](websocket-plan.md)
-   (presence + operational updates); conflict handling.
+3. **Collaborative editing** — a script is paragraphs, each its own compare-and-set, announced live;
+   presence over a heartbeat (decided 2026-12-31, [newsroom §6.2](../../architecture/services/newsroom.md#62-two-people-in-one-script)).
 4. **Wire/feed intake** — consume `feed.item.received` (via [Integration](integration-feeds-plan.md)) to
    seed stories from wires.
-5. **Bulletin handoff** — `rundown.ready` → hand a bulletin to [Scheduling](scheduling-plan.md).
+5. **Bulletin handoff** — `rundown.ready` → [Scheduling](scheduling-plan.md) places one live item with
+   the bulletin's clips inside, and answers.
 6. **MOS integration (v2)** — protocol glue to newsroom/playout devices.
 
 ## 3. Components / modules
@@ -35,8 +36,7 @@ Newsroom composes references and hands off. Wire/feed intake comes via [Integrat
 
 ## 4. Data plane & migrations
 
-- **Relational** (rundowns/stories/assignment/status) + **document** (rich script content). Additive
-  migrations.
+- **Relational** only: rundowns, stories, a script's paragraphs, wires, templates. Additive migrations.
 
 ## 5. APIs & events
 
@@ -65,6 +65,6 @@ Newsroom composes references and hands off. Wire/feed intake comes via [Integrat
 
 | Risk | Mitigation |
 |------|-----------|
-| Concurrent-edit conflicts | Operational-update model + presence + last-writer/merge strategy. |
+| Concurrent-edit conflicts | A compare-and-set per paragraph + presence; a conflict shows both texts. |
 | Referenced media expires before air | Surface expiry state from MAM in the rundown; validate at handoff. |
 | MOS protocol variance (v2) | Isolate behind an adapter; certify per device. |

@@ -709,20 +709,24 @@ stale snapshot keeps an air-gapped site fully operable.
 
 | Entity | Key fields | Store |
 |--------|-----------|-------|
-| **Rundown** | `id, channelId, date/slot, state (draft→ready→onair→done), orderedStoryIds[]` | relational |
-| **Story** | `id, rundownId?, channelId, slug, assignee, status (assigned→writing→review→ready→onair), estDuration` | relational |
-| **Script** | `storyId, body (rich text), mediaRefs[] {assetId, inSec, outSec}, presenter` | document |
-| **WireItem** | `id, channelId, source, receivedAt, content, usedInStoryId?` | document |
-| **Assignment** | `storyId, userId, role, dueAt` | relational |
+| **Rundown** | `id, channelId, title, date, slotStart, plannedSec, state (draft→ready→onair→done), orderedStoryIds[], handoff?` | relational |
+| **Story** | `id, rundownId?, channelId, slug, status (assigned→writing→review→ready→onair), assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?` | relational |
+| **Paragraph** | `id, storyId, seq, kind (read / clip / note), text, presenterId?, mediaRef? {assetId, inSec, outSec}, version` | relational |
+| **WireItem** | `id, channelId, source, itemId, receivedAt, headline, body, embargoUntil?, usedInStoryId?` | relational |
+| **RundownTemplate** | `id, channelId, name, slot, plannedSec, standing stories[]` | relational |
 
 - **Rundown ⇄ Story** is ordered (`orderedStoryIds[]`); a story may exist unslotted (`rundownId`
   null) and be placed later. Reordering is a `rundown.updated`; status changes are `story.updated`.
-- **Script.mediaRefs** point at MAM assets with in/out — the same partial-media convention as
+- **A story's script is its paragraphs**, each its own row and its own compare-and-set, so two people
+  can write one script and neither silently replaces the other's words (decided 2026-12-31,
+  [newsroom §6.2](services/newsroom.md#62-two-people-in-one-script)).
+- **A paragraph's mediaRef** points at a MAM asset with in/out — the same partial-media convention as
   [schedule items](#33-partial-media-inout) and [edit clips](#110-edit-projects--editproject-owned-by-mam).
 - **WireItem** arrives via [`feed.item.received`](services/integration-feeds.md) (Integration) and
   is promoted into a Story by an editor.
-- **Hand-off:** `rundown.ready` → [Scheduling](services/scheduling.md) turns a bulletin into
-  schedule items; collaborative editing rides the [WebSocket service](services/websocket.md).
+- **Hand-off:** `rundown.ready` → [Scheduling](services/scheduling.md) places the bulletin as **one live
+  item with its clips as the sub-schedule** ([§3.5](#35-live-items--sub-schedules)), under the
+  rundown's own id (decided 2026-12-31).
 
 ## 7. The Notifications, Tasks & Inbox aggregate {#7-the-notifications-tasks--inbox-aggregate}
 

@@ -32,13 +32,23 @@ a MOS-style integration surface for newsroom/playout devices.
 
 ## 3. Domain model
 
+> Refined 2026-12-31 for EP-38. The decisions marked *decided* are the product owner's.
+
 | Entity | Key fields | Store |
 |--------|-----------|-------|
-| **Rundown** | id, channelId, date/slot, state, orderedStoryIds[] | Relational |
-| **Story** | id, rundownId?, slug, assignee, status, estDuration | Relational |
-| **Script** | storyId, body (rich text), mediaRefs[] (assetId + in/out), presenter | Document |
-| **WireItem** | id, source, receivedAt, content, usedInStoryId? | Document |
-| **Assignment** | storyId, userId, role, dueAt | Relational |
+| **Rundown** | id, channelId, title, date, slotStart, plannedSec, state, orderedStoryIds[], templateId?, handoff?, version | Relational |
+| **Story** | id, channelId, rundownId?, slug, title?, status, assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, version | Relational |
+| **Paragraph** (the script) | id, storyId, seq, kind (`read` / `clip` / `note`), text, presenterId?, mediaRef? (assetId, inSec, outSec), version | Relational, one row each |
+| **WireItem** | id, channelId, source (feedId), itemId, receivedAt, headline, body, language?, urgency?, embargoUntil?, usedInStoryId? | Relational |
+| **RundownTemplate** | id, channelId, name, slot (local time), plannedSec, standing stories[] | Relational |
+| **MediaState** | assetId, approved, expiresAt?, durationSec?, title — a copy of what MAM announces | Relational |
+
+- **A script is a list of paragraphs**, each a row with its own version. That is what lets two people
+  write one script (§6.2). There is no document store in the data plane (ADR-0005), and none is needed:
+  a paragraph is structured text, never HTML.
+- **A story is in at most one rundown.** It may be in none, and be placed later.
+- **Assignment** is on the story: one person, with a role and a due time. Who was assigned before is in
+  the change history.
 
 ### 3.1 Story status
 
@@ -47,11 +57,28 @@ stateDiagram-v2
     [*] --> Assigned
     Assigned --> Writing
     Writing --> Review
-    Review --> Ready
-    Review --> Writing: changes
-    Ready --> OnAir: rundown aired
+    Review --> Ready: news.approve
+    Review --> Writing: changes, with a reason
+    Ready --> Writing: reopened, with a reason
+    Ready --> OnAir: the rundown is on air
     OnAir --> [*]
 ```
+
+- *Decided 2026-12-31:* passing a story from Review to Ready takes **`news:approve`**, which writers do
+  not hold. Everything else takes `news:write`. Reopening a Ready story is a change to what was
+  approved, so it takes a reason and the story has to be approved again.
+- **The script of a Ready story is closed.** A correction reopens it. Otherwise what airs would not be
+  what was approved.
+
+### 3.2 Rundown state
+
+`draft → ready → onair → done`.
+
+- **Ready** is the hand-off (§6.1): every story in it is Ready, and `news:send` sent it to Scheduling.
+- **On air** and **done** follow the clock, from the slot's start and end as Scheduling placed it. The
+  rundown's stories go on air with it.
+- **A ready rundown can still change** until it is on air. It then says that Scheduling has an older
+  version, and handing it over again replaces what was placed.
 
 ## 4. Public API
 
@@ -59,36 +86,92 @@ stateDiagram-v2
 
 | Method | Path | Purpose | Authz |
 |--------|------|---------|-------|
-| `GET/POST/PATCH` | `/rundowns`, `/rundowns/{id}/order` | Rundown CRUD + reordering. | `news:read`/`news:write` |
-| `GET/POST/PATCH` | `/stories` | Story CRUD + assignment/status. | `news:write` |
-| `GET/PUT` | `/scripts/{storyId}` | Script editing (collaborative). | `news:write` |
-| `GET` | `/wires` | Incoming wire/feed items. | `news:read` |
-| `POST` | `/rundowns/{id}/handoff` | Send rundown to Scheduling. | `news:send` |
+| `GET/POST` | `/rundowns` | The channel's rundowns by date; create one, from a template or empty. | `news:read` / `news:write` |
+| `GET/PATCH/DELETE` | `/rundowns/{id}` | One rundown with its stories and timing; edit; delete a draft. | `news:read` / `news:write` |
+| `PATCH` | `/rundowns/{id}/order` | The running order: every story id, once. Also places and removes stories. | `news:write` |
+| `POST` | `/rundowns/{id}/handoff` | Send the rundown to Scheduling. | `news:send` |
+| `GET/POST` | `/stories` | By rundown, assignee, status, or in no rundown; create. | `news:read` / `news:write` |
+| `GET/PATCH/DELETE` | `/stories/{id}` | One story; edit and assign; delete one that has not aired. | `news:read` / `news:write` |
+| `POST` | `/stories/{id}/status` | Move a story along (§3.1). | `news:write`; to Ready `news:approve` |
+| `GET` | `/scripts/{storyId}` | The script: its paragraphs, its timing, and who is in it. | `news:read` |
+| `POST/PATCH/DELETE` | `/scripts/{storyId}/paragraphs[/{id}]` | Add, change, move or remove one paragraph (§6.2). | `news:write` |
+| `POST` | `/scripts/{storyId}/presence` | "I am here", and in which paragraph; answers who else is. | `news:read` |
+| `GET` | `/wires`, `/wires/{id}` | Incoming wire items, newest first, by source and text. | `news:read` |
+| `POST` | `/wires/{id}/promote` | Make a story from a wire item. | `news:write` |
+| `GET/POST/PUT/DELETE` | `/rundown-templates[/{id}]` | The channel's templates. | `news:read` / `config:admin` |
+
+Every write is a compare-and-set on the version that was read; a change made meanwhile is a `409`.
+
+**Permissions** (*decided 2026-12-31*): `news:read`, `news:write`, `news:approve`, `news:send`
+([authorization-model §3](../authorization-model.md#3-permissions)). The starter role Journalist /
+Editor gains `news:read` and `news:write`. A new starter role, **News producer**, also holds
+`news:approve` and `news:send`. No other role changes. An install whose roles predate this adds them
+through IAM.
 
 ## 5. Messaging
 
-- **Emits:** `story.updated`, `rundown.updated`, `rundown.ready` (→ Scheduling handoff).
-- **Consumes:** `asset.ready` (media becomes usable in scripts), `feed.item.received` (wires
-  from Integration).
+- **Emits:** `story.updated`, `rundown.updated`, `rundown.ready` (the hand-off), and `wire.received`.
+  Presence is `live.<channel>.story.presence`: kept by nothing, like progress.
+- **Consumes:** `feed.item.received` whose target is a wire; MAM's `asset.*` for §3's MediaState;
+  Scheduling's answer to a hand-off, `rundown.placed` or `rundown.refused`.
+- **Who receives them:** the socket and the audit log read `story`, `rundown` and `wire` under
+  `news:read`, the grant this service enforces.
 
 ## 6. Key flows
 
 ### 6.1 Rundown to air
-A rundown of stories (each with a script + media refs) is edited collaboratively; when `Ready`,
-handoff creates/updates a [Scheduling](scheduling.md) entry so the bulletin airs through the
-same send-to-air path as any schedule. Media referenced in scripts must be **approved** to be
-airable ([FR-SCH-3](../../requirements/05-functional-requirements.md#scheduling)).
 
-### 6.2 Collaborative editing
-Scripts/rundowns support concurrent editing; changes broadcast via the
-[WebSocket service](websocket.md) so the newsroom sees live reordering and status. Conflict
-handling is last-write-wins per field with presence indicators (CRDT/OT is a Post-v1.0
-consideration).
+*Decided 2026-12-31:* a bulletin is **one live item in the day's schedule, with its clips as the
+sub-schedule** ([data-model §3.5](../data-model.md#35-live-items--sub-schedules)).
+
+1. Hand-off refuses a rundown with a story that is not Ready, or with a clip that is not approved, has
+   expired or would expire before the slot ends. It names every one of them at once.
+2. `rundown.ready` carries what Scheduling needs: the slot, the length, the title, and each clip in
+   running order with its in and out points and its offset. Scheduling asks Newsroom for nothing.
+3. Scheduling puts the live item into the schedule of that broadcast day under the **rundown's own id**,
+   so a second hand-off, or a message delivered twice, replaces it and never adds another. Its times
+   are fixed. The schedule goes back to `draft`, as after any edit.
+4. Scheduling answers `rundown.placed`, or `rundown.refused` with a reason: no schedule for the day, or
+   the day is being sent or was already sent. The rundown shows the answer.
+
+A day with a live item cannot be sent to the control room yet
+([scheduling §13e](scheduling.md)): that needs a real playlist with one in it. The air gate checks a
+bulletin's clips as it checks every other item.
+
+### 6.2 Two people in one script
+
+*Decided 2026-12-31:* by paragraph, and **nothing is lost silently**. This replaces last-write-wins
+per field. True co-typing (CRDT/OT) stays Post-v1.0.
+
+- Each paragraph is saved on its own, with the version it was read at. Changes to two different
+  paragraphs both land.
+- A save over a paragraph that changed meanwhile is refused with a `409` that carries the paragraph as
+  it is now. The writer sees the other text beside their own and decides.
+- A saved paragraph is announced as `story.updated`, and an open script reads that paragraph again.
+  The event names the paragraph, never its text.
+- **Presence:** an open script says so every 15 seconds and is forgotten after 45. The others see who
+  is there and in which paragraph. It is a courtesy, not a lock, and it is held in the database so
+  that it does not depend on which replica answers.
+
+### 6.3 Wires
+
+An inbound feed ([Integration](integration-feeds.md)) whose target is a **wire** hands each new item to
+Newsroom. An editor promotes one into a story: the headline becomes its slug, the text its first
+paragraphs, and the wire keeps the story's id. A wire under embargo says until when, and a story made
+from it carries that. ninjs and NewsML-G2 ([FR-STD-7](../../requirements/05-functional-requirements.md))
+are read with ready-made mappings.
+
+### 6.4 Timing
+
+A paragraph that is read takes its words divided by the channel's reading speed, a setting
+(`newsroom.readingSpeed`, words per minute). A clip takes its out point less its in point. A story's
+length is its script's, or the estimate while it has none. The rundown shows its total against the
+slot's length.
 
 ## 7. Dependencies
 
 - **MAM** (media/search), **Integration** (wires/feeds), **Scheduling** (handoff),
-  **WebSocket** (live collab), **relational + document stores**, **broker**.
+  **WebSocket** (live collab), **relational store**, **broker**.
 
 ## 8. Scaling & performance
 
@@ -123,9 +206,9 @@ assignment/status vocabularies; script formatting/prompter options.
 
 ## 13. Implementation notes
 
-- **Node.js + NestJS**; document store for rich script bodies; live collab over the WebSocket
-  service. MOS integration is a protocol adapter (Post-v1.0). Rich-text stored as structured
-  content, not raw HTML.
+- **Node.js + NestJS** ([ADR-0014](../../adr/0014-nestjs-services.md)), with its own Postgres schema and
+  a `node:sqlite` double held to one suite. Live collaboration goes over the WebSocket service. MOS
+  integration is a protocol adapter (Post-v1.0).
 
 ## 14. Open questions / future
 
