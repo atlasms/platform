@@ -39,6 +39,8 @@ if (!URL) {
         outbox: new PgOutboxStore(pool),
         cleanup: async () => {
           await pool.query(`DROP SCHEMA ${schema} CASCADE`).catch(() => undefined);
+          // Every suite shares one server and its 100 connections: an idle pool keeps its own for 10 s.
+          await pool.end();
         },
       };
     },
