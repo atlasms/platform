@@ -8,6 +8,7 @@ import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { AssetVersions, canBecomeVersionOf } from './asset-versions.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const AT = '2026-11-06T12:00:00.000Z';
 const asset = (id: string, extra: Partial<Asset> = {}): Asset =>
@@ -125,6 +126,14 @@ describe('AssetVersions (EP-27.6)', () => {
     expect(rows[1]!.classList.contains('current')).toBe(true);
     rows[0]!.querySelector<HTMLButtonElement>('button.link')!.click();
     expect(opened).toEqual([OLD.id]);
+  });
+
+  it('each title is in its own asset’s language (EP-45.11)', () => {
+    channelWritesIn('ar');
+    const now = { ...NEW, replacesId: OLD.id, textLanguage: 'fa' };
+    assets.chain = [OLD, now];
+    const root = el(render(now));
+    expect(langsOf(root, '.chain button.link', '.chain strong')).toEqual(['ar', 'fa']);
   });
 
   it('makes a chosen upload the new version, opens it, and has the editor reload', () => {

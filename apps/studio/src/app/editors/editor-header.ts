@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 
 let forms = 0;
 
@@ -26,9 +28,10 @@ export function formId(): string {
 @Component({
   selector: 'atlas-editor-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     <div class="name">
-      <h2>{{ heading() }}</h2>
+      <h2 [atlasText]="headingText()">{{ heading() }}</h2>
       @if (path()) {
         <code class="path" dir="ltr">{{ path() }}</code>
       }
@@ -98,6 +101,8 @@ export function formId(): string {
 export class EditorHeader {
   /** What the item is called. */
   readonly heading = input.required<string>();
+  /** Whose text that is (EP-45.11), when it is the customer's prose: a title, not a name. */
+  readonly headingText = input<ContentSource>(false);
   /** Its key or path, in the reading direction of code — left to right in every locale. */
   readonly path = input<string | null | undefined>(null);
   /** The version the form was read at, shown as `v3`; null for an item that has none. */

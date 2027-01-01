@@ -39,6 +39,7 @@ export const KNOWN_TARGETS: Readonly<Record<FeedTargetType, readonly string[]>> 
   asset: [
     'title',
     'description',
+    'textLanguage',
     'mediaType',
     'fileType',
     'categoryId',

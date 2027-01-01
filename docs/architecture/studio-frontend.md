@@ -432,6 +432,38 @@ in place of round radios.
 - **Size.** The kit is one global stylesheet, about 38 kB as built (6 kB compressed) against 3 kB
   before; the initial-bundle budget rose 50 kB with it (warning 500 kB, error 550 kB).
 
+### 5.4 As built — the language of the customer's text (EP-45.11)
+
+`<html lang>` is the language of Studio's own words. What people wrote is often in another, so the
+element that holds it carries a `lang` of its own: a screen reader changes its voice there, and the
+browser checks a field's spelling in the right language.
+
+- **`atlasText`** (`core/content-text.directive.ts`) marks it. `[atlasText]="asset"` is the asset's
+  language, `atlasText` alone is the channel's, and `false` marks nothing. It goes on the element
+  that holds that text **and nothing of Studio's**, because `lang` covers everything inside. A grid
+  column (`text`), a tree leaf (`text`), an editor's header (`headingText`) and a collection's pane
+  (`paneText`) take the same value.
+- **`ContentLanguage`** knows the answer: the asset, its category, the categories above, then the
+  channel ([data model §2.7c](data-model.md#27c-as-built--the-language-of-a-text-ep-4511)). The
+  channel's setting arrives with its brand, in the same read. The category tree is read only when a
+  text on screen can be answered by nothing else, and once: the Media panel's own reading serves.
+- **Where nobody can say, nothing is marked.** A wrong language is worse than none. So a wire whose
+  feed states no language stays unmarked, and the history marks a title's old and new value but never
+  a state, a date or an id.
+- **Names are not marked**: a person, a role, a feed, a storage target. WCAG leaves proper names out.
+- **A tab keeps its title's language** (`EditorTab.lang`) when the item says one itself, so a restored
+  workspace needs no read to get it right.
+- **It is set** in the asset editor under the description, in a category's defaults, and for the whole
+  channel in Settings (`content.language`). The empty choice says what applies then, and from where.
+  Like the brand, the channel's is applied at once for whoever saves it, and for everyone else when
+  they next sign in or reload.
+- **A service's description of its own settings is English**, and the Settings view says so.
+
+**Not covered: a service's own refusal.** About 80 places show one as it comes, in English and
+unmarked. In English that is right; in Arabic and Persian it is a sentence in another language, and a
+translation by its code would serve the reader better than a mark
+([conformance report §5.6](../requirements/wcag-conformance.md)).
+
 ## 6. History & Diff
 
 Every versionable entity carries a **History** affordance that opens a **diff editor** — the UI face

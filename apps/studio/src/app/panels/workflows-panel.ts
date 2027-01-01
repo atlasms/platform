@@ -11,6 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { merge } from 'rxjs';
 import { filter } from 'rxjs/operators';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { WorkflowSummary } from '../core/generated/bms.types.ts';
 import { announce } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -63,6 +64,7 @@ export function fileNameOf(name: string): string {
 @Component({
   selector: 'atlas-workflows-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.workflows') }}</h2>
 
@@ -123,7 +125,7 @@ export function fileNameOf(name: string): string {
         <li class="workflow">
           <button type="button" class="list-row" (click)="open(w)">
             <span class="codicon codicon-type-hierarchy" aria-hidden="true"></span>
-            <span class="label">{{ w.name }}</span>
+            <span class="label" atlasText>{{ w.name }}</span>
             <span class="decoration" [attr.data-tone]="w.state === 'active' ? 'success' : null">{{
               locale.t('workflowsPanel.state.' + w.state)
             }}</span>

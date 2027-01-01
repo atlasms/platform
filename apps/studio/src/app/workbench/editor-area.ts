@@ -8,9 +8,11 @@ import {
   inject,
   Injector,
 } from '@angular/core';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { fill, formatNumber } from '../core/format.ts';
-import { codiconOf, tabTitle, type EditorTab } from './editor.model.ts';
+import { codiconOf, hasContentTitle, tabTitle, type EditorTab } from './editor.model.ts';
 import { AssetEditor } from '../editors/asset-editor.ts';
 import { RundownEditor } from '../editors/rundown-editor.ts';
 import { StoryEditor } from '../editors/story-editor.ts';
@@ -59,6 +61,7 @@ import { TabList } from './tab-list.ts';
   selector: 'atlas-editor-area',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ContentText,
     TabList,
     CdkDrag,
     CdkDropList,
@@ -150,7 +153,7 @@ import { TabList } from './tab-list.ts';
                     "
                   >
                     <span class="codicon icon {{ codiconOf(tab) }}" aria-hidden="true"></span>
-                    <span class="label">{{ titleOf(tab) }}</span>
+                    <span class="label" [atlasText]="textOf(tab)">{{ titleOf(tab) }}</span>
                     @if (tab.pinned) {
                       <span class="codicon codicon-pinned pin" aria-hidden="true"></span>
                     }
@@ -509,6 +512,11 @@ export class EditorArea {
   /** A tab of Studio's own reads in the language chosen now; any other keeps its title (EP-45.6). */
   protected titleOf(tab: EditorTab): string {
     return tabTitle(tab, (key) => this.locale.t(key));
+  }
+
+  /** Whose text that title is: an asset's says its own language, a collection's is Studio's word. */
+  protected textOf(tab: EditorTab): ContentSource {
+    return hasContentTitle(tab) ? tab.lang : false;
   }
 
   /** A history tab names `<entityType>/<entityId>`; an id may itself hold a slash. */

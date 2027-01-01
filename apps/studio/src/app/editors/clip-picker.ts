@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, debounceTime, map, of, startWith, Subject, switchMap } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -29,6 +30,7 @@ const USABLE = ['approved', 'ready', 'processing', 'created', 'expired'];
 @Component({
   selector: 'atlas-clip-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     <div
       class="picker"
@@ -80,7 +82,7 @@ const USABLE = ['approved', 'ready', 'processing', 'created', 'expired'];
         @for (a of found(); track a.id) {
           <li>
             <button type="button" class="result" (click)="chosen.emit(a)">
-              <bdi class="title">{{ a.title }}</bdi>
+              <bdi class="title" [atlasText]="a">{{ a.title }}</bdi>
               <span class="muted">{{ locale.t('mediaBrowser.mediaType.' + a.mediaType) }}</span>
               @if (a.durationSec !== undefined) {
                 <span class="muted ltr">{{ length(a.durationSec) }}</span>

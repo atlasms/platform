@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { AssetsService } from '../core/assets.service.ts';
 
@@ -10,9 +11,10 @@ import { AssetsService } from '../core/assets.service.ts';
 @Component({
   selector: 'atlas-media-title',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     @if (asset(); as a) {
-      <bdi>{{ a.title }}</bdi>
+      <bdi [atlasText]="a">{{ a.title }}</bdi>
     } @else {
       <code>{{ assetId() }}</code>
     }

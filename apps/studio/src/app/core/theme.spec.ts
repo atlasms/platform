@@ -13,6 +13,7 @@ import type { SettingsView, SettingView, SettingWriteInput } from './generated/m
 import { SessionStore } from './session.store.ts';
 import { SettingsService } from './settings.service.ts';
 import { BRAND_STYLE_ID, ThemeStore } from './theme.store.ts';
+import { ContentLanguage } from './content-language.ts';
 
 describe('brand tokens', () => {
   it('reads only an exact #rrggbb as a colour — nothing else reaches a stylesheet', () => {
@@ -142,6 +143,42 @@ describe('ThemeStore', () => {
     t.session.signOut();
     TestBed.tick();
     expect(styleText()).toBeNull();
+  });
+
+  it('the same answer says which language the channel writes in; another channel, or nobody, drops it (EP-45.11)', () => {
+    const t = setup();
+    const content = TestBed.inject(ContentLanguage);
+    const language = (value: string | null): SettingsView => ({
+      ...view(null),
+      settings: [
+        {
+          key: 'content.language',
+          descriptor: {
+            key: 'content.language',
+            area: 'studio',
+            type: 'string',
+            scope: 'channel',
+          },
+          resolved: { value, origin: value ? 'channel' : 'default', overridable: true },
+          levels: {},
+          writable: [],
+        },
+      ],
+    });
+    t.signIn('ch12');
+    TestBed.tick();
+    expect(content.channel()).toBeNull();
+    t.settings.lists[0]!.next(language('fa'));
+    expect(content.channel()).toBe('fa');
+
+    t.signIn('ch99');
+    TestBed.tick();
+    expect(content.channel(), 'before ch99 answers').toBeNull();
+    t.settings.lists[1]!.next(language('ar'));
+    expect(content.channel()).toBe('ar');
+    t.session.signOut();
+    TestBed.tick();
+    expect(content.channel()).toBeNull();
   });
 
   it("a failed read keeps Studio's own palette", () => {

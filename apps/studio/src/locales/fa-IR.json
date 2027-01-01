@@ -8,7 +8,8 @@
     "username": "نام کاربری",
     "password": "گذرواژه",
     "signingIn": "در حال ورود…",
-    "signOut": "خروج"
+    "signOut": "خروج",
+    "refused": "نام کاربری یا گذرواژه نادرست است."
   },
   "workbench": {
     "panels": {
@@ -97,7 +98,8 @@
       "state": "وضعیت",
       "person": "شخص",
       "mediaType": "نوع رسانه"
-    }
+    },
+    "error": "جستجو انجام نشد."
   },
   "ingest": {
     "title": "دریافت",
@@ -279,7 +281,17 @@
     "storageForbidden": "اجازهٔ دیدن جای فایل‌ها را ندارید.",
     "storageError": "پرسیدن از HSM ممکن نشد.",
     "workflows": "گردش‌های کار",
-    "sections": "بخش‌های رسانه"
+    "sections": "بخش‌های رسانه",
+    "textLanguage": "زبان عنوان و توضیحات",
+    "invalid": {
+      "title": "عنوان لازم است.",
+      "productionDate": "تاریخ تولید باید یک تاریخ باشد.",
+      "episodeNo": "شمارهٔ قسمت باید عددی صحیح و صفر یا بیشتر باشد.",
+      "durationSec": "مدت باید عددی صفر یا بیشتر باشد.",
+      "allowedBroadcastCount": "دفعات مجاز پخش باید عددی صحیح و صفر یا بیشتر باشد.",
+      "expiresAt": "انقضا باید تاریخ و زمان ISO-8601 باشد."
+    },
+    "loadError": "این رسانه بارگذاری نشد."
   },
   "assetWorkflows": {
     "loading": "در حال بارگذاری…",
@@ -878,7 +890,8 @@
       "subjectIds": "موضوعات",
       "classificationIds": "طبقه‌بندی‌ها",
       "tags": "برچسب‌ها (جداشده با ویرگول)",
-      "cast": "بازیگران و عوامل"
+      "cast": "بازیگران و عوامل",
+      "textLanguage": "زبان عنوان‌ها و توضیحات"
     },
     "policies": "سیاست‌ها",
     "reviewNeeded": "نیازمند بازبینی",
@@ -2318,5 +2331,10 @@
       "nextDay": "فقط نوبتی پیش از ظهر می‌تواند در روز بعد باشد.",
       "timezone": "منطقهٔ زمانی را وارد کنید، مانند Europe/London."
     }
+  },
+  "contentLanguage": {
+    "none": "تعیین نشده",
+    "inherits": "به ارث رسیده: {language}",
+    "channel": "زبان کانال: {language}"
   }
 }

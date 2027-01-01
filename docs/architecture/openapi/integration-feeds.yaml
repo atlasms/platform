@@ -500,8 +500,8 @@ components:
           type: string
           description: >-
             For an asset - title (required in every mapping), description, mediaType, fileType, categoryId,
-            episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre,
-            supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM
+            episodeNo, allowedBroadcastCount, durationSec, productionDate,
+            textLanguage (BCP 47), expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM
             takes when it creates an asset — or extended.<key> for a category's extra field. For a
             wire - headline (required), body (plain text, a blank line between paragraphs), itemId (the
             agency's own id), publishedAt, embargoUntil, urgency (1 to 9), language (BCP 47).

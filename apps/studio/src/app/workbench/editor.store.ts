@@ -13,6 +13,7 @@ import {
   moveTab as moveEditorTab,
   open as openTab,
   setDirty as setTabDirty,
+  setLanguage as setTabLanguage,
   setTitle as setTabTitle,
   shiftTab,
   splitTo as splitTabTo,
@@ -86,6 +87,11 @@ export class EditorStore {
 
   setTitle(tabId: string, title: string): void {
     this.update(setTabTitle(this._layout(), tabId, title));
+  }
+
+  /** The language the item says its title is in; null leaves it to the channel. */
+  setLanguage(tabId: string, lang: string | null): void {
+    this.update(setTabLanguage(this._layout(), tabId, lang));
   }
 
   togglePin(tabId: string): void {

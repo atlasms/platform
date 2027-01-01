@@ -30,6 +30,7 @@ import { TasksCollection } from '../editors/collection/inbox/tasks-collection.ts
 import { INBOX_REFRESH_MS, InboxPanel, parseRecipients } from './inbox-panel.ts';
 import { PreferencesView } from './inbox/preferences-view.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const task = (overrides: Partial<InboxTask> = {}): InboxTask => ({
   id: '01K0000000000000000000TASK',
@@ -370,6 +371,36 @@ describe('TasksCollection', () => {
       reviewPointId: 'pre-schedule',
       approving: false,
     });
+  });
+
+  it('a task’s own title is in the channel’s language; one named by its kind is in Studio’s (EP-45.11)', () => {
+    const t = setup();
+    const tab = t.mount(TasksCollection, 'inbox/tasks');
+    channelWritesIn('fa');
+    t.deliver({ tasks: [task({ title: 'بازبینی' }), task({ id: 'plain' })] });
+    expect(langsOf(tab.root, `[data-row="${task().id}"] td`, '[data-row="plain"] td')).toEqual([
+      'fa',
+      null,
+    ]);
+    row(tab.root, task().id)!.click();
+    t.detect();
+    expect(langsOf(tab.root, '.pane-title')).toEqual(['fa']);
+  });
+
+  it('a notification with no title in the reader’s language says which one it is in (EP-45.11)', () => {
+    const t = setup();
+    const tab = t.mount(NotificationsCollection, 'inbox/notifications');
+    channelWritesIn('fa');
+    t.deliver({
+      notifications: [
+        notification(),
+        notification({ id: 'arabic', title: 'تمت الموافقة', titles: { ar: 'تمت الموافقة' } }),
+      ],
+      unreadCount: 2,
+    });
+    expect(
+      langsOf(tab.root, `[data-row="${notification().id}"] td`, '[data-row="arabic"] td'),
+    ).toEqual([null, 'ar']);
   });
 
   it('a claim in the tab is the panel’s count too: one inbox', () => {

@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, ShotListItem } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -30,7 +31,7 @@ import { Problem } from '../core/problem.directive.ts';
 @Component({
   selector: 'atlas-asset-shotlist',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem],
+  imports: [ContentText, Problem],
   template: `
     <section class="shotlist">
       @if (rows() === null) {
@@ -85,6 +86,7 @@ import { Problem } from '../core/problem.directive.ts';
                     <td>
                       <input
                         class="description"
+                        [atlasText]="asset()"
                         [attr.aria-label]="locale.t('shotlist.description')"
                         [value]="row.description"
                         [readOnly]="!canEdit()"

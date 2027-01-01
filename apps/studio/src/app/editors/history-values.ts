@@ -27,6 +27,19 @@ export function shown(value: unknown): string {
   return JSON.stringify(value) ?? '';
 }
 
+/** The fields that hold somebody's words, whoever owns them: an asset's, a story's, a slot's. */
+const PROSE: ReadonlySet<string> = new Set([
+  ...['title', 'description', 'notes', 'reason', 'statusReason', 'mediaTitle'],
+  ...['slug', 'headline', 'body', 'text'],
+  ...['epgTitle', 'epgDescription', 'webTitle', 'webSummary', 'webDescription'],
+]);
+
+/**
+ * Whether a field's values are in somebody's language (EP-45.11). A state, a date or an id is in
+ * none, and a screen reader told otherwise would read `ready` as Persian.
+ */
+export const isProse = (field: string): boolean => PROSE.has(field.split('.').at(-1) ?? '');
+
 /** What an entity calls itself, by the last revision that named it: its title, or its name. */
 export function nameIn(revisions: readonly HistoryEntry[]): string | undefined {
   for (const r of [...revisions].sort((a, b) => b.revision - a.revision)) {

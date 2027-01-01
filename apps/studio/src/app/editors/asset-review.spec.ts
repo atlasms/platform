@@ -9,6 +9,7 @@ import type { Asset, VerdictPage } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { ReviewContextStore } from '../core/review-context.store.ts';
 import { AssetReview } from './asset-review.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const asset = (overrides: Partial<Asset> = {}): Asset =>
   ({
@@ -139,6 +140,26 @@ describe('AssetReview — the verdict, and the history', () => {
     expect(rows[1]).toContain('ben');
     expect(rows[1]).toContain('review.at qc');
     expect(rows[1]).toContain('audio drops');
+  });
+
+  it('a reason is in the channel’s language: a reviewer’s words, not the asset’s (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.host.asset.set({ ...asset(), textLanguage: 'en' });
+    t.history({
+      items: [
+        {
+          id: 'v1',
+          assetId: 'a',
+          channelId: 'ch12',
+          verdict: 'rejected',
+          decidedBy: 'ben',
+          decidedAt: '2026-10-20T10:00:00.000Z',
+          reason: 'صدا قطع می‌شود',
+        },
+      ],
+    });
+    expect(langsOf(t.root, '.why', '.reason textarea')).toEqual(['fa', 'fa']);
   });
 
   it('approves with the expiry chosen — inherit sends none, a date its start, permanent null', () => {

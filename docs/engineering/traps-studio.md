@@ -120,3 +120,11 @@ An editor scrolls in both directions, so a table of six columns in a 270px windo
 `save(chosen())`, with `chosen` looked up in the grid's rows, takes its version from the last read, not from the read the form was filled from. After a 409 and a reload, or a press of Refresh, the old edits went out with the new version, passed the compare-and-set and wrote over the other person's change. Three screens did it, each saying "It has been reloaded" (#830). A form in a collection's pane fills itself in `fillForm(row)`, saves over `formRow()`, and hands the outcome to `formSaved`, `rowWritten` or `formConflict` (`collection-base.ts`). Its row is chosen with `choose($event)` alone: filling the form after `choose()` also fills it when the person answered "no" to "discard the changes?".
 
 A save REPLACES the entity in most services, so a field the form has no control for must be carried over from the row. `storage.model.ts` was written before a target had a storage class, and from then on renaming a cloud archive took the class away. When an input type gains a field, look for the form that sends it.
+
+## An English sentence in the code is invisible in an English Studio
+
+`this.error.set('Could not load this asset.')` passes every spec, reads well in review, and stays English in Arabic and Persian. Ten such messages were found by looking for something else (EP-45.11), and the dashboard printed MAM's state codes. `locales.spec.ts` compares the locale files with each other, so it cannot see a sentence that was never in one. A spec whose `FakeLocale` returns the key shows the difference at once: assert on the key (`'assetEditor.loadError'`), and a literal fails.
+
+## `lang` on a wrapper covers Studio's words too
+
+`<p atlasText>{{ locale.t('review.at') }} {{ v.reason }}</p>` tells a screen reader to read Studio's own words in the customer's language. Put the mark on the element that holds the customer's text alone, and add a `<span>` or a `<bdi>` where there is none. The same goes for what is not prose: a state, a date or an id marked as Persian is read by a Persian voice. Where nobody can say the language, pass `false` and mark nothing (EP-45.11).

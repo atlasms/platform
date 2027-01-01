@@ -143,7 +143,7 @@ says what was meant. Objects are not values: a path that ends on one is a proble
 **The targets** depend on the feed's `targetType`. For an **asset** they are what MAM takes when it creates an asset (`CreateAssetInput`), each of a kind:
 `title` (required — every mapping maps it), `description`, `mediaType`, `fileType`, `categoryId`
 (string); `episodeNo`, `allowedBroadcastCount` (integer); `durationSec` (number); `productionDate`
-(date); `expiresAt` (date-time); `genre`, `supplyType`, `productionGroup`, `structureId` (a term
+(date); `textLanguage` (BCP 47, the language the title and description are written in); `expiresAt` (date-time); `genre`, `supplyType`, `productionGroup`, `structureId` (a term
 of its vocabulary); `subjectIds`, `classificationIds` (a term list); `tags` (a string list); and
 `extended.<key>` for a category's extra fields. Each target is mapped at most once. What is checked
 on save is everything that can be known without an item: the paths parse, the targets exist, each

@@ -7,9 +7,12 @@ import {
   inject,
   input,
   signal,
+  untracked,
   type OnInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ContentLanguage, type ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type {
   Asset,
@@ -49,6 +52,7 @@ import { AssetVersions } from './asset-versions.ts';
 import { AssetEdits } from './asset-edits.ts';
 import { AssetWorkflows } from './asset-workflows.ts';
 import { FieldOrigin } from './field-origin.ts';
+import { LanguageOptions } from './language-options.ts';
 import { Num, MediaTypeName, When } from '../core/format.pipes.ts';
 
 type EditorSection =
@@ -78,7 +82,8 @@ const TERM_VOCABULARY = {
 type TermHolder = keyof typeof TERM_VOCABULARY;
 type EditableField = Exclude<keyof UpdateAssetInput, 'inherit' | ListField | 'cast'>;
 /** The fields a category can supply when the asset sets none (EP-28.2, data-model §2.2). */
-type MediaDefault = 'structureId' | 'genre' | 'supplyType' | 'productionGroup' | 'productionDate';
+type MediaDefault =
+  'structureId' | 'genre' | 'supplyType' | 'productionGroup' | 'productionDate' | 'textLanguage';
 type FieldGroup = 'core' | 'taxonomy' | 'rights' | 'cast' | 'shotlist';
 type Draft = Record<EditableField, string>;
 
@@ -93,6 +98,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   supplyType: 'core',
   productionGroup: 'core',
   productionDate: 'core',
+  textLanguage: 'core',
   allowedBroadcastCount: 'rights',
   expiresAt: 'rights',
 };
@@ -108,6 +114,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   selector: 'atlas-asset-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ContentText,
     When,
     MediaTypeName,
     Num,
@@ -119,6 +126,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
     AssetVersions,
     AssetEdits,
     FieldOrigin,
+    LanguageOptions,
     HistoryView,
     AssetStorage,
     AssetMetadata,
@@ -137,7 +145,11 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
         </button>
       </div>
     } @else if (asset(); as current) {
-      <atlas-editor-header [heading]="current.title" [version]="current.version">
+      <atlas-editor-header
+        [heading]="current.title"
+        [headingText]="savedTextOf()"
+        [version]="current.version"
+      >
         <span class="tag">{{ current.mediaType | mediaType }}</span>
         <span
           class="tag"
@@ -282,6 +294,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 <input
                   name="title"
                   required
+                  [atlasText]="textOf()"
                   [disabled]="!canEdit('core')"
                   [value]="form.title"
                   (input)="change('title', $any($event.target).value)"
@@ -307,6 +320,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 <textarea
                   name="description"
                   rows="4"
+                  [atlasText]="textOf()"
                   [disabled]="!canEdit('core')"
                   [value]="form.description"
                   (input)="change('description', $any($event.target).value)"
@@ -319,6 +333,31 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 (use)="useDerived('description', $event)"
                 (dismiss)="dismissDerived('description')"
               />
+              <label>
+                <span>{{ locale.t('assetEditor.textLanguage') }}</span>
+                <select
+                  name="textLanguage"
+                  atlasLanguages
+                  [chosen]="form.textLanguage"
+                  [inherited]="inheritedOf('textLanguage')?.value ?? null"
+                  [disabled]="!canEdit('core')"
+                  (change)="change('textLanguage', $any($event.target).value)"
+                ></select>
+                @if (inheritedOf('textLanguage'); as hit) {
+                  <small class="inherited">
+                    {{ locale.t('assetEditor.inheritedFrom') }} {{ hit.from.path }}
+                  </small>
+                } @else if (ownsField('textLanguage') && canEdit('core')) {
+                  <button
+                    type="button"
+                    class="inherit"
+                    [disabled]="dirtyCount() > 0 || saving()"
+                    (click)="resetToInherited('textLanguage')"
+                  >
+                    {{ locale.t('assetEditor.useInherited') }}
+                  </button>
+                }
+              </label>
               <label>
                 <span>{{ locale.t('assetEditor.episodeNumber') }}</span>
                 <input
@@ -772,12 +811,13 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       } @else if (section() === 'metadata') {
         <atlas-asset-metadata
           [assetId]="current.id"
+          [textOf]="textOf()"
           [canEdit]="canEditGroup"
           (changed)="reload({ fresh: true })"
         />
       } @else if (section() === 'history') {
         <!-- Every revision of this asset, field by field (studio-frontend.md §6). -->
-        <atlas-history entityType="asset" [entityId]="current.id" />
+        <atlas-history entityType="asset" [entityId]="current.id" [textOf]="savedTextOf()" />
       } @else if (section() === 'edits') {
         <atlas-asset-edits [asset]="current" [canEdit]="canEdit('core')" />
       } @else if (section() === 'workflows') {
@@ -892,6 +932,7 @@ export class AssetEditor implements OnInit {
     pickerOptions(this.categories(), this.locale.locale()),
   );
   private readonly permissions = inject(PermissionService);
+  private readonly content = inject(ContentLanguage);
   private readonly editors = inject(EditorStore);
   protected readonly locale = inject(LocaleService);
   private readonly session = inject(SessionStore);
@@ -1141,7 +1182,7 @@ export class AssetEditor implements OnInit {
         this.loadInheritance();
       },
       error: () => {
-        this.loadError.set('Could not load this asset.');
+        this.loadError.set(this.locale.t('assetEditor.loadError'));
         this.loading.set(false);
       },
     });
@@ -1154,6 +1195,24 @@ export class AssetEditor implements OnInit {
       error: () => this.inheritance.set(null),
     });
   }
+
+  /** What the record's own text is written in: its language, else the one MAM says it inherits. */
+  protected readonly savedTextOf = computed(() => this.textIn(this.asset()?.textLanguage));
+  /** What the form's is: the language chosen here, before it is saved too. */
+  protected readonly textOf = computed(() => this.textIn(this.draft()?.textLanguage));
+  private textIn(own: string | undefined): ContentSource {
+    return {
+      textLanguage: own || this.inheritance()?.defaults.textLanguage?.value,
+      categoryId: this.asset()?.categoryId,
+    };
+  }
+
+  /** The tab's title reads as the record does; the tab keeps it, so a restored one needs no read. */
+  private readonly tabLanguage = effect(() => {
+    if (!this.asset()) return;
+    const lang = this.content.own(this.savedTextOf());
+    untracked(() => this.editors.setLanguage(this.tabId(), lang));
+  });
 
   /** The value a field inherits — only when the asset does not set its own. */
   protected inheritedOf(field: MediaDefault) {
@@ -1318,7 +1377,7 @@ export class AssetEditor implements OnInit {
         this.loadInheritance();
       },
       error: () => {
-        this.saveError.set('Could not save these changes. Your edits are still here.');
+        this.saveError.set(this.locale.t('assetEditor.saveError'));
         this.saving.set(false);
       },
     });
@@ -1334,7 +1393,7 @@ export class AssetEditor implements OnInit {
       const value = form[field];
       switch (field) {
         case 'title':
-          if (value.trim() === '') return this.invalid('Title is required.');
+          if (value.trim() === '') return this.invalid('title');
           patch.title = value.trim();
           break;
         case 'description':
@@ -1347,6 +1406,7 @@ export class AssetEditor implements OnInit {
         case 'genre':
         case 'supplyType':
         case 'productionGroup':
+        case 'textLanguage':
           // Cleared: the asset stops setting it, and inherits again.
           if (value.trim() === '') patch.inherit = [...(patch.inherit ?? []), field];
           else patch[field] = value.trim();
@@ -1354,32 +1414,30 @@ export class AssetEditor implements OnInit {
         case 'productionDate':
           if (value === '') patch.inherit = [...(patch.inherit ?? []), field];
           else if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-            return this.invalid('Production date must be a date.');
+            return this.invalid('productionDate');
           } else patch.productionDate = value;
           break;
         case 'episodeNo': {
           const parsed = wholeNumber(value);
-          if (parsed === null)
-            return this.invalid('Episode number must be a non-negative integer.');
+          if (parsed === null) return this.invalid('episodeNo');
           patch.episodeNo = parsed;
           break;
         }
         case 'durationSec': {
           const parsed = positiveNumber(value);
-          if (parsed === null) return this.invalid('Duration must be a non-negative number.');
+          if (parsed === null) return this.invalid('durationSec');
           patch.durationSec = parsed;
           break;
         }
         case 'allowedBroadcastCount': {
           const parsed = wholeNumber(value);
-          if (parsed === null)
-            return this.invalid('Allowed broadcasts must be a non-negative integer.');
+          if (parsed === null) return this.invalid('allowedBroadcastCount');
           patch.allowedBroadcastCount = parsed;
           break;
         }
         case 'expiresAt':
           if (value === '' || Number.isNaN(Date.parse(value))) {
-            return this.invalid('Expiry must be an ISO-8601 date and time.');
+            return this.invalid('expiresAt');
           }
           patch.expiresAt = value;
           break;
@@ -1401,8 +1459,8 @@ export class AssetEditor implements OnInit {
     return patch;
   }
 
-  private invalid(message: string): null {
-    this.saveError.set(message);
+  private invalid(field: EditableField): null {
+    this.saveError.set(this.locale.t('assetEditor.invalid.' + field));
     return null;
   }
 
@@ -1453,6 +1511,7 @@ function toDraft(asset: Asset): Draft {
     supplyType: asset.supplyType ?? '',
     productionGroup: asset.productionGroup ?? '',
     productionDate: asset.productionDate ?? '',
+    textLanguage: asset.textLanguage ?? '',
     episodeNo: asset.episodeNo?.toString() ?? '',
     durationSec: asset.durationSec?.toString() ?? '',
     allowedBroadcastCount: asset.allowedBroadcastCount?.toString() ?? '',

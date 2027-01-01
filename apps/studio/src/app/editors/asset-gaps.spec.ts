@@ -22,6 +22,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
 import { AssetMetadata, parseTags, patchOf } from './asset-metadata.ts';
 import { AssetStorage } from './asset-storage.ts';
 import { BUILT_IN_PRESETS, TranscodeJobs } from './transcode-jobs.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 class FakeLocale {
   locale = () => 'en';
@@ -130,6 +131,17 @@ describe('AssetMetadata', () => {
     expect((field('rating').querySelector('input') as HTMLInputElement).type).toBe('number');
     expect((field('notes').querySelector('textarea') as HTMLTextAreaElement).disabled).toBe(true);
     expect(t.root.querySelector('.orphaned')?.textContent).toContain('oldKey');
+  });
+
+  it('a field’s name is in the channel’s language, its text in the asset’s, a number in none (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('ar');
+    t.fixture.componentRef.setInput('textOf', 'fa');
+    t.fixture.detectChanges();
+    const field = (name: string, control: string) => `[data-field="${name}"] ${control}`;
+    expect(
+      langsOf(t.root, field('notes', 'span'), field('notes', 'textarea'), field('rating', 'input')),
+    ).toEqual(['ar', 'fa', null]);
   });
 
   it('saves the changed fields as a merge, and tags as the whole set', () => {

@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Observable } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { GroupWithMembers, Role, Rule, User } from '../core/generated/iam.types.ts';
 import { GroupsService } from '../core/groups.service.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
@@ -35,7 +36,7 @@ import { Num } from '../core/format.pipes.ts';
 @Component({
   selector: 'atlas-group-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, FormsModule, CategoryScope, EditorHeader],
+  imports: [ContentText, Num, FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -77,6 +78,7 @@ import { Num } from '../core/format.pipes.ts';
             <span>{{ locale.t('admin.description') }}</span>
             <input
               name="description"
+              atlasText
               [ngModel]="description()"
               (ngModelChange)="setDescription($event)"
             />

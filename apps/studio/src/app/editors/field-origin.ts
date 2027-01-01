@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 
@@ -15,6 +17,7 @@ import { LocaleService } from '../core/locale.service.ts';
 @Component({
   selector: 'atlas-field-origin',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     @if (origin(); as o) {
       <p class="origin" [title]="o.by + ' · ' + o.at">{{ label(o.source, o.confidence) }}</p>
@@ -22,7 +25,8 @@ import { LocaleService } from '../core/locale.service.ts';
     @if (held(); as h) {
       <p class="held" role="status" [title]="h.by + ' · ' + h.at">
         <span
-          >{{ label(h.source, h.confidence) }}: <strong>{{ show(h.value) }}</strong></span
+          >{{ label(h.source, h.confidence) }}:
+          <strong [atlasText]="text()">{{ show(h.value) }}</strong></span
         >
         @if (canEdit()) {
           <button type="button" (click)="use.emit(h.value)">
@@ -79,6 +83,10 @@ export class FieldOrigin {
   });
 
   protected readonly held = computed(() => this.asset().derived?.[this.field()]);
+  /** A title or a description offered is in the asset's language; a duration is in none. */
+  protected readonly text = computed<ContentSource>(() =>
+    ['title', 'description'].includes(this.field()) ? this.asset() : false,
+  );
 
   protected label(source: string, confidence?: number): string {
     const text = this.locale.t(`provenance.${source}`);

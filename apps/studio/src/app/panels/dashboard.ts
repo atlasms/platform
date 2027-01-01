@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -34,7 +35,7 @@ const COUNT_MAX_PAGES = 5;
 @Component({
   selector: 'atlas-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MediaTypeName, Num, EditorHeader],
+  imports: [ContentText, MediaTypeName, Num, EditorHeader],
   template: `
     <div class="dashboard">
       <atlas-editor-header [heading]="locale.t('dashboard.title')" />
@@ -80,9 +81,9 @@ const COUNT_MAX_PAGES = 5;
             @for (asset of recentAssets(); track asset.id) {
               <li>
                 <button type="button" (click)="openAsset(asset)">
-                  <span class="recent-title">{{ asset.title }}</span>
+                  <span class="recent-title" [atlasText]="asset">{{ asset.title }}</span>
                   <span class="tag recent-state" [attr.data-state]="asset.state">{{
-                    asset.state
+                    locale.t('dashboard.state.' + asset.state)
                   }}</span>
                   <span class="recent-type">{{ asset.mediaType | mediaType }}</span>
                 </button>

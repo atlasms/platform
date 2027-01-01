@@ -9,6 +9,8 @@ import {
   type OnInit,
 } from '@angular/core';
 import { map } from 'rxjs';
+import type { ContentSource } from '../../../core/content-language.ts';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import type { Notification } from '../../../core/generated/notifications.types.ts';
 import { InboxService } from '../../../core/inbox.service.ts';
 import { InboxStore } from '../../../core/inbox.store.ts';
@@ -27,7 +29,7 @@ import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
 @Component({
   selector: 'atlas-notifications-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollectionLayout, DataGrid],
+  imports: [CollectionLayout, ContentText, DataGrid],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('inboxPanel.view.notifications')"
@@ -38,6 +40,7 @@ import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
       [error]="error()"
       [paneOpen]="paneOpen()"
       [paneTitle]="chosen() ? titleOf(chosen()!) : ''"
+      [paneText]="chosen() ? textOf(chosen()!) : false"
       [(filter)]="filter"
       (refresh)="load()"
       (closePane)="closePane()"
@@ -60,7 +63,7 @@ import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
               [attr.data-severity]="n.severity"
               aria-hidden="true"
             ></span>
-            {{ titleOf(n) }}
+            <span [atlasText]="textOf(n)">{{ titleOf(n) }}</span>
           </p>
           <dl class="facts">
             <dt>{{ locale.t('grid.severity') }}</dt>
@@ -134,7 +137,12 @@ export class NotificationsCollection extends CollectionBase<Notification> implem
   protected readonly chosen = computed(() => this.rows().find((n) => n.id === this.selected()));
 
   protected readonly columns: readonly GridColumn<Notification>[] = [
-    { key: 'title', label: this.locale.t('grid.notification'), value: (n) => this.titleOf(n) },
+    {
+      key: 'title',
+      label: this.locale.t('grid.notification'),
+      value: (n) => this.titleOf(n),
+      text: (n) => this.textOf(n),
+    },
     {
       key: 'severity',
       label: this.locale.t('grid.severity'),
@@ -188,6 +196,13 @@ export class NotificationsCollection extends CollectionBase<Notification> implem
       n.title ??
       this.locale.t('inboxPanel.type.' + n.type)
     );
+  }
+
+  /** A title that was not written in the reader's language is in the one it says (EP-45.11). */
+  protected textOf(n: Notification): ContentSource {
+    const titles = (n.titles ?? {}) as Record<string, string>;
+    if (titles[contentLanguage(this.locale.locale())] !== undefined) return false;
+    return Object.keys(titles).find((l) => titles[l] === n.title) ?? false;
   }
 
   /** Shown in the pane, and read: the row and the panel's count change without a re-read. */

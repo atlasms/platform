@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { EditorHeader, formId } from './editor-header.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,6 +41,18 @@ describe('EditorHeader (issue 768)', () => {
     expect(header.querySelector('.name .tag')?.textContent).toBe('Deprecated');
     expect(header.querySelector('.version')?.textContent).toBe('v4');
     expect(header.querySelector('.actions button')?.textContent).toBe('Save');
+  });
+
+  it('marks the title as the customer’s text only where it is (EP-45.11)', () => {
+    const fixture = TestBed.createComponent(EditorHeader);
+    channelWritesIn('fa');
+    fixture.componentRef.setInput('heading', 'editor');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(langsOf(root, 'h2'), 'a role’s key').toEqual([null]);
+    fixture.componentRef.setInput('headingText', '');
+    fixture.detectChanges();
+    expect(langsOf(root, 'h2')).toEqual(['fa']);
   });
 
   it('breaks no WCAG rule axe can check', async () => {

@@ -14,6 +14,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { Dashboard } from './dashboard.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const asset = (id: string, state: Asset['state'], title = id): Asset => ({
   id,
@@ -119,6 +120,18 @@ describe('Dashboard', () => {
     const { component, fake } = setup();
     fake.lists[0]?.next({ items: [asset('a1', 'ready', 'Newest'), asset('a2', 'ready')] });
     expect(component.recentAssets().map((a) => a.title)).toEqual(['Newest', 'a2']);
+  });
+
+  it('a title is marked with its language, and a state is a word, not MAM’s code (EP-45.11)', () => {
+    const { fixture, fake } = setup();
+    channelWritesIn('fa');
+    fake.lists[0]?.next({ items: [asset('a1', 'ready', 'خبر')] });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(langsOf(root, '.recent-title')).toEqual(['fa']);
+    expect(root.querySelector('.recent-title')!.closest('li')!.textContent).toContain(
+      'dashboard.state.ready',
+    );
   });
 
   it('opening an asset opens a real editor tab, not a console.log', () => {

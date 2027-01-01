@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { FieldOrigin } from './field-origin.ts';
+import { langsOf } from '../testing/language.ts';
 
 const AT = '2026-11-06T12:00:00.000Z';
 const base = {
@@ -77,6 +78,25 @@ describe('FieldOrigin (EP-27.5)', () => {
       provenance: { durationSec: { source: 'technical', by: 'mts', at: AT } },
     });
     expect(text(measured)).toBe('provenance.technical');
+  });
+
+  it('a description it offers is in the asset’s language, a duration in none (EP-45.11)', () => {
+    const fixture = render({
+      ...base,
+      textLanguage: 'fa',
+      derived: {
+        durationSec: { value: 92, source: 'technical', by: 'mts', at: AT },
+        description: { value: 'خلاصه', source: 'ai', by: 'rim', at: AT },
+      },
+    });
+    const root = fixture.nativeElement as HTMLElement;
+    expect(langsOf(root, '.held strong')).toEqual([null]);
+    const other = TestBed.createComponent(FieldOrigin);
+    other.componentRef.setInput('asset', fixture.componentInstance.asset());
+    other.componentRef.setInput('field', 'description');
+    other.componentRef.setInput('canEdit', true);
+    other.detectChanges();
+    expect(langsOf(other.nativeElement as HTMLElement, '.held strong')).toEqual(['fa']);
   });
 
   it('offers a held value — Use puts it in the form, Dismiss asks for it to be dropped', () => {

@@ -14,6 +14,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { EditPlayer } from './edit-player.ts';
 import { StoryClip } from './story-clip.ts';
 import type { ParagraphDraft } from './story.model.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 /** The media editor's player needs a real video: what it is given and what it says is the point. */
 @Component({ selector: 'atlas-edit-player', template: '' })
@@ -116,6 +117,14 @@ describe('what a clip plays (EP-38.9)', () => {
       resourceId: 'm1',
     });
     await expectAccessible(t.root);
+  });
+
+  it('its media’s title, and those found, are in their own language (EP-45.11)', async () => {
+    const t = setup();
+    channelWritesIn('fa');
+    await Promise.resolve();
+    t.draw();
+    expect(langsOf(t.root, 'atlas-media-title bdi')).toEqual(['fa']);
   });
 
   it('says why it cannot air, and what keeps it from being saved', () => {

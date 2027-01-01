@@ -291,7 +291,8 @@ it on the cluster.
 ### Inheritance — defaults and policies (EP-28.2)
 
 Live per-field inheritance ([data model §2.7](../data-model.md#27-as-built--live-inheritance-ep-282)):
-a category sets media `defaults` (structure, genre, supply type, production group/date) and
+a category sets media `defaults` (structure, genre, supply type, production group/date, and the
+language titles and descriptions are written in, EP-45.11) and
 policies (`reviewNeeded`, `keepDuration`, `defaultExpiry`); an asset or a category reads, for each
 field it does not set, the nearest ancestor's value with its origin — `GET /assets/{id}/inherited`,
 `GET /categories/{id}/inherited` — resolved at read, never copied. `PATCH /assets/{id}` takes

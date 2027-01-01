@@ -11,11 +11,13 @@ import {
   untracked,
 } from '@angular/core';
 import type { Subscription } from 'rxjs';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { HistoryDiff, HistoryEntry } from '../core/generated/logging.types.ts';
 import { fill, formatWhen } from '../core/format.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { LogsService } from '../core/logs.service.ts';
-import { shown } from './history-values.ts';
+import { isProse, shown } from './history-values.ts';
 
 /**
  * Two of an entity's revisions compared (EP-41.5; logging's `GET /history/…/diff`): each field that
@@ -27,6 +29,7 @@ import { shown } from './history-values.ts';
 @Component({
   selector: 'atlas-history-compare',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   template: `
     <section [attr.aria-label]="locale.t('history.compare')">
       <header>
@@ -81,13 +84,17 @@ import { shown } from './history-values.ts';
                       <div class="line skip">{{ skipped(l.count ?? 0) }}</div>
                     }
                     @case ('add') {
-                      <ins class="line add" dir="auto">{{ l.text }}</ins>
+                      <ins class="line add" dir="auto" [atlasText]="textIn(f.field)">{{
+                        l.text
+                      }}</ins>
                     }
                     @case ('remove') {
-                      <del class="line remove" dir="auto">{{ l.text }}</del>
+                      <del class="line remove" dir="auto" [atlasText]="textIn(f.field)">{{
+                        l.text
+                      }}</del>
                     }
                     @default {
-                      <div class="line" dir="auto">{{ l.text }}</div>
+                      <div class="line" dir="auto" [atlasText]="textIn(f.field)">{{ l.text }}</div>
                     }
                   }
                 }
@@ -198,6 +205,8 @@ export class HistoryCompare {
   readonly entityType = input.required<string>();
   readonly entityId = input.required<string>();
   readonly revisions = input.required<readonly HistoryEntry[]>();
+  /** Whose text the values are (EP-45.11): the item's own, where it says its language. */
+  readonly textOf = input<ContentSource>('');
   readonly from = model.required<number>();
   readonly to = model.required<number>();
   readonly closed = output<void>();
@@ -245,6 +254,11 @@ export class HistoryCompare {
     if (revision === 0) return this.locale.t('history.beforeMade');
     const at = this.revisions().find((r) => r.revision === revision)?.at;
     return `#${revision} · ${formatWhen(this.locale.locale(), at, 'dateTime')}`;
+  }
+
+  /** Whose text a field's values are; most fields hold none. */
+  protected textIn(field: string): ContentSource {
+    return isProse(field) ? this.textOf() : false;
   }
 
   /** A field's lines: as logging cut them, or a short value as the one line it is. */

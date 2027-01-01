@@ -84,6 +84,7 @@ test('an item becomes an asset under the minted id — lookups resolved, tags an
   const msg = h.item({
     ...BASE,
     description: 'Winds of 120 km/h',
+    textLanguage: 'en',
     episodeNo: 7,
     genre: { lookup: 'genre', label: ' drm ' }, // an external code, case and space ignored
     subjectIds: [{ lookup: 'subject', label: 'politics' }],
@@ -95,6 +96,7 @@ test('an item becomes an asset under the minted id — lookups resolved, tags an
 
   const asset = await h.service.get(h.caller, assetId);
   assert.equal(asset.title, BASE.title);
+  assert.equal(asset.textLanguage, 'en');
   assert.equal(asset.genre, drama.id);
   assert.deepEqual(asset.subjectIds, [politics.id]);
   assert.equal(asset.createdBy, 'integration');

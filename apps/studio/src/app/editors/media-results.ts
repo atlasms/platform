@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { MediaBrowserStore, SEARCH_LIMIT } from '../core/media-browser.store.ts';
@@ -41,7 +42,7 @@ export function formatDuration(seconds: number | undefined): string {
 @Component({
   selector: 'atlas-media-results',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MediaTypeName],
+  imports: [ContentText, MediaTypeName],
   template: `
     <header class="bar">
       <h2>{{ locale.t('workbench.panels.media') }}</h2>
@@ -96,7 +97,7 @@ export function formatDuration(seconds: number | undefined): string {
                 (keydown.enter)="open(a)"
                 [attr.aria-label]="a.title"
               >
-                <td class="title">{{ a.title }}</td>
+                <td class="title" [atlasText]="a">{{ a.title }}</td>
                 <td>{{ a.mediaType | mediaType }}</td>
                 <td>
                   @if (badge(a); as b) {

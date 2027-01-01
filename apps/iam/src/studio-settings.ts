@@ -27,6 +27,8 @@ import type { IamStore } from './store.ts';
 export const STUDIO_AREA = 'studio';
 
 const HEX = '^#[0-9a-fA-F]{6}$';
+/** A language tag (BCP 47) that begins with a language: `fa`, `pt-BR`, `zh-Hant`. Not `English`. */
+const LANGUAGE_TAG = '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$';
 
 /** The backgrounds a brand accent is read against — Studio's palettes (styles.scss). */
 export const PALETTE_BACKGROUNDS = { light: '#ffffff', dark: '#1f1f1f' } as const;
@@ -78,6 +80,23 @@ export const studioSettings = defineSettings(STUDIO_AREA, {
     label: 'Accent colour (dark theme)',
     description: `A #rrggbb colour with at least ${MIN_CONTRAST}:1 contrast against the dark background (${PALETTE_BACKGROUNDS.dark}). Empty: Studio's own.`,
     pattern: HEX,
+  },
+  /**
+   * EP-45.11 — the language the channel's own text is written in: titles, descriptions, scripts,
+   * comments. Studio puts it on that text (`lang`), so a screen reader pronounces it (WCAG 3.1.2).
+   * What says its own language — an asset or its category in MAM, a wire story — is nearer and wins.
+   * Here because everyone signed in needs it before the first title is shown, and this area is the
+   * one they may all read. Unset: the text carries no language, as before.
+   */
+  'content.language': {
+    type: 'string',
+    scope: 'channel',
+    group: 'content',
+    label: 'Language of titles and descriptions',
+    description:
+      'A language tag (BCP 47), e.g. fa, en or pt-BR: what a screen reader pronounces the channel’s own text in. An asset or a category can say otherwise. Empty: not stated.',
+    pattern: LANGUAGE_TAG,
+    maxLength: 35,
   },
 });
 

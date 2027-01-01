@@ -9,6 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { When } from '../core/format.pipes.ts';
 import type { Story, UpdateStory } from '../core/generated/newsroom.types.ts';
@@ -55,17 +56,17 @@ const EMPTY: StoryDraft = {
 @Component({
   selector: 'atlas-story-details',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PersonName, Problem, When],
+  imports: [ContentText, PersonName, Problem, When],
   template: `
     @if (dirty() && theirs()) {
       <div class="theirs warning-text" role="alert">
         <p>{{ locale.t('story.theirs') }}</p>
         <dl>
           <dt>{{ locale.t('story.slug') }}</dt>
-          <dd>{{ story().slug }}</dd>
+          <dd atlasText>{{ story().slug }}</dd>
           @if (story().title; as title) {
             <dt>{{ locale.t('story.title') }}</dt>
-            <dd>{{ title }}</dd>
+            <dd atlasText>{{ title }}</dd>
           }
           @if (story().estDurationSec; as sec) {
             <dt>{{ locale.t('story.estimate') }}</dt>
@@ -105,6 +106,7 @@ const EMPTY: StoryDraft = {
             <span>{{ locale.t('story.slug') }}</span>
             <input
               name="slug"
+              atlasText
               required
               maxlength="120"
               autocomplete="off"
@@ -119,6 +121,7 @@ const EMPTY: StoryDraft = {
             <span>{{ locale.t('story.title') }}</span>
             <input
               name="title"
+              atlasText
               maxlength="300"
               dir="auto"
               autocomplete="off"

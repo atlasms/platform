@@ -8,6 +8,8 @@ import { MediaBrowserStore, SEARCH_LIMIT } from './media-browser.store.ts';
 import { asset, mediaTestBed, node, term, type MediaFakes } from './media-browser.testing.ts';
 import { SessionStore } from './session.store.ts';
 import { WebSocketService } from './websocket.service.ts';
+import { ContentLanguage } from './content-language.ts';
+import type { Category } from './generated/mam.types.ts';
 
 let fakes: MediaFakes;
 let store: MediaBrowserStore;
@@ -124,6 +126,20 @@ describe('MediaBrowserStore — the facet values', () => {
     expect(store.terms()['genre']!.map((t) => t.id)).toEqual(['g1']);
     expect(store.people().map((p) => p.name)).toEqual(['Ann', 'Zed']);
     expect(store.names()).toMatchObject({ News: 'News', g1: 'Drama', p1: 'Ann' });
+  });
+
+  it('one reading of the tree serves the filters and the titles’ language, a deprecated category’s too (EP-45.11)', () => {
+    const says = (key: string, over: Partial<Category>) => ({ ...node(key, `/${key}/`), ...over });
+    fakes.categories.list$.next([
+      says('News', { defaults: { textLanguage: 'fa' } }),
+      says('Old', { defaults: { textLanguage: 'de' }, deprecatedAt: '2026-10-01T00:00:00.000Z' }),
+    ]);
+    expect(store.categories().map((c) => c.id)).toEqual(['News']);
+    const content = TestBed.inject(ContentLanguage);
+    expect(content.of(asset('a', 'A', { categoryId: 'News' }))).toBe('fa');
+    expect(content.of(asset('b', 'B', { categoryId: 'Old' }))).toBe('de');
+    content.need(asset('c', 'C', { categoryId: 'Nowhere' }));
+    expect([fakes.categories.calls, fakes.categories.deprecated]).toEqual([1, true]);
   });
 
   it('a chosen category that disappears stops filtering, and the read follows', () => {

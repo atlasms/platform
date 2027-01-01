@@ -23,6 +23,7 @@ const old: Asset = {
   channelId: CHANNEL,
   title: 'Evening News',
   description: 'The six o’clock bulletin',
+  textLanguage: 'en-GB',
   episodeNo: 12,
   mediaType: 'video',
   fileType: 'mxf',
@@ -56,7 +57,8 @@ const fresh: Asset = {
 
 test('the rule: the old metadata is copied over what the file said, never over a person’s word or the new media’s own measurements', () => {
   const { asset, cloned } = cloneOnto(old, fresh);
-  assert.deepEqual(cloned.sort(), ['description', 'episodeNo', 'title']);
+  assert.deepEqual(cloned.sort(), ['description', 'episodeNo', 'textLanguage', 'title']);
+  assert.equal(asset.textLanguage, 'en-GB', 'the title comes with the language it is in');
   assert.equal(asset.title, 'Evening News', 'a file name gives way to the title a person gave');
   assert.deepEqual(asset.provenance?.['title'], old.provenance?.['title'], 'with its provenance');
   assert.equal(asset.derived, undefined, 'a value held beside the field is settled by the copy');

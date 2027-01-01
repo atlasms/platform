@@ -11,6 +11,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { HistoryEntry } from '../core/generated/logging.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { LogsService } from '../core/logs.service.ts';
@@ -18,7 +20,7 @@ import { formatWhen } from '../core/format.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { hasEditor, openEntity } from './entity-link.ts';
 import { HistoryCompare } from './history-compare.ts';
-import { changesOf, nameIn, type FieldChange } from './history-values.ts';
+import { changesOf, isProse, nameIn, type FieldChange } from './history-values.ts';
 
 /**
  * One entity's history (studio-frontend.md §6; logging's `GET /history/{entityType}/{id}`): every
@@ -36,7 +38,7 @@ import { changesOf, nameIn, type FieldChange } from './history-values.ts';
 @Component({
   selector: 'atlas-history',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HistoryCompare],
+  imports: [ContentText, HistoryCompare],
   template: `
     @if (openable() || (!pair() && revisions().length > 1)) {
       <div class="tools">
@@ -69,6 +71,7 @@ import { changesOf, nameIn, type FieldChange } from './history-values.ts';
           [entityType]="entityType()"
           [entityId]="entityId()"
           [revisions]="revisions()"
+          [textOf]="textOf()"
           [from]="p.from"
           [to]="p.to"
           (fromChange)="pair.set({ from: $event, to: p.to })"
@@ -118,14 +121,14 @@ import { changesOf, nameIn, type FieldChange } from './history-values.ts';
                         </th>
                         <td class="before">
                           @if (c.before !== undefined) {
-                            <del>{{ c.before }}</del>
+                            <del [atlasText]="textIn(c.field)">{{ c.before }}</del>
                           } @else {
                             <span class="muted">—</span>
                           }
                         </td>
                         <td class="after">
                           @if (c.after !== undefined) {
-                            <ins>{{ c.after }}</ins>
+                            <ins [atlasText]="textIn(c.field)">{{ c.after }}</ins>
                           } @else {
                             <span class="muted">{{ locale.t('history.removed') }}</span>
                           }
@@ -208,6 +211,8 @@ export class HistoryView {
 
   readonly entityType = input.required<string>();
   readonly entityId = input.required<string>();
+  /** Whose text the values are (EP-45.11): the item's own, where it says its language. */
+  readonly textOf = input<ContentSource>('');
   /** Offer the item itself: not inside the item's own editor. */
   readonly linked = input(false);
 
@@ -262,6 +267,11 @@ export class HistoryView {
   protected openItem(): void {
     const id = this.entityId();
     openEntity(this.editors, this.entityType(), id, nameIn(this.revisions()) ?? id);
+  }
+
+  /** Whose text a field's values are; most fields hold none. */
+  protected textIn(field: string): ContentSource {
+    return isProse(field) ? this.textOf() : false;
   }
 
   protected changes(r: HistoryEntry): FieldChange[] {

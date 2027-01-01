@@ -20,6 +20,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { AssetEditor } from './asset-editor.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const record = (overrides: Partial<Asset> = {}): Asset => ({
   id: '01K00000000000000000000000',
@@ -383,6 +384,74 @@ describe('AssetEditor', () => {
     });
   });
 
+  describe('the language of its title and description (EP-45.11)', () => {
+    const DRAMA = { categoryId: 'drama', path: '/drama/' };
+    const open = (own: Partial<Asset>, inherited?: string) => {
+      const t = setup();
+      channelWritesIn('ar');
+      t.fake.gets[0]?.result.next(record(own));
+      t.fake.inheritances[0]?.result.next({
+        assetId: record().id,
+        defaults: inherited ? { textLanguage: { value: inherited, from: DRAMA } } : {},
+        policies: {},
+      });
+      t.fixture.detectChanges();
+      const root = t.fixture.nativeElement as HTMLElement;
+      const select = root.querySelector<HTMLSelectElement>('select[name="textLanguage"]')!;
+      const choose = (tag: string) => {
+        select.value = tag;
+        select.dispatchEvent(new Event('change'));
+        t.fixture.detectChanges();
+      };
+      /** The header, the two fields, and the tab. */
+      const langs = () => [
+        ...langsOf(root, 'h2', '[name="title"]', '[name="description"]'),
+        t.editors.activeTab()?.lang,
+      ];
+      return { ...t, root, select, choose, langs };
+    };
+
+    it('is the asset’s own, else what it inherits, else the channel’s — and the tab says what the item says', () => {
+      expect(open({ textLanguage: 'de' }, 'fa').langs()).toEqual(['de', 'de', 'de', 'de']);
+      TestBed.resetTestingModule();
+      const inherits = open({}, 'fa');
+      expect(inherits.langs()).toEqual(['fa', 'fa', 'fa', 'fa']);
+      expect(inherits.select.value).toBe('');
+      expect(inherits.select.closest('label')?.textContent).toContain('/drama/');
+      expect(inherits.select.options[0]?.textContent).toContain('contentLanguage.inherits');
+      TestBed.resetTestingModule();
+      const silent = open({});
+      // The tab keeps no language: it follows the channel's, should that change.
+      expect(silent.langs()).toEqual(['ar', 'ar', 'ar', undefined]);
+      expect(silent.select.options[0]?.textContent).toContain('contentLanguage.channel');
+    });
+
+    it('chosen here, the fields follow at once and it is saved; emptied, it is inherited again', () => {
+      const t = open({}, 'fa');
+      t.choose('en');
+      expect(t.langs(), 'the record and its tab wait for the save').toEqual([
+        'fa',
+        'en',
+        'en',
+        'fa',
+      ]);
+      t.component.save(new Event('submit'));
+      expect(t.fake.updates[0]?.patch).toEqual({ textLanguage: 'en' });
+      t.fake.updates[0]?.result.next(record({ textLanguage: 'en', version: 4 }));
+      t.fixture.detectChanges();
+      expect(t.langs()).toEqual(['en', 'en', 'en', 'en']);
+      t.choose('');
+      t.component.save(new Event('submit'));
+      expect(t.fake.updates[1]?.patch).toEqual({ inherit: ['textLanguage'] });
+    });
+
+    it('a language the list does not know is kept as it is', () => {
+      const t = open({ textLanguage: 'gsw-CH' });
+      expect(t.select.value).toBe('gsw-CH');
+      expect(t.component.dirtyCount()).toBe(0);
+    });
+  });
+
   it('loads the complete core record for its tab', () => {
     const { component, fake } = setup();
     expect(fake.gets[0]?.id).toBe('01K00000000000000000000000');
@@ -482,13 +551,13 @@ describe('AssetEditor', () => {
     component.change('allowedBroadcastCount', '-1');
     component.save(new Event('submit'));
     expect(fake.updates).toHaveLength(0);
-    expect(component.saveError()).toContain('non-negative integer');
+    expect(component.saveError()).toBe('assetEditor.invalid.allowedBroadcastCount');
 
     component.change('allowedBroadcastCount', '2');
     component.change('expiresAt', 'not a date');
     component.save(new Event('submit'));
     expect(fake.updates).toHaveLength(0);
-    expect(component.saveError()).toContain('ISO-8601');
+    expect(component.saveError()).toBe('assetEditor.invalid.expiresAt');
   });
 
   it('the Files tab reads the FileRef mirror on entry — one row per file, a reload refreshes them', () => {

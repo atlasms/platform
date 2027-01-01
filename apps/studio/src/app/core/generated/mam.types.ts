@@ -174,6 +174,8 @@ export interface Asset {
   productionGroup?: string;
   /** A media default (EP-28.2). */
   productionDate?: string;
+  /** A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel's content.language (IAM, /settings/studio). */
+  textLanguage?: string;
   /** Subject TERM ids (EP-28.4). Absent inherits the category chain's list; present — even empty — replaces it. */
   subjectIds?: Ulid[];
   /** Classification TERM ids (EP-28.4). Absent inherits; present replaces. */
@@ -232,6 +234,8 @@ export interface CreateAssetInput {
   productionGroup?: string;
   /** A media default (EP-28.2). */
   productionDate?: string;
+  /** A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel's content.language (IAM, /settings/studio). */
+  textLanguage?: string;
   /** Subject TERM ids (EP-28.4). Absent inherits the category chain's list; present — even empty — replaces it. */
   subjectIds?: Ulid[];
   /** Classification TERM ids (EP-28.4). Absent inherits; present replaces. */
@@ -258,6 +262,8 @@ export interface UpdateAssetInput {
   productionGroup?: string;
   /** A media default (EP-28.2). */
   productionDate?: string;
+  /** A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel's content.language (IAM, /settings/studio). */
+  textLanguage?: string;
   /** Subject TERM ids (EP-28.4). Absent inherits the category chain's list; present — even empty — replaces it. */
   subjectIds?: Ulid[];
   /** Classification TERM ids (EP-28.4). Absent inherits; present replaces. */
@@ -275,6 +281,7 @@ export interface UpdateAssetInput {
     | 'supplyType'
     | 'productionGroup'
     | 'productionDate'
+    | 'textLanguage'
     | 'subjectIds'
     | 'classificationIds'
     | 'cast'
@@ -440,6 +447,7 @@ export interface UpdateCategoryInput {
     | 'supplyType'
     | 'productionGroup'
     | 'productionDate'
+    | 'textLanguage'
     | 'subjectIds'
     | 'classificationIds'
     | 'tags'
@@ -466,7 +474,7 @@ export interface UpdateCategoryInput {
 
 /** A media default (data-model §2.1): a field of the asset a category supplies when the asset sets none. */
 export type MediaDefaultField =
-  'structureId' | 'genre' | 'supplyType' | 'productionGroup' | 'productionDate';
+  'structureId' | 'genre' | 'supplyType' | 'productionGroup' | 'productionDate' | 'textLanguage';
 
 /** The media defaults a category SETS (EP-28.2); merged on update — a field given is set, the rest kept. */
 export interface MediaDefaults {
@@ -475,6 +483,8 @@ export interface MediaDefaults {
   supplyType?: string;
   productionGroup?: string;
   productionDate?: string;
+  /** The language media here have their titles and descriptions in, a BCP 47 tag (EP-45.11). */
+  textLanguage?: string;
   subjectIds?: Ulid[];
   classificationIds?: Ulid[];
   /** Tag labels for media with no tags of their own (EP-28.4); stored cleaned and de-duplicated. */
@@ -512,6 +522,7 @@ export interface Inheritance {
     supplyType?: InheritedString;
     productionGroup?: InheritedString;
     productionDate?: InheritedString;
+    textLanguage?: InheritedString;
     subjectIds?: InheritedStringList;
     classificationIds?: InheritedStringList;
     tags?: InheritedStringList;

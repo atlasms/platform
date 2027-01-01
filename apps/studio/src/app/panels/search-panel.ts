@@ -8,6 +8,7 @@ import {
   viewChild,
   type ElementRef,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { categoryLabel } from '../core/category-tree.ts';
@@ -43,7 +44,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
 @Component({
   selector: 'atlas-search-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [ContentText, Num],
   template: `
     <h2 class="panel-title">{{ locale.t('search.title') }}</h2>
 
@@ -92,7 +93,7 @@ const FACET_VOCABULARIES: readonly VocabularyName[] = [
         @for (asset of assets(); track asset.id) {
           <li>
             <button type="button" class="list-row" (click)="open(asset)">
-              <span class="label">{{ asset.title }}</span>
+              <span class="label" [atlasText]="asset">{{ asset.title }}</span>
               @if (asset.state) {
                 <span class="tag state">{{ locale.t('dashboard.state.' + asset.state) }}</span>
               }
@@ -327,7 +328,7 @@ export class SearchPanel {
         },
         error: () => {
           if (id !== this.requestId) return;
-          this.error.set('Could not search.');
+          this.error.set(this.locale.t('search.error'));
           this.loading.set(false);
         },
       });

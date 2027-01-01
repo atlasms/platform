@@ -61,7 +61,10 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
         @for (r of shownRows(); track r.area + '.' + r.view.key) {
           <li class="setting" [attr.data-key]="r.area + '.' + r.view.key">
             <div class="list-row">
-              <span class="label" [id]="idOf(r)">{{ r.view.descriptor.label ?? r.view.key }}</span>
+              <!-- A service describes its settings in its code, and that is in English (WCAG 3.1.2). -->
+              <span class="label" lang="en" [id]="idOf(r)">{{
+                r.view.descriptor.label ?? r.view.key
+              }}</span>
               <code class="description">{{ r.area }}.{{ r.view.key }}</code>
               @if (r.view.descriptor.restart) {
                 <span class="decoration" data-tone="danger">{{
@@ -70,7 +73,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
               }
             </div>
             @if (r.view.descriptor.description) {
-              <p class="muted">{{ r.view.descriptor.description }}</p>
+              <p class="muted" lang="en">{{ r.view.descriptor.description }}</p>
             }
             <p class="resolved">
               <span>{{ locale.t('settings.current') }}</span>
@@ -117,6 +120,7 @@ type Control = 'checkbox' | 'number' | 'select' | 'many' | 'json' | 'text' | 'se
                       <option value="" [selected]="!r.drafts[level]">—</option>
                       @for (o of r.view.descriptor.options ?? []; track $index) {
                         <option
+                          lang="en"
                           [value]="'' + o.value"
                           [selected]="r.drafts[level] === '' + o.value"
                         >

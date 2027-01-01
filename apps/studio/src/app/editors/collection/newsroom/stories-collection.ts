@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, filter, map, Subject, tap, type Observable } from 'rxjs';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import { When } from '../../../core/format.pipes.ts';
 import type {
   Rundown,
@@ -47,7 +48,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
 @Component({
   selector: 'atlas-stories-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollectionLayout, DataGrid, MediaTitle, PersonName, Problem, When],
+  imports: [ContentText, CollectionLayout, DataGrid, MediaTitle, PersonName, Problem, When],
   template: `
     <atlas-collection-layout
       [heading]="locale.t(mine() ? 'newsroomPanel.view.mine' : 'newsroomPanel.view.stories')"
@@ -60,6 +61,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
       [createLabel]="locale.t('rundown.newStory')"
       [paneOpen]="paneOpen()"
       [paneTitle]="creating() ? locale.t('rundown.newStory') : (chosen()?.slug ?? '')"
+      [paneText]="creating() ? false : ''"
       [(filter)]="filter"
       (refresh)="load()"
       (create)="startNew()"
@@ -110,6 +112,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
             <span>{{ locale.t('story.slug') }}</span>
             <input
               name="slug"
+              atlasText
               required
               maxlength="120"
               autocomplete="off"
@@ -125,6 +128,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
             <span>{{ locale.t('story.title') }}</span>
             <input
               name="title"
+              atlasText
               maxlength="300"
               dir="auto"
               autocomplete="off"
@@ -168,7 +172,7 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
             @if (s.statusReason; as reason) {
               <dt>{{ locale.t('story.sentBack') }}</dt>
               <dd>
-                <bdi>{{ reason }}</bdi>
+                <bdi atlasText>{{ reason }}</bdi>
               </dd>
             }
             <dt>{{ locale.t('story.assignee') }}</dt>
@@ -196,7 +200,9 @@ const TONE: Readonly<Partial<Record<StoryStatus, Tone>>> = { review: 'warning', 
                 </p>
               }
               @if (p.text) {
-                <p class="text" dir="auto" [class.note]="p.kind === 'note'">{{ p.text }}</p>
+                <p class="text" dir="auto" atlasText [class.note]="p.kind === 'note'">
+                  {{ p.text }}
+                </p>
               }
             } @empty {
               <p class="muted">{{ locale.t('script.empty') }}</p>
@@ -275,8 +281,8 @@ export class StoriesCollection extends CollectionBase<Story> {
   protected readonly columns = computed<readonly GridColumn<Story>[]>(() => {
     const t = (key: string) => this.locale.t(key);
     return [
-      { key: 'slug', label: t('story.slug'), value: (s) => s.slug, width: '8rem' },
-      { key: 'title', label: t('story.title'), value: (s) => s.title ?? '' },
+      { key: 'slug', label: t('story.slug'), value: (s) => s.slug, text: () => '', width: '8rem' },
+      { key: 'title', label: t('story.title'), value: (s) => s.title ?? '', text: () => '' },
       {
         key: 'status',
         label: t('rundown.column.status'),
@@ -289,6 +295,7 @@ export class StoriesCollection extends CollectionBase<Story> {
         key: 'rundown',
         label: t('stories.rundown'),
         value: (s) => this.rundownOf(s),
+        text: () => '',
         sortValue: (s) => this.rundowns().get(s.rundownId ?? '')?.slotStart ?? '',
         width: '8rem',
       },

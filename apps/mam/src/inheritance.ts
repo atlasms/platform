@@ -7,9 +7,9 @@
 // descendant and every asset below it that has not set its own.
 //
 // Two kinds of field:
-//   - MEDIA DEFAULTS — `structureId`, `genre`, `supplyType`, `productionGroup`, `productionDate`:
-//     fields of the asset that a category supplies when the asset sets none. The asset's own value
-//     is the override; "reset to inherited" removes it.
+//   - MEDIA DEFAULTS — `structureId`, `genre`, `supplyType`, `productionGroup`, `productionDate`,
+//     `textLanguage`: fields of the asset that a category supplies when the asset sets none. The
+//     asset's own value is the override; "reset to inherited" removes it.
 //   - POLICIES — `reviewNeeded`, `keepDuration`, `defaultExpiry`: set on categories only, resolved
 //     the same way, and applied to the media below (an asset does not carry them). `defaultExpiry`
 //     is the exception that proves §2.2's rule: it is SNAPSHOTTED into the asset's `expiresAt` at
@@ -27,6 +27,7 @@ export const MEDIA_DEFAULT_FIELDS = [
   'supplyType',
   'productionGroup',
   'productionDate',
+  'textLanguage',
 ] as const;
 export type MediaDefaultField = (typeof MEDIA_DEFAULT_FIELDS)[number];
 
@@ -353,6 +354,21 @@ export function expiryFrom(spec: string, approvedAt: string): string | undefined
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Whether `text` is a language tag (BCP 47: `en`, `pt-BR`) — the same rule as a feed's `language`
+ * target. The grammar lets a tag begin with 5 to 8 letters and no language has, so what does is a
+ * NAME (`English`), which a screen reader would silently ignore. 35 characters is the length RFC
+ * 5646 §4.4.1 asks every reader to hold, and the contract's bound.
+ */
+export function isLanguageTag(text: string): boolean {
+  if (text.length > 35 || !/^[a-z]{2,3}(-|$)/i.test(text)) return false;
+  try {
+    return Intl.getCanonicalLocales(text).length === 1;
+  } catch {
+    return false;
+  }
+}
+
 /** Every reason a set of media-default values is refused (an asset's, or a category's defaults). */
 export function defaultsProblems(values: Record<string, unknown>, where = ''): string[] {
   const problems: string[] = [];
@@ -377,6 +393,8 @@ export function defaultsProblems(values: Record<string, unknown>, where = ''): s
       problems.push(`${where}${field} must be non-empty text of at most 128 characters`);
     } else if (field === 'productionDate' && (!DATE.test(v) || Number.isNaN(Date.parse(v)))) {
       problems.push(`${where}productionDate must be a date, YYYY-MM-DD`);
+    } else if (field === 'textLanguage' && !isLanguageTag(v)) {
+      problems.push(`${where}textLanguage must be a language tag (BCP 47: en, pt-BR)`);
     }
   }
   return problems;

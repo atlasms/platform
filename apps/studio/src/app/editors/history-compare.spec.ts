@@ -9,8 +9,9 @@ import { LocaleService } from '../core/locale.service.ts';
 import { LogsService } from '../core/logs.service.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
-import { nameIn } from './history-values.ts';
+import { isProse, nameIn } from './history-values.ts';
 import { HistoryView } from './history-view.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 class FakeLogs {
   readonly histories: Subject<History>[] = [];
@@ -147,6 +148,42 @@ describe('comparing revisions', () => {
     expect(lines('web.tags')).toEqual(['ins 3']);
     expect(v.root.querySelector('.incomplete')).toBeNull();
     await expectAccessible(v.root);
+  });
+
+  it('marks the words of an item with its language, never a state or an id (EP-45.11)', () => {
+    const v = view({ textOf: 'de' });
+    channelWritesIn('fa');
+    v.logs.histories[0]!.next({
+      entityType: 'asset',
+      entityId: 'a1',
+      revisions: [
+        revision(1, 'Alt'),
+        { ...revision(2, 'Neu'), delta: { state: { after: 'ready' }, title: { after: 'Neu' } } },
+      ],
+    });
+    v.fixture.detectChanges();
+    const shown = [...v.root.querySelectorAll('.delta ins')];
+    expect(shown.map((e) => `${e.textContent} ${e.getAttribute('lang')}`).sort()).toEqual([
+      'Alt de',
+      'Neu de',
+      'ready null',
+    ]);
+    v.click('.tools .compare');
+    v.answer({
+      fields: [
+        { field: 'title', change: 'changed', before: 'Alt', after: 'Neu' },
+        { field: 'state', change: 'changed', before: 'ready', after: 'approved' },
+      ],
+    });
+    const lines = (field: string) => [`[data-field="${field}"] del`, `[data-field="${field}"] ins`];
+    expect(langsOf(v.root, ...lines('title'), ...lines('state'))).toEqual(['de', 'de', null, null]);
+    expect(['web.webTitle', 'text', 'web', 'categoryId', 'name'].map(isProse)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('says when there is no difference, and when one may be missing', () => {

@@ -9,6 +9,8 @@ import {
   untracked,
 } from '@angular/core';
 import type { Observable } from 'rxjs';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type {
   ExtendedValues,
@@ -91,7 +93,7 @@ export function parseTags(text: string): string[] {
 @Component({
   selector: 'atlas-asset-metadata',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem],
+  imports: [ContentText, Problem],
   template: `
     <section class="tags">
       <h4>{{ locale.t('assetEditor.tags') }}</h4>
@@ -130,7 +132,7 @@ export function parseTags(text: string): string[] {
         <form class="fields" (submit)="$event.preventDefault(); saveFields()">
           @for (f of fields(); track f.name) {
             <div class="field" role="group" [attr.aria-label]="f.label" [attr.data-field]="f.name">
-              <span>
+              <span atlasText>
                 {{ f.label }}
                 @if (f.required) {
                   <span class="req" aria-hidden="true">*</span>
@@ -139,6 +141,7 @@ export function parseTags(text: string): string[] {
               @switch (f.type) {
                 @case ('text') {
                   <textarea
+                    [atlasText]="textOf()"
                     [name]="f.name"
                     [attr.aria-label]="f.label"
                     rows="3"
@@ -194,6 +197,7 @@ export function parseTags(text: string): string[] {
                 }
                 @default {
                   <input
+                    [atlasText]="f.type === 'string' ? textOf() : false"
                     [name]="f.name"
                     [attr.aria-label]="f.label"
                     [type]="f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'"
@@ -206,7 +210,7 @@ export function parseTags(text: string): string[] {
                 }
               }
               @if (f.helpText) {
-                <small class="note">{{ f.helpText }}</small>
+                <small class="note" atlasText>{{ f.helpText }}</small>
               }
               @if (problems()[f.name]; as p) {
                 <small class="error" atlasProblem>{{ p }}</small>
@@ -266,6 +270,8 @@ export class AssetMetadata {
   protected readonly locale = inject(LocaleService);
 
   readonly assetId = input.required<string>();
+  /** The asset, as the source of its text's language (EP-45.11). */
+  readonly textOf = input<ContentSource>('');
   /** Whether the caller may write a field group — the asset editor's own check (UX only). */
   readonly canEdit = input<(group: string) => boolean>(() => false);
   /** Something was saved: the asset's version moved, so the editor re-reads it. */

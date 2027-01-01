@@ -19,10 +19,11 @@ import { FieldSchemaEditor } from '../field-schema-editor.ts';
 import { UserEditor } from '../user-editor.ts';
 import { SchemasCollection } from './admin/schemas-collection.ts';
 import { UsersCollection } from './admin/users-collection.ts';
-import { CollectionPane } from './collection-layout.ts';
+import { CollectionLayout, CollectionPane } from './collection-layout.ts';
 import { formatWhen } from '../../core/format.ts';
 import { DataGrid, type GridColumn } from './data-grid.ts';
 import { expectAccessible } from '../../testing/accessible.ts';
+import { channelWritesIn, langsOf } from '../../testing/language.ts';
 
 const locale = { t: (k: string) => k, locale: () => 'en-US', loading: () => false };
 
@@ -214,7 +215,7 @@ const TREE: NavNode[] = [
       { id: 'two', label: 'Two', icon: 'codicon-person' },
     ],
   },
-  { id: 'group:b', label: 'Group B', children: [{ id: 'three', label: 'Three' }] },
+  { id: 'group:b', label: 'Group B', children: [{ id: 'three', label: 'Three', text: '' }] },
 ];
 
 @Component({
@@ -227,6 +228,57 @@ class TreeHost {
   active: string | null = 'two';
   opened: string[] = [];
 }
+
+describe('the customer’s text in a list (EP-45.11)', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: LocaleService, useValue: locale }] });
+    channelWritesIn('fa');
+  });
+
+  it('a column says whose text its cells hold; one that does not says nothing', () => {
+    const fixture = TestBed.createComponent(GridHost);
+    fixture.componentInstance.columns = [
+      { ...COLUMNS[0]!, text: (r) => (r.id === 'b' ? 'de' : '') },
+      COLUMNS[1]!,
+    ];
+    fixture.detectChanges();
+    const cells = (n: number) => [
+      `tbody tr:nth-child(${n}) td`,
+      `tbody tr:nth-child(${n}) td + td`,
+    ];
+    expect(langsOf(fixture.nativeElement as HTMLElement, ...cells(1), ...cells(2))).toEqual([
+      'fa',
+      null,
+      'de',
+      null,
+    ]);
+  });
+
+  it('a leaf of the tree says it of its label, and the pane of its title', () => {
+    const tree = TestBed.createComponent(TreeHost);
+    tree.detectChanges();
+    expect(
+      langsOf(
+        tree.nativeElement as HTMLElement,
+        '[data-node="three"] .label',
+        '[data-node="one"] .label',
+      ),
+    ).toEqual(['fa', null]);
+
+    const layout = TestBed.createComponent(CollectionLayout);
+    layout.componentRef.setInput('heading', 'Stories');
+    layout.componentRef.setInput('icon', 'codicon-book');
+    layout.componentRef.setInput('paneOpen', true);
+    layout.componentRef.setInput('paneTitle', 'PORT');
+    layout.detectChanges();
+    const root = layout.nativeElement as HTMLElement;
+    expect(langsOf(root, '.pane-title')).toEqual([null]);
+    layout.componentRef.setInput('paneText', '');
+    layout.detectChanges();
+    expect(langsOf(root, '.pane-title')).toEqual(['fa']);
+  });
+});
 
 describe('NavTree', () => {
   beforeEach(() => {

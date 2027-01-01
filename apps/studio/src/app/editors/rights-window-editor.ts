@@ -8,6 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { RightsWindow } from '../core/generated/scheduling.types.ts';
 import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -29,7 +30,7 @@ import { Problem } from '../core/problem.directive.ts';
 @Component({
   selector: 'atlas-rights-window-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem, FormsModule, EditorHeader],
+  imports: [ContentText, Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -136,7 +137,12 @@ import { Problem } from '../core/problem.directive.ts';
             </label>
             <label>
               <span>{{ locale.t('rights.notes') }}</span>
-              <input name="notes" [ngModel]="d().notes" (ngModelChange)="set('notes', $event)" />
+              <input
+                name="notes"
+                atlasText
+                [ngModel]="d().notes"
+                (ngModelChange)="set('notes', $event)"
+              />
             </label>
           </div>
           <p class="muted">

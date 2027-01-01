@@ -11,6 +11,7 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import { Announcer } from '../../../core/announcer.ts';
 import type { InboxTask } from '../../../core/generated/notifications.types.ts';
 import { InboxService, type AssigneeKind } from '../../../core/inbox.service.ts';
@@ -43,7 +44,7 @@ const TASK_KINDS = ['generic', 'edit', 'review', 'approve'] as const;
 @Component({
   selector: 'atlas-tasks-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CollectionLayout, DataGrid],
+  imports: [ContentText, FormsModule, CollectionLayout, DataGrid],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('inboxPanel.view.tasks')"
@@ -56,6 +57,7 @@ const TASK_KINDS = ['generic', 'edit', 'review', 'approve'] as const;
       [createLabel]="locale.t('inboxPanel.assign')"
       [paneOpen]="paneOpen()"
       [paneTitle]="creating() ? locale.t('inboxPanel.assign') : chosen() ? titleOf(chosen()!) : ''"
+      [paneText]="!creating() && chosen()?.title ? '' : false"
       [(filter)]="filter"
       (create)="startCreate()"
       (refresh)="load()"
@@ -106,7 +108,13 @@ const TASK_KINDS = ['generic', 'edit', 'review', 'approve'] as const;
           </label>
           <label>
             <span>{{ locale.t('inboxPanel.taskTitle') }}</span>
-            <input name="title" maxlength="200" [(ngModel)]="newTitle" autocomplete="off" />
+            <input
+              name="title"
+              atlasText
+              maxlength="200"
+              [(ngModel)]="newTitle"
+              autocomplete="off"
+            />
           </label>
           <label>
             <span>{{ locale.t('inboxPanel.taskDue') }}</span>
@@ -275,7 +283,13 @@ export class TasksCollection extends CollectionBase<InboxTask> implements OnInit
   protected forwardTo = '';
 
   protected readonly columns: readonly GridColumn<InboxTask>[] = [
-    { key: 'title', label: this.locale.t('grid.title'), value: (t) => this.titleOf(t) },
+    {
+      key: 'title',
+      label: this.locale.t('grid.title'),
+      value: (t) => this.titleOf(t),
+      // Without a title of its own it is named by its kind, and that is Studio's word.
+      text: (t) => (t.title ? '' : false),
+    },
     {
       key: 'kind',
       label: this.locale.t('inboxPanel.taskKind'),

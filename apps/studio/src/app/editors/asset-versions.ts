@@ -9,6 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -45,7 +46,7 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
 @Component({
   selector: 'atlas-asset-versions',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [When],
+  imports: [ContentText, When],
   template: `
     <section class="versions">
       @if (asset().replacedById; as next) {
@@ -69,10 +70,12 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
             >
               <span class="n">v{{ i + 1 }}</span>
               @if (v.id === asset().id) {
-                <strong>{{ v.title }}</strong>
+                <strong [atlasText]="v">{{ v.title }}</strong>
                 <span class="muted">· {{ locale.t('versions.this') }}</span>
               } @else {
-                <button type="button" class="link" (click)="open(v)">{{ v.title }}</button>
+                <button type="button" class="link" [atlasText]="v" (click)="open(v)">
+                  {{ v.title }}
+                </button>
               }
               <span class="muted"
                 >· {{ locale.t('dashboard.state.' + v.state) }} ·
@@ -103,7 +106,9 @@ export function canBecomeVersionOf(asset: Asset, candidate: Asset): boolean {
               >
                 <option value="">—</option>
                 @for (c of candidates(); track c.id) {
-                  <option [value]="c.id">{{ c.title }} · {{ c.createdAt | when }}</option>
+                  <option [value]="c.id" [atlasText]="c">
+                    {{ c.title }} · {{ c.createdAt | when }}
+                  </option>
                 }
               </select>
             </label>

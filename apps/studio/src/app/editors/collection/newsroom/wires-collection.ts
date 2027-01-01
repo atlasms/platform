@@ -21,6 +21,7 @@ import {
   tap,
   type Observable,
 } from 'rxjs';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import { formatNumber } from '../../../core/format.ts';
 import type { Rundown, WireItem } from '../../../core/generated/newsroom.types.ts';
 import { newsroomRefusal } from '../../../core/newsroom-refusal.ts';
@@ -53,7 +54,7 @@ const atOf = (w: WireItem): string => w.publishedAt ?? w.receivedAt;
 @Component({
   selector: 'atlas-wires-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollectionLayout, DataGrid, WireText],
+  imports: [ContentText, CollectionLayout, DataGrid, WireText],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('newsroomPanel.view.wires')"
@@ -134,6 +135,7 @@ const atOf = (w: WireItem): string => w.publishedAt ?? w.receivedAt;
                 <span>{{ locale.t('story.slug') }}</span>
                 <input
                   name="slug"
+                  atlasText
                   maxlength="120"
                   autocomplete="off"
                   [placeholder]="w.headline"
@@ -149,7 +151,9 @@ const atOf = (w: WireItem): string => w.publishedAt ?? w.receivedAt;
                       {{ locale.t('story.inNone') }}
                     </option>
                     @for (r of rundowns(); track r.id) {
-                      <option [value]="r.id" [selected]="r.id === into()">{{ titleOf(r) }}</option>
+                      <option atlasText [value]="r.id" [selected]="r.id === into()">
+                        {{ titleOf(r) }}
+                      </option>
                     }
                   </select>
                 </label>
@@ -247,7 +251,12 @@ export class WiresCollection extends CollectionBase<WireItem> {
         width: '4rem',
         align: 'end',
       },
-      { key: 'headline', label: t('wires.headline'), value: (w) => w.headline },
+      {
+        key: 'headline',
+        label: t('wires.headline'),
+        value: (w) => w.headline,
+        text: (w) => w.language ?? false,
+      },
       {
         key: 'feed',
         label: t('wires.feed'),

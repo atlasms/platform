@@ -187,6 +187,7 @@ export {
   expiryFrom,
   inheritedByAsset,
   inheritedByCategory,
+  isLanguageTag,
   MEDIA_DEFAULT_FIELDS,
   parseDuration,
   POLICY_FIELDS,

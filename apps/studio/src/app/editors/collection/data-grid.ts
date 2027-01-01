@@ -8,6 +8,8 @@ import {
   output,
   signal,
 } from '@angular/core';
+import type { ContentSource } from '../../core/content-language.ts';
+import { ContentText } from '../../core/content-text.directive.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 
 /** A status word's colour: the kit's `-text` tokens (styles/_controls.scss `.decoration`). */
@@ -28,6 +30,8 @@ export interface GridColumn<T> {
   readonly tone?: (row: T) => Tone;
   /** Ids, keys, paths: the monospace face. */
   readonly mono?: boolean;
+  /** Whose text the cells hold, when it is the customer's prose (EP-45.11): a title, a message. */
+  readonly text?: (row: T) => ContentSource;
   /**
    * The column's least width (a CSS length); the default shares the room. It grows to fit its
    * widest cell, so a date or a name set wider — text spacing (WCAG 1.4.12), a longer language —
@@ -47,6 +51,7 @@ export interface GridColumn<T> {
 @Component({
   selector: 'atlas-data-grid',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ContentText],
   host: { '(keydown)': 'onKey($event)' },
   template: `
     <table class="grid" [style.--columns]="tracks()">
@@ -90,6 +95,7 @@ export interface GridColumn<T> {
                 [class.end]="c.align === 'end'"
                 [attr.data-tone]="c.tone ? c.tone(row) : null"
                 [title]="c.value(row)"
+                [atlasText]="c.text ? c.text(row) : false"
               >
                 @if (c.mono) {
                   <!-- A path keeps its leading slash in front in a right-to-left page. -->

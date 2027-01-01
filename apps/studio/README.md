@@ -469,6 +469,12 @@ a `LOCALES` entry; both pickers (sign-in and the status bar) are generated from 
 panel name while `workbench.panels.*` sat unused in both locale files, so the one navigation control
 in the shell stayed English in Arabic. `PanelDefinition` carries a `titleKey`, never a `title`.
 
+**What the customer wrote is in the customer's language, not Studio's** (EP-45.11). Put `atlasText` on the
+element that holds it: `[atlasText]="asset"` for a title or a description, `atlasText` alone for a
+comment, a script or a note, nothing for a name. It sets `lang`, so a screen reader pronounces it, and
+it goes on an element that holds none of Studio's words. A grid column says the same with `text`.
+Rules and reasons: [studio-frontend §5.4](../../docs/architecture/studio-frontend.md#54-as-built--the-language-of-the-customers-text-ep-4511).
+
 **RTL is more than `dir`.** The workbench is a CSS grid and grid tracks run along the **inline**
 axis, so `dir="rtl"` moves the activity bar and side bar to the right of the screen. Anything that
 measures in physical pixels has to flip with it: the side-bar divider's drag arithmetic and arrow

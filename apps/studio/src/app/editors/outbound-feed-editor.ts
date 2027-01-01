@@ -8,6 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ContentText } from '../core/content-text.directive.ts';
 import type {
   DeliveryReceipt,
   FeedKey,
@@ -189,7 +190,7 @@ export function openOutboundFeed(
 @Component({
   selector: 'atlas-outbound-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [ContentText, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -250,6 +251,7 @@ export function openOutboundFeed(
               <span>{{ locale.t('outbound.description') }}</span>
               <input
                 name="description"
+                atlasText
                 [ngModel]="d().description"
                 (ngModelChange)="set('description', $event)"
               />

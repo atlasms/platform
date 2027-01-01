@@ -15,6 +15,7 @@ import { LocaleService } from '../../core/locale.service.ts';
 import { expectAccessible } from '../../testing/accessible.ts';
 import { SETTINGS_AREAS, SettingsService } from '../../core/settings.service.ts';
 import { SettingsView } from './settings-view.ts';
+import { channelWritesIn, langsOf } from '../../testing/language.ts';
 
 class FakeSettings {
   readonly lists: Subject<View>[] = [];
@@ -149,6 +150,17 @@ function setup(settings: SettingView[] = [retention()]) {
 
 describe('SettingsView', () => {
   beforeEach(() => TestBed.resetTestingModule());
+
+  it('what a service says of its own settings is English, whatever Studio is in (EP-45.11)', () => {
+    const { root } = setup();
+    channelWritesIn('fa');
+    const item = '[data-key="mam.review.rejectedRetention"]';
+    expect(langsOf(root, `${item} .label`, `${item} p.muted`, `${item} .resolved`)).toEqual([
+      'en',
+      'en',
+      null,
+    ]);
+  });
 
   it('renders each setting from its descriptor: what is in effect, where from, an editor per writable level', () => {
     const t = setup([retention(), batch()]);

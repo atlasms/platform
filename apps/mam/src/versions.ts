@@ -30,6 +30,7 @@ export const CLONED_FIELDS = [
   'supplyType',
   'productionGroup',
   'productionDate',
+  'textLanguage',
   'subjectIds',
   'classificationIds',
   'cast',

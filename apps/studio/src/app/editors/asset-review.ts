@@ -9,6 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, Verdict } from '../core/generated/mam.types.ts';
@@ -37,7 +38,7 @@ import { When } from '../core/format.pipes.ts';
 @Component({
   selector: 'atlas-asset-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [When],
+  imports: [ContentText, When],
   template: `
     <section class="review">
       @if (badge(); as b) {
@@ -115,6 +116,7 @@ import { When } from '../core/format.pipes.ts';
             <label class="reason">
               <span>{{ locale.t('review.reason') }}</span>
               <textarea
+                atlasText
                 rows="2"
                 [value]="reason()"
                 (input)="reason.set($any($event.target).value)"
@@ -163,7 +165,7 @@ import { When } from '../core/format.pipes.ts';
               · {{ locale.t('review.at') }} {{ v.reviewPointId }}
             }
             @if (v.reason) {
-              <p class="why">{{ v.reason }}</p>
+              <p class="why" atlasText>{{ v.reason }}</p>
             }
             @if (v.expiresAt) {
               <p class="muted">

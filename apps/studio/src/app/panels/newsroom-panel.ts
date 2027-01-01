@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, Subject } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import { fill, formatWhen } from '../core/format.ts';
 import type { CreateRundown, Rundown, RundownTemplate } from '../core/generated/newsroom.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -56,7 +57,7 @@ const today = (): string =>
 @Component({
   selector: 'atlas-newsroom-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NavTree, Problem],
+  imports: [ContentText, NavTree, Problem],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.newsroom') }}</h2>
 
@@ -106,6 +107,7 @@ const today = (): string =>
               <span>{{ locale.t('rundown.title') }}</span>
               <input
                 name="title"
+                atlasText
                 required
                 maxlength="200"
                 autocomplete="off"
@@ -256,6 +258,7 @@ export class NewsroomPanel implements OnInit {
       const row: NavNode = {
         id: 'rundown:' + r.id,
         label: `${formatWhen(locale, r.slotStart, 'time')} ${r.title}`,
+        text: '',
         icon: 'codicon-list-ordered',
         decoration: this.locale.t('rundown.state.' + r.state),
       };

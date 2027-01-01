@@ -8,6 +8,7 @@ import { MediaBrowserStore, SEARCH_LIMIT } from '../core/media-browser.store.ts'
 import { asset, mediaTestBed, node, term, type MediaFakes } from '../core/media-browser.testing.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { formatDuration, MediaResults } from './media-results.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 let fakes: MediaFakes;
 
@@ -60,6 +61,32 @@ describe('MediaResults', () => {
     expect(row![4]).toBe('Drama');
     expect(row![5]).toBe('1:30:00');
     expect(row![6]).toBe('mxf');
+  });
+
+  it('a title is in its asset’s language, its category’s or the channel’s; the other cells in none (EP-45.11)', () => {
+    const { fixture, root } = mount();
+    channelWritesIn('ar');
+    fakes.categories.list$.next([
+      { ...node('Sports', '/sports/'), defaults: { textLanguage: 'fa' } },
+    ]);
+    fakes.assets.lists[0]!.next({
+      items: [
+        asset('a1', 'Endspiel', { categoryId: 'Sports', textLanguage: 'de' }),
+        asset('a2', 'فینال', { categoryId: 'Sports' }),
+        asset('a3', 'النهائي'),
+      ],
+    });
+    fixture.detectChanges();
+    const cell = (n: number, c: string) => `tbody tr:nth-child(${n}) ${c}`;
+    expect(
+      langsOf(
+        root,
+        cell(1, '.title'),
+        cell(2, '.title'),
+        cell(3, '.title'),
+        cell(1, '.title + td'),
+      ),
+    ).toEqual(['de', 'fa', 'ar', null]);
   });
 
   it('a row opens the asset in its own tab', () => {

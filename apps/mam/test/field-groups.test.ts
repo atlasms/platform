@@ -89,6 +89,7 @@ test('DANGER — every updatable field is classified', () => {
     'description',
     'categoryId',
     'structureId',
+    'textLanguage',
     'episodeNo',
     'durationSec',
     'allowedBroadcastCount',
