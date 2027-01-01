@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +20,8 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { AssetEditor } from './asset-editor.ts';
+import arabic from '../../locales/refusals/ar-AE.json';
+import persian from '../../locales/refusals/fa-IR.json';
 import { expectAccessible } from '../testing/accessible.ts';
 import { channelWritesIn, langsOf } from '../testing/language.ts';
 
@@ -544,20 +547,194 @@ describe('AssetEditor', () => {
     expect(component.saveError()).toContain('edits are still here');
   });
 
+  describe('a refusal says why (EP-45.13)', () => {
+    /** As the interceptors pass it on: with `rules`, translated (EP-45.12). */
+    const refusal = (status: number, message: string, rest: object = {}) =>
+      new HttpErrorResponse({ status, error: { code: 'X', message, ...rest } });
+    const opened = () => {
+      const at = setup(['core', 'taxonomy', 'rights', 'cast']);
+      at.fake.gets[0]!.result.next(record({ genre: 'G-OLD' }));
+      const root = at.fixture.nativeElement as HTMLElement;
+      const seen = () => {
+        at.fixture.detectChanges();
+        const alert = root.querySelector('form.basic > [role="alert"]');
+        return {
+          sentence: alert?.querySelector('p')?.textContent,
+          reasons: [...(alert?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
+        };
+      };
+      const control = (name: string) => root.querySelector<HTMLElement>(`[name="${name}"]`)!;
+      /** What a screen reader says of the element beside its name. */
+      const described = (el: Element) =>
+        (el.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .filter(Boolean)
+          .map((id) => root.querySelector(`[id="${id}"]`)?.textContent?.trim())
+          .join(' | ');
+      const save = (err: unknown) => {
+        at.component.save(new Event('submit'));
+        at.fake.updates.at(-1)!.result.error(err);
+      };
+      at.fixture.detectChanges();
+      return { ...at, root, seen, control, described, save };
+    };
+    const SENTENCE = 'Could not save these changes. Your edits are still here.';
+
+    it('every reason beside Save, and each under the field it names', async () => {
+      const { component, root, seen, control, described, save } = opened();
+      component.change('genre', 'G-COMEDY');
+      component.change('textLanguage', 'fr');
+      component.toggleTerm('subjectIds', 'S-X', true);
+      component.addCast('R-DIR', 'P-DIR');
+      const genre = 'genre: comedy is deprecated — choose a live term';
+      const language = 'textLanguage must be a language tag (BCP 47: en, pt-BR)';
+      const subject = 'subjectIds must name a term of the subject vocabulary';
+      const cast = 'cast[0].personId names no person of this channel';
+      const category = '/news/ is deprecated — choose another category';
+      // Two terms refused alike are said once.
+      save(refusal(422, [genre, category, subject, subject, language, cast].join('; ')));
+
+      const shown = seen();
+      expect(shown.sentence).toBe(SENTENCE);
+      expect([...shown.reasons].sort()).toEqual([genre, language, subject, cast, category].sort());
+      expect(described(control('genre'))).toBe(genre);
+      expect(control('genre').getAttribute('aria-invalid')).toBe('true');
+      expect(described(control('textLanguage'))).toBe(language);
+      expect(described(root.querySelector('fieldset.terms')!)).toBe(subject);
+      expect(root.querySelector('ul.cast + .reasons')?.textContent?.trim()).toBe(cast);
+      expect(control('title').getAttribute('aria-invalid')).toBeNull();
+      await expectAccessible(root);
+    });
+
+    it('an edit answers its own field’s reason; the other fields’ stand until they are changed', () => {
+      const { component, seen, control, save } = opened();
+      component.change('genre', 'G-COMEDY');
+      component.change('textLanguage', 'fr');
+      save(refusal(422, 'genre: no; textLanguage must be a tag; /news/ is deprecated'));
+      expect(seen().reasons).toHaveLength(3);
+
+      component.change('genre', 'G-DRAMA');
+      expect(seen()).toEqual({ sentence: SENTENCE, reasons: ['textLanguage must be a tag'] });
+      expect(control('genre').getAttribute('aria-invalid')).toBeNull();
+
+      component.change('textLanguage', 'en');
+      expect(seen()).toEqual({ sentence: undefined, reasons: [] });
+    });
+
+    it('a list and the cast answer theirs the same way', () => {
+      const { component, seen, save } = opened();
+      component.toggleTerm('subjectIds', 'S-X', true);
+      component.addCast('R-DIR', 'P-DIR');
+      save(refusal(422, 'subjectIds must name a term; cast[0]: the role dir is deprecated'));
+
+      component.toggleTerm('subjectIds', 'S-X', false);
+      expect(seen().reasons).toEqual(['cast[0]: the role dir is deprecated']);
+      component.setCast(null);
+      expect(seen().sentence).toBeUndefined();
+    });
+
+    it('the next save starts clean, and a failure without an answer gives no reason', () => {
+      const { component, fake, seen, control, save } = opened();
+      component.change('genre', 'G-COMEDY');
+      save(refusal(422, 'genre: no'));
+      component.save(new Event('submit'));
+      expect(seen()).toEqual({ sentence: undefined, reasons: [] });
+      expect(control('genre').getAttribute('aria-invalid')).toBeNull();
+
+      fake.updates
+        .at(-1)!
+        .result.error(new HttpErrorResponse({ status: 0, error: new ProgressEvent('error') }));
+      expect(seen()).toEqual({ sentence: SENTENCE, reasons: [] });
+    });
+
+    it('placed by what MAM said, shown in the reader’s language', () => {
+      const { component, seen, control, described, save } = opened();
+      component.change('genre', 'G-COMEDY');
+      save(
+        refusal(422, 'ژانر: منسوخ است', {
+          words: 'genre: comedy is deprecated — choose a live term',
+          rules: [
+            { words: 'genre: comedy is deprecated — choose a live term', text: 'ژانر: منسوخ است' },
+          ],
+        }),
+      );
+      expect(seen().reasons).toEqual(['ژانر: منسوخ است']);
+      expect(described(control('genre'))).toBe('ژانر: منسوخ است');
+    });
+
+    /** Every control of the form, but the two that add a cast entry. */
+    const controlsIn = (root: HTMLElement) =>
+      [...root.querySelectorAll<HTMLInputElement>('form.basic [name]')]
+        .map((el) => el.name)
+        .filter((name) => !name.startsWith('cast'));
+
+    it('no field is without a place for its reason', () => {
+      const { component, root, seen, control, described, save } = opened();
+      const fields = controlsIn(root);
+      expect(fields).toHaveLength(13);
+      component.change('title', 'Evening bulletin');
+      save(refusal(422, fields.map((f) => `${f} is refused`).join('; ')));
+      seen();
+      for (const f of fields) expect(described(control(f)), f).toBe(`${f} is refused`);
+    });
+
+    it('a reason calls every field by a name in Arabic and in Persian, not by its code', () => {
+      const fields = [...controlsIn(opened().root), 'subjectIds', 'classificationIds', 'cast'];
+      for (const { words } of [arabic, persian]) {
+        expect(fields.filter((field) => !Object.hasOwn(words, field))).toEqual([]);
+      }
+    });
+
+    it('so do a reset to the category’s value and a dismissal', () => {
+      const { component, fake, fixture, root, seen, control } = opened();
+      component.resetToInherited('genre');
+      fake.updates[0]!.result.error(refusal(422, 'genre is refused; no rule grants "asset:write"'));
+      expect(seen()).toEqual({
+        sentence: 'assetEditor.resetError',
+        reasons: ['genre is refused', 'no rule grants "asset:write"'],
+      });
+      component.resetToInherited('genre');
+      expect(seen().sentence).toBeUndefined();
+      expect(control('genre').getAttribute('aria-invalid')).toBeNull();
+
+      const at = '2026-11-06T12:00:00.000Z';
+      fake.updates[1]!.result.next(
+        record({ derived: { durationSec: { value: 92, source: 'technical', by: 'mts', at } } }),
+      );
+      fixture.detectChanges();
+      root.querySelectorAll<HTMLButtonElement>('atlas-field-origin .held button')[1]!.click();
+      fake.dismissals[0]!.result.error(refusal(404, 'nothing is held for durationSec'));
+      expect(seen()).toEqual({
+        sentence: 'provenance.dismissFailed',
+        reasons: ['nothing is held for durationSec'],
+      });
+    });
+  });
+
   it('refuses invalid numeric and expiry values before making a request', () => {
-    const { component, fake } = setup();
+    const { component, fake, fixture } = setup();
     fake.gets[0]?.result.next(record());
+    const shown = (name: string) => {
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      return {
+        above: root.querySelector('form.basic > [role="alert"] li')?.textContent,
+        under: root.querySelector(`[name="${name}"] ~ .error`)?.textContent,
+      };
+    };
 
     component.change('allowedBroadcastCount', '-1');
     component.save(new Event('submit'));
     expect(fake.updates).toHaveLength(0);
-    expect(component.saveError()).toBe('assetEditor.invalid.allowedBroadcastCount');
+    const count = 'assetEditor.invalid.allowedBroadcastCount';
+    expect(shown('allowedBroadcastCount')).toEqual({ above: count, under: count });
 
     component.change('allowedBroadcastCount', '2');
     component.change('expiresAt', 'not a date');
     component.save(new Event('submit'));
     expect(fake.updates).toHaveLength(0);
-    expect(component.saveError()).toBe('assetEditor.invalid.expiresAt');
+    const expiry = 'assetEditor.invalid.expiresAt';
+    expect(shown('expiresAt')).toEqual({ above: expiry, under: expiry });
   });
 
   it('the Files tab reads the FileRef mirror on entry — one row per file, a reload refreshes them', () => {

@@ -22,6 +22,15 @@ describe('a translated refusal', () => {
     ).toEqual({ fields: { name: ['نام: لازم است'] }, general: ['name ندارد'] });
   });
 
+  it('a reason given twice is said once', () => {
+    const twice = { words: 'name names no term', text: 'name names no term' };
+    const both = { words: 'no such thing', text: 'no such thing' };
+    expect(placeProblems([twice, both, twice, both], isField)).toEqual({
+      fields: { name: ['name names no term'] },
+      general: ['no such thing'],
+    });
+  });
+
   it('as a profile’s, a feed’s and a rule set’s own forms place it', () => {
     expect(
       splitProblems([{ words: 'video.width must be even', text: 'عرض: زوج باشد' }]).fields,

@@ -35,6 +35,9 @@ import {
 import { pickerOptions } from '../core/category-tree.ts';
 import type { Job } from '../core/generated/mts.types.ts';
 import { PermissionService } from '../core/permission.service.ts';
+import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
+import { Problem } from '../core/problem.directive.ts';
+import { rulesOf, wordsOf } from '../core/refusals.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { TabList } from '../workbench/tab-list.ts';
@@ -102,6 +105,8 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
   allowedBroadcastCount: 'rights',
   expiresAt: 'rights',
 };
+/** What a refusal can name: a reason that starts with one of these goes under it. */
+const FIELDS: ReadonlySet<string> = new Set([...Object.keys(FIELD_GROUP), ...LIST_FIELDS, 'cast']);
 
 /**
  * The MVP asset editor (EP-20.2).
@@ -131,6 +136,7 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
     AssetStorage,
     AssetMetadata,
     AssetWorkflows,
+    Problem,
   ],
   template: `
     @if (loading()) {
@@ -277,7 +283,17 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
       @if (section() === 'basic' && draft(); as form) {
         <form class="basic" [id]="formId" (submit)="save($event)">
           @if (saveError()) {
-            <p class="message error" role="alert">{{ saveError() }}</p>
+            <!-- Every reason here, beside Save: the field it names may be below the fold. -->
+            <div class="message reasons error" role="alert">
+              <p>{{ saveError() }}</p>
+              @if (reasons().length > 0) {
+                <ul>
+                  @for (reason of reasons(); track reason) {
+                    <li>{{ reason }}</li>
+                  }
+                </ul>
+              }
+            </div>
           } @else if (saved()) {
             <p class="message success">{{ locale.t('assetEditor.saved') }}</p>
           }
@@ -299,6 +315,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.title"
                   (input)="change('title', $any($event.target).value)"
                 />
+                @for (m of problemsOf('title'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <atlas-field-origin
                 [asset]="current"
@@ -325,6 +344,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.description"
                   (input)="change('description', $any($event.target).value)"
                 ></textarea>
+                @for (m of problemsOf('description'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <atlas-field-origin
                 [asset]="current"
@@ -357,6 +379,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
                 }
+                @for (m of problemsOf('textLanguage'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.episodeNumber') }}</span>
@@ -369,6 +394,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.episodeNo"
                   (input)="change('episodeNo', $any($event.target).value)"
                 />
+                @for (m of problemsOf('episodeNo'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <atlas-field-origin
                 [asset]="current"
@@ -388,6 +416,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.durationSec"
                   (input)="change('durationSec', $any($event.target).value)"
                 />
+                @for (m of problemsOf('durationSec'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <atlas-field-origin
                 [asset]="current"
@@ -435,6 +466,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     </option>
                   }
                 </select>
+                @for (m of problemsOf('categoryId'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.structureId') }}</span>
@@ -471,6 +505,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   >
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
+                }
+                @for (m of problemsOf('structureId'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
                 }
               </label>
               <label>
@@ -509,6 +546,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
                 }
+                @for (m of problemsOf('genre'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
             </div>
           </section>
@@ -522,8 +562,21 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
             </div>
             <!-- EP-28.4: an unset list inherits the category's; a set one — even empty — replaces it. -->
             @for (field of listFields; track field) {
-              <fieldset class="terms" [disabled]="!canEdit('taxonomy')">
+              <fieldset
+                class="terms"
+                [disabled]="!canEdit('taxonomy')"
+                [attr.aria-describedby]="
+                  problemsOf(field).length > 0 ? formId + '-' + field + '-problem' : null
+                "
+              >
                 <legend>{{ locale.t('assetEditor.' + field) }}</legend>
+                @if (problemsOf(field).length > 0) {
+                  <div class="reasons error" [id]="formId + '-' + field + '-problem'">
+                    @for (m of problemsOf(field); track m) {
+                      <small>{{ m }}</small>
+                    }
+                  </div>
+                }
                 @if (lists()[field] === null) {
                   @if (inheritedList(field); as hit) {
                     <small class="inherited">
@@ -588,6 +641,11 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                 </li>
               }
             </ul>
+            <div class="reasons error">
+              @for (m of problemsOf('cast'); track m) {
+                <small>{{ m }}</small>
+              }
+            </div>
             @if (canEdit('cast')) {
               <div class="cast-add">
                 <select name="castRole" #role [attr.aria-label]="locale.t('assetEditor.castRole')">
@@ -660,6 +718,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
                 }
+                @for (m of problemsOf('supplyType'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.productionGroup') }}</span>
@@ -697,6 +758,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
                 }
+                @for (m of problemsOf('productionGroup'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.productionDate') }}</span>
@@ -722,6 +786,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                     {{ locale.t('assetEditor.useInherited') }}
                   </button>
                 }
+                @for (m of problemsOf('productionDate'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
             </div>
           </section>
@@ -745,6 +812,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.allowedBroadcastCount"
                   (input)="change('allowedBroadcastCount', $any($event.target).value)"
                 />
+                @for (m of problemsOf('allowedBroadcastCount'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               <label>
                 <span>{{ locale.t('assetEditor.expiresAt') }}</span>
@@ -754,6 +824,9 @@ const FIELD_GROUP: Readonly<Record<EditableField, FieldGroup>> = {
                   [value]="form.expiresAt"
                   (input)="change('expiresAt', $any($event.target).value)"
                 />
+                @for (m of problemsOf('expiresAt'); track m) {
+                  <small class="error" atlasProblem>{{ m }}</small>
+                }
               </label>
               @if (policies(); as p) {
                 <div class="field readonly-value">
@@ -957,7 +1030,14 @@ export class AssetEditor implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly loadError = signal<string | null>(null);
+  /** What could not be done: the save, a reset to the inherited value, a dismissal. */
   protected readonly saveError = signal<string | null>(null);
+  /** And why (EP-45.13). */
+  protected readonly problems = signal<Problems>(NO_PROBLEMS);
+  protected readonly reasons = computed(() => {
+    const { fields, general } = this.problems();
+    return [...Object.values(fields).flat(), ...general];
+  });
   protected readonly saved = signal(false);
   /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */
   protected readonly announced = announce(() =>
@@ -1061,7 +1141,7 @@ export class AssetEditor implements OnInit {
     this.cast.set(value);
     this.castDirty.set(JSON.stringify(value) !== JSON.stringify(this.asset()?.cast ?? null));
     this.editors.setDirty(this.tabId(), this.dirtyCount() > 0);
-    this.saved.set(false);
+    this.edited('cast');
   }
   protected readonly terms = signal<Partial<Record<TermHolder, VocabularyTerm[]>>>({});
 
@@ -1232,6 +1312,7 @@ export class AssetEditor implements OnInit {
     if (this.saving() || this.dirtyCount() > 0 || !this.canEdit(FIELD_GROUP[field])) return;
     this.saving.set(true);
     this.saveError.set(null);
+    this.problems.set(NO_PROBLEMS);
     this.assetsApi.update(this.assetId(), { inherit: [field] }).subscribe({
       next: (asset) => {
         this.asset.set(asset);
@@ -1240,8 +1321,8 @@ export class AssetEditor implements OnInit {
         this.saving.set(false);
         this.loadInheritance();
       },
-      error: () => {
-        this.saveError.set(this.locale.t('assetEditor.resetError'));
+      error: (err: unknown) => {
+        this.refused('assetEditor.resetError', err);
         this.saving.set(false);
       },
     });
@@ -1284,8 +1365,7 @@ export class AssetEditor implements OnInit {
     else dirty.add(field);
     this.dirtyLists.set(dirty);
     this.editors.setDirty(this.tabId(), this.dirtyCount() > 0);
-    this.saved.set(false);
-    this.saveError.set(null);
+    this.edited(field);
   }
 
   private adoptLists(asset: Asset): void {
@@ -1337,8 +1417,34 @@ export class AssetEditor implements OnInit {
     else dirty.add(field);
     this.dirtyFields.set(dirty);
     this.editors.setDirty(this.tabId(), dirty.size > 0);
+    this.edited(field);
+  }
+
+  protected problemsOf(field: string): readonly string[] {
+    return this.problems().fields[field] ?? [];
+  }
+
+  /**
+   * An edit answers its own field's reason. The other fields' stand until they are changed or the
+   * next save, so that putting one right does not hide the rest. A reason that names no field was
+   * said of the form as it was, and goes.
+   */
+  private edited(field: string): void {
     this.saved.set(false);
-    this.saveError.set(null);
+    const { [field]: _answered, ...fields } = this.problems().fields;
+    this.problems.set({ fields, general: [] });
+    if (Object.keys(fields).length === 0) this.saveError.set(null);
+  }
+
+  /** What could not be done, and MAM's reasons for it — none when it never answered. */
+  private refused(key: string, err: unknown): void {
+    const sentence = this.locale.t(key);
+    this.saveError.set(sentence);
+    this.problems.set(
+      wordsOf(err) === ''
+        ? NO_PROBLEMS
+        : placeProblems(rulesOf(err, sentence), (path) => FIELDS.has(path)),
+    );
   }
 
   /** EP-27.5: put a held value in the form — saving it is what takes it (and settles it in MAM). */
@@ -1352,7 +1458,7 @@ export class AssetEditor implements OnInit {
     if (!current) return;
     this.assetsApi.dismissDerived(current.id, field).subscribe({
       next: (asset) => this.asset.set(asset),
-      error: () => this.saveError.set(this.locale.t('provenance.dismissFailed')),
+      error: (err: unknown) => this.refused('provenance.dismissFailed', err),
     });
   }
 
@@ -1364,6 +1470,7 @@ export class AssetEditor implements OnInit {
 
     this.saving.set(true);
     this.saveError.set(null);
+    this.problems.set(NO_PROBLEMS);
     this.saved.set(false);
     this.assetsApi.update(this.assetId(), patch).subscribe({
       next: (asset) => {
@@ -1376,8 +1483,8 @@ export class AssetEditor implements OnInit {
         this.saved.set(true);
         this.loadInheritance();
       },
-      error: () => {
-        this.saveError.set(this.locale.t('assetEditor.saveError'));
+      error: (err: unknown) => {
+        this.refused('assetEditor.saveError', err);
         this.saving.set(false);
       },
     });
@@ -1459,8 +1566,11 @@ export class AssetEditor implements OnInit {
     return patch;
   }
 
+  /** Shown as MAM's own reasons are. */
   private invalid(field: EditableField): null {
-    this.saveError.set(this.locale.t('assetEditor.invalid.' + field));
+    const reason = this.locale.t('assetEditor.invalid.' + field);
+    this.saveError.set(this.locale.t('assetEditor.saveError'));
+    this.problems.set({ fields: { [field]: [reason] }, general: [] });
     return null;
   }
 

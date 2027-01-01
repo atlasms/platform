@@ -204,7 +204,11 @@ subtly wrong:
 Asset tabs render the real [`asset-editor.ts`](src/app/editors/asset-editor.ts). Every tab pane stays
 mounted while another tab is active; otherwise switching tabs would destroy unsaved form state
 while the tab continued to display its dirty dot. Saves send only changed fields and clear the dot
-only after MAM returns successfully. A failed save leaves the edits and dirty state intact.
+only after MAM returns successfully. A failed save leaves the edits and dirty state intact, and says
+why (EP-45.13): every reason MAM gave is listed above the form, and each one that names a field is under
+that field too, because this form is long enough to hide either place. An edit clears its own field's
+reason and leaves the others. Resetting a field to its category's value and dismissing a suggested value
+say why in the same way.
 
 The Basic-info form asks `PermissionService` separately for `core`, `taxonomy`, and `rights`, so a
 role can edit a title without also changing expiry or classification. These checks are affordances;
