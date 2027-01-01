@@ -399,9 +399,39 @@ assignment/status vocabularies; script formatting/prompter options.
   screen reader.
 - **Taken out is not deleted.** A story taken out is in no rundown, and can be brought into another from
   the list under the running order.
-- **People are shown by their id.** Only `user:admin` may read names today, as everywhere in Studio.
+- **People are shown by their id**, except to whoever may read names (§13i).
+
+### 13i. As built — EP-38.9: stories and scripts in Studio
+
+- **Stories** is a view of the Newsroom panel: every story of the channel, the newest first, narrowed by
+  status or to those in no rundown. Its pane reads one through. Writing in it is a tab of its own, which
+  a rundown's rows open too.
+- **The next step is offered by what the person may do:** `news:write` starts, sends to review and sends
+  back with a reason, `news:approve` passes to Ready. Passing names the version of the script on screen,
+  so what was read is what is approved. No step is taken while something typed is not stored.
+- **Nobody presses Save in a script.** A paragraph is saved 1.5 seconds after the last key in it, when it
+  is left, when the page is hidden, and when the tab is closed. Ctrl+Enter adds one after it, and
+  Alt with an arrow moves it.
+- **Two people in one paragraph** (§6.2). What somebody else changed is taken in where nobody typed.
+  Changes to different things of one paragraph (its text, its presenter, its clip) both stand. Two
+  changes of the same thing show both, and nothing of that paragraph is saved until the person takes one.
+  One that somebody removed while it was being written in stays on screen, to be put back or let go.
+- **One request at a time.** A reading that was asked for before a write was answered does not know of
+  it, so it is dropped and asked for again.
+- **Presence** is shown above the script and beside the paragraph. A browser window keeps one session id,
+  so a reload does not leave the person "also here" beside themselves.
+- **A clip's media** is found with the media browser's search, approved media first, since nothing else
+  airs. Chosen, it plays whole. Its points are typed as timecodes or marked on the frame in the media
+  editor's player. Why it cannot air stands beside it, and goes as soon as the media is approved.
+- **Lengths are worked out as they are typed**, with the rule Newsroom uses (§6.4).
+- **Names.** IAM tells names only to `user:admin`, so everybody else sees ids, except their own, which
+  says "you". An administrator assigns a story from a list of people, and anybody else by id or with
+  *Take it myself*. `core/names.store.ts` is the one place that decides it.
 
 ## 14. Open questions / future
+
+- Whether everyone in a channel may read its people's names. Until they may, a journalist sees who has a
+  story, or is writing beside them, as an id.
 
 - Depth of MOS integration (which devices/objects) — currently Could/Post
   ([FR-NRC-3](../../requirements/05-functional-requirements.md#newsroom)).

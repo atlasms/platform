@@ -20,9 +20,13 @@ import { addDays, daysBetween, instantAt, wallClock } from '../core/zoned.ts';
  * stand.
  */
 
-/** What its tab is called: a bulletin has one name every day, so the day is part of it. */
+/**
+ * What its tab is called: a bulletin has one name every day, so the day is part of it. The name is
+ * isolated (U+2068 … U+2069): a Latin one would take the day's number after it into its own
+ * direction, and a Persian page would read "11 · News at six Dey".
+ */
 export const rundownTitle = (r: Pick<Rundown, 'title' | 'date'>, locale: string): string =>
-  `${r.title} · ${formatWhen(locale, r.date, 'dayMonth')}`;
+  `\u2068${r.title}\u2069 · ${formatWhen(locale, r.date, 'dayMonth')}`;
 
 export function openRundown(
   editors: EditorStore,
@@ -44,7 +48,7 @@ export function lengthText(seconds: number): string {
 }
 
 /** Digits as a Persian or an Arabic keyboard types them, as the Latin ones they stand for. */
-const latinDigits = (text: string): string =>
+export const latinDigits = (text: string): string =>
   text
     .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));

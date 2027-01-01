@@ -1,17 +1,25 @@
 import { Injectable, inject } from '@angular/core';
 import { ApiClient } from './api-client.ts';
 import type {
+  AddParagraph,
+  AnnouncePresence,
   CreateRundown,
   CreateStory,
+  MoveStory,
+  Paragraph,
+  Presence,
   Rundown,
   RundownDetail,
   RundownPage,
   RundownState,
   RundownTemplate,
+  Script,
   Story,
   StoryPage,
   StoryStatus,
+  UpdateParagraph,
   UpdateRundown,
+  UpdateStory,
 } from './generated/newsroom.types.ts';
 import { NewsroomOperations as ops } from './generated/newsroom.operations.ts';
 
@@ -84,6 +92,53 @@ export class NewsroomService {
   /** At the end of `rundownId`, or in no rundown. */
   createStory(body: CreateStory) {
     return this.api.call(ops.createStory, { body }).as<Story>();
+  }
+
+  story(id: string) {
+    return this.api.call(ops.getStory, { params: { id } }).as<Story>();
+  }
+
+  /** Its fields. Its status moves with {@link moveStory}, its rundown with {@link order}. */
+  updateStory(id: string, body: UpdateStory) {
+    return this.api.call(ops.updateStory, { params: { id }, body }).as<Story>();
+  }
+
+  /** One that has not aired; it leaves its rundown, and its script goes with it. */
+  deleteStory(id: string, version: number) {
+    return this.api.call(ops.deleteStory, { params: { id }, query: { version } }).as<void>();
+  }
+
+  /**
+   * To Writing, Review or Ready. Back to Writing takes a reason, and Ready the version of the script
+   * that was read: one that was changed since is a 409.
+   */
+  moveStory(id: string, body: MoveStory) {
+    return this.api.call(ops.moveStory, { params: { id }, body }).as<Story>();
+  }
+
+  /** A story's script: its paragraphs, its timing, its clips' troubles and who has it open. */
+  script(storyId: string) {
+    return this.api.call(ops.getScript, { params: { storyId } }).as<Script>();
+  }
+
+  addParagraph(storyId: string, body: AddParagraph) {
+    return this.api.call(ops.addParagraph, { params: { storyId }, body }).as<Paragraph>();
+  }
+
+  /** One paragraph, changed or moved. A 409 carries it as it is now, in `details.current`. */
+  updateParagraph(storyId: string, id: string, body: UpdateParagraph) {
+    return this.api.call(ops.updateParagraph, { params: { storyId, id }, body }).as<Paragraph>();
+  }
+
+  removeParagraph(storyId: string, id: string, version: number) {
+    return this.api
+      .call(ops.removeParagraph, { params: { storyId, id }, query: { version } })
+      .as<void>();
+  }
+
+  /** "I am here": answers with everyone who has the script open. */
+  present(storyId: string, body: AnnouncePresence) {
+    return this.api.call(ops.announcePresence, { params: { storyId }, body }).as<Presence[]>();
   }
 
   /** The channel's rundown templates, by name. */

@@ -91,7 +91,7 @@ function setup(options: { permissions?: string[]; items?: Rundown[] | null; next
     answer('templates', templates);
   };
   const rows = () =>
-    [...root.querySelectorAll('[data-node]')].map((e) =>
+    [...root.querySelectorAll('[data-node]:not([data-node^="view:"])')].map((e) =>
       (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
     );
   const tab = () => TestBed.inject(EditorStore).activeTab();
@@ -117,7 +117,27 @@ describe('the Newsroom panel (EP-38.8)', () => {
   it('opens one as a tab named by its day', () => {
     const t = setup();
     t.press('[data-node="rundown:Six"]');
-    expect(t.tab()).toMatchObject({ type: 'rundown', resourceId: 'Six', title: 'Six · Jan 1' });
+    expect(t.tab()).toMatchObject({
+      type: 'rundown',
+      resourceId: 'Six',
+      title: '\u2068Six\u2069 · Jan 1',
+    });
+  });
+
+  it('the channel’s stories are a view above the days, and it is marked while it is open', () => {
+    const t = setup();
+    expect(t.root.querySelector('[data-node]')!.textContent!.trim()).toBe('Stories');
+    t.press('[data-node="view:stories"]');
+    expect(t.tab()).toMatchObject({
+      type: 'collection',
+      resourceId: 'newsroom/stories',
+      title: 'Stories',
+    });
+    const marked = () =>
+      t.root.querySelector('[data-node][aria-selected=true]')?.getAttribute('data-node');
+    expect(marked()).toBe('view:stories');
+    t.press('[data-node="rundown:Six"]');
+    expect(marked()).toBe('rundown:Six');
   });
 
   it('shows one day, and all of them again', () => {
@@ -199,7 +219,7 @@ describe('the Newsroom panel (EP-38.8)', () => {
     t.submit();
     expect(t.api.last('createRundown').args).toEqual([{ templateId: 't1', date: '2027-01-05' }]);
     t.answer('createRundown', rundown('Late', '2027-01-05', '18:00'));
-    expect(t.tab()).toMatchObject({ type: 'rundown', title: 'Late · Jan 5' });
+    expect(t.tab()).toMatchObject({ type: 'rundown', title: '\u2068Late\u2069 · Jan 5' });
     expect(t.root.querySelector<HTMLDetailsElement>('details.create')!.open).toBe(false);
     expect(t.api.of('rundowns')).toHaveLength(2);
   });

@@ -39,6 +39,7 @@ import { browserZone } from '../core/zoned.ts';
 import { openHistory } from '../panels/logs/log.model.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { PersonName } from './person-name.ts';
 import { RundownHandoff } from './rundown-handoff.ts';
 import {
   changedDetails,
@@ -61,11 +62,14 @@ import {
   type OrderChange,
   type RundownDraft,
 } from './rundown.model.ts';
+import { openStory } from './story.model.ts';
 
 /** A write that lost the race is done again over what is there now, this many times at most. */
 const ATTEMPTS = 4;
 /** A script being written announces every paragraph: the rundown is read once for a burst of them. */
 const SETTLE_MS = 300;
+/** Newsroom hears of an approval when this does, and needs a moment to have taken it in. */
+const MEDIA_SETTLE_MS = 1500;
 
 /**
  * A rundown, as an editor tab (EP-38.8; newsroom.md §13h): the running order, its timing against
@@ -89,6 +93,7 @@ const SETTLE_MS = 300;
     CdkDropListGroup,
     EditorHeader,
     Num,
+    PersonName,
     Problem,
     RundownHandoff,
     When,
@@ -333,7 +338,14 @@ const SETTLE_MS = 300;
                     {{ clock(starts()[i]?.at) }}
                   </td>
                   <td class="story">
-                    <span class="slug">{{ s.slug }}</span>
+                    <button
+                      type="button"
+                      class="link slug"
+                      [title]="named('rundown.openStory', s)"
+                      (click)="open(s)"
+                    >
+                      {{ s.slug }}
+                    </button>
                     @if (s.title) {
                       <span class="muted story-title">{{ s.title }}</span>
                     }
@@ -359,7 +371,7 @@ const SETTLE_MS = 300;
                   </td>
                   <td class="assignee">
                     @if (s.assignee) {
-                      <code>{{ s.assignee }}</code>
+                      <atlas-person [userId]="s.assignee" />
                     } @else {
                       <span class="muted">{{ locale.t('story.nobody') }}</span>
                     }
@@ -598,6 +610,7 @@ export class RundownEditor implements OnInit {
   // --- live -----------------------------------------------------------------------------------------
 
   private readonly heard = new Subject<void>();
+  private readonly heardMedia = new Subject<void>();
 
   constructor() {
     effect(() => {
@@ -605,6 +618,7 @@ export class RundownEditor implements OnInit {
       if (!channelId) return;
       void this.ws.subscribe(`atlas.${channelId}.rundown.>`);
       void this.ws.subscribe(`atlas.${channelId}.story.>`);
+      void this.ws.subscribe(`atlas.${channelId}.asset.>`);
     });
     this.ws.events$
       .pipe(takeUntilDestroyed())
@@ -612,6 +626,9 @@ export class RundownEditor implements OnInit {
     // A reconnect after a gap, or the poll while the socket is down.
     this.ws.resync$.pipe(takeUntilDestroyed()).subscribe(() => this.refresh());
     this.heard.pipe(debounceTime(SETTLE_MS), takeUntilDestroyed()).subscribe(() => this.refresh());
+    this.heardMedia
+      .pipe(debounceTime(MEDIA_SETTLE_MS), takeUntilDestroyed())
+      .subscribe(() => this.refresh());
   }
 
   ngOnInit(): void {
@@ -619,20 +636,27 @@ export class RundownEditor implements OnInit {
   }
 
   private onEvent(subject: string, payload: unknown): void {
-    const about = /^atlas\.[^.]+\.(rundown|story)\.updated$/.exec(subject)?.[1];
+    const about = /^atlas\.[^.]+\.(rundown\.updated|story\.updated|asset)/.exec(subject)?.[1];
     if (about === undefined) return;
     const event = payload as {
       channelId?: string;
-      payload?: { rundownId?: string; storyId?: string; deleted?: boolean };
+      payload?: { rundownId?: string; storyId?: string; assetId?: string };
     };
     if (event.channelId !== this.session.channelId()) return;
-    const { rundownId, storyId } = event.payload ?? {};
+    const { rundownId, storyId, assetId } = event.payload ?? {};
+    if (about === 'asset') {
+      // Only what is in the way is known by its media: an approval takes it out of it.
+      const stuck = this.stories().some((s) => s.issues?.some((i) => i.assetId === assetId));
+      if (assetId !== undefined && stuck) this.heardMedia.next();
+      return;
+    }
     // A story that left this rundown names the one it is in now, or none: it is known by its id.
     const ours =
       rundownId === this.rundownId() ||
-      (about === 'story' && (this.rundown()?.orderedStoryIds ?? []).includes(storyId ?? ''));
+      (about === 'story.updated' &&
+        (this.rundown()?.orderedStoryIds ?? []).includes(storyId ?? ''));
     if (ours) this.heard.next();
-    if (about === 'story' && this.looseOpen) this.readLoose();
+    if (about === 'story.updated' && this.looseOpen) this.readLoose();
   }
 
   // --- reading --------------------------------------------------------------------------------------
@@ -821,6 +845,10 @@ export class RundownEditor implements OnInit {
 
   protected history(): void {
     openHistory(this.editors, 'rundown', this.rundownId());
+  }
+
+  protected open(story: Story): void {
+    openStory(this.editors, story);
   }
 
   // --- the running order --------------------------------------------------------------------------

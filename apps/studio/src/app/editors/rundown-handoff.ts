@@ -18,6 +18,7 @@ import { newsroomRefusal } from '../core/newsroom-refusal.ts';
 import { NewsroomService } from '../core/newsroom.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { PersonName } from './person-name.ts';
 import { stillStands } from './rundown.model.ts';
 
 /**
@@ -36,7 +37,7 @@ import { stillStands } from './rundown.model.ts';
 @Component({
   selector: 'atlas-rundown-handoff',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [When],
+  imports: [PersonName, When],
   template: `
     <section class="handoff" [attr.aria-label]="locale.t('handoff.title')">
       <h3>{{ locale.t('handoff.title') }}</h3>
@@ -53,7 +54,7 @@ import { stillStands } from './rundown.model.ts';
           >
           <span>{{ standing() }}</span>
           <span class="muted">
-            {{ h.at | when }} · {{ locale.t('history.by') }} <code>{{ h.by }}</code>
+            {{ h.at | when }} · {{ locale.t('history.by') }} <atlas-person [userId]="h.by" />
           </span>
         </p>
         @if (h.placed; as p) {

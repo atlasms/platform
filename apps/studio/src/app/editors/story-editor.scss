@@ -1,0 +1,75 @@
+/* A story (EP-38.9): the editor header, where it stands and the next step, its details folded, and
+ * its script. */
+:host {
+  --editor-padding: var(--spacing-size160);
+  display: block;
+  max-inline-size: 60rem;
+  padding: 0 var(--editor-padding) var(--editor-padding);
+}
+
+.state {
+  padding: var(--spacing-size160) 0;
+}
+
+.message {
+  margin: 0 0 var(--spacing-size80);
+}
+
+.muted {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-body2);
+}
+
+.standing {
+  display: grid;
+  gap: var(--spacing-size80);
+}
+
+.standing p {
+  margin: 0;
+}
+
+.sent-back {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-size80);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-size40) var(--spacing-size120);
+}
+
+.facts > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-size40);
+}
+
+.reason {
+  display: grid;
+  gap: var(--spacing-size80);
+  justify-items: start;
+  max-inline-size: 40rem;
+}
+
+.reason label {
+  display: grid;
+  gap: var(--spacing-size40);
+  inline-size: 100%;
+  font-size: var(--font-size-body2);
+  color: var(--color-fg-muted);
+}
+
+.details {
+  margin-block: var(--spacing-size120);
+}
+
+.lost blockquote {
+  margin: 0 0 var(--spacing-size80);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

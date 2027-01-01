@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
-import type { RundownDetail, Story } from '../core/generated/newsroom.types.ts';
+import type { Paragraph, RundownDetail, Script, Story } from '../core/generated/newsroom.types.ts';
 import english from '../../locales/en-US.json';
 
 // What the newsroom screens' specs stand on (EP-38.8): a rundown and its stories, a Newsroom that
@@ -54,6 +54,30 @@ export function rundownOf(
     ...over,
   };
 }
+
+export const paragraph = (id: string, text: string, over: Partial<Paragraph> = {}): Paragraph => ({
+  id,
+  storyId: '01MB-PORT',
+  channelId: 'ch12',
+  kind: 'read',
+  text,
+  version: 1,
+  updatedBy: 'u9',
+  updatedAt: T0,
+  ...over,
+});
+
+/** A script of these paragraphs, read at 180 words a minute. */
+export const scriptOf = (paragraphs: readonly Paragraph[], over: Partial<Script> = {}): Script => ({
+  storyId: '01MB-PORT',
+  status: 'writing',
+  version: paragraphs.length,
+  paragraphs: [...paragraphs],
+  readingSpeed: 180,
+  issues: [],
+  present: [],
+  ...over,
+});
 
 /** One question a screen asked, and the answer the spec gives it. */
 export interface Call {

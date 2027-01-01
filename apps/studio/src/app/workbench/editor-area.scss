@@ -139,12 +139,15 @@
 
 .editor-body {
   flex: 1 1 auto;
-  padding: var(--spacing-size160);
+  padding: 0 var(--spacing-size160) var(--spacing-size160);
   overflow: auto;
 }
 
+/* The space above is the pane's, and scrolls away with it: the body's would stay, and what is
+   scrolled under a sticky header would show through above it. */
 .editor-pane {
   min-block-size: 100%;
+  padding-block-start: var(--spacing-size160);
 }
 
 /* A collection tab (issue 768) fills the body edge to edge and scrolls inside: its toolbar stays put
@@ -156,6 +159,7 @@
 
 .editor-pane.full {
   block-size: 100%;
+  padding-block-start: 0;
 }
 
 .empty-state {

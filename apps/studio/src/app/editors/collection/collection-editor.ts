@@ -26,6 +26,7 @@ import { RulesCollection } from './ingest/rules-collection.ts';
 import { TasksCollection } from './inbox/tasks-collection.ts';
 import { NotificationsCollection } from './inbox/notifications-collection.ts';
 import { MessagesCollection } from './inbox/messages-collection.ts';
+import { StoriesCollection } from './newsroom/stories-collection.ts';
 
 /**
  * A collection tab (#768): the editor-area type `collection`, its resource the view's key —
@@ -60,6 +61,7 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
     TasksCollection,
     NotificationsCollection,
     MessagesCollection,
+    StoriesCollection,
     MaintenanceView,
     ReportPage,
     RetentionView,
@@ -126,6 +128,9 @@ import { MessagesCollection } from './inbox/messages-collection.ts';
       }
       @case ('logs/user-activity') {
         <atlas-report-view name="user-activity" />
+      }
+      @case ('newsroom/stories') {
+        <atlas-stories-collection [tabId]="tabId()" />
       }
       @case ('ingest/queue') {
         <atlas-queue-collection [tabId]="tabId()" />

@@ -18,6 +18,9 @@ const EDITOR_OF: Readonly<Record<string, string>> = {
   role: 'role',
   rundown: 'rundown',
   schedule: 'schedule',
+  // A script is kept under its story's id, and is written in the story's tab.
+  script: 'story',
+  story: 'story',
   user: 'user',
   watcher: 'watcher',
   'web-target': 'web-target',

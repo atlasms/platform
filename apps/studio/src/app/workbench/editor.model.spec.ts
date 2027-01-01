@@ -346,6 +346,9 @@ describe('a tab of Studio’s own is named in the language chosen now (EP-45.6)'
     expect(titleKeyOf({ type: 'collection', resourceId: 'inbox/tasks' })).toBe(
       'inboxPanel.view.tasks',
     );
+    expect(titleKeyOf({ type: 'collection', resourceId: 'newsroom/stories' })).toBe(
+      'newsroomPanel.view.stories',
+    );
     expect(titleKeyOf({ type: 'collection', resourceId: 'schedule/rights' })).toBe(
       'schedulePanel.view.rights',
     );

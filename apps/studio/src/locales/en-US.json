@@ -2009,7 +2009,10 @@
     "loadError": "Could not load the rundowns.",
     "none": "No rundowns yet.",
     "noneThatDay": "No rundowns on that day.",
-    "createError": "Could not create the rundown."
+    "createError": "Could not create the rundown.",
+    "view": {
+      "stories": "Stories"
+    }
   },
   "rundown": {
     "state": {
@@ -2079,7 +2082,8 @@
     "bringIn": "Bring in a story that is in no rundown",
     "bringOne": "Add {story}",
     "noLoose": "Every story is in a rundown.",
-    "looseError": "Could not load the stories in no rundown."
+    "looseError": "Could not load the stories in no rundown.",
+    "openStory": "Open {story}"
   },
   "handoff": {
     "title": "Schedule",
@@ -2140,6 +2144,117 @@
     },
     "embargo": "Embargo until",
     "nobody": "nobody",
-    "noLength": "not known"
+    "noLength": "not known",
+    "you": "you",
+    "slug": "Slug",
+    "title": "Title",
+    "estimate": "Estimate",
+    "assignee": "With",
+    "role": "As",
+    "roleExample": "Reporter",
+    "due": "Due",
+    "embargoHint": "The slug and title show to everyone; this is a warning, and holds nothing back by itself.",
+    "takeIt": "Take it myself",
+    "withYou": "With you",
+    "inNone": "In no rundown",
+    "details": "Details and assignment",
+    "next": "Status and next step",
+    "sentBack": "Sent back:",
+    "move": {
+      "writing": "Start writing",
+      "review": "Send to review",
+      "ready": "Approve: ready to air",
+      "back": "Send back…"
+    },
+    "reason": "What needs to change",
+    "confirmBack": "Send back to writing",
+    "wait": "Waiting for the script to be saved",
+    "movedTo": "{story}: {status}",
+    "scriptMoved": "The script changed while you were reading it. Read it again before you approve it.",
+    "stale": "Someone changed the story meanwhile. This is the new version.",
+    "moveError": "Could not move the story on.",
+    "saveError": "Could not save. Your changes are still in the form.",
+    "theirs": "Someone else changed these details. Your changes are still in the form and are not saved.",
+    "gone": "This story has been deleted.",
+    "lost": "What you had written and was not saved",
+    "loadError": "Could not load this story.",
+    "confirmDelete": "Delete the story {story} and its script?",
+    "deleteError": "Could not delete the story.",
+    "notDeleted": "Someone changed the story meanwhile, so it was not deleted. This is the new version.",
+    "invalid": {
+      "slug": "Give it a slug.",
+      "estimate": "Enter a length, such as 1:30.",
+      "dueAt": "Enter the day and the time.",
+      "embargoUntil": "Enter the day and the time."
+    },
+    "settle": "A paragraph is not saved and waits for you"
+  },
+  "stories": {
+    "anyStatus": "Any status",
+    "none": "No stories.",
+    "open": "Open the story",
+    "rundown": "Rundown"
+  },
+  "script": {
+    "title": "Script",
+    "history": "Script history",
+    "speed": "at {n} words a minute",
+    "notSaved": "Not saved yet",
+    "allSaved": "All saved",
+    "alsoHere": "Also here:",
+    "closed": "The script is closed while the story is ready or on air. Send the story back to change it.",
+    "loadError": "Could not load the script.",
+    "kindOf": "Kind of paragraph",
+    "kind": {
+      "read": "Read",
+      "clip": "Clip",
+      "note": "Note"
+    },
+    "presenter": "Read by",
+    "noPresenter": "Anyone",
+    "saving": "Saving…",
+    "addAfter": "Add a paragraph after this one",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove the paragraph",
+    "confirmRemove": "Remove this paragraph and what is written in it?",
+    "textOf": "Text of paragraph {n}",
+    "hint": {
+      "read": "What the presenter reads",
+      "clip": "What is said or shown over the clip, for the gallery",
+      "note": "For the crew: not read on air"
+    },
+    "conflict": "Someone else changed this paragraph too. Theirs is saved; yours is above and is not.",
+    "keepMine": "Save mine in its place",
+    "takeTheirs": "Drop mine and use theirs",
+    "removed": "Someone removed this paragraph while you were changing it.",
+    "putBack": "Put it back with my text",
+    "letGo": "Drop what I wrote",
+    "failed": "This paragraph is not saved.",
+    "empty": "Nothing is written yet.",
+    "add": "Add a paragraph",
+    "changedMeanwhile": "Someone changed that paragraph meanwhile, so nothing was done to it. This is how it is now.",
+    "placeGone": "That paragraph is no longer in the script.",
+    "writeError": "Could not change the script.",
+    "movedTo": "Paragraph {n} of {of}",
+    "writingHere": "Writing here:"
+  },
+  "clip": {
+    "find": "Find media",
+    "approvedOnly": "Approved only",
+    "findError": "Could not search.",
+    "noneFound": "Nothing found.",
+    "none": "No media yet",
+    "preview": "Preview",
+    "hidePreview": "Hide the preview",
+    "previewError": "Could not load the preview.",
+    "choose": "Choose media",
+    "change": "Choose other media",
+    "in": "From",
+    "out": "To",
+    "lacks": {
+      "points": "Not saved: enter where it starts and ends, such as 00:00:12.",
+      "order": "Not saved: it must end after it starts."
+    }
   }
 }
