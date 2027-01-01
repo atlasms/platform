@@ -29,6 +29,7 @@ import {
   type PresenceRow,
 } from './store.ts';
 import type { Story } from './story.ts';
+import { nameKey, type RundownTemplate } from './template.ts';
 import { sortedAt, type WireItem } from './wire.ts';
 
 export const sqliteMigrations: Migration[] = [
@@ -129,6 +130,17 @@ export const sqliteMigrations: Migration[] = [
          ALTER TABLE rundowns ADD COLUMN due_at TEXT;
          CREATE INDEX IF NOT EXISTS rundowns_placed_idx ON rundowns (placed_in) WHERE placed_in IS NOT NULL;
          CREATE INDEX IF NOT EXISTS rundowns_due_idx ON rundowns (due_at) WHERE due_at IS NOT NULL;`,
+  },
+  {
+    id: 'newsroom_rundown_templates',
+    up: `CREATE TABLE IF NOT EXISTS rundown_templates (
+           id         TEXT PRIMARY KEY,
+           channel_id TEXT NOT NULL,
+           name_key   TEXT NOT NULL,
+           version    INTEGER NOT NULL,
+           data       TEXT NOT NULL,
+           UNIQUE (channel_id, name_key)
+         );`,
   },
 ];
 
@@ -275,6 +287,28 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
     async deleteParagraph(id, ifVersion) {
       return wrote('DELETE FROM paragraphs WHERE id = ? AND version = ?', [id, ifVersion]);
     },
+    async putTemplate(t, ifVersion) {
+      const params = [t.channelId, nameKey(t.name), t.version, JSON.stringify(t), t.id];
+      try {
+        return ifVersion === undefined
+          ? wrote(
+              `INSERT INTO rundown_templates (channel_id, name_key, version, data, id)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+              params,
+            )
+          : wrote(
+              `UPDATE rundown_templates SET channel_id = ?, name_key = ?, version = ?, data = ?
+               WHERE id = ? AND version = ?`,
+              [...params, ifVersion],
+            );
+      } catch (err) {
+        if (/UNIQUE constraint failed: rundown_templates\./.test(String(err))) return false;
+        throw err;
+      }
+    },
+    async deleteTemplate(id, ifVersion) {
+      return wrote('DELETE FROM rundown_templates WHERE id = ? AND version = ?', [id, ifVersion]);
+    },
     async putWire(w, ifVersion) {
       const params = [
         w.channelId,
@@ -354,6 +388,14 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         'SELECT data FROM rundowns WHERE id IN (SELECT value FROM json_each(?))',
         [JSON.stringify(ids)],
       );
+    },
+    async template(id) {
+      return all<RundownTemplate>('SELECT data FROM rundown_templates WHERE id = ?', [id])[0];
+    },
+    async templates(channelId) {
+      return all<RundownTemplate>('SELECT data FROM rundown_templates WHERE channel_id = ?', [
+        channelId,
+      ]);
     },
     async rundownsPlacedIn(scheduleId) {
       return all<Rundown>('SELECT data FROM rundowns WHERE placed_in = ?', [scheduleId]);

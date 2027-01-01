@@ -39,8 +39,9 @@ paths:
       tags: [rundowns]
       summary: Create a rundown (scope news:write)
       description: >-
-        A draft with no stories, or, from a template (EP-38.7), with the template's title, slot,
-        length and standing stories where the body gives none.
+        A draft with no stories, or, from a template (EP-38.7), with the template's standing stories
+        and its name, slot and length where the body gives none. A later change of the template
+        does not change the rundown.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreateRundown' } } } }
       responses:
         '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
@@ -698,11 +699,12 @@ components:
         estDurationSec: { type: integer, minimum: 0, maximum: 86400 }
     RundownTemplateInput:
       type: object
+      description: A field that is not one of these is a 422.
       required: [name, slotTime, timezone, plannedSec, stories]
-      additionalProperties: false
       properties:
-        name: { type: string, minLength: 1, maxLength: 120, description: Unique in the channel. }
+        name: { type: string, minLength: 1, maxLength: 120, description: 'Unique in the channel, capital letters aside. It is the title of a rundown made from it.' }
         slotTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: The slot's start on the channel's clock., example: '18:00' }
+        nextDay: { type: boolean, default: false, description: 'The slot is after midnight, on the day after the broadcast day it belongs to. Only before noon.' }
         timezone: { type: string, description: IANA zone the slot is told in., example: Europe/London }
         plannedSec: { type: integer, minimum: 1, maximum: 86400 }
         stories: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/StandingStory' } }

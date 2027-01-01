@@ -9,6 +9,7 @@ export {
   ScriptsController,
   SettingsController,
   StoriesController,
+  TemplatesController,
   WiresController,
   type NewsroomAppOptions,
 } from './app.ts';
@@ -32,5 +33,7 @@ export type { NewsroomStore, NewsroomTx } from './store.ts';
 export { pgMigrations, pgNewsroomStore } from './store-pg.ts';
 export { sqliteMigrations, sqliteNewsroomStore } from './store-sqlite.ts';
 export type { Story, StoryStatus, StoryView } from './story.ts';
+export type { RundownTemplate, StandingStory, TemplateInput } from './template.ts';
+export { Templates } from './templates.ts';
 export type { WireItem, WireView } from './wire.ts';
 export { FEED_ITEMS_PATTERN, Wires, type WireOutcome } from './wires.ts';

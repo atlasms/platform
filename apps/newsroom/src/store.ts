@@ -8,6 +8,7 @@ import type { After } from './page.ts';
 import type { Rundown, RundownState } from './rundown.ts';
 import type { Paragraph, Presence, Script, ScriptSize } from './script.ts';
 import type { Story, StoryStatus } from './story.ts';
+import type { RundownTemplate } from './template.ts';
 import type { WireItem } from './wire.ts';
 
 export interface RundownQuery {
@@ -67,6 +68,9 @@ export interface NewsroomTx {
   deleteScript(storyId: string, ifVersion: number): Promise<boolean>;
   putParagraph(paragraph: Paragraph, ifVersion: number | undefined): Promise<boolean>;
   deleteParagraph(id: string, ifVersion: number): Promise<boolean>;
+  /** `false` also where another template of the channel has its name (`nameKey`). */
+  putTemplate(template: RundownTemplate, ifVersion: number | undefined): Promise<boolean>;
+  deleteTemplate(id: string, ifVersion: number): Promise<boolean>;
   putWire(wire: WireItem, ifVersion: number | undefined): Promise<boolean>;
   /** Whether this message is new to us; marked with what it did, or not at all. */
   markSeen(messageId: string): Promise<boolean>;
@@ -103,6 +107,9 @@ export interface NewsroomStore {
   /** These stories' clips, each story's in script order. */
   clips(storyIds: readonly string[]): Promise<Paragraph[]>;
   media(assetIds: readonly string[]): Promise<MediaState[]>;
+  template(id: string): Promise<RundownTemplate | undefined>;
+  /** The channel's, in no order. */
+  templates(channelId: string): Promise<RundownTemplate[]>;
   wire(id: string): Promise<FoundWire | undefined>;
   wires(channelId: string, query: WireQuery): Promise<FoundWire[]>;
   /** Who said they are in this script since then. */

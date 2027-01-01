@@ -6,15 +6,16 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 
 ## What it owns
 
-| Table             | What                                                                           |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `rundowns`        | A bulletin's running order: its slot, its planned length, its stories in order |
-| `stories`         | An item of news, in one rundown or in none                                     |
-| `scripts`         | The order of a story's paragraphs, and the version any change of them moves    |
-| `paragraphs`      | One each, with its own version, its count of words and its clip's seconds      |
-| `script_presence` | Who has a script open: said every few seconds, and read by its age             |
-| `media_states`    | What MAM has said of each asset: approved or not, until when, how long         |
-| `wires`           | What the agencies sent, as it came, and the story that was made from it        |
+| Table               | What                                                                           |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `rundowns`          | A bulletin's running order: its slot, its planned length, its stories in order |
+| `stories`           | An item of news, in one rundown or in none                                     |
+| `scripts`           | The order of a story's paragraphs, and the version any change of them moves    |
+| `paragraphs`        | One each, with its own version, its count of words and its clip's seconds      |
+| `script_presence`   | Who has a script open: said every few seconds, and read by its age             |
+| `media_states`      | What MAM has said of each asset: approved or not, until when, how long         |
+| `wires`             | What the agencies sent, as it came, and the story that was made from it        |
+| `rundown_templates` | The channel's bulletins as it makes them every day                             |
 
 `outbox`, `seen` and `settings` are what every service has.
 
@@ -28,6 +29,7 @@ Design: [`newsroom.md`](../../docs/architecture/services/newsroom.md); contract:
 | `src/scripts.ts`                                  | Scripts: one paragraph at a time, and who else is there                |
 | `src/clips.ts`, `src/media.ts`                    | MAM's events, and which clips cannot air because of them               |
 | `src/handoff.ts`, `src/handoffs.ts`               | To Scheduling, its answers, and on air and done by the clock           |
+| `src/template.ts`, `src/templates.ts`             | Rundown templates, and when the slot of a day is                       |
 | `src/events.ts`                                   | What the consumers do alike: read an envelope, subscribe               |
 | `src/settings.ts`                                 | The reading speed                                                      |
 | `src/writer.ts`                                   | The unit of work: the rows of a change, its events and audit records   |
@@ -52,8 +54,9 @@ npm run k8s:up                     # builds atlas/newsroom:dev and deploys it wi
 ## Permissions
 
 `news:read` for every read, `news:write` for every change, `news:approve` to pass a story to Ready, and
-`news:send` to hand a bulletin over. The socket and the audit log read `rundown`, `story`, `script` and `wire` under the same `news:read`. The
-reading speed is `config:read` and `config:admin`, like every setting.
+`news:send` to hand a bulletin over. The socket and the audit log read `rundown`, `story`, `script` and `wire` under the same `news:read`. Rundown
+templates are written under `config:admin`. The reading speed is `config:read` and `config:admin`, like
+every setting.
 
 ## Configuration
 

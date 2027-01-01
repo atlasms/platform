@@ -100,9 +100,9 @@ export function storyView(
   };
 }
 
-const slug = (v: unknown) => text(v, 'slug', 120);
-const title = (v: unknown) => text(v, 'title', 300);
-const estDurationSec = (v: unknown) => integer(v, 'estDurationSec', { min: 0, max: 86_400 });
+export const slug = (v: unknown) => text(v, 'slug', 120);
+export const title = (v: unknown) => text(v, 'title', 300);
+export const estDurationSec = (v: unknown) => integer(v, 'estDurationSec', { min: 0, max: 86_400 });
 
 const assignee = (v: unknown) => id(v, 'assignee');
 const assignedRole = (v: unknown) => text(v, 'assignedRole', 60);

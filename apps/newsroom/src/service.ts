@@ -12,6 +12,7 @@ import {
   mustBeOpen,
   timingOf,
   type Rundown,
+  type FromTemplate,
   type RundownInput,
   type RundownOrder,
   type RundownPatch,
@@ -37,6 +38,8 @@ import {
   type StoryView,
 } from './story.ts';
 import { paragraphsIn, shortened, type Promotion, type WireItem } from './wire.ts';
+import { slotOf, type StandingStory } from './template.ts';
+import { Templates } from './templates.ts';
 import { Wires } from './wires.ts';
 import { differs, Writer, type Change } from './writer.ts';
 
@@ -59,6 +62,7 @@ export class NewsroomService {
   readonly clips: Clips;
   readonly wires: Wires;
   readonly handoffs: Handoffs;
+  readonly templates: Templates;
   readonly settings: NewsroomSettings;
   private readonly store: NewsroomStore;
   private readonly writer: Writer;
@@ -80,6 +84,7 @@ export class NewsroomService {
     this.settings = new NewsroomSettings({ store, writer, now });
     this.clips = new Clips({ store, now });
     this.wires = new Wires({ store, writer });
+    this.templates = new Templates({ store, writer, now });
     this.handoffs = new Handoffs({
       store,
       writer,
@@ -125,22 +130,46 @@ export class NewsroomService {
     return await this.detail(caller, await rundownOf(this.store, caller, id));
   }
 
-  async createRundown(caller: Caller, input: RundownInput): Promise<RundownView> {
+  /** Empty, or from a template with the stories it begins with, all in one transaction. */
+  async createRundown(caller: Caller, asked: RundownInput | FromTemplate): Promise<RundownView> {
     authorize(caller, 'news:write');
+    const { standing, ...input } = await this.begun(caller, asked);
+    checkSlot(input);
+    const id = ulid();
+    const stories = standing.map((s) => this.newStory(caller, s, id));
     const at = this.now().toISOString();
     const rundown: Rundown = {
-      id: ulid(),
+      id,
       channelId: caller.channelId,
       ...input,
       state: 'draft',
-      orderedStoryIds: [],
+      orderedStoryIds: stories.map((s) => s.id),
       version: 1,
       createdBy: caller.userId,
       createdAt: at,
       updatedAt: at,
     };
-    await this.writer.commit(caller, [{ kind: 'rundown', after: rundown }]);
+    await this.writer.commit(caller, [
+      { kind: 'rundown', after: rundown },
+      ...stories.map((story): Change => ({ kind: 'story', after: story })),
+    ]);
     return rundownView(rundown);
+  }
+
+  /** What was asked for, and the template's word where nothing was said. */
+  private async begun(
+    caller: Caller,
+    asked: RundownInput | FromTemplate,
+  ): Promise<RundownInput & { templateId?: string; standing: readonly StandingStory[] }> {
+    if (!('templateId' in asked)) return { ...asked, standing: [] };
+    const template = await this.templates.found(caller, asked.templateId);
+    return {
+      title: template.name,
+      slotStart: slotOf(template, asked.date),
+      plannedSec: template.plannedSec,
+      ...asked,
+      standing: template.stories,
+    };
   }
 
   async updateRundown(caller: Caller, id: string, patch: RundownPatch): Promise<RundownView> {

@@ -51,6 +51,7 @@ import {
 import type { Caller as ServiceCaller } from './caller.ts';
 import { parseAddParagraph, parseAnnouncePresence, parseUpdateParagraph } from './script.ts';
 import type { NewsroomService } from './service.ts';
+import { parseReplaceTemplate, parseTemplate } from './template.ts';
 import { parsePromoteWire } from './wire.ts';
 import { parseCreateStory, parseMoveStory, parseUpdateStory, STORY_STATUSES } from './story.ts';
 
@@ -418,6 +419,57 @@ export class WiresController {
   }
 }
 
+@ApiTags('templates')
+@Controller('api/v1/rundown-templates')
+export class TemplatesController {
+  constructor(private readonly api: NewsroomApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listRundownTemplates', summary: "The channel's rundown templates" })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.templates.list(await this.api.caller(h, cid));
+  }
+
+  @Post()
+  @ApiOperation({ operationId: 'createRundownTemplate', summary: 'Define a template' })
+  async create(@Headers() h: HeaderMap, @Correlation() cid: string, @Body() body: unknown) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.templates.create(caller, parseTemplate(body));
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getRundownTemplate', summary: 'One template' })
+  async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.templates.get(await this.api.caller(h, cid), id);
+  }
+
+  @Put(':id')
+  @ApiOperation({ operationId: 'replaceRundownTemplate', summary: 'Replace a template' })
+  async replace(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const { version, input } = parseReplaceTemplate(body);
+    return await this.api.service.templates.replace(caller, id, version, input);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'deleteRundownTemplate', summary: 'Remove a template' })
+  async remove(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Query() query: Q,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    await this.api.service.templates.remove(caller, id, versionIn(query));
+  }
+}
+
 @ApiTags('settings')
 @Controller('api/v1/settings/newsroom')
 export class SettingsController {
@@ -465,6 +517,7 @@ export class NewsroomModule {
       module: NewsroomModule,
       controllers: [
         RundownsController,
+        TemplatesController,
         StoriesController,
         ScriptsController,
         WiresController,

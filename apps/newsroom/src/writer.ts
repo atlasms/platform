@@ -23,6 +23,7 @@ import type { Rundown } from './rundown.ts';
 import { auditedFields, type Script } from './script.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
 import type { Story } from './story.ts';
+import type { RundownTemplate } from './template.ts';
 import type { WireItem } from './wire.ts';
 
 /** A row before and after one change: no `before` made it, no `after` deleted it. */
@@ -34,6 +35,7 @@ export type Change =
   /** The script, with every paragraph that differs from `before` by identity. */
   | ({ kind: 'script'; story: Story } & Revision<Script>)
   | { kind: 'wire'; before?: WireItem; after: WireItem }
+  | ({ kind: 'template' } & Revision<RundownTemplate>)
   /** Read and not written: what the change was decided on, which must not have moved. */
   | { kind: 'held-story'; story: Story }
   | { kind: 'held-script'; storyId: string; version: number };
@@ -49,7 +51,7 @@ export const differs = (before: object, after: object): boolean =>
   Object.keys(delta(fieldsOf(before), fieldsOf(after))).length > 0;
 
 /**
- * Rundowns first, then stories, then scripts, then wires, each by id: every writer takes its rows in one order,
+ * Rundowns first, then stories, then scripts, wires and templates, each by id: every writer takes its rows in one order,
  * so two of them wait for each other and never deadlock.
  */
 function rank(c: Change): string {
@@ -66,6 +68,8 @@ function rank(c: Change): string {
       return `2 ${c.storyId}`;
     case 'wire':
       return `3 ${c.after.id}`;
+    case 'template':
+      return `4 ${(c.after ?? c.before).id}`;
   }
 }
 
@@ -85,6 +89,10 @@ async function write(tx: NewsroomTx, c: Change): Promise<boolean> {
       return await tx.holdScript(c.storyId, c.version);
     case 'wire':
       return await tx.putWire(c.after, c.before?.version);
+    case 'template':
+      return c.after !== undefined
+        ? await tx.putTemplate(c.after, c.before?.version)
+        : await tx.deleteTemplate(c.before.id, c.before.version);
     case 'script': {
       if (c.after === undefined) return await tx.deleteScript(c.before.storyId, c.before.version);
       if (!(await tx.putScript(c.after, c.before?.version))) return false;
@@ -224,6 +232,11 @@ export class Writer {
           at: wire.receivedAt,
         } satisfies EventPayloads['wire.received'];
         return [this.record(author, 'wire.received', event), audit];
+      }
+      // No event of its own: whoever shows a list of them reads it again.
+      case 'template': {
+        const { id } = c.after ?? c.before;
+        return [this.revision(author, 'rundown-template', id, c, fieldsOf).audit];
       }
       case 'held-story':
       case 'held-script':

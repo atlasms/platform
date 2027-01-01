@@ -63,6 +63,12 @@ export function integer(
   return value;
 }
 
+export function bool(value: unknown, name: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') throw new ValidationError(`${name} must be true or false`);
+  return value;
+}
+
 export function id(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || !isUlid(value))

@@ -706,3 +706,72 @@ test('a bulletin holds clips up to its very end, and up to a number', () => {
   assert.deepEqual(problems(MAX_CLIPS, 1800), []);
   assert.deepEqual(problems(MAX_CLIPS + 1, 1800), [{ kind: 'too-many-clips', most: MAX_CLIPS }]);
 });
+
+test('rundown templates over HTTP, and a rundown from one', async () => {
+  const { app, call } = await harness({ permissions: ['news:read', 'news:write', 'config:admin'] });
+  const url = '/api/v1/rundown-templates';
+  const six = {
+    name: ' News at six ',
+    slotTime: '18:00',
+    timezone: 'Europe/London',
+    plannedSec: 1800,
+    stories: [{ slug: 'HEADLINES', estDurationSec: 45 }],
+  };
+  const made = await call('POST', url, six);
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const { id, channelId, version, createdBy, createdAt, updatedAt, ...rest } = made.body;
+  assert.deepEqual([channelId, version, createdBy, createdAt], [CH, 1, 'user-1', updatedAt]);
+  assert.deepEqual(rest, { ...six, name: 'News at six', nextDay: false });
+  assert.deepEqual((await call('GET', url)).body, [made.body]);
+  assert.deepEqual((await call('GET', `${url}/${id}`)).body, made.body);
+
+  const rundown = await call('POST', URL_RUNDOWNS, { templateId: id, date: '2027-07-15' });
+  assert.equal(rundown.status, 201, JSON.stringify(rundown.body));
+  assert.deepEqual(
+    [rundown.body.title, rundown.body.slotStart, rundown.body.orderedStoryIds.length],
+    ['News at six', '2027-07-15T17:00:00.000Z', 1],
+  );
+  const none = await call('POST', URL_RUNDOWNS, { templateId: ulid(), date: '2027-07-15' });
+  assert.equal(none.status, 404);
+  for (const body of [
+    { templateId: id },
+    { templateId: 'x', date: '2027-07-15' },
+    { date: '2027-07-15' },
+  ]) {
+    assert.equal((await call('POST', URL_RUNDOWNS, body)).status, 422, JSON.stringify(body));
+  }
+
+  const refused: [object, RegExp][] = [
+    [{ name: '' }, /name must not be empty/],
+    [{ slotTime: '24:00' }, /slotTime must be a time/],
+    [{ slotTime: undefined }, /slotTime must be a time/],
+    [{ timezone: 'Europe/Nowhere' }, /timezone must be an IANA zone/],
+    [{ timezone: undefined }, /timezone must be an IANA zone/],
+    [{ plannedSec: 0 }, /plannedSec must be/],
+    [{ nextDay: 'yes' }, /nextDay must be true or false/],
+    [{ nextDay: true }, /nextDay is for a slot after midnight/],
+    [{ nextDay: true, slotTime: '12:00' }, /nextDay is for a slot after midnight/],
+    [{ stories: undefined }, /stories must be a list/],
+    [{ stories: [{}] }, /stories\[0\]: slug is required/],
+    [
+      { stories: [{ slug: 'A' }, { slug: 'B', estDurationSec: -1 }] },
+      /stories\[1\]: estDurationSec/,
+    ],
+    [{ stories: [{ slug: 'A', status: 'ready' }] }, /unknown field: status/],
+    [{ stories: Array.from({ length: 51 }, () => ({ slug: 'A' })) }, /at most 50 stories/],
+    [{ id }, /unknown field: id/],
+  ];
+  for (const [over, message] of refused) {
+    const res = await call('POST', url, { ...six, name: 'Other', ...over });
+    assert.equal(res.status, 422, JSON.stringify(over));
+    assert.match(res.body.message, message);
+  }
+  const replaced = await call('PUT', `${url}/${id}`, { ...six, nextDay: true, slotTime: '11:59', version: 1 }); // prettier-ignore
+  assert.deepEqual([replaced.status, replaced.body.version, replaced.body.nextDay], [200, 2, true]);
+  assert.equal((await call('PUT', `${url}/${id}`, six)).status, 422, 'over which version?');
+  assert.equal((await call('PUT', `${url}/${id}`, { ...six, version: 1 })).status, 409);
+  assert.equal((await call('DELETE', `${url}/${id}`)).status, 422);
+  assert.equal((await call('DELETE', `${url}/${id}?version=2`)).status, 204);
+  assert.equal((await call('GET', `${url}/${id}`)).status, 404);
+  await app.close();
+});

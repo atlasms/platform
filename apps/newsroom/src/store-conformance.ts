@@ -21,6 +21,7 @@ import type { Caller } from './caller.ts';
 import type { Paragraph } from './script.ts';
 import { NewsroomService, type RundownView } from './service.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
+import type { TemplateInput } from './template.ts';
 
 export interface NewsroomStoreHarness {
   /** A clean store, plus the outbox store the relay drains — both on the same database. */
@@ -2206,5 +2207,230 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
       [],
       'there is nothing left to wait for',
     );
+  });
+
+  // --- rundown templates (EP-38.7) ---------------------------------------------------------------------
+
+  const configurer = (): Caller => person('user-config', 'news:read', 'config:admin');
+  const template = (over: Partial<TemplateInput> = {}): TemplateInput => ({
+    name: 'News at six',
+    slotTime: '18:00',
+    nextDay: false,
+    timezone: 'Europe/London',
+    plannedSec: 1800,
+    stories: [
+      { slug: 'HEADLINES', estDurationSec: 45 },
+      { slug: 'WEATHER', title: 'The weather', estDurationSec: 90 },
+      { slug: 'GOODNIGHT' },
+    ],
+    ...over,
+  });
+
+  it('a rundown from a template has its slot on its own day, its length and its stories', async ({
+    service,
+    said,
+    order,
+  }) => {
+    const { templates } = service;
+    const made = await templates.create(configurer(), template());
+    const [record, ...more] = await said();
+    assert.deepEqual(more, [], 'a template announces nothing but its history');
+    const { entityType, entityId, action } = record!.payload as never as EventPayloads['audit.recorded']; // prettier-ignore
+    assert.deepEqual(
+      [entityType, entityId, action],
+      ['rundown-template', made.id, 'rundown-template.created'],
+    );
+
+    const from = async (date: string, over: object = {}) => {
+      const input = { templateId: made.id, date, ...over };
+      const { id } = await service.createRundown(caller(), input);
+      await order(id);
+      return await service.getRundown(caller(), id);
+    };
+    const winter = await from('2027-01-15');
+    assert.deepEqual(
+      [winter.title, winter.date, winter.slotStart, winter.plannedSec, winter.templateId],
+      ['News at six', '2027-01-15', '2027-01-15T18:00:00.000Z', 1800, made.id],
+    );
+    assert.deepEqual(
+      winter.stories.map((s) => [s.slug, s.title, s.estDurationSec, s.status, s.createdBy]),
+      [
+        ['HEADLINES', undefined, 45, 'assigned', 'user-1'],
+        ['WEATHER', 'The weather', 90, 'assigned', 'user-1'],
+        ['GOODNIGHT', undefined, undefined, 'assigned', 'user-1'],
+      ],
+    );
+    assert.deepEqual([winter.state, winter.version], ['draft', 1]);
+    const events = await said();
+    assert.equal(events.filter((e) => e.type === 'rundown.updated').length, 1);
+    assert.equal(events.filter((e) => e.type === 'story.updated').length, 3);
+
+    const summer = await from('2027-07-15');
+    assert.equal(
+      summer.slotStart,
+      '2027-07-15T17:00:00.000Z',
+      'six on the clock is an hour earlier',
+    );
+    const ids = [...winter.orderedStoryIds, ...summer.orderedStoryIds];
+    assert.equal(new Set(ids).size, 6, 'each has stories of its own');
+
+    const special = { title: 'Election night', slotStart: '2027-01-16T21:00:00.000Z', plannedSec: 7200 }; // prettier-ignore
+    const other = await from('2027-01-16', special);
+    assert.deepEqual(
+      [other.title, other.slotStart, other.plannedSec, other.stories.length],
+      [special.title, special.slotStart, special.plannedSec, 3],
+    );
+    await assert.rejects(from('2027-01-16', { slotStart: '2027-01-20T21:00:00.000Z' }), invalid(/is not on/)); // prettier-ignore
+
+    const late = await templates.create(
+      configurer(),
+      template({ name: 'Late', slotTime: '00:30', nextDay: true, timezone: 'Asia/Tehran', stories: [] }), // prettier-ignore
+    );
+    const night = await service.createRundown(caller(), {
+      templateId: late.id,
+      date: '2027-01-15',
+    });
+    assert.deepEqual(
+      [night.date, night.slotStart, night.orderedStoryIds],
+      ['2027-01-15', '2027-01-15T21:00:00.000Z', []],
+    );
+  });
+
+  it('a template is changed over the version read, and the rundowns made from it are not', async ({
+    service,
+    store,
+    said,
+  }) => {
+    const { templates } = service;
+    const c = configurer();
+    const made = await templates.create(c, template());
+    const input = { templateId: made.id, date: '2027-01-15' };
+    const { id } = await service.createRundown(caller(), input);
+    await said();
+    const fewer = template({ name: 'News at Six', stories: [{ slug: 'HEADLINES' }] });
+    const changed = await templates.replace(c, made.id, 1, fewer);
+    assert.deepEqual(
+      [changed.version, changed.name, changed.stories, changed.createdAt],
+      [2, 'News at Six', [{ slug: 'HEADLINES' }], made.createdAt],
+    );
+    assert.deepEqual(await templates.get(caller(), made.id), changed);
+    const [record] = await said();
+    const { delta, revision } = record!.payload as never as EventPayloads['audit.recorded'];
+    assert.deepEqual([Object.keys(delta).sort(), revision], [['name', 'stories'], 2]);
+    const rundown = await service.getRundown(caller(), id);
+    assert.deepEqual([rundown.title, rundown.stories.length], ['News at six', 3]);
+
+    await assert.rejects(templates.replace(c, made.id, 1, template()), conflict(/reload/));
+    assert.deepEqual(
+      await templates.replace(c, made.id, 2, fewer),
+      changed,
+      'the same is no change',
+    );
+    assert.deepEqual(await said(), []);
+    await assert.rejects(templates.remove(c, made.id, 1), conflict(/reload/));
+    await templates.remove(c, made.id, 2);
+    await assert.rejects(templates.get(caller(), made.id), notFound);
+    await assert.rejects(service.createRundown(caller(), input), notFound);
+    assert.equal((await service.getRundown(caller(), id)).templateId, made.id, 'it is a record');
+    assert.equal(await store.template(made.id), undefined);
+  });
+
+  it('a template’s name is the channel’s own, and the list is by name', async ({
+    service,
+    store,
+  }) => {
+    const { templates } = service;
+    const c = configurer();
+    const [six, late] = [
+      await templates.create(c, template()),
+      await templates.create(c, template({ name: 'late' })),
+    ];
+    await templates.create(c, template({ name: 'Zebra' }));
+    await templates.create(c, template({ name: 'Émile' }));
+    await assert.rejects(
+      templates.create(c, template({ name: 'NEWS AT SIX' })),
+      (err: Conflict) => {
+        assert.deepEqual(err.details, { templateId: six.id });
+        return conflict(/there is a rundown template News at six already/)(err);
+      },
+    );
+    await assert.rejects(
+      templates.replace(c, late.id, 1, template()),
+      conflict(/News at six already/),
+    );
+    assert.deepEqual(
+      (await templates.list(caller())).map((t) => t.name),
+      ['Émile', 'late', 'News at six', 'Zebra'],
+    );
+
+    // Two people at once: one of them is told that the name is taken.
+    const twice = await Promise.allSettled([
+      templates.create(c, template({ name: 'Noon' })),
+      templates.create(c, template({ name: 'noon' })),
+    ]);
+    assert.deepEqual(twice.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    const renamed = await Promise.allSettled([
+      templates.replace(c, six.id, 1, template({ name: 'Evening' })),
+      templates.replace(c, late.id, 1, template({ name: 'EVENING' })),
+    ]);
+    assert.deepEqual(renamed.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    for (const r of [...twice, ...renamed]) {
+      if (r.status === 'rejected') conflict(/already/)(r.reason);
+    }
+    const zebra = (await store.templates(CH)).find((t) => t.name === 'Zebra')!;
+    await store.transaction(async (tx) => {
+      assert.equal(await tx.putTemplate({ ...zebra, version: 10 }, 9), false);
+      assert.equal(await tx.deleteTemplate(zebra.id, 9), false);
+    });
+    assert.deepEqual(
+      await templates.get(c, zebra.id),
+      zebra,
+      'over the version read, or not at all',
+    );
+    // Whatever was read before, the row itself does not take a name that is there.
+    await store
+      .transaction(async (tx) => {
+        const taken = { ...zebra, name: 'ÉMILE', version: 2 };
+        assert.equal(await tx.putTemplate(taken, 1), false);
+        return Promise.reject(new Error('given up'));
+      })
+      .catch((err: Error) => assert.equal(err.message, 'given up'));
+  });
+
+  it('a channel has a bounded number of templates', async ({ service, store }) => {
+    const first = await service.templates.create(configurer(), template());
+    await store.transaction(async (tx) => {
+      for (let i = 1; i < 200; i++) {
+        assert.ok(await tx.putTemplate({ ...first, id: ulid(), name: `T${i}` }, undefined));
+      }
+    });
+    await assert.rejects(
+      service.templates.create(configurer(), template({ name: 'One more' })),
+      conflict(/at most 200/),
+    );
+    const renamed = await service.templates.replace(configurer(), first.id, 1, template({ name: 'x' })); // prettier-ignore
+    assert.equal(renamed.version, 2, 'and those that are there can change');
+  });
+
+  it('templates are configuration to write, and each channel has its own', async ({ service }) => {
+    const { templates } = service;
+    const made = await templates.create(configurer(), template());
+    await assert.rejects(templates.create(caller(), template({ name: 'x' })), forbidden);
+    await assert.rejects(templates.replace(caller(), made.id, 1, template()), forbidden);
+    await assert.rejects(templates.remove(caller(), made.id, 1), forbidden);
+    const nobody = person('user-nobody', 'config:admin');
+    await assert.rejects(templates.list(nobody), forbidden);
+    await assert.rejects(templates.get(nobody, made.id), forbidden);
+
+    const away = caller('ch99');
+    assert.deepEqual(await templates.list(away), []);
+    await assert.rejects(templates.get(away, made.id), notFound);
+    const input = { templateId: made.id, date: '2027-01-15' };
+    await assert.rejects(service.createRundown(away, input), notFound);
+    const theirs = { ...configurer(), channelId: 'ch99' };
+    await assert.rejects(templates.replace(theirs, made.id, 1, template()), notFound);
+    await assert.rejects(templates.remove(theirs, made.id, 1), notFound);
+    const same = await templates.create(theirs, template());
+    assert.equal(same.name, made.name, 'a name is taken in one channel');
   });
 }

@@ -25,6 +25,8 @@ export interface Rundown {
   plannedSec: number;
   state: RundownState;
   orderedStoryIds: string[];
+  /** What it was made from, which may be gone. */
+  templateId?: string;
   /** The last time it was handed to Scheduling, and what became of that. */
   handoff?: Handoff;
   version: number;
@@ -91,18 +93,35 @@ export function checkSlot({ date, slotStart }: Pick<Rundown, 'date' | 'slotStart
 }
 
 const title = (v: unknown) => text(v, 'title', 200);
-const plannedSec = (v: unknown) => integer(v, 'plannedSec', { min: 1, max: DAY_SEC });
+export const plannedSec = (v: unknown) => integer(v, 'plannedSec', { min: 1, max: DAY_SEC });
 
-export function parseCreateRundown(value: unknown): RundownInput {
-  const b = bodyOf(value, ['title', 'date', 'slotStart', 'plannedSec']);
+/** From a template, with only what is to be different from it. */
+export type FromTemplate = { templateId: string; date: string } & Partial<RundownInput>;
+
+export function parseCreateRundown(value: unknown): RundownInput | FromTemplate {
+  const b = bodyOf(value, ['templateId', 'title', 'date', 'slotStart', 'plannedSec']);
+  const templateId = id(b['templateId'], 'templateId');
   const input = {
-    title: required(title(b['title']), 'title'),
+    title: title(b['title']),
     date: required(day(b['date'], 'date'), 'date'),
-    slotStart: required(instant(b['slotStart'], 'slotStart'), 'slotStart'),
-    plannedSec: required(plannedSec(b['plannedSec']), 'plannedSec'),
+    slotStart: instant(b['slotStart'], 'slotStart'),
+    plannedSec: plannedSec(b['plannedSec']),
   };
-  checkSlot(input);
-  return input;
+  if (templateId === undefined) {
+    return {
+      title: required(input.title, 'title'),
+      date: input.date,
+      slotStart: required(input.slotStart, 'slotStart'),
+      plannedSec: required(input.plannedSec, 'plannedSec'),
+    };
+  }
+  return {
+    templateId,
+    date: input.date,
+    ...(input.title !== undefined ? { title: input.title } : {}),
+    ...(input.slotStart !== undefined ? { slotStart: input.slotStart } : {}),
+    ...(input.plannedSec !== undefined ? { plannedSec: input.plannedSec } : {}),
+  };
 }
 
 export interface RundownPatch {

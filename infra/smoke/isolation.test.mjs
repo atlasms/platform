@@ -723,6 +723,26 @@ test('isolation: Newsroom — another channel’s rundown and stories are not fo
   assert.match(taken.body.message, /does not exist/);
   assert.equal((await owner.get(storyUrl)).body.rundownId, undefined, 'the owner’s story moved');
 
+  const template = await owner.post('/api/v1/rundown-templates', {
+    name: `isolation ${run}`,
+    slotTime: '18:00',
+    timezone: 'UTC',
+    plannedSec: 1800,
+    stories: [],
+  });
+  assert.equal(template.status, 201, template.text);
+  made.entityIds.add(template.body.id);
+  const templateUrl = `/api/v1/rundown-templates/${template.body.id}`;
+  hidden(await rival.get(templateUrl), 'a rundown template');
+  hidden(
+    await rival.post('/api/v1/rundowns', { templateId: template.body.id, date: day }),
+    'a rundown from another channel’s template',
+  );
+  const templates = await rival.get('/api/v1/rundown-templates');
+  assert.equal(templates.status, 200, templates.text);
+  assert.ok(!JSON.stringify(templates.body).includes(run), 'the list carries another channel’s');
+  assert.equal((await owner.del(`${templateUrl}?version=1`)).status, 204);
+
   const rundowns = await rival.get(`/api/v1/rundowns?date=${day}&limit=200`);
   assert.equal(rundowns.status, 200, rundowns.text);
   assert.ok(!idsOf(rundowns.body).has(rundown.body.id), 'the list carries another channel’s');
