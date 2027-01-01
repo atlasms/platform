@@ -274,7 +274,9 @@ message naming the owner's id never reaches the owner's socket).
 
 ## 14. Open questions / future
 
-- Presence/collaborative-cursor features for the [Newsroom](newsroom.md) and editor (Post-v1.0).
+- Cursors shared between people, and presence in the media editor (Post-v1.0). Who has a story open,
+  and in which paragraph, is built: `live.<channel>.story.presence`, EP-38.3
+  ([newsroom §6.2](newsroom.md#62-two-people-in-one-script)).
 - Whether to expose an outbound webhook/SSE bridge for third parties via
   [Integration](integration-feeds.md) rather than raw WSS.
 - Per-tenant fan-out isolation guarantees in large multi-tenant SaaS.
