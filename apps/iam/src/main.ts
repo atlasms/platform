@@ -237,6 +237,8 @@ async function seedAccount(
           'news:read',
           'news:write',
           'news:approve',
+          // EP-38.6: hand a bulletin over to Scheduling.
+          'news:send',
         ],
         scope: { channelIds: [channelId] },
       },
