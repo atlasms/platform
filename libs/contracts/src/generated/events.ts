@@ -413,28 +413,32 @@ export interface EditorRenderRequestedPayload {
   requestedBy?: string;
 }
 
-/** Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId` (or answers feed.item.rejected), later by Newsroom (wires) and by Logging. */
+/** Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId`, by Newsroom, which keeps a wire item under `mappedWireId` (EP-38.5) — each may answer feed.item.rejected — and by Logging. */
 export interface FeedItemReceivedPayload {
   feedId: Ulid;
+  /** What the feed is called, for who cannot read feeds: a journalist sees where a wire came from (EP-38.5). */
+  feedName?: string;
   /** The run that found the item (EP-32.5). */
   runId?: Ulid;
   /** The item's identity within its feed: the source's own id (the mapping's `key`), or `sha256:<hex>` of the mapped fields when the mapping has none. Integration announces each once per feed. */
   itemId: string;
-  /** What the mapping produces, e.g. "wire", "asset", "metadata". EP-32.5 produces "asset". */
+  /** What the item becomes: "asset" (MAM) or "wire" (Newsroom). A consumer passes over what is not its own. */
   targetType: string;
   /** For targetType asset: the id Integration minted for the asset — MAM creates it under this id, so a redelivery cannot create two. */
   mappedAssetId?: Ulid;
-  /** The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). Open here because MAM checks every value as it creates the asset, by the same rules as POST /assets. */
+  /** For targetType wire: the id Integration minted for the wire item. */
+  mappedWireId?: Ulid;
+  /** The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). For a wire: headline, body, itemId, publishedAt, embargoUntil, urgency, language. Open here because whoever the item is for checks every value: MAM by the same rules as POST /assets. */
   fields?: Record<string, unknown>;
   receivedAt: string;
 }
 
-/** Emitted by MAM when it cannot create the asset a feed.item.received describes (EP-32.5; integration-feeds.md §13.4) — a category that is not live, a label no term answers to, an extended field the category's schema does not have. Committed with MAM's seen-mark: the item is acknowledged, not retried, and nothing is created. Consumed by Integration's delivery log (EP-32.6) and by Logging. */
+/** Emitted by MAM when it cannot create the asset a feed.item.received describes (EP-32.5; integration-feeds.md §13.4) — a category that is not live, a label no term answers to, an extended field the category's schema does not have — and by Newsroom when it cannot keep the wire item (EP-38.5). Committed with the consumer's seen-mark: the item is acknowledged, not retried, and nothing is created. Consumed by Integration's delivery log (EP-32.6) and by Logging. */
 export interface FeedItemRejectedPayload {
   feedId: Ulid;
   runId?: Ulid;
   itemId: string;
-  /** The id the asset would have had. */
+  /** The id the asset would have had; absent for a wire item. */
   mappedAssetId?: Ulid;
   /** Every reason, each naming its field. */
   problems: string[];
@@ -810,6 +814,8 @@ export interface StoryUpdatedPayload {
   storyId: Ulid;
   /** The rundown this story is in after the change, if any. */
   rundownId?: Ulid;
+  /** The wire item it was made from, if it was from one. That item is used from the story's version 1, and free again when the story is deleted. */
+  wireId?: Ulid;
   /** What the newsroom calls it: what a notification names it by. */
   slug?: string;
   status: 'assigned' | 'writing' | 'review' | 'ready' | 'onair';
@@ -976,6 +982,24 @@ export interface UserUpdatedPayload {
   at: string;
 }
 
+/** Emitted by Newsroom when it has kept a wire item (EP-38.5; newsroom.md §6.3). Consumed by Integration's delivery log, whose item it settles by `wireId`, by the WebSocket service (an open list of wires reads again) and by Logging; read under news:read. It carries the headline and never the text. */
+export interface WireReceivedPayload {
+  /** Minted by Integration, which announced the item under it. */
+  wireId: Ulid;
+  /** The inbound feed it came by. */
+  source: Ulid;
+  /** What that feed was called when the item came. */
+  sourceName?: string;
+  /** The agency's own id. A later item of the same feed and id is a version of it. */
+  itemId?: string;
+  headline: string;
+  /** IPTC's scale: 1 is the most urgent. */
+  urgency?: number;
+  embargoUntil?: string;
+  /** When Integration received it. */
+  at: string;
+}
+
 /** Emitted by BMS when the channel's CATALOG of workflows changes — a version published, a workflow activated, deactivated or archived (EP-22.11). The catalog (`GET /workflows/catalog`) is every ACTIVE workflow with its published definition, which every authenticated user's client keeps a copy of; this event is broadcast to all of them so each refetches what changed (an ETag'd catalog read, or the one version) and drops what left. Saving a draft does not emit it: drafts are not in anyone's copy. */
 export interface WorkflowChangedPayload {
   workflowId: Ulid;
@@ -1126,6 +1150,7 @@ export interface EventPayloads {
   'transcode.started': TranscodeStartedPayload;
   'user.created': UserCreatedPayload;
   'user.updated': UserUpdatedPayload;
+  'wire.received': WireReceivedPayload;
   'workflow.changed': WorkflowChangedPayload;
   'workflow.completed': WorkflowCompletedPayload;
   'workflow.step.requested': WorkflowStepRequestedPayload;

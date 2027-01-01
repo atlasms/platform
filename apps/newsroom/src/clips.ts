@@ -1,8 +1,8 @@
 // MAM's word on the media in scripts: taking it off the bus, and judging clips by it.
 
-import { envelopeShapeErrors, validatePayload, type Envelope } from '@atlas/contracts';
-import type { Broker, Message, Subscription } from '@atlas/messaging';
-import { Conflict, ValidationError } from '@atlas/service-kit';
+import type { Message } from '@atlas/messaging';
+import { Conflict } from '@atlas/service-kit';
+import { eventIn } from './events.ts';
 import { afterEvent, issueOf, MEDIA_EVENTS, type ClipIssue } from './media.ts';
 import { slotEnd } from './rundown.ts';
 import type { NewsroomStore } from './store.ts';
@@ -22,21 +22,11 @@ export class Clips {
   /**
    * One event of an asset into the record of it. The mark that it was seen and the record commit
    * together, and the record is read locked, so that two replicas with two events of one asset do
-   * not each apply theirs over the same old record. What is not an envelope is thrown, and
-   * dead-lettered in the end, never skipped.
+   * not each apply theirs over the same old record.
    */
   async apply(msg: Message): Promise<MediaOutcome> {
-    const refuse = (errors: readonly { path: string; message: string }[]) => {
-      const why = errors.map((e) => `${e.path} ${e.message}`).join('; ');
-      return new ValidationError(`message ${msg.id} on ${msg.subject}: ${why}`);
-    };
-    const shape = envelopeShapeErrors(msg.body);
-    if (!shape.valid) throw refuse(shape.errors);
-    const envelope = msg.body as Envelope<{ assetId: string }>;
-    if (!MEDIA_EVENTS.includes(envelope.type)) return 'ignored';
-    const check = validatePayload(envelope.type, envelope.payload);
-    if (!check.valid) throw refuse(check.errors);
-
+    const envelope = eventIn<{ assetId: string }>(msg, MEDIA_EVENTS);
+    if (envelope === undefined) return 'ignored';
     const { assetId } = envelope.payload;
     return await this.store.transaction(async (tx) => {
       if (!(await tx.markSeen(msg.id))) return 'duplicate';
@@ -92,24 +82,3 @@ export class Clips {
  * own, and an approval and the edit after it on two would be applied in whatever order they ran.
  */
 export const MEDIA_EVENTS_PATTERN = 'atlas.*.asset.*';
-
-export function startMediaConsumer(options: {
-  broker: Broker;
-  clips: Clips;
-  maxAttempts?: number;
-  onHandled?: (subject: string, outcome: MediaOutcome) => void;
-  onError?: (err: unknown, msg: Message) => void;
-}): Subscription {
-  return options.broker.subscribe(
-    MEDIA_EVENTS_PATTERN,
-    async (msg) => {
-      try {
-        options.onHandled?.(msg.subject, await options.clips.apply(msg));
-      } catch (err) {
-        options.onError?.(err, msg);
-        throw err;
-      }
-    },
-    { maxAttempts: options.maxAttempts ?? 5 },
-  );
-}

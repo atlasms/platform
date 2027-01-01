@@ -334,7 +334,9 @@ test('a successful run announces each NEW item once: feed.item.received with a m
     durationSec: 3,
   });
   const recorded = await h.store.feedItem(feed.id, 'a');
-  assert.equal(recorded?.assetId, a?.mappedAssetId);
+  assert.deepEqual([recorded?.targetType, recorded?.targetId], ['asset', a?.mappedAssetId]);
+
+  assert.ok(!('mappedWireId' in (a ?? {})));
 
   // The source fixed B: the next run announces B, and A is a duplicate.
   answer = {
@@ -387,4 +389,37 @@ test('a run whose outcome cannot be written announces nothing — the items roll
     ).length,
     0,
   );
+});
+
+test('EP-38.5: a feed for a wire announces wires, under ids of their own', async () => {
+  const h = harness();
+  answer = { status: 200, body: DOC };
+  await h.allow('feeds.test');
+  const mapping = {
+    items: '$.items[*]',
+    key: '$.id',
+    fields: [{ source: '$.headline', target: 'headline' }],
+  };
+  const feed = await h.service.createInboundFeed(
+    admin,
+    h.feedInput({ name: 'Agency', targetType: 'wire', mapping }),
+  );
+  await h.service.requestRun(runner, feed.id);
+  assert.equal(await h.service.workOnce('pod-a'), 'succeeded');
+  const announced = (await new SqliteOutboxStore(h.store.db).listUnsent(100))
+    .map((r) => r.message.body as Envelope)
+    .filter((e) => e.type === 'feed.item.received')
+    .map((e) => e.payload as unknown as EventPayloads['feed.item.received']);
+  assert.deepEqual(
+    announced.map((p) => [p.itemId, p.targetType, p.feedName, p.fields]),
+    [
+      ['a', 'wire', 'Agency', { headline: 'A' }],
+      ['b', 'wire', 'Agency', { headline: 'B' }],
+    ],
+    'C has no headline',
+  );
+  const a = announced[0]!;
+  assert.ok(!('mappedAssetId' in a), 'it is no asset');
+  const recorded = await h.store.feedItem(feed.id, 'a');
+  assert.deepEqual([recorded?.targetType, recorded?.targetId], ['wire', a.mappedWireId]);
 });

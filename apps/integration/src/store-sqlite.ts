@@ -21,6 +21,7 @@ import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
 import { itemKeyOf, type WebPublication } from './web.ts';
+import type { TargetType } from './mapping.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -86,6 +87,11 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_items_asset_idx ON feed_items (asset_id);
          CREATE INDEX IF NOT EXISTS feed_items_log_idx ON feed_items (feed_id, first_seen_at, item_key);
          CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
+  {
+    // EP-38.5: what the item became; `asset_id` is the id minted for it, whichever it is.
+    id: 'integration_feed_item_target',
+    up: `ALTER TABLE feed_items ADD COLUMN target_type TEXT NOT NULL DEFAULT 'asset';`,
   },
   {
     // EP-37.4: outbound feeds — a slug unique across the deployment (/pub/{slug} names no channel) —
@@ -210,7 +216,8 @@ const itemOf = (r: Record<string, string | null>): FeedItem => ({
   feedId: r['feed_id']!,
   itemKey: r['item_key']!,
   channelId: r['channel_id']!,
-  assetId: r['asset_id']!,
+  targetType: r['target_type'] as TargetType,
+  targetId: r['asset_id']!,
   runId: r['run_id']!,
   firstSeenAt: r['first_seen_at']!,
   status: r['status'] as FeedItem['status'],
@@ -290,10 +297,19 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
     async recordItem(item) {
       const result = db
         .prepare(
-          `INSERT INTO feed_items (feed_id, item_key, channel_id, asset_id, run_id, first_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+          `INSERT INTO feed_items
+             (feed_id, item_key, channel_id, target_type, asset_id, run_id, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
         )
-        .run(item.feedId, item.itemKey, item.channelId, item.assetId, item.runId, item.firstSeenAt);
+        .run(
+          item.feedId,
+          item.itemKey,
+          item.channelId,
+          item.targetType,
+          item.targetId,
+          item.runId,
+          item.firstSeenAt,
+        );
       return Number(result.changes) === 1;
     },
     async settleItem(where, outcome) {
@@ -667,9 +683,10 @@ export function sqliteIntegrationStore(path = ':memory:'): IntegrationStore & { 
         .get(feedId, itemKey) as Record<string, string> | undefined;
       return row ? itemOf(row) : undefined;
     },
-    async feedItemByAsset(assetId) {
-      const row = db.prepare('SELECT * FROM feed_items WHERE asset_id = ?').get(assetId) as
-        Record<string, string> | undefined;
+    async feedItemByTarget(type, id) {
+      const row = db
+        .prepare('SELECT * FROM feed_items WHERE asset_id = ? AND target_type = ?')
+        .get(id, type) as Record<string, string> | undefined;
       return row ? itemOf(row) : undefined;
     },
     async deliveries(feedId, query) {

@@ -57,6 +57,10 @@ Every producer publishes `body: buildEnvelope({ type, channelId, payload })`, so
 
 `/metrics` is unauthenticated, so a `username` label publishes the account list to anyone who can reach the port — and a login spray writes its guesses into a document it can read back. It is the same bug as the cardinality one: a series per guess. Who failed is an AUDIT question; how many failed is the metrics question, and its label set is closed (#205).
 
+## Never do the work inside an optional call's arguments
+
+`onHandled?.(subject, await handle(msg))` does not handle the message when nobody passes `onHandled`: an optional call that is skipped does not evaluate its arguments. The message is then acknowledged and gone. Every service's `main.ts` passes the callback, so none has lost a message this way; a test that did not pass it found it (EP-38.5). Await the handler on a line of its own, then report.
+
 ## The gateway's routing table is `productionRoutes`, held to the contracts
 
 The production table is `productionRoutes` in `apps/api-gateway/src/routing.ts`; `defaultRoutes` beside it is a TEST fixture listing services that do not exist. EP-19.1 added a route to the fixture only and found it when smoke got the gateway's own `no route` 404; EP-21.1 found MAM's `/search`, `/tags` and `/field-schemas` had NO route at all while Studio called them. Now `test/routes.test.ts` reads every deployed service's OpenAPI contract and fails on a declared path that does not reach its owner — a new service means its contract in that test's `DEPLOYED` and its prefixes in `productionRoutes`.

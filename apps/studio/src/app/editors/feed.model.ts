@@ -4,6 +4,8 @@
 
 import type {
   FeedMapping,
+  FeedTargetType,
+  FeedTemplate,
   InboundFeed,
   InboundFeedInput,
   MappingRow,
@@ -22,38 +24,48 @@ export const TRANSFORM_KINDS: readonly TransformKind[] = [
   'join',
   'default',
   'lookup',
+  'html',
 ];
+
+/** What a feed's items can become (EP-38.5), in the order the form offers them. */
+export const TARGET_TYPES: readonly FeedTargetType[] = ['asset', 'wire'];
 
 /**
- * What MAM creates an asset with (integration-feeds.md §6.2) — offered as suggestions; any
- * `extended.<key>` is typed. Integration's list is the authority: a target it does not know is its
- * 422, under the row.
+ * What MAM creates an asset with, or Newsroom a wire (integration-feeds.md §6.2) — offered as
+ * suggestions; any `extended.<key>` of an asset is typed. Integration's list is the authority: a
+ * target it does not know is its 422, under the row.
  */
-export const KNOWN_TARGETS: readonly string[] = [
-  'title',
-  'description',
-  'mediaType',
-  'fileType',
-  'categoryId',
-  'episodeNo',
-  'allowedBroadcastCount',
-  'durationSec',
-  'productionDate',
-  'expiresAt',
-  'genre',
-  'supplyType',
-  'productionGroup',
-  'structureId',
-  'subjectIds',
-  'classificationIds',
-  'tags',
-];
+export const KNOWN_TARGETS: Readonly<Record<FeedTargetType, readonly string[]>> = {
+  asset: [
+    'title',
+    'description',
+    'mediaType',
+    'fileType',
+    'categoryId',
+    'episodeNo',
+    'allowedBroadcastCount',
+    'durationSec',
+    'productionDate',
+    'expiresAt',
+    'genre',
+    'supplyType',
+    'productionGroup',
+    'structureId',
+    'subjectIds',
+    'classificationIds',
+    'tags',
+  ],
+  wire: ['headline', 'body', 'itemId', 'publishedAt', 'embargoUntil', 'urgency', 'language'],
+};
 
-/** Every mapping maps these (MAM creates no asset without them) — a constant row will do. */
-export const REQUIRED_TARGETS: readonly string[] = ['title', 'mediaType', 'fileType'];
+/** Every mapping maps these (nothing is made of an item without them) — a constant row will do. */
+export const REQUIRED_TARGETS: Readonly<Record<FeedTargetType, readonly string[]>> = {
+  asset: ['title', 'mediaType', 'fileType'],
+  wire: ['headline'],
+};
 
 /** Targets whose `default` value is a number, not text. */
-const NUMERIC_TARGETS = new Set(['episodeNo', 'allowedBroadcastCount', 'durationSec']);
+const NUMERIC_TARGETS = new Set(['episodeNo', 'allowedBroadcastCount', 'durationSec', 'urgency']);
 
 /** The date formats Integration names; anything else is a pattern of yyyy MM dd HH mm ss. */
 export const DATE_FORMATS: readonly string[] = [
@@ -84,6 +96,7 @@ export interface FeedDraft {
   name: string;
   description: string;
   format: 'json' | 'xml';
+  targetType: FeedTargetType;
   url: string;
   enabled: boolean;
   /** `null` — run only when asked. */
@@ -120,17 +133,14 @@ function transformDraftOf(t: MappingTransform | undefined): TransformDraft {
   };
 }
 
-export function draftOf(feed: InboundFeed): FeedDraft {
+/** A mapping as the form holds it. */
+function mappingDraftOf(
+  mapping: FeedMapping | undefined,
+): Pick<FeedDraft, 'items' | 'key' | 'rows'> {
   return {
-    name: feed.name,
-    description: feed.description ?? '',
-    format: feed.format,
-    url: feed.source.url,
-    enabled: feed.enabled,
-    everyMinutes: feed.schedule?.everyMinutes ?? null,
-    items: feed.mapping?.items ?? '',
-    key: feed.mapping?.key ?? '',
-    rows: (feed.mapping?.fields ?? []).map((r) => ({
+    items: mapping?.items ?? '',
+    key: mapping?.key ?? '',
+    rows: (mapping?.fields ?? []).map((r) => ({
       source: r.source ?? '',
       target: r.target,
       transform: transformDraftOf(r.transform),
@@ -138,11 +148,34 @@ export function draftOf(feed: InboundFeed): FeedDraft {
   };
 }
 
+export function draftOf(feed: InboundFeed): FeedDraft {
+  return {
+    name: feed.name,
+    description: feed.description ?? '',
+    format: feed.format,
+    // A feed from before there was a choice makes assets.
+    targetType: feed.targetType ?? 'asset',
+    url: feed.source.url,
+    enabled: feed.enabled,
+    everyMinutes: feed.schedule?.everyMinutes ?? null,
+    ...mappingDraftOf(feed.mapping),
+  };
+}
+
 /**
  * A NEW feed's mapping starts with the rows every mapping needs, so the first save is not three
  * 422s; the operator fills their sources (or makes them constants).
  */
-export const starterRows = (): RowDraft[] => REQUIRED_TARGETS.map((t) => emptyRow(t));
+export const starterRows = (type: FeedTargetType): RowDraft[] =>
+  REQUIRED_TARGETS[type].map((t) => emptyRow(t));
+
+/** The form with a ready-made mapping taken into it, and the format and target that mapping is for. */
+export const withTemplate = (d: FeedDraft, t: FeedTemplate): FeedDraft => ({
+  ...d,
+  format: t.format,
+  targetType: t.targetType,
+  ...mappingDraftOf(t.mapping),
+});
 
 /** The transform as sent: its kind and only the parameters that kind takes. */
 export function transformOf(t: TransformDraft, target: string): MappingTransform | undefined {
@@ -195,6 +228,7 @@ export function inputOf(d: FeedDraft): InboundFeedInput {
     name: d.name.trim(),
     ...(d.description.trim() !== '' ? { description: d.description.trim() } : {}),
     format: d.format,
+    targetType: d.targetType,
     source: { url: d.url.trim() },
     ...(mapping ? { mapping } : {}),
     ...(d.everyMinutes !== null ? { schedule: { everyMinutes: d.everyMinutes } } : {}),
@@ -216,6 +250,7 @@ const FIELD_PATHS = new Set([
   'name',
   'description',
   'format',
+  'targetType',
   'source.url',
   'schedule.everyMinutes',
   'enabled',
@@ -247,6 +282,6 @@ export function placeFeedProblems(message: string): FeedProblems {
   return { fields, rows, general };
 }
 
-/** The targets the mapping lacks of the three every mapping needs. */
+/** The targets the mapping lacks of those every mapping needs. */
 export const missingTargets = (d: FeedDraft): string[] =>
-  REQUIRED_TARGETS.filter((t) => !d.rows.some((r) => r.target.trim() === t));
+  REQUIRED_TARGETS[d.targetType].filter((t) => !d.rows.some((r) => r.target.trim() === t));

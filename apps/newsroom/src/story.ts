@@ -30,6 +30,10 @@ export interface Story {
   assignedRole?: string;
   dueAt?: string;
   estDurationSec?: number;
+  /** The wire item it was made from. */
+  wireId?: string;
+  /** Nothing of it airs before this. */
+  embargoUntil?: string;
   version: number;
   createdBy: string;
   createdAt: string;
@@ -43,6 +47,7 @@ export interface StoryInput {
   assignee?: string;
   assignedRole?: string;
   dueAt?: string;
+  embargoUntil?: string;
 }
 
 /**
@@ -95,6 +100,7 @@ const estDurationSec = (v: unknown) => integer(v, 'estDurationSec', { min: 0, ma
 const assignee = (v: unknown) => id(v, 'assignee');
 const assignedRole = (v: unknown) => text(v, 'assignedRole', 60);
 const dueAt = (v: unknown) => instant(v, 'dueAt');
+const embargoUntil = (v: unknown) => instant(v, 'embargoUntil');
 
 /** The fields that were sent. */
 const sent = <T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } =>
@@ -111,6 +117,7 @@ export function parseCreateStory(value: unknown): { fields: StoryInput; rundownI
     'assignee',
     'assignedRole',
     'dueAt',
+    'embargoUntil',
   ]);
   const rundownId = id(b['rundownId'], 'rundownId');
   return {
@@ -122,6 +129,7 @@ export function parseCreateStory(value: unknown): { fields: StoryInput; rundownI
         assignee: assignee(b['assignee']),
         assignedRole: assignedRole(b['assignedRole']),
         dueAt: dueAt(b['dueAt']),
+        embargoUntil: embargoUntil(b['embargoUntil']),
       }),
     },
     ...(rundownId !== undefined ? { rundownId } : {}),
@@ -137,6 +145,7 @@ export interface StoryPatch {
   assignee?: string | null;
   assignedRole?: string | null;
   dueAt?: string | null;
+  embargoUntil?: string | null;
 }
 
 export function parseUpdateStory(value: unknown): StoryPatch {
@@ -148,6 +157,7 @@ export function parseUpdateStory(value: unknown): StoryPatch {
     'assignee',
     'assignedRole',
     'dueAt',
+    'embargoUntil',
   ]);
   return {
     version: versionOf(b['version']),
@@ -158,6 +168,7 @@ export function parseUpdateStory(value: unknown): StoryPatch {
       assignee: clearable(b['assignee'], assignee),
       assignedRole: clearable(b['assignedRole'], assignedRole),
       dueAt: clearable(b['dueAt'], dueAt),
+      embargoUntil: clearable(b['embargoUntil'], embargoUntil),
     }),
   };
 }

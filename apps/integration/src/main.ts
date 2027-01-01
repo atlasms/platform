@@ -201,7 +201,7 @@ async function startBroker(): Promise<void> {
     return;
   }
 
-  // EP-32.6: MAM's answers to the items feeds announced, into the delivery log (§13.5). Every
+  // EP-32.6: the answers to the items feeds announced, into the delivery log (§13.5). Every
   // replica attaches to the same durables, so each answer is recorded once.
   startDeliveryConsumer({
     broker,

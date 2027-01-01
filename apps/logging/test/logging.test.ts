@@ -378,7 +378,7 @@ test('visibility: an entry needs <domain>:read, and audit.recorded needs the ENT
     permission: 'schedule:read',
   });
   // The newsroom's nouns (EP-38) read as Newsroom serves them, the change and its record alike.
-  for (const entityType of ['rundown', 'story', 'script']) {
+  for (const entityType of ['rundown', 'story', 'script', 'wire']) {
     assert.deepEqual(requiredRule({ ...base, type: 'audit.recorded', payload: { entityType } }), {
       permission: 'news:read',
     });

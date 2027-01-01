@@ -19,6 +19,7 @@ import type { DeliveryReceipt } from './receipt.ts';
 import type { PushState } from './push.ts';
 import type { WebTarget } from './web-target.ts';
 import { itemKeyOf, type WebPublication } from './web.ts';
+import type { TargetType } from './mapping.ts';
 import type { DeliveryCounts, FeedItem, FeedRun } from './run.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 
@@ -85,6 +86,12 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS feed_items_log_idx
            ON feed_items (feed_id, first_seen_at COLLATE "C", item_key COLLATE "C");
          CREATE INDEX IF NOT EXISTS feed_items_run_idx ON feed_items (run_id, status);`,
+  },
+  {
+    // EP-38.5: an item may be a wire, and then `asset_id` is the id minted for that. The column
+    // keeps its name: a replica of the version before still writes to it while this one starts.
+    id: 'integration_feed_item_target',
+    up: `ALTER TABLE feed_items ADD COLUMN IF NOT EXISTS target_type text NOT NULL DEFAULT 'asset';`,
   },
   {
     // EP-37.4: outbound feeds — a slug unique across the deployment (/pub/{slug} names no channel) —
@@ -206,6 +213,7 @@ interface ItemRow {
   item_key: string;
   channel_id: string;
   asset_id: string;
+  target_type: TargetType;
   run_id: string;
   first_seen_at: string;
   status: FeedItem['status'];
@@ -217,7 +225,8 @@ const itemOf = (r: ItemRow): FeedItem => ({
   feedId: r.feed_id,
   itemKey: r.item_key,
   channelId: r.channel_id,
-  assetId: r.asset_id,
+  targetType: r.target_type,
+  targetId: r.asset_id,
   runId: r.run_id,
   firstSeenAt: r.first_seen_at,
   status: r.status,
@@ -288,13 +297,15 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
           },
           async recordItem(item) {
             const result = await client.query(
-              `INSERT INTO feed_items (feed_id, item_key, channel_id, asset_id, run_id, first_seen_at)
-               VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+              `INSERT INTO feed_items
+                 (feed_id, item_key, channel_id, target_type, asset_id, run_id, first_seen_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
               [
                 item.feedId,
                 item.itemKey,
                 item.channelId,
-                item.assetId,
+                item.targetType,
+                item.targetId,
                 item.runId,
                 item.firstSeenAt,
               ],
@@ -685,10 +696,11 @@ export function pgIntegrationStore(pool: PgPool): IntegrationStore {
       );
       return rows[0] ? itemOf(rows[0]) : undefined;
     },
-    async feedItemByAsset(assetId) {
-      const { rows } = await pool.query<ItemRow>('SELECT * FROM feed_items WHERE asset_id = $1', [
-        assetId,
-      ]);
+    async feedItemByTarget(type, id) {
+      const { rows } = await pool.query<ItemRow>(
+        'SELECT * FROM feed_items WHERE asset_id = $1 AND target_type = $2',
+        [id, type],
+      );
       return rows[0] ? itemOf(rows[0]) : undefined;
     },
     async deliveries(feedId, query) {

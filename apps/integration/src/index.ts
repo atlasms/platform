@@ -24,7 +24,8 @@ export {
   parseDocument,
   parseMapping,
   runMapping,
-  TARGETS,
+  TARGET_SETS,
+  TARGET_TYPES,
   TRANSFORM_KINDS,
   type FeedMapping,
   type FieldValue,
@@ -32,8 +33,11 @@ export {
   type MappingRow,
   type MappingRun,
   type PendingLookup,
+  type TargetType,
   type Transform,
 } from './mapping.ts';
+export { FEED_TEMPLATES, type FeedTemplate } from './templates.ts';
+export { textOfHtml } from './html.ts';
 export { parseXml, type XmlElement } from './xml.ts';
 export { startWebConsumer, type WebConsumerOptions } from './web-consumer.ts';
 export {
@@ -129,6 +133,7 @@ export {
   type DeliveryCounts,
   type DeliveryQuery,
   type DeliveryStatus,
+  type FeedDelivery,
   type FeedItem,
   type FeedRun,
   type NewFeedItem,

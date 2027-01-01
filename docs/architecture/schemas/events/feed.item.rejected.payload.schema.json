@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/feed.item.rejected.payload.schema.json",
   "title": "feed.item.rejected payload",
-  "description": "Emitted by MAM when it cannot create the asset a feed.item.received describes (EP-32.5; integration-feeds.md §13.4) — a category that is not live, a label no term answers to, an extended field the category's schema does not have. Committed with MAM's seen-mark: the item is acknowledged, not retried, and nothing is created. Consumed by Integration's delivery log (EP-32.6) and by Logging.",
+  "description": "Emitted by MAM when it cannot create the asset a feed.item.received describes (EP-32.5; integration-feeds.md §13.4) — a category that is not live, a label no term answers to, an extended field the category's schema does not have — and by Newsroom when it cannot keep the wire item (EP-38.5). Committed with the consumer's seen-mark: the item is acknowledged, not retried, and nothing is created. Consumed by Integration's delivery log (EP-32.6) and by Logging.",
   "type": "object",
   "required": ["feedId", "itemId", "problems"],
   "additionalProperties": false,
@@ -12,7 +12,7 @@
     "itemId": { "type": "string", "maxLength": 512 },
     "mappedAssetId": {
       "$ref": "../common.schema.json#/$defs/Ulid",
-      "description": "The id the asset would have had."
+      "description": "The id the asset would have had; absent for a wire item."
     },
     "problems": {
       "type": "array",

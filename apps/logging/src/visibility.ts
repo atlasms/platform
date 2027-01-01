@@ -165,7 +165,7 @@ const CONFIG_REGISTRIES: ReadonlySet<string> = new Set([
 ]);
 const STORAGE_ADMINISTRATION: ReadonlySet<string> = new Set(['storage-target', 'tier-policy']);
 const PLAYOUT: ReadonlySet<string> = new Set(['export-profile', 'playout', 'playout-export']);
-const NEWSROOM: ReadonlySet<string> = new Set(['rundown', 'story', 'script']);
+const NEWSROOM: ReadonlySet<string> = new Set(['rundown', 'story', 'script', 'wire']);
 const INGEST_ADMINISTRATION: ReadonlySet<string> = new Set([
   'acceptance-rule-set',
   'watcher',

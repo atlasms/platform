@@ -12,6 +12,15 @@ export interface Caller {
   correlationId?: string;
 }
 
+/** Who a change is by: a person or, with no `userId`, this service on a message's account. */
+export interface Author {
+  channelId: string;
+  userId?: string;
+  correlationId?: string;
+  /** The message that caused it. */
+  causationId?: string;
+}
+
 export function authorize(caller: Caller, permission: string): void {
   const decision = canEnforce(caller.policy, permission, { channelId: caller.channelId });
   if (!decision.allowed) throw new Forbidden(decision.reason ?? `missing ${permission}`);

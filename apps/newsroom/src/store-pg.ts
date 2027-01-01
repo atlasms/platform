@@ -23,11 +23,13 @@ import {
   presenceOf,
   scriptFrom,
   searchText,
+  type FoundWire,
   type NewsroomStore,
   type NewsroomTx,
   type PresenceRow,
 } from './store.ts';
 import type { Story } from './story.ts';
+import { sortedAt, type WireItem } from './wire.ts';
 
 export const pgMigrations: Migration[] = [
   outboxMigration,
@@ -105,7 +107,35 @@ export const pgMigrations: Migration[] = [
            data       jsonb NOT NULL
          );`,
   },
+  {
+    // `at` is what the list is by. `item_id` finds the other versions of one item (`newer` below).
+    id: 'newsroom_wires',
+    up: `CREATE TABLE IF NOT EXISTS wires (
+           id               text PRIMARY KEY,
+           channel_id       text NOT NULL,
+           source           text NOT NULL,
+           item_id          text,
+           at               timestamptz NOT NULL,
+           used_in_story_id text,
+           search           text NOT NULL,
+           version          integer NOT NULL,
+           data             jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS wires_at_idx ON wires (channel_id, at DESC, id DESC);
+         CREATE INDEX IF NOT EXISTS wires_item_idx ON wires (source, item_id, at, id);`,
+  },
 ];
+
+/** The latest version of the item in `w`, unless that is it. */
+const newer = `(SELECT n.id FROM wires n
+  WHERE n.channel_id = w.channel_id AND n.source = w.source AND n.item_id = w.item_id
+    AND (n.at, n.id) > (w.at, w.id)
+  ORDER BY n.at DESC, n.id DESC LIMIT 1) AS newer_id`;
+type WireRow = { data: WireItem; newer_id: string | null };
+const foundIn = (r: WireRow): FoundWire => ({
+  wire: r.data,
+  ...(r.newer_id !== null ? { newerId: r.newer_id } : {}),
+});
 
 export function pgNewsroomStore(pool: PgPool): NewsroomStore {
   const outbox = new PgOutboxStore(pool);
@@ -154,7 +184,7 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
               s.rundownId ?? null,
               s.status,
               s.assignee ?? null,
-              searchText(s),
+              searchText(s.slug, s.title),
               s.version,
               JSON.stringify(s),
               s.id,
@@ -265,6 +295,34 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             );
             return result.rowCount === 1;
           },
+          async putWire(w, ifVersion) {
+            const params = [
+              w.channelId,
+              w.source,
+              w.itemId ?? null,
+              sortedAt(w),
+              w.usedInStoryId ?? null,
+              searchText(w.headline, w.body),
+              w.version,
+              JSON.stringify(w),
+              w.id,
+            ];
+            const result =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO wires
+                       (channel_id, source, item_id, at, used_in_story_id, search, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE wires SET channel_id = $1, source = $2, item_id = $3, at = $4,
+                       used_in_story_id = $5, search = $6, version = $7, data = $8
+                     WHERE id = $9 AND version = $10`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
+          },
           async markSeen(messageId) {
             return await seen.mark(client, messageId);
           },
@@ -316,8 +374,8 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
       if (query.date !== undefined) where.push(`date = ${p(query.date)}`);
       if (query.state !== undefined) where.push(`state = ${p(query.state)}`);
       if (query.after !== undefined) {
-        const { slotStart, id } = query.after;
-        where.push(`(slot_start, id) < (${p(slotStart)}::timestamptz, ${p(id)})`);
+        const { at, id } = query.after;
+        where.push(`(slot_start, id) < (${p(at)}::timestamptz, ${p(id)})`);
       }
       const { rows } = await pool.query<{ data: Rundown }>(
         `SELECT data FROM rundowns WHERE ${where.join(' AND ')}
@@ -417,6 +475,33 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
         [[...assetIds]],
       );
       return rows.map((r) => r.data);
+    },
+
+    async wire(id) {
+      const { rows } = await pool.query<WireRow>(
+        `SELECT w.data, ${newer} FROM wires w WHERE w.id = $1`,
+        [id],
+      );
+      return rows[0] && foundIn(rows[0]);
+    },
+
+    async wires(channelId, query) {
+      const params: unknown[] = [channelId];
+      const where = ['w.channel_id = $1'];
+      const p = (v: unknown) => `$${params.push(v)}`;
+      if (query.source !== undefined) where.push(`w.source = ${p(query.source)}`);
+      if (query.unused === true) where.push('w.used_in_story_id IS NULL');
+      if (query.q !== undefined) where.push(`strpos(w.search, ${p(query.q.toLowerCase())}) > 0`);
+      if (query.after !== undefined) {
+        const { at, id } = query.after;
+        where.push(`(w.at, w.id) < (${p(at)}::timestamptz, ${p(id)})`);
+      }
+      const { rows } = await pool.query<WireRow>(
+        `SELECT w.data, ${newer} FROM wires w WHERE ${where.join(' AND ')}
+         ORDER BY w.at DESC, w.id DESC LIMIT ${p(query.limit)}`,
+        params,
+      );
+      return rows.map(foundIn);
     },
 
     async present(storyId, since) {

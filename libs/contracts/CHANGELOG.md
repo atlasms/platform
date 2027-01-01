@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **Wires** (EP-38.5; newsroom.md §6.3): new event `wire.received`. `feed.item.received` may have the
+  `targetType` `wire`, with `mappedWireId`, and carries `feedName` for either type. `story.updated`
+  carries `wireId`. All additive.
 - **How long an asset is, when that changes** (EP-38.4; newsroom.md §13d): `asset.updated` carries
   `durationSec` when `changedFields` names it, as it does `expiresAt`. Optional, additive.
 - **What was written in a script, and who is in it** (EP-38.3; newsroom.md §6.2): `story.updated`

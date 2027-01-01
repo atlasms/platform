@@ -1,5 +1,5 @@
 // The Newsroom's unit of work: rows, the event that announces each (`rundown.updated`,
-// `story.updated`) and its audit record with the field-level delta, in one transaction (AGENTS.md
+// `story.updated`, `wire.received`) and its audit record with the field-level delta, in one transaction (AGENTS.md
 // §5.4, §5.6). Every row is written over the version it was read at.
 //
 // Two versions are in play, and they fail differently. The one the CALLER read is theirs to be told
@@ -18,11 +18,12 @@ import {
 } from '@atlas/contracts';
 import type { OutboxRecord } from '@atlas/messaging';
 import { Conflict } from '@atlas/service-kit';
-import type { Caller } from './caller.ts';
+import type { Author } from './caller.ts';
 import type { Rundown } from './rundown.ts';
 import { auditedFields, type Script } from './script.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
 import type { Story } from './story.ts';
+import type { WireItem } from './wire.ts';
 
 /** A row before and after one change: no `before` made it, no `after` deleted it. */
 type Revision<T> = { before?: T; after: T } | { before: T; after?: undefined };
@@ -32,6 +33,7 @@ export type Change =
   | ({ kind: 'story' } & Revision<Story>)
   /** The script, with every paragraph that differs from `before` by identity. */
   | ({ kind: 'script'; story: Story } & Revision<Script>)
+  | { kind: 'wire'; before?: WireItem; after: WireItem }
   /** Read and not written: what the change was decided on, which must not have moved. */
   | { kind: 'held-story'; story: Story }
   | { kind: 'held-script'; storyId: string; version: number };
@@ -47,7 +49,7 @@ export const differs = (before: object, after: object): boolean =>
   Object.keys(delta(fieldsOf(before), fieldsOf(after))).length > 0;
 
 /**
- * Rundowns first, then stories, then scripts, each by id: every writer takes its rows in one order,
+ * Rundowns first, then stories, then scripts, then wires, each by id: every writer takes its rows in one order,
  * so two of them wait for each other and never deadlock.
  */
 function rank(c: Change): string {
@@ -62,6 +64,8 @@ function rank(c: Change): string {
       return `2 ${c.story.id}`;
     case 'held-script':
       return `2 ${c.storyId}`;
+    case 'wire':
+      return `3 ${c.after.id}`;
   }
 }
 
@@ -79,6 +83,8 @@ async function write(tx: NewsroomTx, c: Change): Promise<boolean> {
       return await tx.holdStory(c.story.id, c.story.version);
     case 'held-script':
       return await tx.holdScript(c.storyId, c.version);
+    case 'wire':
+      return await tx.putWire(c.after, c.before?.version);
     case 'script': {
       if (c.after === undefined) return await tx.deleteScript(c.before.storyId, c.before.version);
       if (!(await tx.putScript(c.after, c.before?.version))) return false;
@@ -134,22 +140,35 @@ export class Writer {
     }
   }
 
-  async commit(caller: Caller, changes: readonly Change[]): Promise<void> {
+  /**
+   * All of it or none. For a change made on a message's account, `seen` is the message: `false` says
+   * that it was already done, and nothing was written.
+   */
+  async commit(
+    author: Author,
+    changes: readonly Change[],
+    { seen, saying = [] }: { seen?: string; saying?: readonly OutboxRecord[] } = {},
+  ): Promise<boolean> {
     const ordered = [...changes].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
-    const records = ordered.flatMap((c) => this.recordsOf(caller, c));
-    await this.store.transaction(async (tx) => {
+    const records = [...ordered.flatMap((c) => this.recordsOf(author, c)), ...saying];
+    return await this.store.transaction(async (tx) => {
+      if (seen !== undefined && !(await tx.markSeen(seen))) return false;
       for (const change of ordered) if (!(await write(tx, change))) throw new ChangedUnderneath();
       for (const record of records) await tx.enqueue(record);
+      return true;
     });
   }
 
   /** What one change announces, and its audit record. */
-  private recordsOf(caller: Caller, c: Change): OutboxRecord[] {
-    const by = { by: caller.userId, at: this.now().toISOString() };
+  private recordsOf(author: Author, c: Change): OutboxRecord[] {
+    const by = {
+      ...(author.userId !== undefined ? { by: author.userId } : {}),
+      at: this.now().toISOString(),
+    };
     switch (c.kind) {
       case 'rundown': {
         const row = c.after ?? c.before;
-        const { said, audit } = this.revision(caller, 'rundown', row.id, c, fieldsOf);
+        const { said, audit } = this.revision(author, 'rundown', row.id, c, fieldsOf);
         const event = {
           rundownId: row.id,
           date: row.date,
@@ -157,11 +176,11 @@ export class Writer {
           ...said,
           ...by,
         } satisfies EventPayloads['rundown.updated'];
-        return [this.record(caller, 'rundown.updated', event), audit];
+        return [this.record(author, 'rundown.updated', event), audit];
       }
       case 'story': {
         const row = c.after ?? c.before;
-        const { said, audit, changes } = this.revision(caller, 'story', row.id, c, fieldsOf);
+        const { said, audit, changes } = this.revision(author, 'story', row.id, c, fieldsOf);
         const event = {
           ...aboutStory(row),
           // Said once, when it happens: later changes of the same story do not send it back again.
@@ -171,10 +190,10 @@ export class Writer {
           ...said,
           ...by,
         } satisfies EventPayloads['story.updated'];
-        return [this.record(caller, 'story.updated', event), audit];
+        return [this.record(author, 'story.updated', event), audit];
       }
       case 'script': {
-        const { audit } = this.revision(caller, 'script', c.story.id, c, auditedFields);
+        const { audit } = this.revision(author, 'script', c.story.id, c, auditedFields);
         // Gone with its story, whose own event says so.
         if (c.after === undefined) return [audit];
         const { put, gone } = paragraphsOf(c);
@@ -187,7 +206,24 @@ export class Writer {
           ...(paragraphIds.length > 0 ? { paragraphIds } : {}),
           ...by,
         } satisfies EventPayloads['story.updated'];
-        return [this.record(caller, 'story.updated', event), audit];
+        return [this.record(author, 'story.updated', event), audit];
+      }
+      case 'wire': {
+        const { after: wire, before } = c;
+        const { audit } = this.revision(author, 'wire', wire.id, c, withoutText);
+        // Used, or free again: the story's own event says it.
+        if (before !== undefined) return [audit];
+        const event = {
+          wireId: wire.id,
+          source: wire.source,
+          ...(wire.sourceName !== undefined ? { sourceName: wire.sourceName } : {}),
+          ...(wire.itemId !== undefined ? { itemId: wire.itemId } : {}),
+          headline: wire.headline,
+          ...(wire.urgency !== undefined ? { urgency: wire.urgency } : {}),
+          ...(wire.embargoUntil !== undefined ? { embargoUntil: wire.embargoUntil } : {}),
+          at: wire.receivedAt,
+        } satisfies EventPayloads['wire.received'];
+        return [this.record(author, 'wire.received', event), audit];
       }
       case 'held-story':
       case 'held-script':
@@ -196,7 +232,7 @@ export class Writer {
   }
 
   private revision<T extends { version: number }>(
-    caller: Caller,
+    author: Author,
     entityType: string,
     entityId: string,
     { before, after }: Revision<T>,
@@ -218,7 +254,7 @@ export class Writer {
         after === undefined
           ? { version, deleted: true }
           : { version, changed: Object.keys(changes) },
-      audit: this.record(caller, 'audit.recorded', {
+      audit: this.record(author, 'audit.recorded', {
         entityType,
         entityId,
         revision: version,
@@ -229,8 +265,8 @@ export class Writer {
     };
   }
 
-  /** An event of this channel, by this caller, held to its schema. */
-  envelope(caller: Caller, type: string, payload: object): Envelope<object> {
+  /** An event of this channel, by this author, held to its schema. */
+  envelope(author: Author, type: string, payload: object): Envelope<object> {
     const check = validatePayload(type, payload);
     if (!check.valid) {
       throw new Error(
@@ -239,21 +275,25 @@ export class Writer {
     }
     return buildEnvelope({
       type,
-      channelId: caller.channelId,
+      channelId: author.channelId,
       payload,
-      actor: { kind: 'user', id: caller.userId },
-      ...(caller.correlationId !== undefined ? { correlationId: caller.correlationId } : {}),
+      actor:
+        author.userId !== undefined
+          ? { kind: 'user', id: author.userId }
+          : { kind: 'service', id: 'newsroom' },
+      ...(author.correlationId !== undefined ? { correlationId: author.correlationId } : {}),
+      ...(author.causationId !== undefined ? { causationId: author.causationId } : {}),
     });
   }
 
-  record(caller: Caller, type: string, payload: object): OutboxRecord {
-    const envelope = this.envelope(caller, type, payload);
+  record(author: Author, type: string, payload: object): OutboxRecord {
+    const envelope = this.envelope(author, type, payload);
     const headers = this.traceHeaders();
     return {
       id: envelope.messageId,
       message: {
         id: envelope.messageId,
-        subject: subjectFor(caller.channelId, type),
+        subject: subjectFor(author.channelId, type),
         body: envelope,
         ...(headers !== undefined ? { headers } : {}),
       },
@@ -261,8 +301,15 @@ export class Writer {
   }
 }
 
+/** The text is the item's own and never changes: the history says that it came, not all it said. */
+const withoutText = ({ body: _text, ...wire }: WireItem): Record<string, unknown> => {
+  void _text;
+  return wire;
+};
+
 const aboutStory = (s: Story) => ({
   storyId: s.id,
+  ...(s.wireId !== undefined ? { wireId: s.wireId } : {}),
   ...(s.rundownId !== undefined ? { rundownId: s.rundownId } : {}),
   slug: s.slug,
   status: s.status,

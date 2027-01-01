@@ -1669,6 +1669,11 @@
     "name": "Name",
     "format": "Format",
     "url": "Source URL",
+    "targetType": "Its items become",
+    "targetTypes": {
+      "asset": "Media in the library",
+      "wire": "Wires in the newsroom"
+    },
     "urlHint": "Fetched only from a host this deployment allows, and never from a private address. No password in the URL.",
     "description": "Description",
     "schedule": "Runs",
@@ -1682,6 +1687,9 @@
     "definition": "Definition",
     "mapping": "Mapping",
     "noMapping": "No mapping yet — a feed without one cannot run.",
+    "startFrom": "Start from",
+    "blank": "An empty mapping",
+    "startFromHint": "A ready-made mapping also sets the format and what the items become. Check it against a real sample.",
     "startMapping": "Start a mapping",
     "pathsHint": {
       "json": "Paths start at $: $.items[*] for the items; a field relative to the item, like $.title or $.media[0].url.",
@@ -1703,7 +1711,8 @@
       "split": "Split",
       "join": "Join",
       "default": "Default",
-      "lookup": "Look up label"
+      "lookup": "Look up label",
+      "html": "HTML to text"
     },
     "upper": "UPPER",
     "lower": "lower",
@@ -1714,7 +1723,7 @@
     "removeRow": "Remove row",
     "addRow": "Add row",
     "missing": "Every mapping needs:",
-    "constantHint": "A row with no source and a Default is a constant — every item gets that value (mediaType: document for a wire feed).",
+    "constantHint": "A row with no source and a Default is a constant — every item gets that value (for example, mediaType: document).",
     "stale": "Someone saved this feed after you opened it. Revert to see their version, then make your change again.",
     "preview": "Preview",
     "previewHint": "Paste a sample of the source. The mapping as edited here is run over it — nothing is saved, nothing is fetched.",

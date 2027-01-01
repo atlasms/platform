@@ -1380,4 +1380,369 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     );
     await assert.rejects(clips.apply(mamSays('asset.approved', 'x')), invalid(/assetId/));
   });
+
+  // --- wires (EP-38.5) ---------------------------------------------------------------------------------
+
+  const FEED = ulid();
+  /** What a feed announces, at a time of our choosing. */
+  const feedSays = (
+    fields: object,
+    {
+      wireId = ulid(),
+      feedId = FEED,
+      receivedAt = '2027-01-10T10:00:00.000Z',
+      channelId = CH,
+      ...over
+    }: { wireId?: string; feedId?: string; receivedAt?: string; channelId?: string; targetType?: string } = {}, // prettier-ignore
+  ): Message & { wireId: string } => {
+    const envelope = buildEnvelope({
+      type: 'feed.item.received',
+      channelId,
+      payload: {
+        feedId,
+        feedName: 'Agency',
+        itemId: `key-${wireId}`,
+        targetType: 'wire',
+        mappedWireId: wireId,
+        fields,
+        receivedAt,
+        ...over,
+      },
+      actor: { kind: 'service', id: 'integration' },
+      correlationId: ulid(),
+    });
+    const subject = subjectFor(channelId, 'feed.item.received');
+    return { id: envelope.messageId, subject, body: envelope, wireId };
+  };
+  const at = (minute: number) => `2027-01-10T09:${String(minute).padStart(2, '0')}:00.000Z`;
+
+  it('an item of a feed is kept as it came, once, and announced without its text', async ({
+    service,
+    store,
+    said,
+  }) => {
+    const { wires } = service;
+    const msg = feedSays({
+      headline: 'Port strike enters second week',
+      body: '  Workers at the port voted.  \n\n\n\tTalks   resume\non Monday.\n',
+      itemId: 'urn:1',
+      publishedAt: '2027-01-10T10:30:00+01:00',
+      embargoUntil: '2027-01-10T12:00:00Z',
+      urgency: 3,
+      language: 'en-GB',
+    });
+    assert.equal(await wires.take(msg), 'kept');
+    const wire = await wires.get(caller(), msg.wireId);
+    assert.deepEqual(wire, {
+      id: msg.wireId,
+      channelId: CH,
+      source: FEED,
+      sourceName: 'Agency',
+      itemId: 'urn:1',
+      receivedAt: '2027-01-10T10:00:00.000Z',
+      publishedAt: '2027-01-10T09:30:00.000Z',
+      headline: 'Port strike enters second week',
+      body: 'Workers at the port voted.\n\nTalks resume\non Monday.',
+      language: 'en-GB',
+      urgency: 3,
+      embargoUntil: '2027-01-10T12:00:00.000Z',
+      version: 1,
+    });
+
+    const [event, audit, ...rest] = await said();
+    assert.equal(rest.length, 0);
+    const cause = msg.body as Envelope;
+    for (const e of [event, audit]) {
+      assert.deepEqual(e?.actor, { kind: 'service', id: 'newsroom' });
+      assert.deepEqual([e?.correlationId, e?.causationId], [cause.correlationId, cause.messageId]);
+    }
+    assert.equal(event?.type, 'wire.received');
+    assert.deepEqual(event?.payload, {
+      wireId: msg.wireId,
+      source: FEED,
+      sourceName: 'Agency',
+      itemId: 'urn:1',
+      headline: wire.headline,
+      urgency: 3,
+      embargoUntil: wire.embargoUntil,
+      at: wire.receivedAt,
+    });
+    const record = audit?.payload as Record<string, unknown>;
+    assert.deepEqual(
+      [record['entityType'], record['entityId'], record['action'], record['revision']],
+      ['wire', msg.wireId, 'wire.created', 1],
+    );
+    const fields = Object.keys(record['delta'] as object);
+    assert.ok(fields.includes('headline') && !fields.includes('body'));
+
+    assert.equal(await wires.take(msg), 'duplicate');
+    assert.equal(await store.transaction((tx) => tx.markSeen(msg.id)), false, 'marked as seen');
+    // The same item in another message: an earlier delivery of it is already here.
+    const again = feedSays({ headline: 'Another' }, { wireId: msg.wireId });
+    assert.equal(await wires.take(again), 'duplicate');
+    assert.equal((await wires.get(caller(), msg.wireId)).headline, wire.headline);
+    assert.deepEqual(await said(), []);
+  });
+
+  it('a headline is enough, and what is not for a wire is passed over', async ({
+    service,
+    said,
+  }) => {
+    const { wires } = service;
+    const flash = feedSays({ headline: 'FLASH:\n port reopens', body: ' \n ' });
+    assert.equal(await wires.take(flash), 'kept');
+    const wire = await wires.get(caller(), flash.wireId);
+    assert.deepEqual([wire.headline, 'body' in wire], ['FLASH: port reopens', false]);
+    await said();
+    const asset = feedSays({ title: 'A film' }, { targetType: 'asset' });
+    assert.equal(await wires.take(asset), 'ignored');
+    assert.equal(await wires.take(mamSays('asset.approved', ulid())), 'ignored');
+    const { mappedWireId: _none, ...payload } = (flash.body as Envelope<Record<string, unknown>>)
+      .payload;
+    void _none;
+    const nameless = { ...flash, id: ulid(), body: { ...(flash.body as Envelope), payload } };
+    await assert.rejects(wires.take(nameless), invalid(/mappedWireId/));
+    await assert.rejects(wires.take({ ...flash, body: {} }), invalid(/on atlas.ch12/));
+    assert.deepEqual(await said(), []);
+  });
+
+  it('an item that cannot be kept is refused once, with everything wrong with it', async ({
+    service,
+    said,
+  }) => {
+    const { wires } = service;
+    const bad = feedSays({ headline: ' ', urgency: 12, title: 'x', embargoUntil: 'tomorrow' });
+    assert.equal(await wires.take(bad), 'refused');
+    await assert.rejects(wires.get(caller(), bad.wireId), notFound);
+    const [refusal, ...rest] = await said();
+    assert.equal(rest.length, 0);
+    assert.equal(refusal?.type, 'feed.item.rejected');
+    const { problems, ...payload } = refusal?.payload as { problems: string[] };
+    assert.deepEqual(payload, { feedId: FEED, itemId: `key-${bad.wireId}` });
+    for (const field of [/title/, /headline/]) assert.match(problems.join(), field);
+    const long = feedSays({ headline: 'H', body: 'x'.repeat(100_001), urgency: 12, embargoUntil: 'x' }); // prettier-ignore
+    assert.equal(await wires.take(long), 'refused');
+    const [second] = await said();
+    const all = (second?.payload as { problems: string[] }).problems.map((p) => p.split(' ')[0]);
+    assert.deepEqual(all, ['body', 'urgency', 'embargoUntil'], 'all of it at once');
+    assert.equal(await wires.take(bad), 'duplicate');
+    assert.deepEqual(await said(), []);
+  });
+
+  it('wires are found newest first, by feed, by text and by use, a page at a time', async ({
+    service,
+  }) => {
+    const { wires } = service;
+    const other = ulid();
+    const taken = async (fields: object, over: Parameters<typeof feedSays>[1] = {}) => {
+      const msg = feedSays(fields, over);
+      assert.equal(await wires.take(msg), 'kept');
+      return msg.wireId;
+    };
+    // Announced in the order the feed had them, which says nothing about when they are from.
+    const b = await taken({ headline: 'B', publishedAt: at(20) });
+    const a = await taken({ headline: 'A', body: 'STÖRUNG im Hafen', publishedAt: at(10) });
+    const d = await taken({ headline: 'D', publishedAt: '2027-02-01T00:00:00Z' });
+    const c = await taken({ headline: 'C 100% störung', publishedAt: at(30) }, { feedId: other });
+    const e = await taken({ headline: 'E' }, { receivedAt: '2027-01-10T11:00:00.000Z' });
+    await taken({ headline: 'Elsewhere' }, { channelId: 'ch99' });
+    const ids = async (query: Parameters<typeof wires.list>[1]) =>
+      (await wires.list(caller(), query)).items.map((w) => w.id);
+    assert.deepEqual(await ids({}), [e, d, c, b, a], 'one from the future is from when it came');
+    assert.deepEqual(await ids({ source: other }), [c]);
+    assert.deepEqual(await ids({ q: 'Störung' }), [c, a]);
+    assert.deepEqual(await ids({ q: '100%' }), [c]);
+    assert.deepEqual(await ids({ q: '_' }), []);
+
+    const pages: string[][] = [];
+    for (let after: string | undefined; ;) {
+      const page = await wires.list(caller(), { limit: 2, ...(after ? { after } : {}) });
+      pages.push(page.items.map((w) => w.id));
+      after = page.nextCursor;
+      if (after === undefined) break;
+    }
+    assert.deepEqual(pages, [[e, d], [c, b], [a]]);
+    await assert.rejects(wires.list(caller(), { after: 'x' }), invalid(/nextCursor/));
+
+    const story = await service.promoteWire(caller(), b, {});
+    assert.deepEqual(await ids({ unused: true }), [e, d, c, a]);
+    assert.equal((await wires.get(caller(), b)).usedInStoryId, story.id);
+  });
+
+  it('a corrected item is another, and the ones before it name the latest', async ({ service }) => {
+    const { wires } = service;
+    const version = async (itemId: string, publishedAt: string, over = {}) => {
+      const msg = feedSays({ headline: publishedAt, itemId, publishedAt }, over);
+      await wires.take(msg);
+      return msg.wireId;
+    };
+    const third = await version('urn:1', at(30));
+    const first = await version('urn:1', at(10));
+    const second = await version('urn:1', at(20));
+    const newer = async (id: string) => (await wires.get(caller(), id)).newerId;
+    assert.deepEqual([await newer(first), await newer(second)], [third, third]);
+    assert.ok(!('newerId' in (await wires.get(caller(), third))));
+    // The same id from another agency, or in another channel, is another item.
+    await version('urn:1', at(40), { feedId: ulid() });
+    await version('urn:1', at(50), { channelId: 'ch99' });
+    await version('urn:2', at(55));
+    assert.equal(await newer(third), undefined);
+    const listed = (await wires.list(caller(), { source: FEED })).items;
+    assert.deepEqual(
+      listed.map((w) => w.newerId),
+      [undefined, undefined, third, third],
+    );
+    // Two without an id of their own are not versions of anything.
+    const [x, y] = [feedSays({ headline: 'x' }), feedSays({ headline: 'y' })];
+    for (const msg of [x, y]) await wires.take(msg);
+    assert.deepEqual([await newer(x.wireId), await newer(y.wireId)], [undefined, undefined]);
+    // Used, it keeps its text and not what was worked out of it.
+    await service.promoteWire(caller(), first, {});
+    await wires.take(feedSays({ headline: 'z', itemId: 'urn:1', publishedAt: at(59) }));
+    assert.notEqual(await newer(first), third);
+  });
+
+  it('a story is made from an item: its slug, its text, its embargo and its place', async ({
+    service,
+    said,
+    fill,
+    order,
+  }) => {
+    const msg = feedSays({
+      headline: 'Port strike enters second week',
+      body: 'Workers voted.\n\nTalks resume\non Monday.',
+      embargoUntil: '2027-01-10T12:00:00Z',
+    });
+    await service.wires.take(msg);
+    const rundown = await service.createRundown(caller(), bulletin());
+    const [lead] = await fill(rundown.id, 'LEAD');
+    await said();
+    const who = caller();
+    const story = await service.promoteWire(who, msg.wireId, { rundownId: rundown.id });
+    const { durationSec, createdAt, updatedAt, ...row } = story;
+    assert.ok(durationSec !== undefined && createdAt === updatedAt);
+    assert.deepEqual(row, {
+      id: story.id,
+      channelId: CH,
+      rundownId: rundown.id,
+      slug: 'Port strike enters second week',
+      title: 'Port strike enters second week',
+      embargoUntil: '2027-01-10T12:00:00.000Z',
+      wireId: msg.wireId,
+      status: 'assigned',
+      version: 1,
+      createdBy: 'user-1',
+    });
+    assert.deepEqual(await service.getStory(who, story.id), story);
+    assert.deepEqual(await order(rundown.id), [lead, story.id]);
+    const { paragraphs, version } = await service.scripts.get(who, story.id);
+    assert.deepEqual(
+      [version, ...paragraphs.map((p) => [p.kind, p.text, p.version, p.updatedBy])],
+      [
+        1,
+        ['read', 'Workers voted.', 1, 'user-1'],
+        ['read', 'Talks resume\non Monday.', 1, 'user-1'],
+      ],
+    );
+    const events = await said();
+    assert.deepEqual(
+      events.map((e) => [e.type, (e.payload as Record<string, unknown>)['action']]),
+      [
+        ['rundown.updated', undefined],
+        ['audit.recorded', 'rundown.updated'],
+        ['story.updated', undefined],
+        ['audit.recorded', 'story.created'],
+        ['story.updated', undefined],
+        ['audit.recorded', 'script.created'],
+        ['audit.recorded', 'wire.updated'],
+      ],
+    );
+    assert.equal((events[2]?.payload as Record<string, unknown>)['wireId'], msg.wireId);
+    const used = (events[6]?.payload as { delta: object; revision: number }) ?? {};
+    assert.deepEqual([used.revision, used.delta], [2, { usedInStoryId: { after: story.id } }]);
+
+    // It is written from here like any other.
+    const [p] = paragraphs;
+    await service.scripts.update(who, story.id, p!.id, { version: 1, patch: { text: 'They voted.' } }); // prettier-ignore
+    const freed = await service.updateStory(who, story.id, { version: 1, embargoUntil: null });
+    assert.ok(!('embargoUntil' in freed) && freed.wireId === msg.wireId);
+  });
+
+  it('one item makes one story, until that is deleted', async ({ service, store, said }) => {
+    const msg = feedSays({ headline: 'Port strike' });
+    await service.wires.take(msg);
+    const both = await Promise.allSettled([
+      service.promoteWire(caller(), msg.wireId, { slug: 'ONE' }),
+      service.promoteWire(caller(), msg.wireId, { slug: 'TWO' }),
+    ]);
+    const made = both.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const [refusal] = both.flatMap((r) => (r.status === 'rejected' ? [r.reason as Conflict] : []));
+    assert.equal(made.length, 1);
+    const [story] = made;
+    conflict(/already made/)(refusal);
+    assert.deepEqual(refusal?.details, { storyId: story?.id });
+    assert.equal((await service.listStories(caller())).items.length, 1, 'and no half of a second');
+    assert.equal((await service.scripts.get(caller(), story!.id)).version, 0, 'nothing to read');
+
+    // However close together the two are: it is written over the version that was read.
+    const { wire } = (await store.wire(msg.wireId))!;
+    assert.equal(wire.version, 2);
+    assert.equal(await store.transaction((tx) => tx.putWire({ ...wire, version: 2 }, 1)), false);
+
+    await said();
+    await service.deleteStory(caller(), story!.id, 1);
+    assert.ok(!('usedInStoryId' in (await service.wires.get(caller(), msg.wireId))));
+    const gone = (await said()).map((e) => e.payload as Record<string, unknown>);
+    assert.ok(gone.some((p) => p['deleted'] === true && p['wireId'] === msg.wireId));
+    const next = await service.promoteWire(caller(), msg.wireId, {});
+    assert.equal((await service.wires.get(caller(), msg.wireId)).usedInStoryId, next.id);
+  });
+
+  it('an item is its channel’s, read by who reads the news and used by who writes it', async ({
+    service,
+  }) => {
+    const msg = feedSays({ headline: 'Port strike' });
+    await service.wires.take(msg);
+    await assert.rejects(service.wires.get(caller('ch99'), msg.wireId), notFound);
+    await assert.rejects(service.promoteWire(caller('ch99'), msg.wireId, {}), notFound);
+    assert.deepEqual((await service.wires.list(caller('ch99'))).items, []);
+    const reader = person('reader', 'news:read');
+    assert.equal((await service.wires.get(reader, msg.wireId)).headline, 'Port strike');
+    await assert.rejects(service.promoteWire(reader, msg.wireId, {}), forbidden);
+    const stranger = person('stranger', 'feed:read');
+    await assert.rejects(service.wires.get(stranger, msg.wireId), forbidden);
+    await assert.rejects(service.wires.list(stranger), forbidden);
+    // A rundown of elsewhere is not one to put it in, and then there is no story either.
+    const theirs = await service.createRundown(caller('ch99'), bulletin());
+    await assert.rejects(
+      service.promoteWire(caller(), msg.wireId, { rundownId: theirs.id }),
+      notFound,
+    );
+    assert.ok(!('usedInStoryId' in (await service.wires.get(caller(), msg.wireId))));
+  });
+
+  it('any item fits in a script, however long or many its paragraphs', async ({ service }) => {
+    const promoted = async (fields: object) => {
+      const msg = feedSays({ headline: 'H', ...fields });
+      assert.equal(await service.wires.take(msg), 'kept');
+      const story = await service.promoteWire(caller(), msg.wireId, {});
+      return { story, script: await service.scripts.get(caller(), story.id) };
+    };
+    const many = Array.from({ length: 1000 }, (_, i) => `line ${i}`).join('\n\n');
+    const { script } = await promoted({ body: many });
+    assert.ok(script.paragraphs.length <= 200);
+    assert.equal(script.paragraphs.map((p) => p.text).join('\n\n'), many, 'nothing is lost');
+    const long = `x${'😀'.repeat(49_999)}`;
+    const { script: one } = await promoted({ body: long });
+    assert.ok(one.paragraphs.every((p) => p.text.length <= 20_000));
+    assert.equal(one.paragraphs.map((p) => p.text).join(''), long, 'here either');
+    assert.ok(
+      one.paragraphs.every((p) => !/\p{Surrogate}/u.test(p.text)),
+      'no character is halved',
+    );
+    const headline = `So ${'words '.repeat(80)}end`;
+    const { story } = await promoted({ headline });
+    assert.ok(story.slug.length <= 120 && story.slug.endsWith(' words…'));
+    assert.ok(story.title!.length <= 300 && story.title!.endsWith(' words…'));
+  });
 }

@@ -367,7 +367,7 @@ test('EP-38.1: rundowns and stories are the newsroom’s news, in its channel', 
       rules: [{ id: 'r', permissions: [permission] }],
     }),
   });
-  for (const noun of ['rundown', 'story']) {
+  for (const noun of ['rundown', 'story', 'wire']) {
     const subject = `atlas.ch12.${noun}.updated`;
     assert.equal(mayReceive(as('news:read'), subject).allowed, true, subject);
     assert.equal(maySubscribe(as('news:read'), `atlas.ch12.${noun}.>`).allowed, true, noun);

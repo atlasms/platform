@@ -67,8 +67,12 @@ by the minted asset id) and `feed.item.rejected`, settle each `feed_items` row f
 `GET /api/v1/feeds/{id}/deliveries` (`feed:read`) reads it back newest first, by run or status, with
 counts and a cursor ([§13.5](../../docs/architecture/services/integration-feeds.md#135-as-built--ep-326-the-delivery-log)).
 
-**Not yet:** Studio's authoring (32.7). The contract's other paths (`/feeds/out`, `/connectors`) are
-routed by the gateway and answered 404 here until they are built.
+**Built (EP-38.5): feeds whose items become wires** — `targetType: wire` on a feed, its own targets
+(`headline`, `body`, `itemId`, `publishedAt`, `embargoUntil`, `urgency`, `language`), the `html`
+transform (`html.ts`), and ready-made mappings for ninjs and NewsML-G2 (`templates.ts`,
+`GET /api/v1/feeds/in/templates`, `feed:admin`). Newsroom keeps the item under the id Integration
+minted and says `wire.received`, which settles the delivery log
+([§13.20](../../docs/architecture/services/integration-feeds.md#1320-as-built--ep-385-feeds-whose-items-become-wires)).
 
 ## Run
 

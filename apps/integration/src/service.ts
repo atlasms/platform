@@ -81,8 +81,10 @@ import {
   MAX_ATTEMPTS,
   NEW_ITEMS_PER_RUN,
   RETRY_DELAYS_MS,
+  deliveryOf,
   type DeliveryCounts,
   type DeliveryQuery,
+  type FeedDelivery,
   type FeedItem,
   type FeedRun,
 } from './run.ts';
@@ -104,7 +106,9 @@ import {
   type FeedMapping,
   type MappedItem,
   type MappingRun,
+  type TargetType,
 } from './mapping.ts';
+import { FEED_TEMPLATES, type FeedTemplate } from './templates.ts';
 import type { IntegrationStore, IntegrationTx } from './store.ts';
 import { buildEpg, toXmltv } from './epg-build.ts';
 import { toHbbtvLauncher } from './hbbtv.ts';
@@ -152,7 +156,7 @@ export interface IntegrationServiceOptions {
 
 /** A page of a feed's delivery log (EP-32.6). */
 export interface DeliveryPage {
-  items: FeedItem[];
+  items: FeedDelivery[];
   /** The feed's items (of the run, when one is asked for) in each status — the page's filter aside. */
   counts: DeliveryCounts;
   /** Pass as `cursor` for the next page; absent on the last. */
@@ -1467,7 +1471,12 @@ export class IntegrationService {
    */
   async previewMapping(
     caller: ServiceCaller,
-    request: { format: FeedFormat; mapping: FeedMapping; sample: string },
+    request: {
+      format: FeedFormat;
+      targetType?: TargetType;
+      mapping: FeedMapping;
+      sample: string;
+    },
     limit: number,
   ): Promise<MappingRun & { shown: number }> {
     this.authorize(caller, 'feed:admin');
@@ -1478,8 +1487,15 @@ export class IntegrationService {
       if (err instanceof DocumentError) throw new ValidationError(`sample: ${err.message}`);
       throw err;
     }
-    const run = runMapping(document, request.format, request.mapping, limit);
+    const { format, mapping, targetType = 'asset' } = request;
+    const run = runMapping(document, format, mapping, { targetType, limit });
     return { ...run, shown: run.items.length };
+  }
+
+  /** The ready-made mappings (EP-38.5), for whoever writes one: `feed:admin`, as the preview. */
+  feedTemplates(caller: ServiceCaller): readonly FeedTemplate[] {
+    this.authorize(caller, 'feed:admin');
+    return FEED_TEMPLATES;
   }
 
   // --- runs (EP-32.4; integration-feeds.md §13.3) ---------------------------------------------------
@@ -1493,7 +1509,7 @@ export class IntegrationService {
 
   /**
    * A feed's delivery log (EP-32.6; §13.5), `feed:read`: what each item it announced became —
-   * `announced` (MAM has not answered), `created`, or `rejected` with MAM's problems. Newest first.
+   * `announced` (not answered yet), `created`, or `rejected` with its problems. Newest first.
    */
   async listDeliveries(
     caller: ServiceCaller,
@@ -1512,16 +1528,16 @@ export class IntegrationService {
     const page = items.slice(0, limit);
     const last = page.at(-1);
     return {
-      items: page,
+      items: page.map(deliveryOf),
       counts: await this.store.deliveryCounts(feedId, query.runId),
       ...(items.length > limit && last ? { next: encodeCursor(last) } : {}),
     };
   }
 
   /**
-   * Record MAM's answer for an item a feed announced (EP-32.6; §13.5): its `asset.created` — matched
-   * by the asset id Integration minted — or its `feed.item.rejected`. Every other asset's
-   * `asset.created` is skipped before anything is written. A settle and the consumer's seen-mark
+   * Record the answer for an item a feed announced (EP-32.6; §13.5): MAM's `asset.created` or the
+   * Newsroom's `wire.received` — matched by the id Integration minted — or a `feed.item.rejected`.
+   * Every other asset's `asset.created` is skipped before anything is written. A settle and the consumer's seen-mark
    * commit together; an item is settled once, from `announced`, in the channel it was announced in.
    */
   async recordDelivery(msg: Message): Promise<DeliveryOutcome> {
@@ -1532,7 +1548,7 @@ export class IntegrationService {
       );
     }
     const envelope = msg.body as Envelope;
-    if (envelope.type !== 'asset.created' && envelope.type !== 'feed.item.rejected') {
+    if (!['asset.created', 'wire.received', 'feed.item.rejected'].includes(envelope.type)) {
       throw new ValidationError(
         `message ${msg.id} is a ${envelope.type}, not an answer to a feed item`,
       );
@@ -1548,7 +1564,11 @@ export class IntegrationService {
     let outcome: { status: 'created' | 'rejected'; at: string; problems?: string[] };
     if (envelope.type === 'asset.created') {
       const { assetId } = envelope.payload as unknown as EventPayloads['asset.created'];
-      item = await this.store.feedItemByAsset(assetId);
+      item = await this.store.feedItemByTarget('asset', assetId);
+      outcome = { status: 'created', at };
+    } else if (envelope.type === 'wire.received') {
+      const { wireId } = envelope.payload as unknown as EventPayloads['wire.received'];
+      item = await this.store.feedItemByTarget('wire', wireId);
       outcome = { status: 'created', at };
     } else {
       const rejected = envelope.payload as unknown as EventPayloads['feed.item.rejected'];
@@ -1694,7 +1714,7 @@ export class IntegrationService {
 
   /**
    * Record and announce a successful run's items: each item without problems whose key its feed has
-   * not seen gets an asset id and a `feed.item.received`; a key already recorded is a duplicate. At
+   * not seen gets an id, as the asset or the wire it becomes, and a `feed.item.received`; a key already recorded is a duplicate. At
    * most NEW_ITEMS_PER_RUN are announced — the rest stay unrecorded for the next run.
    */
   private async announceItems(
@@ -1706,15 +1726,17 @@ export class IntegrationService {
     let itemsNew = 0;
     let itemsDuplicate = 0;
     const at = this.now().toISOString();
+    const targetType = feed.targetType ?? 'asset';
     for (const item of items) {
       if (item.problems.length > 0 || item.key === undefined) continue;
       if (itemsNew >= NEW_ITEMS_PER_RUN) break;
-      const assetId = ulid();
+      const targetId = ulid();
       const recorded = await tx.recordItem({
         feedId: feed.id,
         itemKey: item.key,
         channelId: feed.channelId,
-        assetId,
+        targetType,
+        targetId,
         runId: run.id,
         firstSeenAt: at,
       });
@@ -1726,10 +1748,11 @@ export class IntegrationService {
       await tx.enqueue(
         this.serviceEvent(feed.channelId, run.id, 'feed.item.received', {
           feedId: feed.id,
+          feedName: feed.name,
           runId: run.id,
           itemId: item.key,
-          targetType: 'asset',
-          mappedAssetId: assetId,
+          targetType,
+          ...(targetType === 'wire' ? { mappedWireId: targetId } : { mappedAssetId: targetId }),
           fields: item.fields,
           receivedAt: at,
         } satisfies EventPayloads['feed.item.received']),
@@ -1774,7 +1797,9 @@ export class IntegrationService {
     const summary = { url: fetched.url, status: fetched.status, bytes: fetched.bytes };
     let mapped: MappingRun;
     try {
-      mapped = runMapping(parseDocument(fetched.body, feed.format), feed.format, feed.mapping!);
+      mapped = runMapping(parseDocument(fetched.body, feed.format), feed.format, feed.mapping!, {
+        targetType: feed.targetType ?? 'asset',
+      });
     } catch (err) {
       if (!(err instanceof DocumentError)) throw err;
       return {
@@ -2058,6 +2083,7 @@ function record(
     ...(input.description !== undefined ? { description: input.description } : {}),
     format: input.format,
     source: { url: input.source.url },
+    ...(input.targetType !== undefined ? { targetType: input.targetType } : {}),
     ...(input.mapping !== undefined ? { mapping: cloneMapping(input.mapping) } : {}),
     ...(input.schedule !== undefined
       ? { schedule: { everyMinutes: input.schedule.everyMinutes } }

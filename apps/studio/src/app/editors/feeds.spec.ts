@@ -1,7 +1,8 @@
 // Inbound feeds in Studio (EP-32.7): the form's body is what Integration is sent, whole; its 422
 // lands under the control or the mapping ROW it names, its 409 above the form; the preview runs the
 // mapping AS EDITED; a new feed is created disabled and opens as its own tab; the activity reads
-// runs and the delivery log, narrows the log to a run, and pages it.
+// runs and the delivery log, narrows the log to a run, and pages it. EP-38.5: a feed's items become
+// assets or wires, and a mapping can start from a ready-made one.
 
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
@@ -10,6 +11,7 @@ import { FeedsService, type DeliveryQuery } from '../core/feeds.service.ts';
 import type {
   DeliveryPage,
   FeedRun,
+  FeedTemplate,
   InboundFeed,
   InboundFeedInput,
   MappingPreview,
@@ -30,6 +32,7 @@ import {
   placeFeedProblems,
   starterRows,
   transformOf,
+  withTemplate,
 } from './feed.model.ts';
 
 const ID = '01FEED00000000000000000000';
@@ -65,6 +68,20 @@ const stored = (over: Partial<InboundFeed> = {}): InboundFeed => ({
   updatedAt: '2026-12-05T10:00:00.000Z',
   ...over,
 });
+
+const TEMPLATE: FeedTemplate = {
+  id: 'ninjs-1',
+  name: 'IPTC ninjs 1.x',
+  format: 'json',
+  targetType: 'wire',
+  mapping: {
+    items: '$',
+    fields: [
+      { source: '$.body_html', target: 'body', transform: { kind: 'html' } },
+      { source: '$.headline', target: 'headline', transform: { kind: 'trim' } },
+    ],
+  },
+};
 
 const run = (over: Partial<FeedRun> = {}): FeedRun => ({
   id: RUN,
@@ -122,6 +139,7 @@ class FakeFeeds {
     result: Subject<InboundFeed>;
   }[] = [];
   readonly previews: { body: MappingPreviewRequest; result: Subject<MappingPreview> }[] = [];
+  readonly templatesAsked: Subject<FeedTemplate[]>[] = [];
   readonly runsAsked: { id: string; result: Subject<FeedRun[]> }[] = [];
   readonly runNows: { id: string; result: Subject<FeedRun> }[] = [];
   readonly logs: { id: string; query: DeliveryQuery; result: Subject<DeliveryPage> }[] = [];
@@ -144,6 +162,11 @@ class FakeFeeds {
     const result = new Subject<InboundFeed>();
     this.replaces.push({ id, body, version, result });
     return result;
+  }
+  templates() {
+    const s = new Subject<FeedTemplate[]>();
+    this.templatesAsked.push(s);
+    return s;
   }
   preview(body: MappingPreviewRequest) {
     const result = new Subject<MappingPreview>();
@@ -196,6 +219,7 @@ describe('feed form model', () => {
     expect(inputOf(draftOf(f))).toEqual({
       name: f.name,
       format: f.format,
+      targetType: 'asset',
       source: f.source,
       mapping,
       schedule: { everyMinutes: 15 },
@@ -221,6 +245,10 @@ describe('feed form model', () => {
       kind: 'default',
       value: '7',
     });
+    expect(transformOf({ ...t, kind: 'default', value: '3' }, 'urgency')).toEqual({
+      kind: 'default',
+      value: 3,
+    });
     expect(transformOf({ ...t, kind: '' }, 'title')).toBeUndefined();
   });
 
@@ -229,7 +257,7 @@ describe('feed form model', () => {
     const d = draftOf(unmapped);
     expect(mappingOf(d)).toBeUndefined();
     expect(inputOf(d)).not.toHaveProperty('mapping');
-    const rows = starterRows();
+    const rows = starterRows('asset');
     expect(rows.map((r) => r.target)).toEqual(['title', 'mediaType', 'fileType']);
     expect(missingTargets({ ...d, rows: rows.slice(1) })).toEqual(['title']);
     expect(inputOf({ ...d, everyMinutes: null })).not.toHaveProperty('schedule');
@@ -249,11 +277,25 @@ describe('feed form model', () => {
     });
   });
 
+  it('a wire needs its headline only; a ready-made mapping brings its format and target along', () => {
+    const d = draftOf(stored({ targetType: 'wire' }));
+    expect(inputOf(d).targetType).toBe('wire');
+    expect(starterRows('wire').map((r) => r.target)).toEqual(['headline']);
+    expect(missingTargets(d)).toEqual(['headline']);
+    const taken = withTemplate(draftOf(stored()), TEMPLATE);
+    expect(missingTargets(taken)).toEqual([]);
+    const { name, format, targetType, mapping: sent, schedule } = inputOf(taken);
+    expect([name, format, targetType]).toEqual(['Wire', 'json', 'wire']);
+    expect(sent).toEqual(TEMPLATE.mapping);
+    expect(schedule).toEqual({ everyMinutes: 15 });
+  });
+
   it("places Integration's problems by row, by control, or above the form — its text unchanged", () => {
     const placed = placeFeedProblems(
       [
         'name: must not be blank',
         'source.url: must be http or https',
+        'targetType: must be one of asset, wire',
         'mapping.items: is required — the path to the items',
         'mapping.fields[2].transform.format: is required — a date is parsed with a STATED format',
         'mapping.fields[2].source: is not a path',
@@ -262,6 +304,7 @@ describe('feed form model', () => {
     );
     expect(placed.fields['name']).toEqual(['name: must not be blank']);
     expect(placed.fields['source.url']).toEqual(['source.url: must be http or https']);
+    expect(placed.fields['targetType']).toHaveLength(1);
     expect(placed.fields['mapping.items']).toHaveLength(1);
     expect(placed.rows[2]).toEqual([
       'mapping.fields[2].transform.format: is required — a date is parsed with a STATED format',
@@ -328,13 +371,13 @@ describe('FeedsPanel', () => {
 describe('FeedEditor', () => {
   beforeEach(() => TestBed.resetTestingModule());
 
-  function open(permissions?: string[]) {
+  function open(permissions?: string[], feed = stored()) {
     const ctx = configure(permissions);
     const fixture = TestBed.createComponent(FeedEditor);
     fixture.componentRef.setInput('feedId', ID);
     fixture.componentRef.setInput('tabId', `feed:${ID}`);
     fixture.detectChanges();
-    ctx.api.gets[0]?.next(stored());
+    ctx.api.gets[0]?.next(feed);
     fixture.detectChanges();
     const editor = fixture.componentInstance as unknown as {
       set(key: string, value: unknown): void;
@@ -343,6 +386,8 @@ describe('FeedEditor', () => {
       addRow(): void;
       save(): void;
       runPreview(): void;
+      startMapping(): void;
+      targets(): readonly string[];
       sample: { set(v: string): void };
       dirty(): boolean;
       readOnly(): boolean;
@@ -395,6 +440,7 @@ describe('FeedEditor', () => {
     editor.sample.set('<rss><channel><item><headline>A</headline></item></channel></rss>');
     editor.runPreview();
     expect(api.previews[0]?.body.format).toBe('xml');
+    expect(api.previews[0]?.body.targetType).toBe('asset');
     expect(api.previews[0]?.body.mapping.fields[0]?.source).toBe('headline');
     expect(api.replaces).toHaveLength(0);
     api.previews[0]?.result.next({
@@ -414,8 +460,50 @@ describe('FeedEditor', () => {
     expect(preview).toContain('productionDate: no value');
   });
 
+  it('starts a mapping from nothing or from a ready-made one, and the preview says what it is for', async () => {
+    const { mapping: _mapped, ...unmapped } = stored();
+    const { api, editor, fixture, root } = open(undefined, unmapped);
+    const picker = () => root.querySelector<HTMLSelectElement>('select[name=template]');
+    expect(picker()).toBeNull();
+    api.templatesAsked[0]?.next([TEMPLATE]);
+    fixture.detectChanges();
+    expect([...picker()!.options].map((o) => o.text.trim())).toEqual([
+      'feeds.blank',
+      TEMPLATE.name,
+    ]);
+    // A control inside a form is wired up a tick later.
+    await fixture.whenStable();
+    picker()!.value = TEMPLATE.id;
+    picker()!.dispatchEvent(new Event('change'));
+    editor.startMapping();
+    fixture.detectChanges();
+    expect(picker()).toBeNull();
+    expect(editor.targets()).toContain('headline');
+    editor.sample.set('{"headline":"H"}');
+    editor.runPreview();
+    expect(api.previews[0]?.body).toEqual({
+      format: 'json',
+      targetType: 'wire',
+      mapping: TEMPLATE.mapping,
+      sample: '{"headline":"H"}',
+    });
+    editor.save();
+    expect(api.replaces[0]?.body).toMatchObject({ targetType: 'wire', mapping: TEMPLATE.mapping });
+  });
+
+  it('an empty mapping has the rows its target needs', () => {
+    const { mapping: _mapped, ...unmapped } = stored();
+    const { api, editor } = open(undefined, unmapped);
+    api.templatesAsked[0]?.error({ status: 502 });
+    editor.set('targetType', 'wire');
+    editor.startMapping();
+    editor.save();
+    expect(api.replaces[0]?.body.mapping?.fields).toEqual([{ target: 'headline' }]);
+  });
+
   it('is read-only without feed:admin — no save, no preview', () => {
-    const { editor, root } = open(['feed:read']);
+    const { api, editor, root } = open(['feed:read']);
+    expect(api.templatesAsked).toHaveLength(0);
     expect(editor.readOnly()).toBe(true);
     expect(root.querySelector('button[type=submit]')).toBeNull();
     expect(root.querySelector('textarea.sample')).toBeNull();
@@ -435,7 +523,6 @@ describe('FeedActivity', () => {
       filterRun(id: string | null): void;
       filterStatus(s: string): void;
       more(): void;
-      openAsset(item: DeliveryPage['items'][number]): void;
     };
     return { ...ctx, fixture, activity, root: fixture.nativeElement as HTMLElement };
   }
@@ -475,9 +562,14 @@ describe('FeedActivity', () => {
     expect(root.querySelectorAll('.log li')).toHaveLength(4);
   });
 
-  it('a created item opens its asset', () => {
-    const { activity, editors } = mount();
-    activity.openAsset(page().items[0]!);
+  it('an item that became an asset opens it; a wire is no asset', () => {
+    const { api, editors, fixture, root } = mount();
+    const { assetId: _asset, ...item } = page().items[0]!;
+    api.logs[0]?.result.next(page({ items: [{ ...item, wireId: '01WIRE' }, page().items[0]!] }));
+    fixture.detectChanges();
+    const links = root.querySelectorAll<HTMLButtonElement>('.log li button');
+    expect(links).toHaveLength(1);
+    links[0]!.click();
     expect(editors.activeTab()?.type).toBe('asset');
     expect(editors.activeTab()?.resourceId).toBe('01ASSET0000000000000000000');
   });

@@ -710,9 +710,9 @@ stale snapshot keeps an air-gapped site fully operable.
 | Entity | Key fields | Store |
 |--------|-----------|-------|
 | **Rundown** | `id, channelId, title, date, slotStart, plannedSec, state (draft→ready→onair→done), orderedStoryIds[], handoff?` | relational |
-| **Story** | `id, rundownId?, channelId, slug, status (assigned→writing→review→ready→onair), assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?` | relational |
+| **Story** | `id, rundownId?, channelId, slug, status (assigned→writing→review→ready→onair), assignee?, assignedRole?, dueAt?, estDurationSec?, wireId?, embargoUntil?` | relational |
 | **Paragraph** | `id, storyId, seq, kind (read / clip / note), text, presenterId?, mediaRef? {assetId, inSec, outSec}, version` | relational |
-| **WireItem** | `id, channelId, source, itemId, receivedAt, headline, body, embargoUntil?, usedInStoryId?` | relational |
+| **WireItem** | `id, channelId, source, sourceName?, itemId?, receivedAt, publishedAt?, headline, body?, language?, urgency?, embargoUntil?, usedInStoryId?` | relational |
 | **RundownTemplate** | `id, channelId, name, slot, plannedSec, standing stories[]` | relational |
 
 - **Rundown ⇄ Story** is ordered (`orderedStoryIds[]`); a story may exist unslotted (`rundownId`
@@ -722,8 +722,8 @@ stale snapshot keeps an air-gapped site fully operable.
   [newsroom §6.2](services/newsroom.md#62-two-people-in-one-script)).
 - **A paragraph's mediaRef** points at a MAM asset with in/out — the same partial-media convention as
   [schedule items](#33-partial-media-inout) and [edit clips](#110-edit-projects--editproject-owned-by-mam).
-- **WireItem** arrives via [`feed.item.received`](services/integration-feeds.md) (Integration) and
-  is promoted into a Story by an editor.
+- **WireItem** arrives via [`feed.item.received`](services/integration-feeds.md) (Integration), under
+  the id Integration minted for it, and is promoted into a Story by an editor. Nobody edits one.
 - **Hand-off:** `rundown.ready` → [Scheduling](services/scheduling.md) places the bulletin as **one live
   item with its clips as the sub-schedule** ([§3.5](#35-live-items--sub-schedules)), under the
   rundown's own id (decided 2026-12-31).

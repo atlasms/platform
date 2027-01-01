@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atlas.example/schemas/events/feed.item.received.payload.schema.json",
   "title": "feed.item.received payload",
-  "description": "Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId` (or answers feed.item.rejected), later by Newsroom (wires) and by Logging.",
+  "description": "Emitted by Integration/Feeds when a run finds an item its feed has not seen (EP-32.5; integration-feeds.md §13.4) — in the transaction that records the run's outcome and the item's key. Consumed by MAM, which creates the asset under `mappedAssetId`, by Newsroom, which keeps a wire item under `mappedWireId` (EP-38.5) — each may answer feed.item.rejected — and by Logging.",
   "type": "object",
   "required": [
     "feedId",
@@ -15,6 +15,10 @@
     "feedId": {
       "$ref": "../common.schema.json#/$defs/Ulid"
     },
+    "feedName": {
+      "type": "string",
+      "description": "What the feed is called, for who cannot read feeds: a journalist sees where a wire came from (EP-38.5)."
+    },
     "runId": {
       "$ref": "../common.schema.json#/$defs/Ulid",
       "description": "The run that found the item (EP-32.5)."
@@ -26,15 +30,19 @@
     },
     "targetType": {
       "type": "string",
-      "description": "What the mapping produces, e.g. \"wire\", \"asset\", \"metadata\". EP-32.5 produces \"asset\"."
+      "description": "What the item becomes: \"asset\" (MAM) or \"wire\" (Newsroom). A consumer passes over what is not its own."
     },
     "mappedAssetId": {
       "$ref": "../common.schema.json#/$defs/Ulid",
       "description": "For targetType asset: the id Integration minted for the asset — MAM creates it under this id, so a redelivery cannot create two."
     },
+    "mappedWireId": {
+      "$ref": "../common.schema.json#/$defs/Ulid",
+      "description": "For targetType wire: the id Integration minted for the wire item."
+    },
     "fields": {
       "type": "object",
-      "description": "The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). Open here because MAM checks every value as it creates the asset, by the same rules as POST /assets.",
+      "description": "The mapped values by target (title, mediaType, … extended.<key>; integration-feeds.md §6.2): each a string, a number, a list of strings, or — for a lookup — { lookup, label }, a vocabulary label MAM resolves to a term (EP-32.5). For a wire: headline, body, itemId, publishedAt, embargoUntil, urgency, language. Open here because whoever the item is for checks every value: MAM by the same rules as POST /assets.",
       "additionalProperties": true
     },
     "receivedAt": {

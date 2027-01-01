@@ -220,6 +220,13 @@ export class InboundFeedsController {
     return await this.api.service.previewMapping(caller, parsePreviewRequest(body), PREVIEW_ITEMS);
   }
 
+  // Before `in/:id`, which would take it for a feed's id.
+  @Get('in/templates')
+  @ApiOperation({ operationId: 'listFeedTemplates', summary: 'The ready-made mappings' })
+  async templates(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return this.api.service.feedTemplates(await this.api.caller(h, cid));
+  }
+
   @Get('in/:id')
   @ApiOperation({ operationId: 'getInboundFeed', summary: 'One inbound feed' })
   async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {

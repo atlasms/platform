@@ -10,7 +10,7 @@
 // a client sends rides into the registry unvalidated.
 
 import { ValidationError } from '@atlas/service-kit';
-import { parseMapping, type FeedMapping } from './mapping.ts';
+import { parseMapping, TARGET_TYPES, type FeedMapping, type TargetType } from './mapping.ts';
 import { SCHEDULE_MAX_MINUTES, SCHEDULE_MIN_MINUTES } from './run.ts';
 
 export type FeedFormat = 'json' | 'xml';
@@ -21,6 +21,8 @@ export interface InboundFeedInput {
   description?: string;
   format: FeedFormat;
   source: { url: string };
+  /** What each item becomes (EP-38.5). Absent, as in every feed from before there was a choice: an asset. */
+  targetType?: TargetType;
   /**
    * Where the items are and what each becomes (EP-32.3). Optional while a feed is being defined;
    * a feed without one cannot run (32.4).
@@ -49,6 +51,7 @@ const INPUT_KEYS = new Set([
   'description',
   'format',
   'source',
+  'targetType',
   'mapping',
   'schedule',
   'enabled',
@@ -129,11 +132,13 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     }
   }
 
+  const targetType = targetTypeIn(body, problems);
+
   // The mapping's paths are read by the feed's format: without a valid format they cannot be.
   let mapping: FeedMapping | undefined;
   if (body['mapping'] !== undefined) {
     const known = FEED_FORMATS.includes(format as FeedFormat) ? (format as FeedFormat) : undefined;
-    if (known) mapping = parseMapping(body['mapping'], known, problems);
+    if (known) mapping = parseMapping(body['mapping'], known, problems, targetType);
     else problems.push('mapping: is read by the feed’s format — fix format first');
   }
 
@@ -172,10 +177,18 @@ export function parseInboundFeedInput(body: unknown): InboundFeedInput {
     ...(typeof description === 'string' ? { description } : {}),
     format: format as FeedFormat,
     source: { url: url! },
+    ...(targetType !== undefined ? { targetType } : {}),
     ...(mapping !== undefined ? { mapping } : {}),
     ...(everyMinutes !== undefined ? { schedule: { everyMinutes } } : {}),
     enabled: body['enabled'] as boolean,
   };
+}
+
+function targetTypeIn(body: Record<string, unknown>, problems: string[]): TargetType | undefined {
+  const type = body['targetType'] as TargetType | undefined;
+  if (type === undefined || TARGET_TYPES.includes(type)) return type;
+  problems.push(`targetType: must be one of ${TARGET_TYPES.join(', ')}`);
+  return undefined;
 }
 
 /** A replace's body: the input plus the `version` it was read at — the compare-and-set. */
@@ -197,6 +210,7 @@ export const PREVIEW_ITEMS = 20;
 
 export interface PreviewRequest {
   format: FeedFormat;
+  targetType?: TargetType;
   mapping: FeedMapping;
   sample: string;
 }
@@ -206,18 +220,19 @@ export function parsePreviewRequest(body: unknown): PreviewRequest {
   if (!isObject(body)) throw new ValidationError('the body must be a JSON object');
   const problems: string[] = [];
   for (const key of Object.keys(body)) {
-    if (key !== 'format' && key !== 'mapping' && key !== 'sample') {
+    if (!['format', 'targetType', 'mapping', 'sample'].includes(key)) {
       problems.push(`${key}: is not a field of a preview`);
     }
   }
   const format = body['format'];
   const known = FEED_FORMATS.includes(format as FeedFormat) ? (format as FeedFormat) : undefined;
   if (!known) problems.push(`format: must be one of ${FEED_FORMATS.join(', ')}`);
+  const targetType = targetTypeIn(body, problems);
   const mapping =
     body['mapping'] === undefined
       ? (problems.push('mapping: is required'), undefined)
       : known
-        ? parseMapping(body['mapping'], known, problems)
+        ? parseMapping(body['mapping'], known, problems, targetType)
         : undefined;
   const sample = body['sample'];
   if (typeof sample !== 'string' || sample.trim() === '') {
@@ -228,5 +243,10 @@ export function parsePreviewRequest(body: unknown): PreviewRequest {
     );
   }
   if (problems.length > 0) throw new ValidationError(problems.join('; '), { problems });
-  return { format: known!, mapping: mapping!, sample: sample as string };
+  return {
+    format: known!,
+    ...(targetType !== undefined ? { targetType } : {}),
+    mapping: mapping!,
+    sample: sample as string,
+  };
 }

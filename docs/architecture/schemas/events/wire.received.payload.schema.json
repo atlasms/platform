@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://atlas.example/schemas/events/wire.received.payload.schema.json",
+  "title": "wire.received payload",
+  "description": "Emitted by Newsroom when it has kept a wire item (EP-38.5; newsroom.md §6.3). Consumed by Integration's delivery log, whose item it settles by `wireId`, by the WebSocket service (an open list of wires reads again) and by Logging; read under news:read. It carries the headline and never the text.",
+  "type": "object",
+  "required": ["wireId", "source", "headline", "at"],
+  "additionalProperties": false,
+  "properties": {
+    "wireId": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "Minted by Integration, which announced the item under it." },
+    "source": { "$ref": "../common.schema.json#/$defs/Ulid", "description": "The inbound feed it came by." },
+    "sourceName": { "type": "string", "description": "What that feed was called when the item came." },
+    "itemId": { "type": "string", "maxLength": 512, "description": "The agency's own id. A later item of the same feed and id is a version of it." },
+    "headline": { "type": "string" },
+    "urgency": { "type": "integer", "minimum": 1, "maximum": 9, "description": "IPTC's scale: 1 is the most urgent." },
+    "embargoUntil": { "type": "string", "format": "date-time" },
+    "at": { "type": "string", "format": "date-time", "description": "When Integration received it." }
+  }
+}

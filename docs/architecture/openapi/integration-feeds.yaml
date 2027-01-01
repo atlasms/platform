@@ -53,6 +53,15 @@ paths:
       responses:
         '200': { description: The mapped items, content: { application/json: { schema: { $ref: '#/components/schemas/MappingPreview' } } } }
         '4XX': { $ref: '#/components/responses/Error' }
+  /feeds/in/templates:
+    # EP-38.5: before /feeds/in/{id}.
+    get:
+      operationId: listFeedTemplates
+      tags: [feeds-in]
+      summary: The ready-made mappings — the news formats agencies send, mapped to a wire (feed:admin)
+      responses:
+        '200': { description: The mappings, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/FeedTemplate' } } } } }
+        '403': { $ref: '#/components/responses/Error' }
   /feeds/in/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Ulid' } }
@@ -425,6 +434,7 @@ components:
                 credentials in it (no user:password@) — a secret goes to the vault with its own
                 reference, never into a definition every feed:read holder can read. Which hosts may
                 be fetched at all is the fetcher's egress allowlist (32.4), not a check made here.
+        targetType: { $ref: '#/components/schemas/FeedTargetType' }
         mapping: { $ref: '#/components/schemas/FeedMapping' }
         schedule:
           type: object
@@ -434,6 +444,25 @@ components:
           properties:
             everyMinutes: { type: integer, minimum: 5, maximum: 10080 }
         enabled: { type: boolean, description: 'false: never run. Feeds are disabled, never deleted.' }
+    FeedTargetType:
+      type: string
+      description: >-
+        What each item becomes: an asset in MAM, or a wire item in Newsroom (EP-38.5). It decides which
+        targets a mapping has. An asset when absent.
+      enum: [asset, wire]
+      default: asset
+    FeedTemplate:
+      type: object
+      description: >-
+        A ready-made mapping: taken into a feed, previewed on what the agency really sends, and changed
+        there. Nothing ties a feed to the one it began as.
+      required: [id, name, format, targetType, mapping]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        format: { type: string, enum: [json, xml] }
+        targetType: { $ref: '#/components/schemas/FeedTargetType' }
+        mapping: { $ref: '#/components/schemas/FeedMapping' }
     FeedMapping:
       type: object
       required: [items, fields]
@@ -445,8 +474,8 @@ components:
         ['any name'], [n], [*]. XML - items absolute (/rss/channel/item); a source relative to the
         item (title, enclosure/@url, @id, or . for the item's own text), names as written with prefix.
         Checked on save - the paths parse, every target exists and is mapped once, each transform
-        suits its target, and title, mediaType and fileType are mapped (MAM creates no asset
-        without them - a constant row will do, EP-32.5).
+        suits its target, and what every item must have is mapped - title, mediaType and fileType for an
+        asset (MAM creates none without them; a constant row will do, EP-32.5), headline for a wire.
       properties:
         items: { type: string, maxLength: 256, description: 'The path to the items, from the document root.' }
         key:
@@ -470,10 +499,12 @@ components:
         target:
           type: string
           description: >-
-            title (required in every mapping), description, mediaType, fileType, categoryId,
+            For an asset - title (required in every mapping), description, mediaType, fileType, categoryId,
             episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre,
             supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM
-            takes when it creates an asset — or extended.<key> for a category's extra field.
+            takes when it creates an asset — or extended.<key> for a category's extra field. For a
+            wire - headline (required), body (plain text, a blank line between paragraphs), itemId (the
+            agency's own id), publishedAt, embargoUntil, urgency (1 to 9), language (BCP 47).
         transform: { $ref: '#/components/schemas/MappingTransform' }
     MappingTransform:
       type: object
@@ -485,9 +516,9 @@ components:
         (iso-8601, rfc-2822, unix-seconds, unix-millis, or a pattern of yyyy MM dd HH mm ss read at
         zone, Z or ±HH:MM); split / join with a separator; default (the value when the source yields
         nothing); lookup (the value is a LABEL in the target's own vocabulary, resolved when the item
-        is created through MAM).
+        is created through MAM); html (markup to plain text, a blank line between its blocks).
       properties:
-        kind: { type: string, enum: [trim, case, number, date, split, join, default, lookup] }
+        kind: { type: string, enum: [trim, case, number, date, split, join, default, lookup, html] }
         to: { type: string, enum: [upper, lower], description: 'case only.' }
         format: { type: string, maxLength: 64, description: 'date only.' }
         zone: { type: string, pattern: '^(Z|[+-](0\d|1[0-4]):[0-5]\d)$', description: 'date only; default Z.' }
@@ -531,22 +562,23 @@ components:
       type: string
       enum: [announced, created, rejected]
       description: >-
-        announced - feed.item.received went out and MAM has not answered; created - MAM's
-        asset.created for the minted id; rejected - MAM's feed.item.rejected (EP-32.6).
+        announced - feed.item.received went out and was not answered yet; created - MAM's asset.created,
+        or Newsroom's wire.received, for the minted id; rejected - feed.item.rejected (EP-32.6).
     FeedDelivery:
       type: object
       description: One item a feed announced, and what it became (EP-32.6; integration-feeds.md §13.5).
-      required: [feedId, itemKey, channelId, assetId, runId, firstSeenAt, status]
+      required: [feedId, itemKey, channelId, runId, firstSeenAt, status]
       properties:
         feedId: { $ref: '#/components/schemas/Ulid' }
         itemKey: { type: string, description: "The item's key - the mapping's key or the SHA-256 of its fields." }
         channelId: { type: string }
-        assetId: { $ref: '#/components/schemas/Ulid', description: 'The asset id Integration minted for it.' }
+        assetId: { $ref: '#/components/schemas/Ulid', description: 'The asset id Integration minted for it. Absent for a wire.' }
+        wireId: { $ref: '#/components/schemas/Ulid', description: 'The wire item''s, for a wire.' }
         runId: { $ref: '#/components/schemas/Ulid', description: 'The run that announced it.' }
         firstSeenAt: { type: string, format: date-time }
         status: { $ref: '#/components/schemas/DeliveryStatus' }
-        settledAt: { type: string, format: date-time, description: "When MAM's answer was recorded." }
-        problems: { type: array, items: { type: string }, description: 'Why MAM refused it - rejected only.' }
+        settledAt: { type: string, format: date-time, description: When the answer was recorded. }
+        problems: { type: array, items: { type: string }, description: 'Why it was refused - rejected only.' }
     DeliveryPage:
       type: object
       required: [items, counts]
@@ -567,6 +599,7 @@ components:
       additionalProperties: false
       properties:
         format: { type: string, enum: [json, xml] }
+        targetType: { $ref: '#/components/schemas/FeedTargetType' }
         mapping: { $ref: '#/components/schemas/FeedMapping' }
         sample: { type: string, maxLength: 524288, description: 'The document text, pasted — at most 512 KiB.' }
     MappingPreview:

@@ -28,7 +28,7 @@ const PAGE = 50;
 /**
  * A feed's activity (EP-32.7): its runs — with "Run now" — and its delivery log, what each item it
  * announced became (EP-32.4, 32.6; integration-feeds.md §13.3, §13.5). Picking a run narrows the
- * log to the items that run announced; a created item opens its asset.
+ * log to the items that run announced; an item that became an asset opens it.
  *
  * Nothing here polls: a run is queued, then worked within seconds — Refresh reads it again.
  */
@@ -154,8 +154,8 @@ const PAGE = 50;
             }}</span>
             <span class="key" dir="ltr" [title]="item.itemKey">{{ item.itemKey }}</span>
             <small class="muted">{{ when(item.settledAt ?? item.firstSeenAt) }}</small>
-            @if (item.status === 'created') {
-              <button type="button" class="link" (click)="openAsset(item)">
+            @if (item.status === 'created' && item.assetId; as assetId) {
+              <button type="button" class="link" (click)="openAsset(assetId, item.itemKey)">
                 {{ locale.t('feeds.openAsset') }}
               </button>
             }
@@ -335,11 +335,11 @@ export class FeedActivity {
     return formatWhen(this.locale.locale(), iso);
   }
 
-  protected openAsset(item: FeedDelivery): void {
+  protected openAsset(assetId: string, title: string): void {
     this.editors.open({
       type: 'asset',
-      resourceId: item.assetId,
-      title: item.itemKey,
+      resourceId: assetId,
+      title,
       icon: 'codicon-file-media',
     });
   }

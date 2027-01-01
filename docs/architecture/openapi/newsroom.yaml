@@ -288,12 +288,12 @@ paths:
     get:
       operationId: listWires
       tags: [wires]
-      summary: Incoming wire items, newest first (scope news:read)
+      summary: Incoming wire items, by when the agency published them, newest first (scope news:read)
       parameters:
         - { name: source, in: query, description: One feed's items., schema: { $ref: '#/components/schemas/Ulid' } }
         - { name: q, in: query, description: Text in the headline or the body., schema: { type: string, maxLength: 200 } }
         - { name: unused, in: query, description: Only those no story was made from., schema: { type: boolean } }
-        - { name: after, in: query, description: The `nextCursor` of the previous page., schema: { $ref: '#/components/schemas/Ulid' } }
+        - { name: after, in: query, description: The `nextCursor` of the previous page., schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
         '200': { description: One page, content: { application/json: { schema: { $ref: '#/components/schemas/WirePage' } } } }
@@ -316,7 +316,7 @@ paths:
     post:
       operationId: promoteWire
       tags: [wires]
-      summary: Make a story from a wire item; a second one from the same item is a 409 (scope news:write)
+      summary: Make a story from a wire item; a second one from the same item is a 409 with the first's `storyId` (scope news:write)
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromoteWire' } } } }
       responses:
         '201': { description: The story, content: { application/json: { schema: { $ref: '#/components/schemas/Story' } } } }
@@ -488,7 +488,7 @@ components:
         durationSec: { type: number, minimum: 0, description: 'Read-only: the length of its script, or the estimate while it has none. Absent when neither is known.' }
         issues: { type: array, items: { $ref: '#/components/schemas/ClipIssue' }, description: 'Read-only: its clips that cannot air, in script order. In a rundown they are judged by the end of its slot, otherwise by now. Absent when every clip can.' }
         wireId: { $ref: '#/components/schemas/Ulid', description: The wire item it was made from (EP-38.5). }
-        embargoUntil: { type: string, format: date-time, description: Carried from its wire item. }
+        embargoUntil: { type: string, format: date-time, description: 'Nothing of it airs before this. Carried from its wire item, or set by hand.' }
         version: { type: integer, minimum: 1, description: The audit revision and the compare-and-set token. }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
@@ -511,6 +511,7 @@ components:
         assignee: { type: string }
         assignedRole: { type: string, maxLength: 60 }
         dueAt: { type: string, format: date-time }
+        embargoUntil: { type: string, format: date-time }
     UpdateStory:
       type: object
       required: [version]
@@ -524,6 +525,7 @@ components:
         assignee: { type: [string, 'null'] }
         assignedRole: { type: [string, 'null'], maxLength: 60 }
         dueAt: { type: [string, 'null'], format: date-time }
+        embargoUntil: { type: [string, 'null'], format: date-time, description: The agency moved it or lifted it. }
     MoveStory:
       type: object
       required: [version, to]
@@ -631,27 +633,30 @@ components:
         at: { type: string, format: date-time }
     WireItem:
       type: object
-      required: [id, channelId, source, itemId, receivedAt, headline, body]
+      description: What an agency sent, as it came. It is never edited; the story made from it is.
+      required: [id, channelId, source, receivedAt, headline, version]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         channelId: { type: string }
         source: { $ref: '#/components/schemas/Ulid', description: The inbound feed. }
-        sourceName: { type: string }
-        itemId: { type: string, description: The agency's own id. }
+        sourceName: { type: string, description: What that feed was called when it came. }
+        itemId: { type: string, description: 'The agency''s own id, when the feed maps it. Items of one feed with the same are versions of one.' }
         receivedAt: { type: string, format: date-time }
         publishedAt: { type: string, format: date-time }
         headline: { type: string }
-        body: { type: string, description: 'Plain text; a blank line parts paragraphs.' }
+        body: { type: string, description: 'Plain text; a blank line parts paragraphs. Absent when there is only a headline.' }
         language: { type: string, description: BCP 47. }
         urgency: { type: integer, minimum: 1, maximum: 9, description: 'IPTC: 1 is the most urgent.' }
         embargoUntil: { type: string, format: date-time }
-        usedInStoryId: { $ref: '#/components/schemas/Ulid' }
+        usedInStoryId: { $ref: '#/components/schemas/Ulid', description: The story made from it. }
+        newerId: { $ref: '#/components/schemas/Ulid', description: 'The latest version of this item, when this is not it: the agency corrected or updated it.' }
+        version: { type: integer, minimum: 1 }
     WirePage:
       type: object
       required: [items]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/WireItem' } }
-        nextCursor: { $ref: '#/components/schemas/Ulid' }
+        nextCursor: { type: string }
     PromoteWire:
       type: object
       additionalProperties: false

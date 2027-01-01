@@ -11,10 +11,12 @@ import { HealthRegistry, type AccessRecord } from '@atlas/service-kit';
 import { contractDrift } from '@atlas/service-nest/contract';
 import {
   buildNewsroomApp,
+  FEED_ITEMS_PATTERN,
   INTERNAL_HEADERS,
+  MEDIA_EVENTS_PATTERN,
   NewsroomService,
   sqliteNewsroomStore,
-  startMediaConsumer,
+  startConsumer,
   type Rundown,
   type StoryView,
 } from '../src/index.ts';
@@ -507,9 +509,10 @@ test('MAM’s events come off the bus: one subscription over every asset event',
   const broker = new InMemoryBroker();
   const handled: string[] = [];
   const errors: unknown[] = [];
-  startMediaConsumer({
+  startConsumer({
     broker,
-    clips: service.clips,
+    pattern: MEDIA_EVENTS_PATTERN,
+    handle: (msg) => service.clips.apply(msg),
     onHandled: (subject, outcome) => handled.push(`${outcome} ${subject}`),
     onError: (err) => errors.push(err),
     maxAttempts: 1,
@@ -538,5 +541,86 @@ test('MAM’s events come off the bus: one subscription over every asset event',
   assert.deepEqual((await call('GET', url)).body.issues, []);
   await publish('asset.approved', { assetId: 'x' });
   assert.deepEqual([errors.length, broker.deadLetters.length], [1, 1], 'given back to the broker');
+  await app.close();
+});
+
+test('the wires over HTTP: a feed’s items, one of them, and a story from it', async () => {
+  const { app, service, call } = await harness();
+  const broker = new InMemoryBroker();
+  startConsumer({
+    broker,
+    pattern: FEED_ITEMS_PATTERN,
+    handle: (msg) => service.wires.take(msg),
+  });
+  const feedId = ulid();
+  const arrives = async (headline: string): Promise<string> => {
+    const mappedWireId = ulid();
+    const type = 'feed.item.received';
+    const envelope = buildEnvelope({
+      type,
+      channelId: CH,
+      payload: {
+        feedId,
+        itemId: headline,
+        targetType: 'wire',
+        mappedWireId,
+        fields: { headline, body: 'Text.', embargoUntil: '2027-01-15T12:00:00Z' },
+        receivedAt: new Date().toISOString(),
+      },
+      actor: { kind: 'service', id: 'integration' },
+    });
+    const subject = subjectFor(CH, type);
+    await broker.publish({ id: envelope.messageId, subject, body: envelope });
+    return mappedWireId;
+  };
+  const strike = await arrives('Port strike');
+  const storm = await arrives('Storm');
+  const url = '/api/v1/wires';
+  const found = async (query: string) => {
+    const res = await call('GET', `${url}${query}`);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return (res.body.items as { id: string }[]).map((w) => w.id).sort();
+  };
+  assert.deepEqual(await found(''), [strike, storm].sort(), 'all');
+  assert.deepEqual(await found('?q=%20port%20'), [strike], '?q=%20port%20');
+  assert.deepEqual(await found('?q='), [strike, storm].sort(), '?q=');
+  assert.deepEqual(await found(`?source=${ulid()}`), []);
+  const first = await call('GET', `${url}?limit=1`);
+  const next = await call(
+    'GET',
+    `${url}?limit=1&after=${encodeURIComponent(first.body.nextCursor)}`,
+  );
+  assert.deepEqual([first.body.items[0].id, next.body.items[0].id].sort(), [strike, storm].sort());
+
+  const rundown = await call('POST', URL_RUNDOWNS, bulletin);
+  const promote = (id: string, body?: unknown) => call('POST', `${url}/${id}/promote`, body);
+  const made = await promote(strike, { slug: 'STRIKE', rundownId: rundown.body.id });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.deepEqual(
+    [made.body.slug, made.body.title, made.body.wireId, made.body.embargoUntil],
+    ['STRIKE', 'Port strike', strike, '2027-01-15T12:00:00.000Z'],
+  );
+  const twice = await promote(strike, {});
+  assert.deepEqual([twice.status, twice.body.details.storyId], [409, made.body.id]);
+  assert.equal((await promote(storm)).status, 201, 'with nothing to say, no body is needed');
+  assert.deepEqual(await found('?unused=true'), [], '?unused=true');
+  assert.deepEqual(await found('?unused=false'), [strike, storm].sort(), '?unused=false');
+  assert.equal((await call('GET', `${url}/${strike}`)).body.usedInStoryId, made.body.id);
+  assert.equal((await call('GET', `${url}/${ulid()}`)).status, 404);
+
+  for (const query of ['?unused=yes', '?source=x', '?after=x', '?limit=0']) {
+    assert.equal((await call('GET', `${url}${query}`)).status, 422, query);
+  }
+  for (const body of [{ title: 'x' }, { slug: '' }, { rundownId: 'x' }]) {
+    assert.equal((await promote(ulid(), body)).status, 422, JSON.stringify(body));
+  }
+  const set = { slug: 'RELEASE', embargoUntil: '2027-01-15T12:00:00+02:00' };
+  const byHand = await call('POST', URL_STORIES, set);
+  assert.equal(byHand.body.embargoUntil, '2027-01-15T10:00:00.000Z', 'set by hand as well');
+  const change = (embargoUntil: string | null) =>
+    call('PATCH', `${URL_STORIES}/${byHand.body.id}`, { version: 1, embargoUntil });
+  assert.equal((await change('noon')).status, 422);
+  const lifted = await change(null);
+  assert.deepEqual([lifted.status, 'embargoUntil' in lifted.body], [200, false]);
   await app.close();
 });

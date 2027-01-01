@@ -51,6 +51,7 @@ import {
 import type { Caller as ServiceCaller } from './caller.ts';
 import { parseAddParagraph, parseAnnouncePresence, parseUpdateParagraph } from './script.ts';
 import type { NewsroomService } from './service.ts';
+import { parsePromoteWire } from './wire.ts';
 import { parseCreateStory, parseMoveStory, parseUpdateStory, STORY_STATUSES } from './story.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported so tests and the
@@ -100,6 +101,13 @@ const versionIn = (query: Q): number => {
   return version;
 };
 
+const flag = (query: Q, name: string): boolean | undefined => {
+  const v = query[name];
+  if (v === undefined) return undefined;
+  if (v !== 'true' && v !== 'false') throw new ValidationError(`${name} must be true or false`);
+  return v === 'true';
+};
+
 function oneOf<T extends string>(query: Q, name: string, values: readonly T[]): T | undefined {
   const v = query[name];
   if (v === undefined) return undefined;
@@ -114,6 +122,10 @@ const given = <T extends object>(o: T): { [K in keyof T]?: Exclude<T[K], undefin
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
     [K in keyof T]?: Exclude<T[K], undefined>;
   };
+
+/** What is looked for. An empty search box is no search. */
+const searched = (query: Q): string | undefined =>
+  query['q']?.trim() ? text(query['q'], 'q', 200) : undefined;
 
 /** The service, and the caller resolved for it: FIRST, before a request's body is read. */
 @Injectable()
@@ -223,8 +235,7 @@ export class StoriesController {
         status: oneOf(query, 'status', STORY_STATUSES),
         assignee:
           query['assignee'] === 'me' ? caller.userId : idField(query['assignee'], 'assignee'),
-        // An empty search box is no search.
-        q: query['q']?.trim() ? text(query['q'], 'q', 200) : undefined,
+        q: searched(query),
         after: idField(query['after'], 'after'),
         limit: wholeNumber(query, 'limit'),
       }),
@@ -353,6 +364,46 @@ export class ScriptsController {
   }
 }
 
+@ApiTags('wires')
+@Controller('api/v1/wires')
+export class WiresController {
+  constructor(private readonly api: NewsroomApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'listWires', summary: 'Incoming wire items' })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string, @Query() query: Q) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.wires.list(
+      caller,
+      given({
+        source: idField(query['source'], 'source'),
+        q: searched(query),
+        unused: flag(query, 'unused'),
+        after: query['after'],
+        limit: wholeNumber(query, 'limit'),
+      }),
+    );
+  }
+
+  @Get(':id')
+  @ApiOperation({ operationId: 'getWire', summary: 'One wire item' })
+  async get(@Headers() h: HeaderMap, @Correlation() cid: string, @Param('id') id: string) {
+    return await this.api.service.wires.get(await this.api.caller(h, cid), id);
+  }
+
+  @Post(':id/promote')
+  @ApiOperation({ operationId: 'promoteWire', summary: 'Make a story from a wire item' })
+  async promote(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.promoteWire(caller, id, parsePromoteWire(body));
+  }
+}
+
 @ApiTags('settings')
 @Controller('api/v1/settings/newsroom')
 export class SettingsController {
@@ -398,7 +449,13 @@ export class NewsroomModule {
   static forRoot(options: NewsroomAppOptions): DynamicModule {
     return {
       module: NewsroomModule,
-      controllers: [RundownsController, StoriesController, ScriptsController, SettingsController],
+      controllers: [
+        RundownsController,
+        StoriesController,
+        ScriptsController,
+        WiresController,
+        SettingsController,
+      ],
       providers: [{ provide: NEWSROOM_OPTIONS, useValue: options }, NewsroomApi],
     };
   }

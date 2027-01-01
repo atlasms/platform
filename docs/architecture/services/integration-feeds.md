@@ -43,11 +43,11 @@ optional and disabled in air-gapped installs
 
 | Entity | Key fields | Store |
 |--------|-----------|-------|
-| **InboundFeed** | id, channelId, source, format (json/xml), schedule, mapping, targetType | Relational |
+| **InboundFeed** | id, channelId, source, format (json/xml), schedule, mapping, targetType (`asset`, the default, or `wire`: EP-38.5) | Relational |
 | **OutboundFeed** | id, channelId, shape, auth, triggerOn (event/schedule), destination | Relational |
 | **Connector** | id, kind (epg/hbbtv/social/web), config, credentialRef | Relational (creds in vault) |
 | **MappingTemplate** | id, sourcePaths→atlasFields, transforms | Relational/document |
-| **DeliveryLog** | inbound (EP-32.6): each item a feed announced — feedId, itemKey, assetId, runId, status (announced/created/rejected), settledAt, problems; outbound receipts are EP-37's | Relational (`feed_items`) |
+| **DeliveryLog** | inbound (EP-32.6): each item a feed announced — feedId, itemKey, assetId or wireId, runId, status (announced/created/rejected), settledAt, problems; outbound receipts are EP-37's | Relational (`feed_items`) |
 
 ## 4. Public API
 
@@ -57,6 +57,7 @@ optional and disabled in air-gapped installs
 |--------|------|---------|-------|
 | `GET` | `/feeds/in`, `/feeds/in/{id}` | List/read the channel's inbound feeds (EP-32.1). | `feed:read` |
 | `POST`, `PUT` | `/feeds/in`, `/feeds/in/{id}` | Define / replace an inbound feed — compare-and-set on `version`; disabled, never deleted (EP-32.1). | `feed:admin` |
+| `GET` | `/feeds/in/templates` | Ready-made mappings for the news formats agencies send (EP-38.5). | `feed:admin` |
 | `GET` | `/feeds/out`, `/feeds/out/{id}` | List/read the channel's outbound feeds (EP-37.4). | `feed:read` |
 | `POST`, `PUT` | `/feeds/out`, `/feeds/out/{id}` | Define / replace an outbound feed — compare-and-set; the slug unique and fixed (EP-37.4). | `feed:admin` |
 | `GET`, `POST` | `/feeds/out/{id}/keys`, `…/keys/{keyId}/revoke` | A feed's API keys — list, issue (the secret once), revoke (EP-37.4). | `feed:admin` |
@@ -76,8 +77,8 @@ default, with nothing to map.
 
 - **Emits:** `feed.item.received` (inbound item mapped → e.g. a Newsroom wire or an asset stub),
   `publish.completed`, `publish.failed`.
-- **Consumes:** `asset.created` and `feed.item.rejected` (MAM's answers to an inbound item, for the
-  delivery log — EP-32.6, §13.5), `schedule.updated` (publish EPG), `asset.approved` (publish to
+- **Consumes:** `asset.created`, `wire.received` and `feed.item.rejected` (MAM's and Newsroom's
+  answers to an inbound item, for the delivery log — EP-32.6, §13.5), `schedule.updated` (publish EPG), `asset.approved` (publish to
   web/social).
 
 ## 6. Key flows
@@ -121,7 +122,7 @@ script injection behind a field an administrator types into. A path selects; it 
 | what it yields | every value reached; an array at the END of a path yields its elements | each element's text (descendants included, CDATA as text), or the attribute's value |
 
 A row with NO source and a `default` transform is a constant: every item gets the default's value —
-how a wire feed says `mediaType: document` (EP-32.5). A row yields zero or more values. A single-valued target takes at most one — two `<category>`s
+how a feed of texts says `mediaType: document` (EP-32.5). A row yields zero or more values. A single-valued target takes at most one — two `<category>`s
 mapped to `title` is a problem on that item, not a silent first-wins; `join` or a list target
 says what was meant. Objects are not values: a path that ends on one is a problem.
 
@@ -137,8 +138,9 @@ says what was meant. Objects are not values: a path that ends on one is a proble
 | `join` (`separator`) | every value → one string | string, extended |
 | `default` (`value`) | the value when the source yields nothing | every target (a number for integer/number) |
 | `lookup` | the value is a vocabulary LABEL to resolve to a term — the target's own vocabulary (`genre` → genre) | term, term list |
+| `html` | markup → its plain text, a blank line between its blocks (EP-38.5) | string, string list, extended |
 
-**The targets** are what MAM takes when it creates an asset (`CreateAssetInput`), each of a kind:
+**The targets** depend on the feed's `targetType`. For an **asset** they are what MAM takes when it creates an asset (`CreateAssetInput`), each of a kind:
 `title` (required — every mapping maps it), `description`, `mediaType`, `fileType`, `categoryId`
 (string); `episodeNo`, `allowedBroadcastCount` (integer); `durationSec` (number); `productionDate`
 (date); `expiresAt` (date-time); `genre`, `supplyType`, `productionGroup`, `structureId` (a term
@@ -150,6 +152,11 @@ does not match its format, a label that names no term, an extended field the cat
 not have — is the ITEM's problem, shown by the preview and, at run time, logged with the item
 skipped (§9). A `lookup` is resolved when the item is created through MAM (32.5): the preview shows
 the label it will look up.
+
+For a **wire** (EP-38.5) they are what Newsroom keeps ([newsroom §6.3](newsroom.md#63-wires)):
+`headline` (required, at most 1 000 characters), `body` (plain text, a blank line between paragraphs,
+at most 100 000), `itemId` (the agency's own id, at most 512), `publishedAt`, `embargoUntil`
+(date-time), `urgency` (1 to 9, IPTC's scale) and `language` (BCP 47).
 
 **The preview** (`POST /feeds/in/preview`, `feed:admin`) runs a mapping over a SAMPLE document the
 administrator pastes — up to 512 KiB, never fetched by the preview (fetching is the worker's, behind
@@ -366,6 +373,8 @@ and, for a rejection, MAM's `problems`. The log is that table read back; there i
   matched by the asset id Integration MINTED for the item, a rejection by its feed and key. Every
   other asset's `asset.created` — nearly all of them — is skipped before anything is written: no
   seen-mark, no row. An answer from a channel other than the item's settles nothing.
+- **Newsroom's answers** (EP-38.5) are read the same way: `atlas.*.wire.received` settles the item
+  that was announced under that wire's id, and a wire it could not keep is a `feed.item.rejected`.
 - **Idempotent.** The settle and the consumer's seen-mark (`seen`, @atlas/data's) commit in one
   transaction, and an item is settled once, only from `announced`. A message that is not an envelope
   or is off its schema is thrown: retried, then dead-lettered.
@@ -861,6 +870,32 @@ replaces the last at once. An answer says `hasSecret`, never the secret.
   - `GET /connectors/web-publications` (`feed:read`) lists them, newest first, by `?state`.
 - **Not run end to end on the cluster.** As for push, the guard refuses every private address, and
   CI has no outside site.
+
+### 13.20 As built — EP-38.5, feeds whose items become wires
+
+- **`targetType`** on a feed says what its items become. A feed without one makes assets, as every
+  feed did. The mapping is checked against that type's targets, in a save and in a preview alike, so an
+  asset's target in a wire feed is a `422` under its row.
+- **The item** is announced as `feed.item.received` with `targetType: wire` and the id Integration
+  minted for it as `mappedWireId`. `feedName` is in it for either type, so that Newsroom can say where
+  a wire is from without asking. MAM skips what is not an asset, and Newsroom what is not a wire.
+- **A ready-made mapping** (`templates.ts`, `GET /feeds/in/templates`) is a starting point for IPTC
+  ninjs 1.x, 2.x and 3.x and for NewsML-G2 with its text in XHTML or in NITF. An administrator takes
+  one into a feed, previews it on what the agency really sends and changes what differs. A feed does
+  not remember which one it began with.
+- **None of them has a `key`**, on purpose. An agency corrects an item under the id it already had, and
+  with that id as the key the correction would be a duplicate and dropped (§13.4). Without a key an
+  edited item is a new one, and `itemId` tells Newsroom that the two are versions of one.
+- **`html`** reads markup as a browser does (`parse5`), so markup that is broken or never closed is
+  still not part of the words, and keeps no script, style or comment. What comes out is text. Nothing
+  in Atlas renders a wire as HTML.
+- **No control character gets past the mapping**, nor half of a character pair, in a value or in a
+  key. Postgres refuses `\u0000` in `jsonb`, so one such item would have failed the whole run, and
+  this is true of an asset feed too.
+- **In Studio** the feed form asks what the items become, and **Start a mapping** offers the ready-made
+  ones. The delivery log opens an item that became an asset.
+- **Not run end to end on the cluster.** The guard refuses every private address, and CI has no
+  outside agency. The smoke test previews a ready-made mapping on the deployed service.
 
 ## 14. Open questions / future
 

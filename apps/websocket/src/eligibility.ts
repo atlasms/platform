@@ -39,6 +39,7 @@ const DOMAIN_READ: Readonly<Record<string, { permission: string; fieldGroup?: st
   // they were `rundown:read` and `story:read`, which no catalogue defines.
   rundown: { permission: 'news:read' },
   story: { permission: 'news:read' },
+  wire: { permission: 'news:read' },
 };
 
 /**
