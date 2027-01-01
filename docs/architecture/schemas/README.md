@@ -123,6 +123,8 @@ schemas/
 | `story.presence` | Newsroom | [story.presence](events/story.presence.payload.schema.json) (live, never stored) |
 | `rundown.updated` | Newsroom | [rundown.updated](events/rundown.updated.payload.schema.json) |
 | `rundown.ready` | Newsroom | [rundown.ready](events/rundown.ready.payload.schema.json) |
+| `rundown.placed` | Scheduling | [rundown.placed](events/rundown.placed.payload.schema.json) |
+| `rundown.refused` | Scheduling | [rundown.refused](events/rundown.refused.payload.schema.json) |
 | `ai.enrichment.completed` | AI | [ai.enrichment.completed](events/ai.enrichment.completed.payload.schema.json) |
 | `ai.enrichment.failed` | AI | [ai.enrichment.failed](events/ai.enrichment.failed.payload.schema.json) |
 | `alert.raised` | Logging | [alert.raised](events/alert.raised.payload.schema.json) |

@@ -204,7 +204,8 @@ send-to-air hand-off.
 - `GET/POST/PATCH /schedules`, `/schedules/{id}/items`.
 - `POST /schedules/{id}/send-to-air` (permissioned).
 
-**Events.** Emits `schedule.updated`, `schedule.validated`, `schedule.sent-to-air`.
+**Events.** Emits `schedule.updated`, `schedule.validated`, `schedule.sent-to-air`, and
+`rundown.placed` / `rundown.refused` in answer to Newsroom's `rundown.ready`.
 Consumes `asset.approved`, `asset.replaced`, `restore.completed`, `playout.export.completed`,
 `playout.export.failed`.
 
@@ -228,7 +229,8 @@ media association.
 **API (sync).** `GET/POST/PATCH /rundowns`, `/stories`, `/scripts`, `GET /wires`.
 
 **Events.** Emits `story.updated`, `rundown.updated`, `rundown.ready`, `wire.received`. Consumes
-MAM's `asset.*`, `feed.item.received`.
+MAM's `asset.*`, `feed.item.received`, Scheduling's `rundown.placed` / `rundown.refused` and
+`schedule.updated`.
 
 **Owned data.** Rundowns, stories, scripts (relational + document for rich content).
 **Scaling.** Collaboration-heavy; real-time editing via the WebSocket service. **Deps.**

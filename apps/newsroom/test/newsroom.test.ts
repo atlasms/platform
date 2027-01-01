@@ -20,6 +20,7 @@ import {
   type Rundown,
   type StoryView,
 } from '../src/index.ts';
+import { clipsIn, MAX_CLIPS, problemsOf, type Lined } from '../src/handoff.ts';
 import { timingOf } from '../src/rundown.ts';
 import { wordsIn } from '../src/script.ts';
 
@@ -221,25 +222,33 @@ test('reading takes news:read and changing news:write; no policy is a 401', asyn
       await h.call('PATCH', `${URL_STORIES}/${id}`, { version: 1, slug: 'x' }),
       await h.call('DELETE', `${URL_STORIES}/${id}?version=1`),
     ];
+    const handoff = await h.call('POST', `${URL_RUNDOWNS}/${id}/handoff`, { version: 1 });
     await h.app.close();
-    return { reads: reads.map((r) => r.status), writes: writes.map((r) => r.status) };
+    return {
+      reads: reads.map((r) => r.status),
+      writes: writes.map((r) => r.status),
+      handoff: handoff.status,
+    };
   };
   assert.deepEqual(await everything(await harness({ permissions: ['news:read'] })), {
     reads: [200, 404, 200, 404],
     writes: Array(7).fill(403),
+    handoff: 403,
   });
   assert.deepEqual(await everything(await harness({ permissions: ['news:write'] })), {
     reads: Array(4).fill(403),
     writes: [201, 404, 404, 404, 201, 404, 404],
+    handoff: 403,
   });
   // Producing the news is not running the schedule, nor the other way round.
   assert.deepEqual(
     await everything(await harness({ permissions: ['schedule:*', 'asset:*', 'news:send'] })),
-    { reads: Array(4).fill(403), writes: Array(7).fill(403) },
+    { reads: Array(4).fill(403), writes: Array(7).fill(403), handoff: 404 },
   );
   assert.deepEqual(await everything(await harness({ noPolicy: true })), {
     reads: Array(4).fill(401),
     writes: Array(7).fill(401),
+    handoff: 401,
   });
 });
 
@@ -623,4 +632,77 @@ test('the wires over HTTP: a feed’s items, one of them, and a story from it', 
   const lifted = await change(null);
   assert.deepEqual([lifted.status, 'embargoUntil' in lifted.body], [200, false]);
   await app.close();
+});
+
+test('a hand-off over HTTP: 202 with what became of it, or a 409 with everything in the way', async () => {
+  const { app, call } = await harness({ permissions: ['news:*'] });
+  const slotStart = new Date(Date.now() + 3_600_000).toISOString();
+  const rundown = await call('POST', URL_RUNDOWNS, {
+    ...bulletin,
+    date: slotStart.slice(0, 10),
+    slotStart,
+  });
+  const url = `${URL_RUNDOWNS}/${rundown.body.id}`;
+  const story = await call('POST', URL_STORIES, { slug: 'PORT', rundownId: rundown.body.id });
+  const refused = await call('POST', `${url}/handoff`, { version: 2 });
+  assert.deepEqual([refused.status, refused.body.code], [409, 'CONFLICT']);
+  assert.match(refused.body.message, /^News at six cannot be handed over: PORT is assigned/);
+  assert.deepEqual(refused.body.details, {
+    problems: [{ kind: 'not-ready', storyId: story.body.id, status: 'assigned' }],
+  });
+  for (const body of [undefined, {}, { version: 'x' }, { version: 2, force: true }]) {
+    assert.equal((await call('POST', `${url}/handoff`, body)).status, 422, JSON.stringify(body));
+  }
+
+  for (const [version, to] of [
+    [1, 'writing'],
+    [2, 'review'],
+    [3, 'ready'],
+  ] as const) {
+    const moved = await call('POST', `${URL_STORIES}/${story.body.id}/status`, {
+      version,
+      to,
+      ...(to === 'ready' ? { scriptVersion: 0 } : {}),
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  }
+  const handed = await call('POST', `${url}/handoff`, { version: 2 });
+  assert.equal(handed.status, 202, JSON.stringify(handed.body));
+  const { at, ...handoff } = handed.body.handoff;
+  assert.ok(at);
+  assert.deepEqual(
+    [handed.body.state, handed.body.version, handoff],
+    ['ready', 3, { state: 'sent', rundownVersion: 3, by: 'user-1', changed: false }],
+  );
+  assert.deepEqual((await call('GET', url)).body.handoff, handed.body.handoff);
+  await app.close();
+});
+
+test('a bulletin holds clips up to its very end, and up to a number', () => {
+  const lineup = (clips: number) =>
+    [
+      {
+        story: { id: 's', slug: 'S', status: 'ready' },
+        script: {
+          paragraphs: Array.from({ length: clips }, (_, i) => ({
+            id: `p${i}`,
+            kind: 'clip',
+            text: '',
+            mediaRef: { assetId: 'a', inSec: 0, outSec: 0.1 },
+          })),
+        },
+        issues: [],
+      },
+    ] as never as Lined[];
+  const rundown = (plannedSec: number) =>
+    ({ slotStart: '2027-01-15T18:00:00.000Z', plannedSec }) as Rundown;
+  const problems = (clips: number, plannedSec: number) => {
+    const stories = lineup(clips);
+    return problemsOf(rundown(plannedSec), stories, clipsIn(stories, 180));
+  };
+  // Tenths of a second add up to what they are, and not to a little more.
+  for (let n = 1; n <= 300; n++) assert.deepEqual(problems(n, n / 10), [], `${n}`);
+  assert.deepEqual(problems(301, 30), [{ kind: 'past-slot', storyId: 's', paragraphId: 'p300' }]);
+  assert.deepEqual(problems(MAX_CLIPS, 1800), []);
+  assert.deepEqual(problems(MAX_CLIPS + 1, 1800), [{ kind: 'too-many-clips', most: MAX_CLIPS }]);
 });

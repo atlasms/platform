@@ -102,8 +102,10 @@ paths:
       tags: [rundowns]
       summary: Send the rundown to Scheduling (scope news:send)
       description: >-
-        Refused, naming every reason at once, while a story is not Ready or a clip cannot air.
-        Handing over again replaces what was placed. Scheduling's answer arrives later, on `handoff`.
+        A 409 whose `details.problems` is everything in the way at once (HandoffProblem): a story that
+        is not Ready or is under an embargo past the slot's start, a clip that cannot air or would end
+        after the slot. Handing over again replaces what was placed. Scheduling's answer arrives
+        later, on `handoff`, and is announced as `rundown.updated`.
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AtVersion' } } } }
       responses:
         '202': { description: Handed over, content: { application/json: { schema: { $ref: '#/components/schemas/Rundown' } } } }
@@ -408,16 +410,38 @@ components:
         updatedAt: { type: string, format: date-time }
     Handoff:
       type: object
-      description: The last hand-off to Scheduling and what it answered (EP-38.6).
+      description: The last hand-off to Scheduling and what became of it (EP-38.6).
       required: [state, rundownVersion, by, at]
       properties:
-        state: { type: string, enum: [sent, placed, refused] }
-        rundownVersion: { type: integer, minimum: 1, description: The version handed over. A rundown at a later one has changed since. }
+        state: { type: string, enum: [sent, placed, refused, removed], description: 'removed - it was placed, and someone took the bulletin out of the schedule.' }
+        rundownVersion: { type: integer, minimum: 1, description: The rundown's version as it was handed over. }
         by: { type: string }
         at: { type: string, format: date-time }
         answeredAt: { type: string, format: date-time }
+        reason: { type: string, enum: [no-schedule, being-sent, sent], description: 'With refused - there is no schedule for the day, or it is being sent to the control room, or was sent.' }
+        date: { type: string, format: date, description: 'With refused - the broadcast day whose schedule it is about.' }
+        placed: { $ref: '#/components/schemas/Placement' }
+        changed: { type: boolean, description: 'What is in the rundown now is not what was handed over: hand it over again. Worked out for one rundown that is ready, never in a list.' }
+    Placement:
+      type: object
+      description: Where the bulletin is in the schedule, also while a newer hand-off waits for its answer or was refused. It follows what is done to it there by hand.
+      required: [scheduleId, start, end]
+      properties:
         scheduleId: { $ref: '#/components/schemas/Ulid' }
-        reason: { type: string, description: Why Scheduling refused. }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+    HandoffProblem:
+      type: object
+      description: One reason a rundown cannot be handed over (EP-38.6).
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [no-stories, too-many-clips, not-ready, embargoed, clip, past-slot] }
+        storyId: { $ref: '#/components/schemas/Ulid' }
+        status: { $ref: '#/components/schemas/StoryStatus', description: With not-ready. }
+        embargoUntil: { type: string, format: date-time, description: With embargoed. }
+        issue: { $ref: '#/components/schemas/ClipIssue', description: With clip. }
+        paragraphId: { $ref: '#/components/schemas/Ulid', description: 'With past-slot - the clip that would end after the slot does.' }
+        most: { type: integer, description: With too-many-clips. }
     Timing:
       type: object
       description: The rundown against its slot (newsroom.md §6.4).

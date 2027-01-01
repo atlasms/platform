@@ -40,6 +40,13 @@ export interface Story {
   updatedAt: string;
 }
 
+/** The story in this rundown, or in none. */
+export function inRundown(story: Story, rundownId: string | undefined): Story {
+  const { rundownId: _was, ...rest } = story;
+  void _was;
+  return rundownId === undefined ? rest : { ...rest, rundownId };
+}
+
 export interface StoryInput {
   slug: string;
   title?: string;

@@ -708,12 +708,57 @@ export interface RestoreCompletedPayload {
   durationSeconds?: number;
 }
 
-/** Emitted by Newsroom when a rundown is marked ready for air. Consumed by Scheduling (bulletin hand-off), Notifications and Logging. */
+/** Emitted by Scheduling when a bulletin that was handed over is in the schedule of its day (EP-38.6; scheduling.md §13h). Consumed by Newsroom, by the WebSocket service and by Logging; read under news:read. */
+export interface RundownPlacedPayload {
+  /** Also the id of the live item. */
+  rundownId: Ulid;
+  /** Of the hand-off this answers. */
+  rundownVersion: number;
+  scheduleId: Ulid;
+  /** The schedule's version with the bulletin in it. A schedule.updated of a later one may say that it was moved or taken out. */
+  scheduleVersion: number;
+  start: string;
+  end: string;
+  at: string;
+}
+
+/** Emitted by Newsroom when a rundown is handed over, or handed over again (EP-38.6; newsroom.md §6.1). Consumed by Scheduling, which puts the bulletin into the schedule of its day as one live item under the rundown's id, with the clips as its sub-schedule, and answers with rundown.placed or rundown.refused. It carries all that Scheduling needs: nothing is asked of Newsroom. */
 export interface RundownReadyPayload {
   rundownId: Ulid;
-  date?: string;
+  /** The rundown's version as it was handed over. The answer names it, and a later hand-off has a higher one. */
+  rundownVersion: number;
+  title: string;
+  /** The broadcast day. */
+  date: string;
+  /** The slot's start. */
+  start: string;
+  /** The slot's length. */
+  durationSec: number;
+  /** In running order. They do not overlap and none ends after the slot. */
+  clips: {
+    storyId: Ulid;
+    paragraphId: Ulid;
+    title: string;
+    assetId: Ulid;
+    inSec: number;
+    outSec: number;
+    offsetSec: number;
+  }[];
+  /** Who handed it over. */
+  by: string;
   readyAt: string;
-  by?: string;
+}
+
+/** Emitted by Scheduling when a bulletin that was handed over cannot go into the schedule (EP-38.6; scheduling.md §13h). What an earlier hand-off placed is still there. Consumed by Newsroom, by the WebSocket service and by Logging; read under news:read. */
+export interface RundownRefusedPayload {
+  rundownId: Ulid;
+  /** Of the hand-off this answers. */
+  rundownVersion: number;
+  /** There is no schedule for the day; it is being sent to the control room; or it was sent. */
+  reason: 'no-schedule' | 'being-sent' | 'sent';
+  /** The broadcast day whose schedule it is: the rundown's, or the one the bulletin would have to leave. */
+  date: string;
+  at: string;
 }
 
 /** Emitted by Newsroom when a rundown is made, changed (title, slot, length, story order, state) or deleted. Consumed by the WebSocket service and Logging; read under news:read. */
@@ -1133,7 +1178,9 @@ export interface EventPayloads {
   'publish.failed': PublishFailedPayload;
   'recording.segment.completed': RecordingSegmentCompletedPayload;
   'restore.completed': RestoreCompletedPayload;
+  'rundown.placed': RundownPlacedPayload;
   'rundown.ready': RundownReadyPayload;
+  'rundown.refused': RundownRefusedPayload;
   'rundown.updated': RundownUpdatedPayload;
   'schedule.sent-to-air': ScheduleSentToAirPayload;
   'schedule.updated': ScheduleUpdatedPayload;

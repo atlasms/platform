@@ -41,8 +41,8 @@ Newsroom composes references and hands off. Wire/feed intake comes via [Integrat
 ## 5. APIs & events
 
 - REST: [`newsroom.yaml`](../../architecture/openapi/newsroom.yaml) — `/rundowns`, `/stories`, `/scripts`.
-- **Emits:** `story.updated`, `rundown.updated`, `rundown.ready`. **Consumes:** `asset.ready`,
-  `feed.item.received`.
+- **Emits:** `story.updated`, `rundown.updated`, `rundown.ready`, `wire.received`. **Consumes:** MAM's
+  `asset.*`, `feed.item.received`, `rundown.placed` / `rundown.refused`, `schedule.updated`.
 
 ## 6. Dependencies & integration points
 

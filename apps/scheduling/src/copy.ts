@@ -155,9 +155,9 @@ export function planCopy(
 /**
  * `seq` again, from the merged reel: top level by start (what was there before what was copied, at
  * a tie), each sub-schedule by its own order. The reel's invariant is a unique `seq` per reel and
- * per sub-reel; the copy must hand the write path a reel it would accept from the editor.
+ * per sub-reel; what makes a reel here must hand the write path one it would accept from the editor.
  */
-function renumber(items: readonly ScheduleItem[]): ScheduleItem[] {
+export function renumber(items: readonly ScheduleItem[]): ScheduleItem[] {
   const order = new Map(items.map((i, n) => [i.id, n]));
   const byStart = (a: ScheduleItem, b: ScheduleItem): number =>
     Date.parse(a.start) - Date.parse(b.start) || order.get(a.id)! - order.get(b.id)!;

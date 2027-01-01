@@ -44,6 +44,7 @@
   "events/schedule.updated.payload.schema.json#/properties/state": "Schedule state machine with coded transitions; send-to-air is gated on it.",
   "events/schedule.validated.payload.schema.json#/properties/issues/items/properties/kind": "Each issue kind is a validator with its own rule.",
   "events/rundown.updated.payload.schema.json#/properties/state": "Newsroom's rundown life: what may still be edited, and what the hand-off and the clock move, is code.",
+  "events/rundown.refused.payload.schema.json#/properties/reason": "Why Scheduling cannot place a bulletin: each is a state its code finds, and Studio says what to do about each.",
   "events/story.updated.payload.schema.json#/properties/status": "Newsroom story state machine with coded transitions.",
   "events/workflow.task.resolved.payload.schema.json#/properties/state": "Notifications closes the task done (with the verdict) or cancelled — two state transitions, two notifications.",
   "events/task.updated.payload.schema.json#/properties/state": "Task lifecycle state machine; forwarded and cancelled have distinct notification behaviour.",

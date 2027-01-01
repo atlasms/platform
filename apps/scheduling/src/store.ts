@@ -9,9 +9,18 @@ import type { StoredSetting } from '@atlas/data';
 import type { OutboxRecord } from '@atlas/messaging';
 import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
+import { Conflict } from '@atlas/service-kit';
 import type { RightsWindow } from './rights.ts';
+import type { KnownRundown } from './rundowns.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 import type { ExportRecord } from './sending.ts';
+
+/** An item's id is its schedule's alone. Whose the other one is, is not said. */
+export class ItemElsewhere extends Conflict {
+  constructor(itemId: string) {
+    super(`item ${itemId} cannot be put in this schedule; leave the id out for a new item`);
+  }
+}
 
 export interface ScheduleStore {
   transaction<T>(fn: (tx: ScheduleTx) => Promise<T>): Promise<T>;
@@ -28,6 +37,8 @@ export interface ScheduleStore {
   onAir(channelId: string, from: string, to: string): Promise<ScheduleItem[]>;
   /** What MAM said about these assets' approval, in this channel (EP-31). Unknown ids are absent. */
   approvals(channelId: string, assetIds: readonly string[]): Promise<MediaApproval[]>;
+  /** The newest hand-off of this rundown that was dealt with (rundowns.ts). */
+  rundown(id: string): Promise<KnownRundown | undefined>;
   rightsWindow(id: string): Promise<RightsWindow | undefined>;
   /**
    * A channel's rights windows for any of these assets or categories — what validation needs for
@@ -63,11 +74,17 @@ export interface ScheduleTx {
    * someone wrote in between and nothing was written.
    */
   put(schedule: Schedule, ifVersion?: number): Promise<boolean>;
-  /** Replace the schedule's whole reel. Rows are deleted and re-inserted; ids are the caller's. */
+  /**
+   * Replace the schedule's whole reel. Rows are deleted and re-inserted; ids are the caller's. An id
+   * that another schedule has is an `ItemElsewhere`, and nothing was written.
+   */
   replaceItems(scheduleId: string, items: readonly ScheduleItem[]): Promise<void>;
+  /** As `replaceItems` of the one. */
   putItem(item: ScheduleItem): Promise<void>;
   /** Remove one item and — if it is a live item — its sub-schedule. */
   removeItem(scheduleId: string, itemId: string): Promise<void>;
+  /** Over that version, or the first (`undefined`); `false`: another was dealt with meanwhile. */
+  putRundown(rundown: KnownRundown, ifVersion: number | undefined): Promise<boolean>;
   enqueue(record: OutboxRecord): Promise<void>;
   /** The consumer's dedup mark, in the same transaction as what it applies (EP-03.3). */
   markSeen(messageId: string): Promise<boolean>;

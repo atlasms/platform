@@ -16,10 +16,11 @@ import {
 import type { MediaApproval } from './approvals.ts';
 import type { ExportProfile } from './export-profiles.ts';
 import type { RightsWindow } from './rights.ts';
+import type { KnownRundown } from './rundowns.ts';
 import type { Schedule, ScheduleItem } from './schedule.ts';
 import type { ExportRecord } from './sending.ts';
 import { SCHEDULING_SETTINGS_AREA } from './settings.ts';
-import type { ScheduleStore, ScheduleTx } from './store.ts';
+import { ItemElsewhere, type ScheduleStore, type ScheduleTx } from './store.ts';
 
 export const pgMigrations: Migration[] = [
   outboxMigration,
@@ -118,6 +119,16 @@ export const pgMigrations: Migration[] = [
            PRIMARY KEY (schedule_id, element)
          );`,
   },
+  {
+    // EP-38.6: the newest hand-off of each of the newsroom's bulletins that was dealt with.
+    id: 'scheduling_rundowns',
+    up: `CREATE TABLE IF NOT EXISTS schedule_rundowns (
+           id         text PRIMARY KEY,
+           channel_id text NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL
+         );`,
+  },
 ];
 
 const toItem = (r: { data: ScheduleItem }): ScheduleItem => r.data;
@@ -136,13 +147,14 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
     channelId: string,
     broadcastDate: string,
   ): Promise<void> => {
-    await client.query(
+    const result = await client.query(
       `INSERT INTO schedule_items
          (id, schedule_id, channel_id, broadcast_date, parent_item_id, seq, start, duration_sec, "end", data)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO UPDATE SET
          parent_item_id = EXCLUDED.parent_item_id, seq = EXCLUDED.seq, start = EXCLUDED.start,
-         duration_sec = EXCLUDED.duration_sec, "end" = EXCLUDED."end", data = EXCLUDED.data`,
+         duration_sec = EXCLUDED.duration_sec, "end" = EXCLUDED."end", data = EXCLUDED.data
+       WHERE schedule_items.schedule_id = EXCLUDED.schedule_id`,
       [
         item.id,
         item.scheduleId,
@@ -156,6 +168,7 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
         JSON.stringify(item),
       ],
     );
+    if (result.rowCount === 0) throw new ItemElsewhere(item.id);
   };
   const header = async (
     client: PgClient,
@@ -203,6 +216,22 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
               'DELETE FROM schedule_items WHERE schedule_id = $1 AND (id = $2 OR parent_item_id = $2)',
               [scheduleId, itemId],
             );
+          },
+          async putRundown(r, ifVersion) {
+            const params = [r.channelId, r.version, JSON.stringify(r), r.id];
+            const result =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO schedule_rundowns (channel_id, version, data, id) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE schedule_rundowns SET channel_id = $1, version = $2, data = $3
+                     WHERE id = $4 AND version = $5`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
           },
           async enqueue(record) {
             await outbox.enqueue(client, record);
@@ -448,6 +477,13 @@ export function pgScheduleStore(pool: PgPool): ScheduleStore {
     async configVersion() {
       const { rows } = await pool.query<{ v: string }>(sumVersions, [SCHEDULING_SETTINGS_AREA]);
       return Number(rows[0]?.v ?? 0);
+    },
+    async rundown(id) {
+      const { rows } = await pool.query<{ data: KnownRundown }>(
+        'SELECT data FROM schedule_rundowns WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.data;
     },
     async rightsWindow(id) {
       const { rows } = await pool.query<{ data: RightsWindow }>(

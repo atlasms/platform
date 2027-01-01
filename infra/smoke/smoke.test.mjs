@@ -3813,6 +3813,102 @@ test('smoke: EP-38.4 — a clip that is not approved is named in its story, unti
   assert.equal(gone.status, 204, gone.text);
 });
 
+test('smoke: EP-38.6 — a bulletin handed over is one live item with its clip inside; taken out of the schedule, it is a draft again', async () => {
+  // Newsroom to Scheduling and back over the broker, twice: the hand-off and its answer, then a
+  // change made in the schedule by hand.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const send = async (method, path, body) => {
+    const res = await get(path, {
+      method,
+      headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, text: res.text, body: res.text === '' ? undefined : json(res) };
+  };
+  const { day, created } = await scheduleOnFreeDay(headers, { timezone: 'UTC' }, 1200, 365);
+  assert.equal(created.status, 201, created.text);
+  const schedule = `/api/v1/schedules/${json(created).id}`;
+  // The clip that EP-38.4's test had approved, which Newsroom has heard of.
+  const found = await send('GET', '/api/v1/assets?state=approved&order=desc&limit=200');
+  const assetId = found.body.items.find((a) => a.title === 'Smoke clip')?.id;
+  assert.ok(assetId, 'there is no approved clip');
+
+  const made = await send('POST', '/api/v1/rundowns', {
+    title: 'Smoke bulletin',
+    date: day,
+    slotStart: `${day}T18:00:00.000Z`,
+    plannedSec: 600,
+  });
+  assert.equal(made.status, 201, made.text);
+  const rundownId = made.body.id;
+  const rundown = `/api/v1/rundowns/${rundownId}`;
+  const story = await send('POST', '/api/v1/stories', { slug: 'SMOKE-AIR', rundownId });
+  assert.equal(story.status, 201, story.text);
+  const clip = await send('POST', `/api/v1/scripts/${story.body.id}/paragraphs`, {
+    kind: 'clip',
+    mediaRef: { assetId, inSec: 0, outSec: 0.4 },
+  });
+  assert.equal(clip.status, 201, clip.text);
+  const early = await send('POST', `${rundown}/handoff`, { version: 2 });
+  assert.equal(early.status, 409, early.text);
+  assert.deepEqual(
+    early.body.details.problems.map((p) => p.kind),
+    ['not-ready'],
+  );
+  for (const [version, to] of [
+    [1, 'writing'],
+    [2, 'review'],
+    [3, 'ready'],
+  ]) {
+    const moved = await send('POST', `/api/v1/stories/${story.body.id}/status`, {
+      version,
+      to,
+      ...(to === 'ready' ? { scriptVersion: 1 } : {}),
+    });
+    assert.equal(moved.status, 200, moved.text);
+  }
+
+  // `since`: an answer to this hand-off, and not the one that was there before it.
+  const became = async (state, since = 0) => {
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const { body } = await send('GET', rundown);
+      if (body.handoff?.state === state && body.handoff.rundownVersion >= since) return body;
+      assert.ok(Date.now() < deadline, `never ${state}: ${JSON.stringify(body.handoff)}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  for (const time of ['first', 'second']) {
+    const { version } = (await send('GET', rundown)).body;
+    const handed = await send('POST', `${rundown}/handoff`, { version });
+    assert.equal(handed.status, 202, handed.text);
+    const placed = await became('placed', version + 1);
+    assert.equal(placed.state, 'ready');
+    assert.equal(placed.handoff.changed, false);
+    assert.equal(placed.handoff.placed.start, `${day}T18:00:00.000Z`);
+    const reel = (await send('GET', `${schedule}/items`)).body;
+    assert.deepEqual(
+      reel.map((i) => [i.itemType, i.id === rundownId, i.parentItemId === rundownId, i.mediaId]),
+      [
+        ['live', true, false, undefined],
+        ['media', false, true, assetId],
+      ],
+      `handed over the ${time} time`,
+    );
+  }
+
+  const out = await send('DELETE', `${schedule}/items/${rundownId}`);
+  assert.equal(out.status, 204, out.text);
+  const draft = await became('removed');
+  assert.equal(draft.state, 'draft');
+  const gone = await send('DELETE', `${rundown}?version=${draft.version}`);
+  assert.equal(gone.status, 204, gone.text);
+  const last = await send('DELETE', `/api/v1/stories/${story.body.id}?version=5`);
+  assert.equal(last.status, 204, last.text);
+});
+
 test('smoke: EP-25.5 — an approval tells the asset’s creator, titled as the channel’s registry says', async () => {
   // The pipeline on a live cluster: the channel's `asset.approved` type is given a title (a CAS on
   // the version read), the smoke user creates and approves an asset, and their inbox — the

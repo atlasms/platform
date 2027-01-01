@@ -689,6 +689,7 @@ test('isolation: Newsroom — another channel’s rundown and stories are not fo
     'a rundown, ordered',
   );
   hidden(await rival.del(`${rundownUrl}?version=1`), 'a rundown, deleted');
+  hidden(await rival.post(`${rundownUrl}/handoff`, { version: 1 }), 'a rundown, handed over');
   hidden(
     await rival.post('/api/v1/stories', { slug: 'x', rundownId: rundown.body.id }),
     'a story put into another channel’s rundown',

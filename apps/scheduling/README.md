@@ -33,7 +33,14 @@ the aggregate, not editorial judgement:
 | a second schedule for the same channel and day              | one program table per broadcast day (§3.1) |
 
 The same rules apply at the wire (`parseItemInput`, which names the bad row: `items[7]: …`) and in
-the service (`checkReel`), so no entry point can skip them.
+the service (`checkReel`), so no entry point can skip them. An item id that another schedule uses is a
+409 from the store (`ItemElsewhere`).
+
+## The newsroom's bulletins
+
+`rundown.ready` becomes one live item with its clips inside (`src/rundowns.ts`), replaced when it is
+handed over again, and is answered with `rundown.placed` or `rundown.refused`
+([scheduling.md §13h](../../docs/architecture/services/scheduling.md#13h-as-built--ep-386-the-newsrooms-bulletins)).
 
 ## The API (v0)
 

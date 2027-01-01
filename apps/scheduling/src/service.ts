@@ -33,6 +33,7 @@ import type { SettingValue } from '@atlas/reference';
 import { Conflict, Forbidden, NotFound, Unavailable, ValidationError } from '@atlas/service-kit';
 import type { SettingView, SettingsView, SettingWrite } from '@atlas/settings';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { airGate } from './air-gate.ts';
 import {
   checkReel,
@@ -72,6 +73,13 @@ import {
   type SendToAirInput,
 } from './sending.ts';
 import { PLAYLIST_SERIALIZERS } from './serializers.ts';
+import {
+  refusalBy,
+  withBulletin,
+  withoutBulletin,
+  type KnownRundown,
+  type RundownReady,
+} from './rundowns.ts';
 import { schedulingSettingsAdmin } from './settings.ts';
 import type { ScheduleStore, ScheduleTx } from './store.ts';
 import {
@@ -694,6 +702,146 @@ export class SchedulingService {
   async exportsOf(caller: Caller, scheduleId: string): Promise<ExportRecord[]> {
     await this.get(caller, scheduleId);
     return this.store.exportRecords(scheduleId, 100);
+  }
+
+  // --- the newsroom's bulletins (EP-38.6; rundowns.ts) --------------------------------------------------
+
+  /**
+   * `rundown.ready`: the bulletin into the schedule of its day, in place of the one that was there, or
+   * a refusal that says why not. Either way Newsroom is told, in the transaction of what was done.
+   *
+   * Nobody's `schedule:write` is asked for: who may hand a bulletin over is Newsroom's to enforce
+   * (`news:send`), and the audit record of the schedule names them.
+   */
+  async placeRundown(
+    msg: Message,
+  ): Promise<'placed' | 'refused' | 'duplicate' | 'superseded' | 'ignored'> {
+    const shape = envelopeShapeErrors(msg.body);
+    if (!shape.valid) {
+      throw new ValidationError(`message ${msg.id} on ${msg.subject} is not an envelope`);
+    }
+    const envelope = msg.body as Envelope<RundownReady>;
+    if (envelope.type !== 'rundown.ready') return 'ignored';
+    const check = validatePayload(envelope.type, envelope.payload);
+    if (!check.valid) {
+      throw new ValidationError(
+        `${envelope.type} ${msg.id} does not match its schema: ${check.errors.map((e) => `${e.path} ${e.message}`).join('; ')}`,
+      );
+    }
+    const { channelId, payload: rundown } = envelope;
+    const { rundownId, rundownVersion } = rundown;
+    const caller = systemCaller(channelId, envelope.correlationId);
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const known = await this.store.rundown(rundownId);
+      if (known !== undefined && known.channelId !== channelId) {
+        throw new Conflict(`rundown ${rundownId} is another channel's`);
+      }
+      // A newer one was dealt with while this one was being delivered again.
+      if (known !== undefined && known.version >= rundownVersion) return 'superseded';
+
+      const target = await this.store.byDay(channelId, rundown.date);
+      const reel = target === undefined ? [] : await this.store.items(target.id);
+      // Handed over for another day before, it has to leave that one.
+      const other =
+        known?.scheduleId !== undefined && known.scheduleId !== target?.id
+          ? await this.store.get(known.scheduleId)
+          : undefined;
+      const otherReel = other === undefined ? [] : await this.store.items(other.id);
+      const leaves = otherReel.some((i) => i.id === rundownId) ? other : undefined;
+
+      const at = this.now().toISOString();
+      const refused = [target, ...(leaves !== undefined ? [leaves] : [])]
+        .map((s) => ({ reason: refusalBy(s), date: s?.broadcastDate ?? rundown.date }))
+        .find(({ reason }) => reason !== undefined);
+
+      const writes: { before: Schedule; after: Schedule; reel: ScheduleItem[] }[] = [];
+      const records: OutboxRecord[] = [];
+      const handed = {
+        rundown: { after: { id: rundownId, version: rundownVersion, by: rundown.by } },
+      };
+      const rewrite = (
+        schedule: Schedule,
+        was: ScheduleItem[],
+        is: ScheduleItem[],
+        action: string,
+      ) => {
+        checkReel(is);
+        const after = this.bump(schedule);
+        writes.push({ before: schedule, after, reel: is });
+        records.push(
+          ...this.changeRecords(
+            caller,
+            after,
+            schedule,
+            { items: is },
+            { items: { before: inReelOrder(was), after: inReelOrder(is) }, ...handed },
+            action,
+          ),
+        );
+      };
+      if (refused?.reason !== undefined) {
+        records.push(
+          this.record(caller, channelId, 'rundown.refused', {
+            rundownId,
+            rundownVersion,
+            reason: refused.reason,
+            date: refused.date,
+            at,
+          } satisfies EventPayloads['rundown.refused']),
+        );
+      } else {
+        const day = target!;
+        if (leaves !== undefined) {
+          rewrite(
+            leaves,
+            otherReel,
+            withoutBulletin(otherReel, rundownId),
+            'schedule.rundown-removed',
+          );
+        }
+        const next = withBulletin(reel, day.id, rundown);
+        // Handed over again as it was: a schedule that was checked stays checked.
+        const same = isDeepStrictEqual(inReelOrder(next), inReelOrder(reel));
+        if (!same) rewrite(day, reel, next, 'schedule.rundown-placed');
+        records.push(
+          this.record(caller, channelId, 'rundown.placed', {
+            rundownId,
+            rundownVersion,
+            scheduleId: day.id,
+            scheduleVersion: same ? day.version : day.version + 1,
+            start: new Date(rundown.start).toISOString(),
+            end: endOf(rundown.start, rundown.durationSec),
+            at,
+          } satisfies EventPayloads['rundown.placed']),
+        );
+      }
+      const scheduleId = refused === undefined ? target!.id : known?.scheduleId;
+      const dealt: KnownRundown = {
+        id: rundownId,
+        channelId,
+        version: rundownVersion,
+        ...(scheduleId !== undefined ? { scheduleId } : {}),
+      };
+      try {
+        return await this.store.transaction(async (tx) => {
+          if (!(await tx.markSeen(msg.id))) return 'duplicate';
+          if (!(await tx.putRundown(dealt, known?.version))) throw new ChangedUnderneath();
+          for (const w of writes) {
+            if (!(await tx.put(w.after, w.before.version))) throw new ChangedUnderneath();
+          }
+          // In this order: the bulletin's item has one id, and leaves one reel before it is in another.
+          for (const w of writes) await tx.replaceItems(w.after.id, w.reel);
+          for (const record of records) await tx.enqueue(record);
+          return refused === undefined ? 'placed' : 'refused';
+        });
+      } catch (err) {
+        if (!(err instanceof ChangedUnderneath)) throw err;
+      }
+    }
+    throw new Conflict(
+      `the schedule of ${rundown.date} keeps changing; rundown ${rundownId} is tried again`,
+    );
   }
 
   // --- settings (EP-33.2's machinery; settings.ts) ------------------------------------------------------

@@ -1669,4 +1669,399 @@ export function scheduleStoreConformance(name: string, harness: ScheduleStoreHar
       { playout: fakePlayout(), availability: everythingOnline },
     );
   });
+
+  // --- the newsroom's bulletins (EP-38.6) --------------------------------------------------------------
+
+  const DAY = '2026-09-12';
+  const clip = (
+    assetId: string,
+    offsetSec: number,
+    inSec: number,
+    outSec: number,
+    title = 'PORT',
+  ): EventPayloads['rundown.ready']['clips'][number] => ({
+    storyId: ulid(),
+    paragraphId: ulid(),
+    title,
+    assetId,
+    inSec,
+    outSec,
+    offsetSec,
+  });
+  /** What Newsroom hands over: by default a bulletin of half an hour, one hour into the day. */
+  const handedOver = (
+    rundownId: string,
+    rundownVersion: number,
+    over: Partial<EventPayloads['rundown.ready']> = {},
+    channelId = CH,
+  ): Message => {
+    const payload = {
+      rundownId,
+      rundownVersion,
+      title: 'News at six',
+      date: DAY,
+      start: at(60),
+      durationSec: 1800,
+      clips: [],
+      by: 'user-producer',
+      readyAt: at(0),
+      ...over,
+    } satisfies EventPayloads['rundown.ready'];
+    assert.ok(validatePayload('rundown.ready', payload).valid);
+    return assetEvent('rundown.ready', payload, at(0), channelId);
+  };
+  const dayOf = async (service: SchedulingService, broadcastDate = DAY, channelId = CH) =>
+    (await service.create(caller(channelId), { broadcastDate, timezone: 'UTC' })).id;
+  /** What Newsroom was answered since `from`. */
+  const answers = (events: readonly Envelope[], from = 0) =>
+    events
+      .slice(from)
+      .filter((e) => e.type === 'rundown.placed' || e.type === 'rundown.refused')
+      .map((e) => {
+        assert.ok(validatePayload(e.type, e.payload).valid, e.type);
+        return [e.type, e.payload as never as Record<string, unknown>] as const;
+      });
+
+  test(`[${name}] RUNDOWN: a bulletin is one live item under its own id, its clips inside it, and the day validates`, async () => {
+    await withFixture(async ({ service, drain }) => {
+      const id = await dayOf(service);
+      const [film, x, y, rundownId] = [ulid(), ulid(), ulid(), ulid()];
+      for (const a of [film, x, y]) {
+        await service.applyAssetEvent(approved(a, '2026-09-01T10:00:00.000Z'));
+      }
+      await service.replaceItems(caller(), id, [
+        media(0, 0, 60, { mediaId: film }),
+        media(1, 90, 30, { mediaId: film }),
+      ]);
+      const from = (await drain()).length;
+      // 2.01 s is between two frames, and so is 12.55.
+      const clips = [
+        clip(x, 3, 2.01, 12.55),
+        clip(x, 60, 0.28, 1.16, 'SHORT'),
+        clip(y, 1780, 0, 20, 'LAST'),
+      ];
+      const msg = handedOver(rundownId, 4, { clips });
+      assert.equal(await service.placeRundown(msg), 'placed');
+      const events = (await drain()).slice(from);
+
+      const reel = await service.items(caller(), id);
+      const top = reel.filter((i) => !i.parentItemId);
+      assert.deepEqual(
+        top.map((i) => [i.seq, i.itemType, i.start]),
+        [
+          [0, 'media', at(0)],
+          [1, 'live', at(60)],
+          [2, 'media', at(90)],
+        ],
+      );
+      assert.deepEqual(top[1], {
+        id: rundownId,
+        scheduleId: id,
+        seq: 1,
+        start: at(60),
+        durationSec: 1800,
+        end: at(90),
+        fixed: true,
+        itemType: 'live',
+        mediaTitle: 'News at six',
+        description: '',
+        repeat: false,
+        featured: false,
+      });
+      const inside = reel.filter((i) => i.parentItemId === rundownId);
+      assert.deepEqual(
+        inside.map((i) => [i.seq, i.mediaId, i.mediaTitle, i.mediaIn, i.mediaOut, i.durationSec]),
+        [
+          // Whole frames within the marks: 51 to 313.
+          [0, x, 'PORT', '00:00:02:01', '00:00:12:13', 10.48],
+          // On a frame each, though 0.28 × 25 is a little over 7 and 1.16 × 25 a little under 29.
+          [1, x, 'SHORT', '00:00:00:07', '00:00:01:04', 0.88],
+          [2, y, 'LAST', '00:00:00:00', '00:00:20:00', 20],
+        ],
+      );
+      assert.equal(inside[0]?.start, new Date(Date.parse(at(60)) + 3000).toISOString());
+      assert.equal(inside[2]?.end, at(90));
+      const report = await service.validate(caller(), id);
+      assert.deepEqual([report.valid, report.state], [true, 'validated'], JSON.stringify(report));
+
+      const [answer] = answers(events);
+      const { at: when, ...placed } = answer![1];
+      assert.ok(when);
+      assert.deepEqual(
+        [answer![0], placed],
+        [
+          'rundown.placed',
+          { rundownId, rundownVersion: 4, scheduleId: id, scheduleVersion: 3, start: at(60), end: at(90) }, // prettier-ignore
+        ],
+      );
+      const updated = events.find((e) => e.type === 'schedule.updated')!;
+      const { version, liveItems } = updated.payload as never as EventPayloads['schedule.updated'];
+      assert.equal(version, 3);
+      assert.deepEqual(liveItems?.map((i) => [i.itemId, i.start, i.end]), [[rundownId, at(60), at(90)]]); // prettier-ignore
+      const audit = events.find((e) => e.type === 'audit.recorded')!;
+      assert.ok(validatePayload('audit.recorded', audit.payload).valid);
+      const { action, delta } = audit.payload as never as {
+        action: string;
+        delta: Record<string, { after: unknown }>;
+      };
+      assert.equal(action, 'schedule.rundown-placed');
+      assert.deepEqual(delta['rundown']?.after, { id: rundownId, version: 4, by: 'user-producer' });
+      assert.ok(events.every((e) => e.correlationId === (msg.body as Envelope).correlationId));
+
+      // The editor saves what it was given, and nothing of it is refused.
+      const { version: now } = await service.get(caller(), id);
+      const saved = await service.replaceItems(caller(), id, reel.map(({ scheduleId: _s, end: _e, ...i }) => i)); // prettier-ignore
+      assert.deepEqual(saved, reel);
+      assert.equal((await service.get(caller(), id)).version, now + 1);
+    });
+  });
+
+  test(`[${name}] RUNDOWN: handed over again it is replaced, and keeps what the control room wrote on it`, async () => {
+    await withFixture(async ({ service, drain }) => {
+      const id = await dayOf(service);
+      const [x, y, z, rundownId] = [ulid(), ulid(), ulid(), ulid()];
+      const clips = [clip(x, 0, 0, 10), clip(y, 60, 0, 10), clip(x, 120, 0, 10)];
+      await service.placeRundown(handedOver(rundownId, 2, { clips }));
+      const idsOf = async () =>
+        (await service.items(caller(), id))
+          .filter((i) => i.parentItemId)
+          .map((i) => [i.mediaId, i.id]);
+      const [first, second, third] = await idsOf();
+      const was = (await service.items(caller(), id)).find((i) => i.id === rundownId)!;
+      const { scheduleId: _s, end: _e, ...input } = was;
+      void _s;
+      void _e;
+      await service.updateItem(caller(), id, rundownId, {
+        ...input,
+        description: 'Studio 2',
+        featured: true,
+        webTitle: 'The evening news',
+      });
+      const from = (await drain()).length;
+
+      const again = handedOver(rundownId, 3, {
+        title: 'News at seven',
+        start: at(120),
+        durationSec: 900,
+        clips: [clips[1]!, clip(z, 20, 0, 10), clips[0]!, clip(x, 200, 5, 10), clips[2]!],
+      });
+      assert.equal(await service.placeRundown(again), 'placed');
+      const reel = await service.items(caller(), id);
+      const [item1, ...more] = reel.filter((i) => !i.parentItemId);
+      assert.deepEqual(more, [], 'one item, as before');
+      assert.deepEqual(
+        [item1?.mediaTitle, item1?.start, item1?.durationSec, item1?.end],
+        ['News at seven', at(120), 900, at(135)],
+      );
+      assert.deepEqual(
+        [item1?.description, item1?.featured, item1?.webTitle],
+        ['Studio 2', true, 'The evening news'],
+      );
+      const now = await idsOf();
+      assert.deepEqual(now[0], second, 'a clip that was there is the same item');
+      assert.deepEqual([now[2], now[4]], [first, third], 'and each of two is one of them');
+      const known = [first, second, third].map((i) => i?.[1]);
+      assert.ok(!known.includes(now[1]?.[1]) && !known.includes(now[3]?.[1]), 'and another is not');
+      assert.equal(new Set(now.map((i) => i[1])).size, 5);
+      assert.equal(answers(await drain(), from).length, 1);
+    });
+  });
+
+  test(`[${name}] RUNDOWN: handed over as it was, the schedule stays as it is, and is told of all the same`, async () => {
+    await withFixture(async ({ service, store, drain }) => {
+      const id = await dayOf(service);
+      const [x, rundownId] = [ulid(), ulid()];
+      await service.applyAssetEvent(approved(x, '2026-09-01T10:00:00.000Z'));
+      const clips = [clip(x, 3, 0, 10)];
+      await service.placeRundown(handedOver(rundownId, 2, { clips }));
+      const report = await service.validate(caller(), id);
+      assert.equal(report.state, 'validated');
+      const before = await service.get(caller(), id);
+      const from = (await drain()).length;
+      const again = handedOver(rundownId, 3, { clips });
+      assert.equal(await service.placeRundown(again), 'placed');
+      assert.deepEqual(await service.get(caller(), id), before, 'validated, at its version');
+      const events = await drain();
+      assert.deepEqual(
+        events.slice(from).map((e) => e.type),
+        ['rundown.placed'],
+      );
+      const [[, answer] = []] = answers(events, from);
+      assert.deepEqual(
+        [answer?.['rundownVersion'], answer?.['scheduleVersion']],
+        [3, before.version],
+      );
+
+      // Delivered again, and an older one delivered late: nothing, and no answer.
+      assert.equal(await service.placeRundown(again), 'superseded');
+      const late = handedOver(rundownId, 2, { clips: [], start: at(0) });
+      assert.equal(await service.placeRundown(late), 'superseded');
+      assert.equal((await drain()).length, events.length);
+      assert.deepEqual(await service.get(caller(), id), before);
+      const fresh = await store.transaction(async (tx) => await tx.markSeen(again.id));
+      assert.equal(fresh, false, 'the message is marked with what it did');
+    });
+  });
+
+  test(`[${name}] RUNDOWN: for another day it leaves the one it was in`, async () => {
+    await withFixture(async ({ service, store, drain }) => {
+      const [first, second] = [await dayOf(service), await dayOf(service, '2026-09-13')];
+      const [x, rundownId] = [ulid(), ulid()];
+      const clips = [clip(x, 3, 0, 10)];
+      await service.replaceItems(caller(), first, [media(0, 0, 60)]);
+      await service.placeRundown(handedOver(rundownId, 2, { clips }));
+      assert.equal((await service.items(caller(), first)).length, 3);
+      const from = (await drain()).length;
+      const tomorrow = { date: '2026-09-13', start: at(60 + 1440) };
+      assert.equal(await service.placeRundown(handedOver(rundownId, 3, { ...tomorrow, clips })), 'placed'); // prettier-ignore
+      assert.deepEqual(
+        (await service.items(caller(), first)).map((i) => i.itemType),
+        ['media'],
+      );
+      const there = await service.items(caller(), second);
+      assert.deepEqual(
+        there.map((i) => [i.itemType, i.scheduleId]),
+        [
+          ['live', second],
+          ['media', second],
+        ],
+      );
+      const events = (await drain()).slice(from);
+      const actions = events
+        .filter((e) => e.type === 'audit.recorded')
+        .map((e) => (e.payload as { action?: string }).action);
+      assert.deepEqual(actions, ['schedule.rundown-removed', 'schedule.rundown-placed']);
+      assert.equal(answers(events)[0]?.[1]['scheduleId'], second);
+
+      // To a day that has no schedule: it stays where it is, and the answer names the day.
+      const never = { date: '2026-09-14', start: at(60 + 2880) };
+      assert.equal(await service.placeRundown(handedOver(rundownId, 4, never)), 'refused');
+      assert.deepEqual(await service.items(caller(), second), there);
+      const [last] = answers(await drain()).slice(-1);
+      assert.deepEqual([last?.[0], last?.[1]['reason'], last?.[1]['date']], ['rundown.refused', 'no-schedule', '2026-09-14']); // prettier-ignore
+      // And from there it can still be moved back.
+      assert.equal(await service.placeRundown(handedOver(rundownId, 5, { clips })), 'placed');
+      assert.deepEqual(await service.items(caller(), second), []);
+
+      // Taken out by hand, it has nothing to leave: that the day was sent since is no reason.
+      await service.removeItem(caller(), first, rundownId);
+      const day = (await store.get(first))!;
+      await store.transaction(async (tx) => {
+        assert.ok(await tx.put({ ...day, state: 'sent', version: day.version + 1 }, day.version));
+      });
+      assert.equal(await service.placeRundown(handedOver(rundownId, 6, { ...tomorrow, clips })), 'placed'); // prettier-ignore
+    });
+  });
+
+  test(`[${name}] RUNDOWN: a day that is with the control room is refused, whichever of the two it is`, async () => {
+    await withFixture(
+      async (f) => {
+        const { service, store, drain } = f;
+        const { id, version, profileId } = await ready(f);
+        const tomorrow = await dayOf(service, '2026-09-13');
+        const rundownId = ulid();
+        const there = { date: '2026-09-13', start: at(60 + 1440) };
+        const reason = async (msg: Message) => {
+          const from = (await drain()).length;
+          assert.equal(await service.placeRundown(msg), 'refused');
+          const [[type, payload] = []] = answers(await drain(), from);
+          assert.equal(type, 'rundown.refused');
+          return [payload?.['reason'], payload?.['date']];
+        };
+        const record = await service.sendToAir(sender(), id, { profileId, version });
+        const held = { schedule: await store.get(id), items: await store.items(id) };
+        assert.equal(held.schedule?.state, 'sending');
+        assert.deepEqual(await reason(handedOver(rundownId, 2)), ['being-sent', DAY]);
+        await service.applyPlayoutEvent(exportEnded(record, 'completed'));
+        assert.deepEqual(await reason(handedOver(rundownId, 3)), ['sent', DAY]);
+        assert.deepEqual(await store.items(id), held.items, 'what was sent is what is there');
+
+        // In tomorrow's, and then that is sent: it cannot leave it for a third day.
+        assert.equal(await service.placeRundown(handedOver(rundownId, 4, there)), 'placed');
+        await dayOf(service, '2026-09-14');
+        const day = (await store.get(tomorrow))!;
+        await store.transaction(async (tx) => {
+          assert.ok(await tx.put({ ...day, state: 'sent', version: day.version + 1 }, day.version));
+        });
+        const third = { date: '2026-09-14', start: at(60 + 2880) };
+        assert.deepEqual(await reason(handedOver(rundownId, 5, third)), ['sent', '2026-09-13']);
+        assert.equal((await store.items(tomorrow)).length, 1);
+      },
+      { playout: fakePlayout(), availability: everythingOnline },
+    );
+  });
+
+  test(`[${name}] RUNDOWN: another channel's rundown is not one of this channel, and what is not a hand-off is not taken`, async () => {
+    await withFixture(async ({ service, store }) => {
+      const [ours, theirs] = [await dayOf(service), await dayOf(service, DAY, 'ch99')];
+      const rundownId = ulid();
+      assert.equal(await service.placeRundown(handedOver(rundownId, 2)), 'placed');
+      await assert.rejects(service.placeRundown(handedOver(rundownId, 3, {}, 'ch99')), /another channel/); // prettier-ignore
+      assert.deepEqual(await store.items(theirs), []);
+      assert.equal((await store.items(ours)).length, 1);
+      assert.equal((await store.rundown(rundownId))?.version, 2);
+
+      const other = assetEvent('rundown.updated', { rundownId }, at(0));
+      assert.equal(await service.placeRundown(other), 'ignored');
+      const broken = assetEvent('rundown.ready', { rundownId, rundownVersion: 3 }, at(0));
+      await assert.rejects(service.placeRundown(broken), /does not match its schema/);
+    });
+  });
+
+  test(`[${name}] RUNDOWN: two hand-offs and an edit at once all land, and the newest hand-off stands`, async () => {
+    await withFixture(async ({ service, store }) => {
+      const nowhere = ulid();
+      const outcomes = await Promise.all(
+        [2, 3].map((v) => service.placeRundown(handedOver(nowhere, v, { date: '2026-10-01' }))),
+      );
+      assert.equal(outcomes[1], 'refused');
+      assert.equal((await store.rundown(nowhere))?.version, 3);
+      const put = async (version: number, ifVersion: number | undefined) =>
+        await store.transaction(
+          async (tx) => await tx.putRundown({ id: nowhere, channelId: CH, version }, ifVersion),
+        );
+      assert.deepEqual([await put(9, undefined), await put(9, 2)], [false, false]);
+      assert.equal(await put(4, 3), true);
+
+      const id = await dayOf(service);
+      const rundownId = ulid();
+      const results = await Promise.all([
+        service.placeRundown(handedOver(rundownId, 2, { title: 'Older' })),
+        service.placeRundown(handedOver(rundownId, 3, { title: 'Newer' })),
+        service.placeRundown(handedOver(ulid(), 2, { title: 'Another', start: at(300) })),
+      ]);
+      assert.deepEqual(results.slice(1), ['placed', 'placed']);
+      const reel = await service.items(caller(), id);
+      assert.deepEqual(
+        reel.map((i) => i.mediaTitle),
+        ['Newer', 'Another'],
+      );
+    });
+  });
+
+  test(`[${name}] an item's id is its own schedule's: another schedule cannot be given it`, async () => {
+    await withFixture(async ({ service, store }) => {
+      const [a, b] = [await dayOf(service), await dayOf(service, DAY, 'ch99')];
+      const c = await dayOf(service, '2026-09-13');
+      const [item] = await service.replaceItems(caller(), a, [media(0, 0, 30)]);
+      const { id } = item!;
+      for (const [who, schedule] of [
+        [caller('ch99'), b],
+        [caller(), c],
+      ] as const) {
+        const { version } = await service.get(who, schedule);
+        await assert.rejects(
+          service.replaceItems(who, schedule, [media(0, 0, 5), media(1, 5, 5, { id })]),
+          /cannot be put in this schedule; leave the id out/,
+        );
+        await assert.rejects(
+          service.addItem(who, schedule, media(0, 0, 5, { id })),
+          /cannot be put/,
+        );
+        assert.deepEqual(await store.items(schedule), [], 'nothing of it was written');
+        assert.equal((await service.get(who, schedule)).version, version);
+      }
+      assert.deepEqual(await service.items(caller(), a), [item]);
+    });
+  });
 }

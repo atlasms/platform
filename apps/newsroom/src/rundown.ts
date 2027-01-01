@@ -3,8 +3,9 @@
 // `orderedStoryIds` IS the running order, and a story's `rundownId` says the same from its side. The
 // service writes both in one transaction and never one alone.
 
-import { ValidationError } from '@atlas/service-kit';
+import { Conflict, ValidationError } from '@atlas/service-kit';
 import { bodyOf, day, id, instant, integer, required, text, versionOf } from './fields.ts';
+import type { Handoff } from './handoff.ts';
 import type { StoryView } from './story.ts';
 
 export type RundownState = 'draft' | 'ready' | 'onair' | 'done';
@@ -24,6 +25,8 @@ export interface Rundown {
   plannedSec: number;
   state: RundownState;
   orderedStoryIds: string[];
+  /** The last time it was handed to Scheduling, and what became of that. */
+  handoff?: Handoff;
   version: number;
   createdBy: string;
   createdAt: string;
@@ -47,6 +50,12 @@ export interface RundownInput {
 
 /** On air or done, it is what aired: nothing about it changes any more (§3.2). */
 export const isOpen = (r: Rundown): boolean => r.state === 'draft' || r.state === 'ready';
+
+export function mustBeOpen(r: Rundown): void {
+  if (!isOpen(r)) {
+    throw new Conflict(`rundown ${r.title} ${r.state === 'onair' ? 'is on air' : 'has aired'}`);
+  }
+}
 
 export const slotEnd = (r: Pick<Rundown, 'slotStart' | 'plannedSec'>): Date =>
   new Date(Date.parse(r.slotStart) + r.plannedSec * 1000);

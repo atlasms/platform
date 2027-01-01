@@ -41,7 +41,7 @@ import {
   type Tracer,
 } from '@atlas/service-kit';
 import { callerOf, Correlation, createServiceApp } from '@atlas/service-nest';
-import { bodyOf, day, id as idField, text } from './fields.ts';
+import { bodyOf, day, id as idField, text, versionOf } from './fields.ts';
 import {
   parseCreateRundown,
   parseOrderRundown,
@@ -215,6 +215,20 @@ export class RundownsController {
   ) {
     const caller = await this.api.caller(h, cid);
     return await this.api.service.orderRundown(caller, id, parseOrderRundown(body));
+  }
+
+  @Post(':id/handoff')
+  @HttpCode(202)
+  @ApiOperation({ operationId: 'handOffRundown', summary: 'Hand it to Scheduling' })
+  async handOff(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const { version } = bodyOf(body, ['version']);
+    return await this.api.service.handOffRundown(caller, id, versionOf(version));
   }
 }
 

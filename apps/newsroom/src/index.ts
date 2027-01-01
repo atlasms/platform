@@ -12,10 +12,17 @@ export {
   WiresController,
   type NewsroomAppOptions,
 } from './app.ts';
-export { NewsroomService, type NewsroomServiceOptions, type RundownDetail } from './service.ts';
+export {
+  NewsroomService,
+  type NewsroomServiceOptions,
+  type RundownDetail,
+  type RundownView,
+} from './service.ts';
 export type { Author, Caller } from './caller.ts';
 export { Clips, MEDIA_EVENTS_PATTERN, type MediaOutcome } from './clips.ts';
 export { startConsumer, type ConsumerOptions } from './events.ts';
+export type { Handoff, HandoffProblem, HandoffView, Placement } from './handoff.ts';
+export { ANSWER_PATTERNS, Handoffs, SCHEDULES_PATTERN, type AnswerOutcome } from './handoffs.ts';
 export type { Page } from './page.ts';
 export type { ClipIssue, ClipIssueKind, MediaState } from './media.ts';
 export type { MediaRef, Paragraph, ParagraphKind, Presence, Script } from './script.ts';

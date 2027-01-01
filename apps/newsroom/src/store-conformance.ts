@@ -6,14 +6,20 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEnvelope, subjectFor, ulid, type Envelope } from '@atlas/contracts';
+import {
+  buildEnvelope,
+  subjectFor,
+  ulid,
+  type Envelope,
+  type EventPayloads,
+} from '@atlas/contracts';
 import type { Message, OutboxStore } from '@atlas/messaging';
 import { compile } from '@atlas/policy';
 import { Conflict, Forbidden, NotFound, ValidationError } from '@atlas/service-kit';
 import type { Rundown, RundownInput } from './rundown.ts';
 import type { Caller } from './caller.ts';
 import type { Paragraph } from './script.ts';
-import { NewsroomService } from './service.ts';
+import { NewsroomService, type RundownView } from './service.ts';
 import type { NewsroomStore, NewsroomTx } from './store.ts';
 
 export interface NewsroomStoreHarness {
@@ -402,16 +408,9 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
       ['done', /has aired/],
     ] as const) {
       await store.transaction(async (tx) => {
-        const row = (await service.getRundown(c, id)) as Rundown;
-        const { stories: _s, timing: _t, ...rest } = row as never as Record<string, unknown>;
-        void _s;
-        void _t;
-        assert.ok(
-          await tx.putRundown(
-            { ...(rest as never as Rundown), state, version: version + 1 },
-            version,
-          ),
-        );
+        const row = await store.rundown(id);
+        assert.ok(row);
+        assert.ok(await tx.putRundown({ ...row, state, version: version + 1 }, version));
         const story = await store.story(a);
         assert.ok(story);
         assert.ok(await tx.putStory({ ...story, status: 'onair', version: version }, version - 1));
@@ -442,7 +441,9 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     service,
     store,
   }) => {
-    const made = await service.createRundown(caller(), bulletin());
+    const { id } = await service.createRundown(caller(), bulletin());
+    const made = await store.rundown(id);
+    assert.ok(made);
     await store.transaction(async (tx) => {
       assert.ok(await tx.putRundown({ ...made, state: 'ready', version: 2 }, 1));
     });
@@ -509,11 +510,14 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     const paged: string[] = [];
     let after: string | undefined;
     do {
-      const page: { items: Rundown[]; nextCursor?: string } = await service.listRundowns(caller(), {
-        date: DAY,
-        limit: 2,
-        ...(after !== undefined ? { after } : {}),
-      });
+      const page: { items: RundownView[]; nextCursor?: string } = await service.listRundowns(
+        caller(),
+        {
+          date: DAY,
+          limit: 2,
+          ...(after !== undefined ? { after } : {}),
+        },
+      );
       paged.push(...page.items.map((r) => r.id));
       after = page.nextCursor;
     } while (after !== undefined);
@@ -711,7 +715,9 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
   });
 
   it('a rundown has a bound, and a slot belongs to its day', async ({ service, store }) => {
-    const made = await service.createRundown(caller(), bulletin());
+    const { id } = await service.createRundown(caller(), bulletin());
+    const made = await store.rundown(id);
+    assert.ok(made);
     await store.transaction(async (tx) => {
       const orderedStoryIds = Array.from({ length: 200 }, () => ulid());
       assert.ok(await tx.putRundown({ ...made, orderedStoryIds, version: 2 }, 1));
@@ -1744,5 +1750,461 @@ export function newsroomStoreConformance(name: string, harness: NewsroomStoreHar
     const { story } = await promoted({ headline });
     assert.ok(story.slug.length <= 120 && story.slug.endsWith(' words…'));
     assert.ok(story.title!.length <= 300 && story.title!.endsWith(' words…'));
+  });
+
+  // --- the hand-off (EP-38.6) --------------------------------------------------------------------------
+
+  /** Who hands a bulletin over, and may do nothing else with it. */
+  const producer = (): Caller => person('user-producer', 'news:read', 'news:send');
+  const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+
+  /** What Scheduling says: of a rundown, or of a schedule. */
+  const schedulingSays = (type: string, payload: object, channelId = CH): Message => {
+    const envelope = buildEnvelope({
+      type,
+      channelId,
+      payload,
+      actor: { kind: 'service', id: 'scheduling' },
+      correlationId: ulid(),
+    });
+    return { id: envelope.messageId, subject: subjectFor(channelId, type), body: envelope };
+  };
+
+  /**
+   * A bulletin in an hour, half an hour long: each story with its script, approved, and all of its
+   * clips of one approved asset.
+   */
+  async function readyBulletin(
+    { service }: Pick<Fixture, 'service'>,
+    ...scripts: (Parameters<NewsroomService['scripts']['add']>[2][] | number)[]
+  ) {
+    const start = soon(60);
+    const rundown = await service.createRundown(
+      caller(),
+      bulletin({ date: start.slice(0, 10), slotStart: start, plannedSec: 1800 }),
+    );
+    const ids: string[] = [];
+    for (const [i, paragraphs] of scripts.entries()) {
+      const { id } = await service.createStory(
+        caller(),
+        {
+          slug: `S${i}`,
+          ...(typeof paragraphs === 'number' ? { estDurationSec: paragraphs } : {}),
+        },
+        rundown.id,
+      );
+      for (const p of typeof paragraphs === 'number' ? [] : paragraphs) {
+        await service.scripts.add(caller(), id, p);
+        const { assetId } = p.mediaRef ?? {};
+        if (assetId) await service.clips.apply(mamSays('asset.approved', assetId));
+      }
+      await toReady(service, id);
+      ids.push(id);
+    }
+    return { id: rundown.id, start, end: soonAfter(start, 1800), ids };
+  }
+  const soonAfter = (iso: string, sec: number) =>
+    new Date(Date.parse(iso) + sec * 1000).toISOString();
+  async function toReady(service: NewsroomService, id: string): Promise<void> {
+    for (const to of ['writing', 'review', 'ready'] as const) {
+      const { version, status: now } = await service.getStory(caller(), id);
+      if (to === 'writing' && now === 'writing') continue;
+      const scriptVersion = (await service.scripts.get(caller(), id)).version;
+      const by = to === 'ready' ? approver() : caller();
+      await service.moveStory(by, id, {
+        version,
+        to,
+        ...(to === 'ready' ? { scriptVersion } : {}),
+      });
+    }
+  }
+  const send = async (service: NewsroomService, id: string) =>
+    await service.handOffRundown(
+      producer(),
+      id,
+      (await service.getRundown(producer(), id)).version,
+    );
+  /** Scheduling has put it into schedule `scheduleId`, which is then at `scheduleVersion`. */
+  const placedIn = (
+    scheduleId: string,
+    scheduleVersion: number,
+    b: { id: string; start: string; end: string },
+    rundownVersion: number,
+  ): Message =>
+    schedulingSays('rundown.placed', {
+      rundownId: b.id,
+      rundownVersion,
+      scheduleId,
+      scheduleVersion,
+      start: b.start,
+      end: b.end,
+      at: soon(0),
+    });
+  const scheduleWith = (
+    scheduleId: string,
+    version: number,
+    ...liveItems: { itemId: string; start: string; end: string }[]
+  ): Message => schedulingSays('schedule.updated', { scheduleId, version, liveItems });
+
+  it('a bulletin is handed over with its clips, each at the time it comes', async (f) => {
+    const { service, said } = f;
+    const [x, y] = [ulid(), ulid()];
+    // 180 words a minute: 9 words are 3 seconds.
+    const nine = read('one two three four five six seven eight nine');
+    const part = (assetId: string, inSec: number, outSec: number) => ({
+      ...clipOf(assetId),
+      mediaRef: { assetId, inSec, outSec },
+    });
+    const b = await readyBulletin(
+      f,
+      [nine, part(x, 2, 12.5), { kind: 'note', text: 'not timed at all' }, nine],
+      90,
+      [part(y, 0, 20)],
+    );
+    // Once its script says something, what a story was thought to take does not count.
+    const first = await service.getStory(caller(), b.ids[0]!);
+    await service.updateStory(caller(), first.id, { version: first.version, estDurationSec: 600 });
+    await said();
+    const { version } = await service.getRundown(producer(), b.id);
+    const c = producer();
+    const handed = await service.handOffRundown(c, b.id, version);
+    assert.equal(handed.state, 'ready');
+    const { at: when, ...handoff } = handed.handoff!;
+    assert.deepEqual(handoff, {
+      state: 'sent',
+      rundownVersion: version + 1,
+      by: 'user-producer',
+      changed: false,
+    });
+    assert.ok(Math.abs(Date.parse(when) - Date.now()) < 10_000);
+
+    const events = await said();
+    assert.deepEqual(events.map((e) => e.type).sort(), [
+      'audit.recorded',
+      'rundown.ready',
+      'rundown.updated',
+    ]);
+    const history = events.find((e) => e.type === 'audit.recorded')!;
+    const { delta } = history.payload as never as EventPayloads['audit.recorded'];
+    assert.deepEqual(Object.keys(delta).sort(), ['handoff', 'state']);
+    assert.ok(!JSON.stringify(events).includes('digest'));
+    const ready = events.find((e) => e.type === 'rundown.ready')!;
+    assert.equal(ready.correlationId, c.correlationId);
+    const { clips, readyAt, ...rest } = ready.payload as never as EventPayloads['rundown.ready'];
+    assert.equal(readyAt, when);
+    assert.deepEqual(rest, {
+      rundownId: b.id,
+      rundownVersion: version + 1,
+      title: 'News at six',
+      date: b.start.slice(0, 10),
+      start: b.start,
+      durationSec: 1800,
+      by: 'user-producer',
+    });
+    assert.deepEqual(
+      clips.map(({ paragraphId: _p, ...clip }) => clip),
+      [
+        { storyId: b.ids[0], title: 'S0', assetId: x, inSec: 2, outSec: 12.5, offsetSec: 3 },
+        // After 3 + 10.5 + 3 seconds, and the 90 of a story that has no script.
+        { storyId: b.ids[2], title: 'S2', assetId: y, inSec: 0, outSec: 20, offsetSec: 106.5 },
+      ],
+    );
+    const script = await service.scripts.get(caller(), b.ids[0]!);
+    assert.equal(clips[0]?.paragraphId, script.paragraphs[1]?.id);
+  });
+
+  it('what is in the way is named, all of it at once', async (f) => {
+    const { service, said } = f;
+    const [late, bad] = [ulid(), ulid()];
+    const b = await readyBulletin(f, [clipOf(ulid(), 1700)], [clipOf(late, 200)], [clipOf(bad)], 5);
+    await service.clips.apply(mamSays('asset.rejected', bad));
+    const { version: at2 } = await service.getStory(caller(), b.ids[3]!);
+    const embargoUntil = soonAfter(b.start, 60);
+    await service.updateStory(caller(), b.ids[3]!, { version: at2, embargoUntil });
+    await service.createStory(caller(), { slug: 'NEW' }, b.id);
+    const { version, stories } = await service.getRundown(caller(), b.id);
+    await said();
+
+    await assert.rejects(service.handOffRundown(producer(), b.id, version), (err: Error) => {
+      assert.ok(err instanceof Conflict);
+      assert.match(err.message, /S1 has a clip that would end after the slot/);
+      assert.match(
+        err.message,
+        /S2 has a clip that was rejected; .*; S3 is under an embargo until/,
+      );
+      assert.match(err.message, /; NEW is assigned and not ready$/);
+      const { problems } = err.details as { problems: { kind: string; storyId: string }[] };
+      assert.deepEqual(
+        problems.map((p) => [p.kind, p.storyId]),
+        [
+          ['past-slot', b.ids[1]],
+          // Ten seconds that begin after the slot does not hold what comes before them.
+          ['clip', b.ids[2]],
+          ['past-slot', b.ids[2]],
+          ['embargoed', b.ids[3]],
+          ['not-ready', stories[4]!.id],
+        ],
+      );
+      return true;
+    });
+    assert.deepEqual(await said(), [], 'nothing was said, and nothing changed');
+    assert.equal((await service.getRundown(caller(), b.id)).version, version);
+
+    // An embargo that ends with the slot's start is over by then.
+    const { version: at3 } = await service.getStory(caller(), b.ids[3]!);
+    await service.updateStory(caller(), b.ids[3]!, { version: at3, embargoUntil: b.start });
+    await assert.rejects(send(service, b.id), (err: Conflict) => {
+      const { problems } = err.details as { problems: { kind: string }[] };
+      return !problems.some((p) => p.kind === 'embargoed');
+    });
+  });
+
+  it('an empty bulletin, one whose slot is over and one of another channel are not handed over', async (f) => {
+    const { service, later } = f;
+    const empty = await service.createRundown(caller(), bulletin({ slotStart: soon(60), date: soon(60).slice(0, 10) })); // prettier-ignore
+    await assert.rejects(send(service, empty.id), conflict(/there is no story in it/));
+    const b = await readyBulletin(f, 30);
+    const { version } = await service.getRundown(caller(), b.id);
+    await assert.rejects(service.handOffRundown(caller(), b.id, version), forbidden);
+    await assert.rejects(service.handOffRundown(producer(), b.id, version - 1), conflict(/reload/));
+    const away = { ...producer(), channelId: 'ch99' };
+    await assert.rejects(service.handOffRundown(away, b.id, version), notFound);
+    later(75 * 60_000);
+    assert.equal((await send(service, b.id)).state, 'ready', 'halfway through, it still can be');
+    later(20 * 60_000);
+    await assert.rejects(send(service, b.id), conflict(/slot of News at six is over/));
+  });
+
+  it('a story reopened while its bulletin is handed over: never both', async (f) => {
+    const { service, store, said } = f;
+    for (let i = 0; i < 5; i++) {
+      const b = await readyBulletin(f, 30);
+      const [{ version }, story] = [
+        await service.getRundown(caller(), b.id),
+        await service.getStory(caller(), b.ids[0]!),
+      ];
+      const [handed] = await Promise.allSettled([
+        service.handOffRundown(producer(), b.id, version),
+        service.moveStory(caller(), story.id, {
+          version: story.version,
+          to: 'writing',
+          reason: 'x',
+        }),
+      ]);
+      const now = await service.getRundown(caller(), b.id);
+      // Handed over first and reopened after is right, and seen; the other way round is refused.
+      const types = (await said()).map((e) => e.type);
+      assert.ok(types.lastIndexOf('story.updated') > types.indexOf('rundown.ready'), `${types}`);
+      assert.equal(now.state, handed.status === 'fulfilled' ? 'ready' : 'draft');
+      if (handed.status === 'fulfilled') {
+        assert.equal(now.handoff?.changed, now.stories[0]?.status !== 'ready');
+      }
+      assert.equal((await store.rundown(b.id))?.handoff !== undefined, now.state === 'ready');
+    }
+  });
+
+  it('Scheduling’s answer is on the rundown, once, and only the one to the last hand-off', async (f) => {
+    const { service, store, said } = f;
+    const b = await readyBulletin(f, 30);
+    const scheduleId = ulid();
+    const { version: first } = await send(service, b.id);
+    const { version: second } = await send(service, b.id);
+    assert.equal(second, first + 1, 'handed over again, as it was');
+    await said();
+    const view = async () => (await service.getRundown(caller(), b.id)).handoff;
+
+    const early = placedIn(scheduleId, 4, b, first);
+    assert.equal(await service.handoffs.answered(early), 'applied');
+    const where = { scheduleId, start: b.start, end: b.end };
+    assert.deepEqual([(await view())?.state, (await view())?.placed], ['sent', where]);
+
+    const answer = placedIn(scheduleId, 5, b, second);
+    assert.equal(await service.handoffs.answered(answer), 'applied');
+    assert.equal(await service.handoffs.answered(answer), 'unchanged');
+    assert.equal(await service.handoffs.answered(early), 'unchanged', 'older than what is known');
+    const { state, answeredAt, changed, placed } = (await view())!;
+    assert.deepEqual([state, changed, placed], ['placed', false, where]);
+    assert.ok(answeredAt);
+    const [told] = (await said()).filter((e) => e.type === 'rundown.updated').slice(-1);
+    assert.deepEqual(told?.actor, { kind: 'service', id: 'newsroom' });
+    assert.equal(told?.causationId, answer.id);
+    const fresh = await store.transaction(async (tx) => await tx.markSeen(answer.id));
+    assert.equal(fresh, false, 'the message is marked with what it changed');
+
+    // Of a rundown nobody has, of one never handed over, of a hand-off that was not made, and
+    // in another channel's name.
+    const other = await service.createRundown(caller(), bulletin());
+    const of = (id: string, v: number) => placedIn(ulid(), 9, { ...b, id }, v);
+    assert.equal(await service.handoffs.answered(of(ulid(), 1)), 'ignored');
+    assert.equal(await service.handoffs.answered(of(other.id, 1)), 'unchanged');
+    assert.equal(await service.handoffs.answered(of(b.id, second + 9)), 'unchanged');
+    const { payload } = answer.body as Envelope;
+    const theirs = schedulingSays('rundown.placed', payload as object, 'ch99');
+    assert.equal(await service.handoffs.answered(theirs), 'ignored');
+    await assert.rejects(
+      service.handoffs.answered(schedulingSays('rundown.placed', { rundownId: b.id })),
+      invalid(/rundownVersion/),
+    );
+  });
+
+  it('refused, it is a draft again, unless an earlier one is in the schedule', async (f) => {
+    const { service } = f;
+    const b = await readyBulletin(f, 30);
+    const refusal = (rundownVersion: number, reason = 'no-schedule') =>
+      schedulingSays('rundown.refused', {
+        rundownId: b.id,
+        rundownVersion,
+        reason,
+        date: '2027-01-15',
+        at: soon(0),
+      });
+    const now = async () => {
+      const { state, handoff } = await service.getRundown(caller(), b.id);
+      const { state: answer, reason, date, placed } = handoff!;
+      return [state, answer, reason, date, placed !== undefined];
+    };
+    const { version: first } = await send(service, b.id);
+    await service.handoffs.answered(refusal(first));
+    assert.deepEqual(await now(), ['draft', 'refused', 'no-schedule', '2027-01-15', false]);
+    assert.equal((await service.getRundown(caller(), b.id)).handoff?.changed, undefined);
+
+    const { version: second } = await send(service, b.id);
+    assert.deepEqual(await now(), ['ready', 'sent', undefined, undefined, false]);
+    assert.equal(await service.handoffs.answered(refusal(first)), 'unchanged', 'not to this one');
+    await service.handoffs.answered(placedIn(ulid(), 2, b, second));
+    const { version: third } = await send(service, b.id);
+    await service.handoffs.answered(refusal(third, 'sent'));
+    assert.deepEqual(await now(), ['ready', 'refused', 'sent', '2027-01-15', true]);
+    assert.equal(await service.handoffs.answered(refusal(third, 'sent')), 'unchanged');
+  });
+
+  it('a rundown says when it is no longer what was handed over', async (f) => {
+    const { service } = f;
+    const b = await readyBulletin(f, [read('one two three')], 30);
+    await send(service, b.id);
+    const changed = async () => (await service.getRundown(caller(), b.id)).handoff?.changed;
+    assert.equal(await changed(), false);
+    const reopen = async () => {
+      const { version } = await service.getStory(caller(), b.ids[0]!);
+      await service.moveStory(caller(), b.ids[0]!, { version, to: 'writing', reason: 'A typo' });
+    };
+    await reopen();
+    assert.equal(await changed(), true, 'not approved any more');
+    await toReady(service, b.ids[0]!);
+    assert.equal(await changed(), false, 'and approved as it was');
+    await reopen();
+    await service.scripts.add(caller(), b.ids[0]!, read('four'));
+    await toReady(service, b.ids[0]!);
+    assert.equal(await changed(), true, 'with another word in it');
+    await send(service, b.id);
+    assert.equal(await changed(), false);
+    const order = async (ids: string[]) => {
+      const { version } = await service.getRundown(caller(), b.id);
+      await service.orderRundown(caller(), b.id, { version, orderedStoryIds: ids });
+    };
+    await order([...b.ids].reverse());
+    assert.equal(await changed(), true);
+    await order(b.ids);
+    assert.equal(await changed(), false);
+    const listed = await service.listRundowns(caller());
+    assert.deepEqual(
+      listed.items.map((r) => [r.handoff?.state, r.handoff?.changed]),
+      [['sent', undefined]],
+      'a list does not say',
+    );
+    assert.ok(!JSON.stringify(listed).includes('digest'));
+  });
+
+  it('what is done to it in the schedule by hand is followed', async (f) => {
+    const { service, store } = f;
+    const b = await readyBulletin(f, 30);
+    const scheduleId = ulid();
+    const { version } = await send(service, b.id);
+    const item = { itemId: b.id, start: b.start, end: b.end };
+    assert.equal(await service.handoffs.scheduleChanged(scheduleWith(scheduleId, 7, item)), 'unchanged'); // prettier-ignore
+    await service.handoffs.answered(placedIn(scheduleId, 7, b, version));
+    const now = async () => {
+      const { state, handoff } = await service.getRundown(caller(), b.id);
+      return [state, handoff?.state, handoff?.placed?.start];
+    };
+    const change = async (v: number, ...items: (typeof item)[]) =>
+      await service.handoffs.scheduleChanged(scheduleWith(scheduleId, v, ...items));
+
+    assert.equal(await change(7), 'unchanged', 'the version that placed it');
+    assert.equal(await change(6), 'unchanged', 'from before it was placed');
+    assert.equal(await change(8, item), 'unchanged', 'something else was changed');
+    assert.equal((await store.rundownsPlacedIn(scheduleId)).length, 1);
+    assert.deepEqual(await store.rundownsPlacedIn(ulid()), []);
+    const elsewhere = scheduleWith(ulid(), 9);
+    assert.equal(await service.handoffs.scheduleChanged(elsewhere), 'unchanged');
+    const theirs = schedulingSays('schedule.updated', { scheduleId, version: 9, liveItems: [] }, 'ch99'); // prettier-ignore
+    assert.equal(await service.handoffs.scheduleChanged(theirs), 'unchanged');
+    const old = schedulingSays('schedule.updated', { scheduleId });
+    assert.equal(await service.handoffs.scheduleChanged(old), 'ignored');
+
+    const start = soonAfter(b.start, 300);
+    assert.equal(await change(9, { ...item, start, end: soonAfter(b.end, 300) }), 'applied');
+    assert.deepEqual(await now(), ['ready', 'placed', start]);
+    assert.equal(await change(8), 'unchanged', 'delivered late');
+
+    // Taken out while a new hand-off is on its way, it waits for the answer to that.
+    const { version: again } = await send(service, b.id);
+    assert.equal(await change(10), 'applied');
+    assert.deepEqual(await now(), ['ready', 'sent', undefined]);
+    await service.handoffs.answered(placedIn(scheduleId, 11, b, again));
+    assert.equal(await change(12), 'applied');
+    assert.deepEqual(await now(), ['draft', 'removed', undefined]);
+    assert.deepEqual(await store.rundownsPlacedIn(scheduleId), []);
+    const { version: last } = await service.getRundown(caller(), b.id);
+    await service.deleteRundown(caller(), b.id, last);
+  });
+
+  it('by the clock a bulletin goes on air and is done, and its stories with it', async (f) => {
+    const { service, store, later, said } = f;
+    const b = await readyBulletin(f, 30, 20, 10);
+    const idle = await readyBulletin(f, 30);
+    await send(service, idle.id);
+    const { version } = await send(service, b.id);
+    await service.handoffs.answered(placedIn(ulid(), 3, b, version));
+    // One is being corrected when it begins.
+    const { version: at2 } = await service.getStory(caller(), b.ids[2]!);
+    await service.moveStory(caller(), b.ids[2]!, { version: at2, to: 'writing', reason: 'Wrong' });
+    await said();
+    const now = async () => {
+      const r = await service.getRundown(caller(), b.id);
+      return [r.state, ...r.stories.map((s) => s.status)];
+    };
+    later(59 * 60_000);
+    assert.deepEqual(await service.handoffs.advance(), { onair: 0, done: 0 });
+    later(2 * 60_000);
+    // Two replicas at once.
+    const both = await Promise.all([service.handoffs.advance(), service.handoffs.advance()]);
+    assert.equal(both[0].onair + both[1].onair, 1, 'never placed, the other is not on air');
+    assert.deepEqual(await now(), ['onair', 'onair', 'onair', 'writing']);
+    const told = await said();
+    assert.equal(told.filter((e) => e.type === 'story.updated').length, 2);
+    assert.ok(told.every((e) => e.actor?.kind === 'service'));
+    assert.equal((await service.getRundown(caller(), b.id)).handoff?.changed, undefined);
+
+    // Taken out of the schedule now, it is on air all the same; and it may run longer.
+    const { placed } = (await service.getRundown(caller(), b.id)).handoff!;
+    const change = (v: number, ...items: { itemId: string; start: string; end: string }[]) =>
+      service.handoffs.scheduleChanged(scheduleWith(placed!.scheduleId, v, ...items));
+    assert.equal(await change(4), 'unchanged');
+    const longer = { itemId: b.id, start: b.start, end: soonAfter(b.end, 300) };
+    assert.equal(await change(5, longer), 'applied');
+    later(31 * 60_000);
+    assert.deepEqual(await service.handoffs.advance(), { onair: 0, done: 0 });
+    later(4 * 60_000);
+    assert.deepEqual(await service.handoffs.advance(), { onair: 0, done: 1 });
+    assert.deepEqual(await now(), ['done', 'onair', 'onair'], 'what did not air is not in it');
+    const left = await service.getStory(caller(), b.ids[2]!);
+    assert.deepEqual([left.status, left.rundownId], ['writing', undefined]);
+    assert.deepEqual(await service.handoffs.advance(), { onair: 0, done: 0 });
+    assert.deepEqual(
+      await store.rundownsDue(soon(10_000), 10),
+      [],
+      'there is nothing left to wait for',
+    );
   });
 }

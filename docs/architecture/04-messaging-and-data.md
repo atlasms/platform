@@ -199,7 +199,9 @@ Grouped by domain; payload keys abbreviated. Machine-readable **[JSON Schema pay
 | `story.updated` | Newsroom | storyId, status | WebSocket, Logging |
 | `story.presence` | Newsroom | storyId, present[] (on `live.`) | WebSocket |
 | `rundown.updated` | Newsroom | rundownId | WebSocket, Logging |
-| `rundown.ready` | Newsroom | rundownId | Scheduling, Notifications, Logging |
+| `rundown.ready` | Newsroom | rundownId, rundownVersion, slot, clips[] | Scheduling, Notifications, Logging |
+| `rundown.placed` | Scheduling | rundownId, rundownVersion, scheduleId, start, end | Newsroom, WebSocket, Logging |
+| `rundown.refused` | Scheduling | rundownId, rundownVersion, reason, date | Newsroom, WebSocket, Logging |
 | `wire.received` | Newsroom | wireId, source, headline | Integration, WebSocket, Logging |
 | `feed.item.received` | Integration | feedId, itemId, targetType | Newsroom, MAM, Logging |
 | `publish.completed` | Integration | connectorId, subjectRef, destination | Logging |
