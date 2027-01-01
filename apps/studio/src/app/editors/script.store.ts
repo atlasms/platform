@@ -7,6 +7,7 @@ import type {
   Presence,
   Script,
 } from '../core/generated/newsroom.types.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { newsroomRefusal, type NewsroomRefusal } from '../core/newsroom-refusal.ts';
 import { NewsroomService } from '../core/newsroom.service.ts';
 import { ulid } from '../core/ulid.ts';
@@ -99,6 +100,7 @@ function windowId(): string {
 @Injectable()
 export class ScriptStore {
   private readonly api = inject(NewsroomService);
+  private readonly pause = inject(LivePause);
 
   readonly script = signal<Script | null>(null);
   readonly rows = signal<readonly Row[]>([]);
@@ -484,7 +486,10 @@ export class ScriptStore {
     if (this.storyId === '' || this.gone()) return;
     const at = this.at !== undefined && this.row(this.at) ? { paragraphId: this.at } : {};
     this.api.present(this.storyId, { sessionId: this.sessionId, ...at }).subscribe({
-      next: (present) => this.hear(present),
+      // Paused, the others stay as they were shown, as everything does (EP-45.10).
+      next: (present) => {
+        if (!this.pause.on()) this.hear(present);
+      },
       // A courtesy: the next time will do.
       error: () => undefined,
     });

@@ -5,8 +5,8 @@
 | **Product** | Atlas Studio, the browser workbench ([studio-frontend.md](../architecture/studio-frontend.md)) |
 | **Standard** | [WCAG 2.1](https://www.w3.org/TR/WCAG21/), Level A and AA — the target set by [NFR-USE-3](06-non-functional-requirements.md#usability) |
 | **Scope** | The core flows (§1), in English (en-US), Arabic (ar-AE) and Persian (fa-IR), in all four palettes |
-| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781); reflow again on 2027-01-01, after EP-45.9 (#847) |
-| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 41 are supported, 3 partially supported, none is unsupported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
+| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781); reflow and live updates again on 2027-01-01, after EP-45.9 (#847) and EP-45.10 (#848) |
+| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 42 are supported, 2 partially supported, none is unsupported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
 | **Screen-reader pass** | **Not yet done.** It needs people, and §6 is its script. Until it is run, no claim here covers what a screen reader actually says |
 
 This report is the EP-45 deliverable ([doc 21](../roadmap/21-epic-breakdown.md#ep-45--accessibility--i18nrtl-qa-refined-2026-12-26)). Its WCAG table follows the usual layout of an accessibility conformance report: each criterion, how far it is met, and why. Update this report whenever a criterion's status moves (§7).
@@ -71,9 +71,11 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 - **1.4.10 Reflow:** a narrow layout below 600px, and so at 400% zoom (§5.1).
 - **Found on the way:** between about 600 and 870px, which is 200% zoom on most laptops, the status bar cut off the language choice and Sign out, and the workflow designer's side pane left its canvas no room. The bar now wraps, and the designer puts the pane under the canvas. A table wider than its editor now scrolls by itself, where it used to drag the editor's header and forms along.
 
+**Fixed after the report (EP-45.10, 2027-01-01):**
+- **2.2.2 Pause, stop, hide:** live updates can be paused from the status bar (§5.5).
+
 **Known not to conform** (details in §5):
 - **1.4.12 Text spacing** — some truncated text remains.
-- **2.2.2 Pause, stop, hide** — live counts update with no pause.
 - **3.1.2 Language of parts** — the customer's own text carries no language.
 
 ## 4. Criterion by criterion
@@ -117,7 +119,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | 2.1.2 No Keyboard Trap | A | Supports | Tab leaves every widget, the designer canvas included. Escape closes the collection pane and gives focus back to its row. |
 | 2.1.4 Character Key Shortcuts | A | Supports | The only single-key shortcuts are the designer canvas's C (connect) and Space (grab and drop). They act only while the canvas has focus. |
 | 2.2.1 Timing Adjustable | A | Supports | Studio sets no time limits. A session renews itself while used, and its refresh credential lasts 30 days, far past the 20-hour exception. |
-| 2.2.2 Pause, Stop, Hide | A | Partially supports | Nothing moves, blinks or scrolls on its own, and reduced motion is honoured. Live state does update in place with no pause: the tree's counts, the inbox, the ingest queue's states, the transfer tray. Whether a live operations view counts as "essential" is for reviewers to judge. §5.5 |
+| 2.2.2 Pause, Stop, Hide | A | Supports | Nothing moves, blinks or scrolls on its own, and reduced motion is honoured. What changes by itself (the tree's counts, the inbox, lists and open records) stands still while live updates are paused, by a button in the status bar (EP-45.10). The progress of the person's own uploads goes on: they started it, and standing still would say that it had stopped. §5.5 |
 | 2.3.1 Three Flashes or Below Threshold | A | Supports | Studio's interface does not flash. Previewed media is the customer's. |
 | 2.4.1 Bypass Blocks | A | Supports | Each region is a landmark. The tab strip, each tree and each grid is one Tab stop. There is no skip link; landmarks are a sufficient technique (ARIA11). |
 | 2.4.2 Page Titled | A | Supports | The window title is "*tab* — Atlas Studio", or "Atlas Studio" alone with no tab open or when signed out (fixed in EP-45.8). |
@@ -198,11 +200,11 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 - On a focused editor tab, **Ctrl+Shift+←/→** moves it along its group and **Ctrl+Alt+←/→** moves it into the previous or next group (VS Code's keys for the second). Past the last group it opens a new one, as Split does. The arrows follow the reading direction, and the tab says where it went ("Position 2 of 5.", "Group 2 of 2."). The tab carries the keys in `aria-keyshortcuts`.
 - The collection pane's divider takes the focus. The arrows move it 10px, or 50px with Shift, as the side bar's divider does, and it carries its value and range.
 
-### 5.5 Live counts without a pause (2.2.2) — to be fixed (EP-45.10, decided 2026-12-31)
+### 5.5 Live counts without a pause (2.2.2) — fixed
 
-**What fails:** the counts update as events arrive, and nothing can pause them.
+**What failed:** counts and lists update as events arrive, and nothing could pause them.
 
-**What would fix it:** a "pause live updates" toggle in the status bar would settle the question. Holding updates back could mislead an operator, so it is a product call.
+**Fixed (EP-45.10, decided 2026-12-31):** a button in the status bar pauses live updates and resumes them. While it is on, nothing on screen changes by itself. Because a screen held still could mislead an operator, it always says so: the status bar's live item turns to a warning that reads "Paused since 14:03", in a narrow window too. Resuming reads everything on screen again. The pause is not remembered: a reload or a new sign-in is live. How it works is in [studio-frontend.md §1.4](../architecture/studio-frontend.md#14-pausing-live-updates-ep-4510).
 
 ### 5.6 The customer's text has no language (3.1.2) — to be fixed (EP-45.11, decided 2026-12-31)
 

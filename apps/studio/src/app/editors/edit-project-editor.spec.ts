@@ -11,6 +11,7 @@ import { MediaService } from '../core/media.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { By } from '@angular/platform-browser';
 import { EditPlayer } from './edit-player.ts';
@@ -264,6 +265,32 @@ describe('EditProjectEditor', () => {
     expect(t.root.querySelector('progress')).toBeNull();
     t.click('.done button.link');
     expect(t.opened).toEqual([OUTPUT]);
+  });
+
+  it('a render is not asked after while live updates are paused, and at once after (EP-45.10)', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const pause = TestBed.inject(LivePause);
+    t.answer(project());
+    pause.pause();
+    pause.resume();
+    expect(t.projects.gets).toHaveLength(1); // nothing is rendering
+    t.click('button.render');
+    const rendering = project({ state: 'rendering', version: 3, outputAssetId: OUTPUT });
+    t.projects.renders[0]!.result.next(rendering);
+    pause.pause();
+    vi.advanceTimersByTime(5_000);
+    expect(t.projects.gets).toHaveLength(1);
+    pause.resume();
+    expect(t.projects.gets).toHaveLength(2);
+    t.answer(rendering);
+    vi.advanceTimersByTime(1_000);
+    expect(t.projects.gets).toHaveLength(3);
+    t.answer(rendering);
+    pause.pause();
+    pause.resume();
+    vi.advanceTimersByTime(1_000);
+    expect(t.projects.gets).toHaveLength(4); // the answer is still on its way
   });
 
   it('shows why a render failed', () => {

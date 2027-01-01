@@ -342,7 +342,10 @@ export class StoriesCollection extends CollectionBase<Story> {
       this.heard.next();
     });
     this.heard.pipe(debounceTime(SETTLE_MS), takeUntilDestroyed()).subscribe(() => this.load());
-    this.ws.resync$.pipe(takeUntilDestroyed()).subscribe(() => this.load());
+    this.ws.resync$.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.nameRundowns();
+      this.load();
+    });
     // The pane reads the chosen one's script again as it is written.
     effect((onCleanup) => {
       const s = this.chosen();

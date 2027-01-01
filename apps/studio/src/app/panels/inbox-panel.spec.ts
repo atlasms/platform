@@ -8,7 +8,7 @@ import { type Type } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Announcer } from '../core/announcer.ts';
 import { Subject } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   Inbox,
   InboxTask,
@@ -22,11 +22,12 @@ import { InboxService } from '../core/inbox.service.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { MessagesCollection } from '../editors/collection/inbox/messages-collection.ts';
 import { NotificationsCollection } from '../editors/collection/inbox/notifications-collection.ts';
 import { TasksCollection } from '../editors/collection/inbox/tasks-collection.ts';
-import { InboxPanel, parseRecipients } from './inbox-panel.ts';
+import { INBOX_REFRESH_MS, InboxPanel, parseRecipients } from './inbox-panel.ts';
 import { PreferencesView } from './inbox/preferences-view.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 
@@ -224,6 +225,21 @@ describe('InboxPanel', () => {
     expect(t.fake.inboxes.length).toBe(1);
     t.ws.resync$.next('reconnected');
     expect(t.fake.inboxes.length).toBe(2);
+  });
+
+  it('is read on a timer as well, but not while live updates are paused (EP-45.10)', () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.mount(InboxPanel);
+    vi.advanceTimersByTime(INBOX_REFRESH_MS);
+    expect(t.fake.inboxes.length).toBe(2);
+    TestBed.inject(LivePause).pause();
+    vi.advanceTimersByTime(INBOX_REFRESH_MS * 3);
+    expect(t.fake.inboxes.length).toBe(2);
+    TestBed.inject(LivePause).resume();
+    vi.advanceTimersByTime(INBOX_REFRESH_MS);
+    expect(t.fake.inboxes.length).toBe(3);
+    vi.useRealTimers();
   });
 
   it('EP-25.7: subscribes to its own personal stream, and reads again when a frame says it changed', () => {

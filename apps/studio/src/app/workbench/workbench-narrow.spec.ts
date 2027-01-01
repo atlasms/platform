@@ -1,16 +1,20 @@
 // EP-45.9 (WCAG 1.4.10) — the workbench in a narrow window: the side bar lies over the editor, only
 // when it was asked for, and the focus is never left on something covered or gone. What is drawn
-// over what is the stylesheet's (`side-open`), and was walked in a browser at 320px.
+// over what is the stylesheet's (`side-open`), and was walked in a browser at 320px. Below them, the
+// pause of live updates in its status bar (EP-45.10).
 
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Announcer } from '../core/announcer.ts';
 import { AuthService } from '../core/auth.service.ts';
+import { formatWhen } from '../core/format.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { Viewport } from '../core/viewport.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 import { EditorStore } from './editor.store.ts';
@@ -24,6 +28,7 @@ const fixtures: { nativeElement: HTMLElement }[] = [];
 
 function setup(isNarrow = true) {
   const narrow = signal(isNarrow);
+  const degraded = signal(false);
   const session = new SessionStore();
   TestBed.configureTestingModule({
     providers: [
@@ -36,7 +41,7 @@ function setup(isNarrow = true) {
         useValue: {
           connect: () => undefined,
           disconnect: () => undefined,
-          degraded: signal(false),
+          degraded,
           lastError: signal(null),
         },
       },
@@ -85,6 +90,7 @@ function setup(isNarrow = true) {
   side.append(row);
   return {
     narrow,
+    degraded,
     editors,
     fixture,
     root,
@@ -242,5 +248,64 @@ describe('the workbench in a narrow window', () => {
     t.row.textContent = 'row';
     t.press(t.icon('newsroom'));
     await expectAccessible(t.root);
+  });
+});
+
+describe('the pause in the status bar (EP-45.10)', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+  afterEach(() => fixtures.splice(0).forEach((f) => f.nativeElement.remove()));
+  const shown = (t: ReturnType<typeof setup>) => {
+    const live = t.root.querySelector<HTMLElement>('.status-bar .live')!;
+    return {
+      words: live.textContent!.replace(/\s+/g, ' ').trim(),
+      warns: live.classList.contains('warning'),
+      hidden: live.querySelector('.words') !== null,
+      title: live.title,
+      button: t.root.querySelector('.status-bar button.pause')!.getAttribute('aria-label'),
+      said: TestBed.inject(Announcer).message(),
+    };
+  };
+
+  it('says plainly that it is on, since when, and how to go on; it is spoken both ways', () => {
+    const t = setup();
+    const button = t.root.querySelector<HTMLElement>('.status-bar button.pause')!;
+    expect(shown(t)).toMatchObject({ warns: false, button: 'workbench.statusBar.pause', said: '' });
+    t.press(button);
+    const pause = TestBed.inject(LivePause);
+    const since = formatWhen('en-US', pause.since(), 'time');
+    expect(shown(t)).toEqual({
+      words: `workbench.statusBar.pausedSince ${since}`,
+      warns: true,
+      hidden: false, // in a narrow window too, where other words are left to a tooltip
+      title: 'workbench.statusBar.pausedHint',
+      button: 'workbench.statusBar.resume',
+      said: 'workbench.statusBar.pausedHint',
+    });
+    t.press(button);
+    expect(pause.on()).toBe(false);
+    expect(shown(t)).toMatchObject({
+      words: 'workbench.statusBar.live',
+      warns: false,
+      hidden: true,
+      said: 'workbench.statusBar.resumed',
+    });
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('it is said over the polling of a lost connection, whose poll it also holds', () => {
+    const t = setup();
+    t.degraded.set(true);
+    t.fixture.detectChanges();
+    expect(shown(t).words).toBe('workbench.statusBar.polling');
+    t.press(t.root.querySelector('.status-bar button.pause')!);
+    expect(shown(t).words).toContain('pausedSince');
+  });
+
+  it('ends with the session: the next person starts live', () => {
+    const t = setup();
+    t.press(t.root.querySelector('.status-bar button.pause')!);
+    TestBed.inject(SessionStore).signOut();
+    t.fixture.detectChanges();
+    expect(TestBed.inject(LivePause).on()).toBe(false);
   });
 });

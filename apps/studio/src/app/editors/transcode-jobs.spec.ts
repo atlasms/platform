@@ -10,6 +10,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { TranscodeJobsService } from '../core/transcode-jobs.service.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { TranscodeJobs } from './transcode-jobs.ts';
 
 const ASSET = '01K00000000000000000000000';
@@ -165,6 +166,31 @@ describe('TranscodeJobs', () => {
     vi.advanceTimersByTime(2_000);
     expect(t.fake.reads).toHaveLength(2);
     visibility.mockRestore();
+  });
+
+  it('paused, it asks nothing on its own; resumed, it asks at once and goes on (EP-45.10)', () => {
+    const t = setup();
+    const pause = TestBed.inject(LivePause);
+    t.fake.reads[0]?.result.next([job('01J1', 'running')]);
+    pause.pause();
+    vi.advanceTimersByTime(6_000);
+    expect(t.fake.reads).toHaveLength(1);
+    pause.resume();
+    expect(t.fake.reads).toHaveLength(2);
+    vi.advanceTimersByTime(2_000);
+    expect(t.fake.reads).toHaveLength(2); // the answer is still on its way
+    t.fake.reads[1]?.result.next([job('01J1', 'running')]);
+    vi.advanceTimersByTime(2_000);
+    expect(t.fake.reads).toHaveLength(3);
+  });
+
+  it('resumed, it does not ask for what the person may not see', () => {
+    const t = setup();
+    t.fake.reads[0]?.result.error({ status: 403 });
+    const pause = TestBed.inject(LivePause);
+    pause.pause();
+    pause.resume();
+    expect(t.fake.reads).toHaveLength(1);
   });
 
   describe('live progress (EP-16.4)', () => {

@@ -98,7 +98,9 @@ export class FakeAssets {
 
 export class FakeCategories {
   list$ = new Subject<Category[]>();
+  calls = 0;
   list() {
+    this.calls++;
     return this.list$;
   }
 }

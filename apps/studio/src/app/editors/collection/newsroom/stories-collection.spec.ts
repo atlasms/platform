@@ -157,6 +157,12 @@ describe('the Stories view (EP-38.9)', () => {
     expect(t.api.of('rundowns')).toHaveLength(2);
   });
 
+  it('after a gap, reads the rundowns’ names again as well (EP-45.10)', () => {
+    const t = setup();
+    t.socket.resync$.next('resumed');
+    expect([t.api.of('stories').length, t.api.of('rundowns').length]).toEqual([2, 2]);
+  });
+
   it('a new one opens as its own tab', () => {
     const t = setup();
     t.press('button.new');

@@ -45,6 +45,7 @@ import type { Category } from '../core/generated/mam.types.ts';
 import { MediaTypesStore } from '../core/media-types.store.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -1143,6 +1144,7 @@ export class WorkflowEditor implements OnInit {
   private readonly permissions = inject(PermissionService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
+  private readonly pause = inject(LivePause);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly locale = inject(LocaleService);
   private readonly announcer = inject(Announcer);
@@ -1994,7 +1996,9 @@ export class WorkflowEditor implements OnInit {
   private follow(): void {
     this.stopFollowing();
     if (!this.live()) return;
-    this.followTimer = setInterval(() => this.reread(), OVERLAY_REFRESH_MS);
+    this.followTimer = setInterval(() => {
+      if (!this.pause.on()) this.reread();
+    }, OVERLAY_REFRESH_MS);
   }
 
   private stopFollowing(): void {
@@ -2027,6 +2031,11 @@ export class WorkflowEditor implements OnInit {
     .subscribe(({ payload }) => {
       const id = (payload as { payload?: { instanceId?: unknown } } | null)?.payload?.instanceId;
       if (typeof id === 'string' && id === this.overlay()?.id) this.reread();
+    });
+  private readonly resumed = this.pause.resumed$
+    .pipe(takeUntilDestroyed(this.destroyRef))
+    .subscribe(() => {
+      if (this.live()) this.reread();
     });
 
   // --- versions, publish, lifecycle (EP-23.7) ------------------------------------------------

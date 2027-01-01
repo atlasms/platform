@@ -677,4 +677,14 @@ describe('AssetEditor', () => {
     expect(fake.gets).toHaveLength(2); // the polling cadence does not clobber the draft either
     expect(component.dirtyCount()).toBe(1);
   });
+
+  it('a re-sync over unsaved edits still reads what the asset inherits (EP-45.10)', () => {
+    const { component, fake } = setup();
+    fake.gets[0]?.result.next(record({ categoryId: 'c1' }));
+    component.change('title', 'My unsaved edit');
+    const before = fake.inheritances.length;
+    TestBed.inject(WebSocketService).resync$.next('resumed');
+    expect(fake.inheritances).toHaveLength(before + 1);
+    expect(component.dirtyCount()).toBe(1);
+  });
 });

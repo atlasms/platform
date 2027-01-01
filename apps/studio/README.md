@@ -407,6 +407,13 @@ panel re-runs its recent list or its active search, the dashboard its widgets, t
 record, and the editors keep the rule they apply to a live event: never over unsaved edits. The
 status bar shows `● live` or `○ polling` (`ws.degraded()`).
 
+The person can **pause** all of it from the status bar ([`live-pause.ts`](src/app/core/live-pause.ts),
+EP-45.10). While it is on the service passes on neither events nor resyncs, and `resumed` has everyone
+refetch after it. Two rules for a new screen: a timer that reads by itself asks `LivePause.on()` first
+and reads on `resumed$`, and a screen's answer to `resync$` covers **everything** its events would have
+told it, not only its main list. Three screens forgot a second list, and so showed old names after
+every reconnect too.
+
 Reconnects back off exponentially with **equal jitter** — `[cap/2, cap)`, 1 s doubling to 30 s —
 so a restarted server is not hit by every open Studio at the same second, forever. A re-attempt
 stays `reconnecting` (a browser can sit in CONNECTING for tens of seconds, and the panels must not

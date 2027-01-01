@@ -180,4 +180,11 @@ describe('MediaBrowserStore — live', () => {
     expect(fakes.assets.searchCalls.map((c) => c.q)).toEqual(['foo', 'foo']);
     expect(fakes.assets.listCalls).toHaveLength(2);
   });
+
+  it('a re-sync reads the categories again too: one may have come meanwhile (EP-45.10)', () => {
+    fakes.categories.list$.next([node('News', '/news/')]);
+    TestBed.inject(WebSocketService).resync$.next('resumed');
+    fakes.categories.list$.next([node('News', '/news/'), node('Sport', '/sport/')]);
+    expect(fakes.categories.calls).toBe(2);
+  });
 });

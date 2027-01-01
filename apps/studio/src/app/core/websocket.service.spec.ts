@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { API_BASE_URL } from './api.ts';
 import { AuthService } from './auth.service.ts';
+import { LivePause } from './live-pause.ts';
 import { SessionStore } from './session.store.ts';
 import { WEBSOCKET_TUNING, WebSocketService, type WebSocketTuning } from './websocket.service.ts';
 
@@ -426,6 +427,36 @@ describe('WebSocketService — reconnect, heartbeat and the polling fallback (EP
       back.onmessage?.({ data: JSON.stringify({ type: 'pong' }) });
     }
     expect(reasons).toEqual(['poll', 'poll', 'reconnected']);
+  });
+
+  it('paused by the person, it passes nothing on, and has everyone read again when resumed (EP-45.10)', async () => {
+    const pause = TestBed.inject(LivePause);
+    const [reasons, heard]: [string[], string[]] = [[], []];
+    service.resync$.subscribe((r) => reasons.push(r));
+    service.events$.subscribe((e) => heard.push(e.subject));
+    random = 0.999;
+    await service.subscribe('atlas.ch12.asset.>');
+    service.connect();
+    const first = openLatest();
+    const say = (to: FakeWebSocket, frame: object) =>
+      to.onmessage?.({ data: JSON.stringify(frame) });
+    pause.pause();
+    say(first, { type: 'event', subject: 'atlas.ch12.asset.updated' });
+    // What the server rules is no update of a screen: it is still heard.
+    const dropped: string[] = [];
+    service.permissionsChanged$.subscribe((d) => dropped.push(d.pattern));
+    say(first, { type: 'permissions-changed', subject: 'atlas.ch12.story.>' });
+    expect(dropped).toEqual(['atlas.ch12.story.>']);
+    // Nor is the polling of a lost connection let through, nor its return.
+    first.onclose?.({ wasClean: false, reason: 'lost' });
+    vi.advanceTimersByTime(4_000);
+    const back = openLatest();
+    expect([reasons, heard]).toEqual([[], []]);
+
+    pause.resume();
+    expect([reasons, heard]).toEqual([['resumed'], []]);
+    say(back, { type: 'event', subject: 'atlas.ch12.asset.created' });
+    expect(heard).toEqual(['atlas.ch12.asset.created']);
   });
 
   it('pings the server on a cadence, and treats a silent period as a dead socket', () => {

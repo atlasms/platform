@@ -964,11 +964,13 @@ export class AssetEditor implements OnInit {
     });
 
   // A reconnect after a gap, or the polling cadence while the socket is down (EP-09.4): the
-  // record may have changed unseen. The same rule as a live event — never over unsaved edits.
+  // record may have changed unseen. The same rule as a live event — never over unsaved edits, but
+  // what it inherits is no edit of anybody's here.
   private readonly wsResync = this.ws.resync$
     .pipe(takeUntilDestroyed(this.destroyRef))
     .subscribe(() => {
       if (this.dirtyCount() === 0) this.reload({ fresh: true });
+      else if (this.asset()?.categoryId) this.loadInheritance();
     });
 
   /** The Files tab's rows: null until read, then what MAM mirrors (EP-17.8). */

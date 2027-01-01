@@ -269,6 +269,13 @@ describe('the Wires view (EP-38.10)', () => {
       expect(t.api.last('promoteWire').args).toEqual([QUAKE.id, {}]);
     });
 
+    it('nor to one handed over during a gap (EP-45.10)', () => {
+      const t = setup();
+      const asked = t.api.of('rundowns').length;
+      t.socket.resync$.next('resumed');
+      expect(t.api.of('rundowns')).toHaveLength(asked + 1);
+    });
+
     it('somebody who was faster made the only one: theirs is offered', () => {
       const t = setup();
       t.pick(QUAKE);

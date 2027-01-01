@@ -9,6 +9,7 @@ import type {
 } from './generated/notifications.types.ts';
 import { InboxService } from './inbox.service.ts';
 import { SessionStore } from './session.store.ts';
+import { LivePause } from './live-pause.ts';
 import { WebSocketService } from './websocket.service.ts';
 
 /** How often the inbox is re-read while anything shows it. */
@@ -30,6 +31,7 @@ export class InboxStore {
   private readonly api = inject(InboxService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
+  private readonly pause = inject(LivePause);
 
   readonly tasks = signal<readonly InboxTask[]>([]);
   readonly notifications = signal<readonly Notification[]>([]);
@@ -82,7 +84,10 @@ export class InboxStore {
       if (kind === 'message' && this.messageReaders > 0) this.loadMessages();
     });
     sub.add(
-      merge(interval(INBOX_REFRESH_MS), this.ws.resync$).subscribe(() => {
+      merge(
+        interval(INBOX_REFRESH_MS).pipe(filter(() => !this.pause.on())),
+        this.ws.resync$,
+      ).subscribe(() => {
         if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
           this.refresh();
       }),
