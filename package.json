@@ -70,13 +70,17 @@
   },
   "overrides": {
     "nx": {
+      "@isaacs/nonrecursive-glob-match": "^1.1.15",
       "axios": "^1.20.0",
       "brace-expansion": "^5.0.9",
-      "minimatch": "^11.0.10",
+      "minimatch": "^11.0.33",
       "smol-toml": "^1.9.0"
     },
     "@nx/devkit": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.33"
+    },
+    "@fastify/static": {
+      "glob": "^15.0.21"
     },
     "@angular/core": "22.3.4",
     "@angular/common": "22.3.4",
