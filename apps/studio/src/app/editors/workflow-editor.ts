@@ -1863,14 +1863,14 @@ export class WorkflowEditor implements OnInit {
           } else this.publish();
         }
       },
-      error: () => {
+      error: (err: unknown) => {
         if (run !== this.validation) return;
         this.validating.set(false);
         // No verdict, no publish: say so rather than leave the click unanswered.
         if (this.publishPending) {
           this.publishPending = false;
           this.notice.set(null);
-          this.error.set(this.locale.t('workflowEditor.publishError'));
+          this.error.set(reasonOf(err) ?? this.locale.t('workflowEditor.publishError'));
         }
       },
     });

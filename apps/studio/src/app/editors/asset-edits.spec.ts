@@ -6,6 +6,7 @@ import { EditProjectsService } from '../core/edit-projects.service.ts';
 import type { Asset, EditProject } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 import { AssetEdits } from './asset-edits.ts';
 
 const asset = (mediaType = 'video'): Asset =>
@@ -97,6 +98,21 @@ describe('AssetEdits', () => {
     fixture.detectChanges();
     expect(opened.map((o) => o.resourceId)).toEqual(['P9']);
     expect(root.querySelectorAll('li')).toHaveLength(1);
+  });
+
+  it('an edit that cannot be started says why; a list that cannot be read, only that (EP-45.14)', () => {
+    const { fixture, root } = render();
+    lists[0]!.error(refusal(404, 'asset A1'));
+    fixture.detectChanges();
+    expect(failureIn(root)).toEqual({ what: 'edits.loadError', why: [] });
+
+    (root.querySelector('button.new') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(failureIn(root), 'the next action starts clean').toBeNull();
+    const purged = 'asset A1 was purged — its record is kept, and it cannot change';
+    creates[0]!.error(refusal(409, purged));
+    fixture.detectChanges();
+    expect(failureIn(root)).toEqual({ what: 'edits.createError', why: [purged] });
   });
 
   it('offers no new edit without core write, nor of a photo', () => {

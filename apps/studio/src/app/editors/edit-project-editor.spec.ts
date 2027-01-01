@@ -16,6 +16,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { By } from '@angular/platform-browser';
 import { EditPlayer } from './edit-player.ts';
 import { EditProjectEditor } from './edit-project-editor.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 
 const SOURCE = '01K00000000000000000000SRC';
 const OUTPUT = '01K00000000000000000000OUT';
@@ -222,6 +223,7 @@ describe('EditProjectEditor', () => {
     );
     t.fixture.detectChanges();
     expect(t.root.textContent).toContain('too long');
+    expect(failureIn(t.root)).toEqual({ what: 'the edit project has 1 problem', why: [] });
   });
 
   it('a 409 is a reload offered, never a retry', () => {
@@ -229,10 +231,28 @@ describe('EditProjectEditor', () => {
     t.answer(project());
     t.type(t.inputs()[1]!, '00:00:03');
     t.click('button.save');
-    t.projects.saves[0]!.result.error(new HttpErrorResponse({ status: 409, error: {} }));
+    t.projects.saves[0]!.result.error(refusal(409, 'this edit is at version 4, not 1'));
     t.fixture.detectChanges();
     expect(t.root.textContent).toContain('editProject.conflict');
+    expect(failureIn(t.root)?.what).toBe('this edit is at version 4, not 1');
     expect(t.projects.saves).toHaveLength(1);
+  });
+
+  it('any other refusal says why; only a service that failed is worth another try (EP-45.14)', () => {
+    const t = setup();
+    t.answer(project());
+    t.click('button.render');
+    t.projects.renders[0]!.result.error(refusal(403, 'no rule grants "asset:write"'));
+    t.fixture.detectChanges();
+    expect(failureIn(t.root)).toEqual({
+      what: 'editProject.refused',
+      why: ['no rule grants "asset:write"'],
+    });
+
+    t.click('button.render');
+    t.projects.renders[1]!.result.error(new HttpErrorResponse({ status: 0 }));
+    t.fixture.detectChanges();
+    expect(failureIn(t.root)).toEqual({ what: 'editProject.writeError', why: [] });
   });
 
   it('renders as the source’s next version, follows live progress, and opens the rendered asset', () => {

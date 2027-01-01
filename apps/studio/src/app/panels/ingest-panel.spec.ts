@@ -30,6 +30,7 @@ import {
 } from '../editors/collection/ingest/job.model.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { IngestPanel } from './ingest-panel.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 
 const job = (over: Partial<IngestJob> = {}): IngestJob => ({
   id: '01ABC',
@@ -329,6 +330,34 @@ describe('QueueCollection', () => {
     expect(q.fake.listCalls).toHaveLength(1);
     expect(q.root.querySelector('button.accept')).toBeNull(); // no longer held
     expect(TestBed.inject(Announcer).message()).toBe('ingest.done.accepted');
+  });
+
+  it('a decision RIM refuses says which, and why (EP-45.14)', () => {
+    const q = queue();
+    q.fake.lists[0]?.next({ items: [job()] });
+    q.fixture.detectChanges();
+    q.choose('01ABC');
+    (q.root.querySelector('button.accept') as HTMLButtonElement).click();
+    const decided = 'ingest job 01ABC is rejected, not quarantined';
+    q.fake.accepts[0]!.error(refusal(409, decided));
+    q.fixture.detectChanges();
+    expect(failureIn(q.root)).toEqual({ what: 'ingest.acceptError', why: [decided] });
+
+    const view = q.fixture.componentInstance as unknown as {
+      reason: string;
+      reject(j: IngestJob): void;
+    };
+    view.reason = 'x'.repeat(1001);
+    view.reject(job());
+    q.fixture.detectChanges();
+    expect(failureIn(q.root), 'the next decision starts clean').toBeNull();
+    q.fake.rejects[0]!.error(refusal(422, 'reason must be 1..1000 characters'));
+    q.fixture.detectChanges();
+    expect(failureIn(q.root)).toEqual({
+      what: 'ingest.rejectError',
+      why: ['reason must be 1..1000 characters'],
+    });
+    expect(view.reason, 'what was typed is kept').toHaveLength(1001);
   });
 
   it('rejecting carries the operator’s reason through to the service', () => {

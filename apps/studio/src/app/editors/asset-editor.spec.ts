@@ -23,6 +23,7 @@ import { AssetEditor } from './asset-editor.ts';
 import arabic from '../../locales/refusals/ar-AE.json';
 import persian from '../../locales/refusals/fa-IR.json';
 import { expectAccessible } from '../testing/accessible.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const record = (overrides: Partial<Asset> = {}): Asset => ({
@@ -548,20 +549,14 @@ describe('AssetEditor', () => {
   });
 
   describe('a refusal says why (EP-45.13)', () => {
-    /** As the interceptors pass it on: with `rules`, translated (EP-45.12). */
-    const refusal = (status: number, message: string, rest: object = {}) =>
-      new HttpErrorResponse({ status, error: { code: 'X', message, ...rest } });
     const opened = () => {
       const at = setup(['core', 'taxonomy', 'rights', 'cast']);
       at.fake.gets[0]!.result.next(record({ genre: 'G-OLD' }));
       const root = at.fixture.nativeElement as HTMLElement;
       const seen = () => {
         at.fixture.detectChanges();
-        const alert = root.querySelector('form.basic > [role="alert"]');
-        return {
-          sentence: alert?.querySelector('p')?.textContent,
-          reasons: [...(alert?.querySelectorAll('li') ?? [])].map((li) => li.textContent),
-        };
+        const shown = failureIn(root);
+        return { sentence: shown?.what, reasons: shown?.why ?? [] };
       };
       const control = (name: string) => root.querySelector<HTMLElement>(`[name="${name}"]`)!;
       /** What a screen reader says of the element beside its name. */

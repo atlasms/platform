@@ -37,6 +37,7 @@ import type { Job } from '../core/generated/mts.types.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { FailureMessage, type Failure } from '../core/failure.component.ts';
 import { rulesOf, wordsOf } from '../core/refusals.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
@@ -137,6 +138,7 @@ const FIELDS: ReadonlySet<string> = new Set([...Object.keys(FIELD_GROUP), ...LIS
     AssetMetadata,
     AssetWorkflows,
     Problem,
+    FailureMessage,
   ],
   template: `
     @if (loading()) {
@@ -282,18 +284,9 @@ const FIELDS: ReadonlySet<string> = new Set([...Object.keys(FIELD_GROUP), ...LIS
 
       @if (section() === 'basic' && draft(); as form) {
         <form class="basic" [id]="formId" (submit)="save($event)">
-          @if (saveError()) {
+          @if (failure(); as failed) {
             <!-- Every reason here, beside Save: the field it names may be below the fold. -->
-            <div class="message reasons error" role="alert">
-              <p>{{ saveError() }}</p>
-              @if (reasons().length > 0) {
-                <ul>
-                  @for (reason of reasons(); track reason) {
-                    <li>{{ reason }}</li>
-                  }
-                </ul>
-              }
-            </div>
+            <atlas-failure class="message error" [failure]="failed" />
           } @else if (saved()) {
             <p class="message success">{{ locale.t('assetEditor.saved') }}</p>
           }
@@ -1034,9 +1027,10 @@ export class AssetEditor implements OnInit {
   protected readonly saveError = signal<string | null>(null);
   /** And why (EP-45.13). */
   protected readonly problems = signal<Problems>(NO_PROBLEMS);
-  protected readonly reasons = computed(() => {
+  protected readonly failure = computed<Failure | null>(() => {
+    const what = this.saveError();
     const { fields, general } = this.problems();
-    return [...Object.values(fields).flat(), ...general];
+    return what === null ? null : { what, why: [...Object.values(fields).flat(), ...general] };
   });
   protected readonly saved = signal(false);
   /** Spoken through the workbench's live region (EP-45.4): inserted with its text, it would not be. */

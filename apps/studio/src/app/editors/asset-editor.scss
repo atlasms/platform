@@ -140,20 +140,10 @@
   color: var(--color-fg-muted);
 }
 
-/* Why a save was refused, one reason under another: all of them above the form, and a term list's
-   and the cast's beside it, where there is no one control to put them under. */
+/* Why a list of terms or the cast was refused: no one control to put it under. */
 .reasons {
   display: grid;
   inline-size: 100%;
-
-  > p,
-  > ul {
-    margin: 0;
-  }
-
-  > ul {
-    padding-inline-start: var(--spacing-size160);
-  }
 }
 
 /* A list of terms (subjects, classifications): its name, then its checkboxes wrapping under it. */

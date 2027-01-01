@@ -15,7 +15,7 @@ import type { Notification } from '../../../core/generated/notifications.types.t
 import { InboxService } from '../../../core/inbox.service.ts';
 import { InboxStore } from '../../../core/inbox.store.ts';
 import { contentLanguage } from '../../../core/locale.service.ts';
-import { severityIcon } from '../../../panels/inbox/inbox.model.ts';
+import { reasonOf, severityIcon } from '../../../panels/inbox/inbox.model.ts';
 import { openStory } from '../../story.model.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
@@ -212,7 +212,8 @@ export class NotificationsCollection extends CollectionBase<Notification> implem
     if (n.read) return;
     this.api.markRead(n.id, true).subscribe({
       next: () => this.inbox.markedRead(n.id),
-      error: () => this.actionError.set(this.locale.t('inboxPanel.loadError')),
+      error: (err: unknown) =>
+        this.actionError.set(reasonOf(err) ?? this.locale.t('inboxPanel.actionError')),
     });
   }
 

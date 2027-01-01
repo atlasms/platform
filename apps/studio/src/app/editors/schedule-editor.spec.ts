@@ -17,6 +17,7 @@ import type {
   ScheduleWithItems,
   ValidationReport,
 } from '../core/generated/scheduling.types.ts';
+import type { Failure } from '../core/failure.component.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
@@ -25,6 +26,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import type { ReelRow } from './reel.model.ts';
 import { ScheduleEditor } from './schedule-editor.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { failureIn, refusal } from '../testing/refusal.ts';
 import { channelWritesIn } from '../testing/language.ts';
 
 const SID = '01K0000000000000000000SCHD';
@@ -146,7 +148,7 @@ interface Internal {
   top: () => ReelRow[];
   dirty: () => boolean;
   saved: () => boolean;
-  saveError: () => string | null;
+  saveError: () => Failure | null;
   overlapCount: () => number;
   formError: () => string | null;
   mayEdit: () => boolean;
@@ -160,12 +162,12 @@ interface Internal {
   gapBefore(key: string): number | undefined;
   validate(): void;
   report: () => ValidationReport | null;
-  validateError: () => string | null;
+  validateError: () => Failure | null;
   schedule: () => Schedule | null;
   setCopy(field: string, value: string): void;
   copy(event: Event): void;
   copyForm: () => { from: string; to: string; date: string; at: string; mode: string };
-  copyError: () => string | null;
+  copyError: () => Failure | null;
   copyDone: () => string | null;
 }
 
@@ -410,8 +412,15 @@ describe('ScheduleEditor', () => {
     const t = loaded(setup());
     t.component.removeRow('b');
     t.component.save();
-    t.fake.saves[0]?.result.error(new Error('422'));
-    expect(t.component.saveError()).toBe('scheduleEditor.saveError');
+    t.fake.saves[0]?.result.error(
+      refusal(422, 'items[0].webTitle must be 1–200 characters; items[1].mediaId must be a ULID'),
+    );
+    t.fixture.detectChanges();
+    // And says why, under what failed (EP-45.14).
+    expect(failureIn(t.fixture.nativeElement as HTMLElement)).toEqual({
+      what: 'scheduleEditor.saveError',
+      why: ['items[0].webTitle must be 1–200 characters', 'items[1].mediaId must be a ULID'],
+    });
     expect(keys(t.component.top())).toEqual(['a', 'c']);
     expect(t.component.dirty()).toBe(true);
   });
@@ -420,8 +429,10 @@ describe('ScheduleEditor', () => {
     const t = loaded(setup());
     t.component.removeRow('b');
     t.component.save();
-    t.fake.saves[0]!.result.error(new HttpErrorResponse({ status: 409 }));
-    expect(t.component.saveError()).toBe('scheduleEditor.saveConflict');
+    t.fake.saves[0]!.result.error(
+      refusal(409, 'schedule S changed under this write; reload it and try again'),
+    );
+    expect(t.component.saveError()).toEqual({ what: 'scheduleEditor.saveConflict', why: [] });
     expect(t.component.dirty()).toBe(true);
     expect(keys(t.component.rows())).toEqual(['a', 'c']);
   });
@@ -682,7 +693,7 @@ describe('ScheduleEditor', () => {
 
     t.component.setCopy('from', '07:00');
     t.component.copy(new Event('submit'));
-    expect(t.component.copyError()).toBe('scheduleEditor.copy.rangeBoth');
+    expect(t.component.copyError()?.what).toBe('scheduleEditor.copy.rangeBoth');
 
     t.component.setDuration('a', '45');
     t.component.setCopy('to', '08:00');
@@ -690,26 +701,33 @@ describe('ScheduleEditor', () => {
     expect(t.fake.lists).toHaveLength(1); // dirty: nothing sent
   });
 
-  it('COPY: a 409 says the target changed; a 422 shows the service’s words; onto itself reloads', () => {
+  it('COPY: a 409 says the target changed, any other refusal what and why; onto itself reloads', () => {
     const t = loaded(setup());
     t.component.setCopy('date', '2026-09-12');
     t.component.copy(new Event('submit'));
     t.fake.lists[0]?.result.next({ items: [header()] });
     t.fake.copies[0]?.result.error(new HttpErrorResponse({ status: 409 }));
-    expect(t.component.copyError()).toBe('scheduleEditor.copy.conflict');
+    expect(t.component.copyError()).toEqual({ what: 'scheduleEditor.copy.conflict', why: [] });
 
     t.component.copy(new Event('submit'));
     t.fake.lists[1]?.result.next({ items: [header()] });
-    t.fake.copies[1]?.result.error(
-      new HttpErrorResponse({
-        status: 422,
-        error: { detail: 'nothing starts in that range: nothing to copy' },
-      }),
-    );
-    expect(t.component.copyError()).toBe('nothing starts in that range: nothing to copy');
+    t.fake.copies[1]?.result.error(refusal(422, 'nothing starts in that range: nothing to copy'));
+    expect(t.component.copyError()).toEqual({
+      what: 'scheduleEditor.copy.error',
+      why: ['nothing starts in that range: nothing to copy'],
+    });
+
+    // Not only a 422 (EP-45.14): here the day to copy onto could not be made.
+    t.component.copy(new Event('submit'));
+    t.fake.lists[2]?.result.error(refusal(403, 'no rule grants "schedule:write"'));
+    t.fixture.detectChanges();
+    expect(failureIn(t.fixture.nativeElement as HTMLElement)).toEqual({
+      what: 'scheduleEditor.copy.error',
+      why: ['no rule grants "schedule:write"'],
+    });
 
     t.component.copy(new Event('submit'));
-    t.fake.lists[2]?.result.next({ items: [header()] });
+    t.fake.lists[3]?.result.next({ items: [header()] });
     t.fake.copies[2]?.result.next({
       schedule: header({ version: 2 }),
       items: [],
@@ -719,13 +737,22 @@ describe('ScheduleEditor', () => {
     expect(t.fake.gets).toHaveLength(2); // the reel on screen is the target: reloaded
   });
 
-  it('VALIDATE: a 409 says the schedule changed, anything else that it could not validate', () => {
+  it('VALIDATE: a 409 says the schedule changed, anything else that it could not validate and why', () => {
     const t = loaded(setup());
     t.component.validate();
-    t.fake.validations[0]?.result.error(new HttpErrorResponse({ status: 409 }));
-    expect(t.component.validateError()).toBe('scheduleEditor.validateConflict');
+    t.fake.validations[0]?.result.error(
+      refusal(409, 'schedule S changed while it was being validated; validate it again'),
+    );
+    expect(t.component.validateError()).toEqual({
+      what: 'scheduleEditor.validateConflict',
+      why: [],
+    });
     t.component.validate();
-    t.fake.validations[1]?.result.error(new HttpErrorResponse({ status: 500 }));
-    expect(t.component.validateError()).toBe('scheduleEditor.validateError');
+    t.fake.validations[1]?.result.error(refusal(403, 'no rule grants "schedule:write"'));
+    t.fixture.detectChanges();
+    expect(failureIn(t.fixture.nativeElement as HTMLElement)).toEqual({
+      what: 'scheduleEditor.validateError',
+      why: ['no rule grants "schedule:write"'],
+    });
   });
 });

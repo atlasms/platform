@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { EditProjectsService } from '../core/edit-projects.service.ts';
 import type { Asset, EditProject } from '../core/generated/mam.types.ts';
+import { failureOf, FailureMessage, type Failure } from '../core/failure.component.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { MediaTypesStore } from '../core/media-types.store.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -29,7 +30,7 @@ const EDITABLE = new Set(['video', 'audio']);
 @Component({
   selector: 'atlas-asset-edits',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, When],
+  imports: [Num, When, FailureMessage],
   template: `
     <section class="edits">
       @if (projects() === null) {
@@ -59,8 +60,8 @@ const EDITABLE = new Set(['video', 'audio']);
       } @else if (canEdit() && !editable()) {
         <p class="muted">{{ locale.t('edits.notEditable') }}</p>
       }
-      @if (error()) {
-        <p class="error" role="alert">{{ error() }}</p>
+      @if (error(); as failed) {
+        <atlas-failure class="error" [failure]="failed" />
       }
     </section>
   `,
@@ -79,10 +80,6 @@ const EDITABLE = new Set(['video', 'audio']);
     .muted {
       color: var(--color-fg-muted);
     }
-    .error {
-      margin: 0;
-      color: var(--color-danger-text);
-    }
   `,
 })
 export class AssetEdits {
@@ -96,7 +93,7 @@ export class AssetEdits {
 
   protected readonly projects = signal<EditProject[] | null>(null);
   protected readonly busy = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = signal<Failure | null>(null);
   protected readonly editable = computed(() =>
     EDITABLE.has(this.mediaTypes.handlerOf(this.asset().mediaType) ?? ''),
   );
@@ -121,16 +118,16 @@ export class AssetEdits {
 
   protected start(): void {
     this.busy.set(true);
-    this.error.set('');
+    this.error.set(null);
     this.api.create(this.asset().id).subscribe({
       next: (project) => {
         this.busy.set(false);
         this.projects.update((list) => [project, ...(list ?? [])]);
         this.open(project);
       },
-      error: () => {
+      error: (err: unknown) => {
         this.busy.set(false);
-        this.error.set(this.locale.t('edits.createError'));
+        this.error.set(failureOf(err, this.locale.t('edits.createError')));
       },
     });
   }
@@ -140,7 +137,7 @@ export class AssetEdits {
       next: (list) => this.projects.set(list),
       error: () => {
         this.projects.set([]);
-        this.error.set(this.locale.t('edits.loadError'));
+        this.error.set({ what: this.locale.t('edits.loadError'), why: [] });
       },
     });
   }
