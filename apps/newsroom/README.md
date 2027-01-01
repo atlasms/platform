@@ -37,7 +37,7 @@ npm run k8s:up                     # builds atlas/newsroom:dev and deploys it wi
 
 ## Permissions
 
-`news:read` for every read, `news:write` for every change. The socket and the audit log read `rundown`
+`news:read` for every read, `news:write` for every change, and `news:approve` to pass a story to Ready. The socket and the audit log read `rundown`
 and `story` under the same `news:read`.
 
 ## Configuration

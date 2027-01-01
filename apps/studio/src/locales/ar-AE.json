@@ -982,6 +982,8 @@
       "asset.rejected": "رفض مادة أنشأتها",
       "asset.re-review-due": "انتهاء صلاحية موافقة منحتها",
       "transcode.failed": "فشل تحويل طلبته",
+      "story.assigned": "إسناد خبر إليّ",
+      "story.returned": "إعادة خبر إليّ",
       "message.mention": "ذكري في رسالة",
       "alert": "تنبيهات العمليات",
       "task.escalated": "تأخرت مهمة وصُعِّدت"

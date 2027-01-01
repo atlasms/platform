@@ -33,7 +33,14 @@ import {
   type Timing,
 } from './rundown.ts';
 import type { NewsroomStore, StoryQuery } from './store.ts';
-import { storyView, type Story, type StoryInput, type StoryPatch } from './story.ts';
+import {
+  moveOf,
+  storyView,
+  type Story,
+  type StoryInput,
+  type StoryMove,
+  type StoryPatch,
+} from './story.ts';
 
 export interface Caller {
   userId: string;
@@ -44,6 +51,8 @@ export interface Caller {
 
 export interface NewsroomServiceOptions {
   store: NewsroomStore;
+  /** Anyone's compiled policy, from IAM: a story is given only to someone who may write it. */
+  policyFor: (userId: string) => Promise<EffectivePolicy | undefined> | EffectivePolicy | undefined;
   now?: () => Date;
   /** Trace context captured into the event where it is created (EP-13.3). */
   traceHeaders?: () => Record<string, string> | undefined;
@@ -81,11 +90,13 @@ function parseCursor(cursor: string): { slotStart: string; id: string } {
 
 export class NewsroomService {
   private readonly store: NewsroomStore;
+  private readonly policyFor: NewsroomServiceOptions['policyFor'];
   private readonly now: () => Date;
   private readonly traceHeaders: () => Record<string, string> | undefined;
 
   constructor(options: NewsroomServiceOptions) {
     this.store = options.store;
+    this.policyFor = options.policyFor;
     this.now = options.now ?? (() => new Date());
     this.traceHeaders = options.traceHeaders ?? (() => undefined);
   }
@@ -224,6 +235,10 @@ export class NewsroomService {
 
   async createStory(caller: Caller, input: StoryInput, rundownId?: string): Promise<StoryView> {
     this.authorize(caller, 'news:write');
+    if (input.assignedRole !== undefined && input.assignee === undefined) {
+      throw new ValidationError('assignedRole says what the assignee is: it needs an assignee');
+    }
+    if (input.assignee !== undefined) await this.mayHave(caller, input.assignee);
     const at = this.now().toISOString();
     const story: Story = {
       id: ulid(),
@@ -259,7 +274,17 @@ export class NewsroomService {
       const before = await this.storyToChange(caller, id, patch.version);
       const { version: _read, ...fields } = patch;
       void _read;
+      if (typeof fields.assignee === 'string' && fields.assignee !== before.assignee) {
+        await this.mayHave(caller, fields.assignee);
+      }
       const merged = { ...before, ...fields };
+      if ((merged.assignee ?? null) === null) {
+        if (typeof fields.assignedRole === 'string') {
+          throw new ValidationError('assignedRole says what the assignee is: it needs an assignee');
+        }
+        // Nobody has it, so nobody is its reporter.
+        merged.assignedRole = null;
+      }
       const after = this.next(
         // `null` clears: the field is gone, not kept as a null every reader has to know about.
         Object.fromEntries(
@@ -268,6 +293,35 @@ export class NewsroomService {
         {},
       );
       if (!this.differs(before, after)) return storyView(before);
+      await this.commit(caller, [{ kind: 'story', before, after }]);
+      return storyView(after);
+    });
+  }
+
+  /**
+   * One step along (§3.1). Passing a story to Ready is `news:approve`'s, and only that: who
+   * approves need not write, and who writes does not approve.
+   */
+  async moveStory(caller: Caller, id: string, move: StoryMove): Promise<StoryView> {
+    this.authorize(caller, move.to === 'ready' ? 'news:approve' : 'news:write');
+    return await this.retrying(async () => {
+      const before = await this.storyToChange(caller, id, move.version);
+      const step = moveOf(before.status, move.to);
+      if (step === undefined) {
+        throw new Conflict(`story ${before.slug} is ${before.status}; it cannot go to ${move.to}`);
+      }
+      if (step.back && move.reason === undefined) {
+        throw new ValidationError('a story that goes back needs a reason');
+      }
+      if (!step.back && move.reason !== undefined) {
+        throw new ValidationError('a reason is given when a story goes back, and only then');
+      }
+      const { statusReason: _was, ...rest } = before;
+      void _was;
+      const after = this.next<Story>(
+        { ...rest, ...(move.reason !== undefined ? { statusReason: move.reason } : {}) },
+        { status: move.to },
+      );
       await this.commit(caller, [{ kind: 'story', before, after }]);
       return storyView(after);
     });
@@ -323,6 +377,22 @@ export class NewsroomService {
     if (story.status === 'onair') throw new Conflict(`story ${story.slug} is on air`);
     mustBeAt(story, version, `story ${story.slug}`);
     return story;
+  }
+
+  /**
+   * A story is given to someone who can work on it. One answer for an id nobody has, for a person of
+   * another channel and for one without the grant: which of them it is, is not the caller's to learn.
+   */
+  private async mayHave(caller: Caller, userId: string): Promise<void> {
+    const policy = await this.policyFor(userId);
+    const may =
+      policy !== undefined &&
+      canEnforce(policy, 'news:write', { channelId: caller.channelId }).allowed;
+    if (!may) {
+      throw new ValidationError(
+        `${userId} cannot be given a story: no one here by that id writes news`,
+      );
+    }
   }
 
   private mustBeOpen(rundown: Rundown): void {
@@ -407,8 +477,9 @@ export class NewsroomService {
       by: caller.userId,
       at: this.now().toISOString(),
     };
+    const story = kind === 'story' ? (row as Story) : undefined;
     const event =
-      kind === 'rundown'
+      story === undefined
         ? this.record(caller, 'rundown.updated', {
             rundownId: row.id,
             date: (row as Rundown).date,
@@ -416,11 +487,15 @@ export class NewsroomService {
             ...said,
           } satisfies EventPayloads['rundown.updated'])
         : this.record(caller, 'story.updated', {
-            storyId: row.id,
-            ...((row as Story).rundownId !== undefined
-              ? { rundownId: (row as Story).rundownId }
+            storyId: story.id,
+            ...(story.rundownId !== undefined ? { rundownId: story.rundownId } : {}),
+            slug: story.slug,
+            status: story.status,
+            ...(story.assignee !== undefined ? { assignee: story.assignee } : {}),
+            // Said once, when it happens: later changes of the same story do not send it back again.
+            ...('statusReason' in changes && story.statusReason !== undefined
+              ? { reason: story.statusReason }
               : {}),
-            status: (row as Story).status,
             ...said,
           } satisfies EventPayloads['story.updated']);
     const what = before === undefined ? 'created' : deleted ? 'deleted' : 'updated';

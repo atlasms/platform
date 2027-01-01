@@ -48,7 +48,7 @@ import {
   RUNDOWN_STATES,
 } from './rundown.ts';
 import type { Caller as ServiceCaller, NewsroomService } from './service.ts';
-import { parseCreateStory, parseUpdateStory, STORY_STATUSES } from './story.ts';
+import { parseCreateStory, parseMoveStory, parseUpdateStory, STORY_STATUSES } from './story.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported so tests and the
 // service's public surface reach them from here.
@@ -218,6 +218,8 @@ export class StoriesController {
       given({
         rundownId: rundownId === 'none' ? null : idField(rundownId, 'rundownId'),
         status: oneOf(query, 'status', STORY_STATUSES),
+        assignee:
+          query['assignee'] === 'me' ? caller.userId : idField(query['assignee'], 'assignee'),
         // An empty search box is no search.
         q: query['q']?.trim() ? text(query['q'], 'q', 200) : undefined,
         after: idField(query['after'], 'after'),
@@ -250,6 +252,19 @@ export class StoriesController {
   ) {
     const caller = await this.api.caller(h, cid);
     return await this.api.service.updateStory(caller, id, parseUpdateStory(body));
+  }
+
+  @Post(':id/status')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'moveStory', summary: 'Move a story along' })
+  async move(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.moveStory(caller, id, parseMoveStory(body));
   }
 
   @Delete(':id')

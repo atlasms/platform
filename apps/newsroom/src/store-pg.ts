@@ -47,6 +47,11 @@ export const pgMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS stories_channel_idx ON stories (channel_id, id DESC);
          CREATE INDEX IF NOT EXISTS stories_rundown_idx ON stories (channel_id, rundown_id);`,
   },
+  {
+    id: 'newsroom_story_assignee',
+    up: `ALTER TABLE stories ADD COLUMN assignee text;
+         CREATE INDEX IF NOT EXISTS stories_assignee_idx ON stories (channel_id, assignee);`,
+  },
 ];
 
 export function pgNewsroomStore(pool: PgPool): NewsroomStore {
@@ -92,6 +97,7 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
               s.channelId,
               s.rundownId ?? null,
               s.status,
+              s.assignee ?? null,
               searchText(s),
               s.version,
               JSON.stringify(s),
@@ -100,13 +106,14 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             const result =
               ifVersion === undefined
                 ? await client.query(
-                    `INSERT INTO stories (channel_id, rundown_id, status, search, version, data, id)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+                    `INSERT INTO stories
+                       (channel_id, rundown_id, status, assignee, search, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
                     params,
                   )
                 : await client.query(
-                    `UPDATE stories SET channel_id = $1, rundown_id = $2, status = $3, search = $4,
-                       version = $5, data = $6 WHERE id = $7 AND version = $8`,
+                    `UPDATE stories SET channel_id = $1, rundown_id = $2, status = $3, assignee = $4,
+                       search = $5, version = $6, data = $7 WHERE id = $8 AND version = $9`,
                     [...params, ifVersion],
                   );
             return result.rowCount === 1;
@@ -175,6 +182,7 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
       if (query.rundownId === null) where.push('rundown_id IS NULL');
       else if (query.rundownId !== undefined) where.push(`rundown_id = ${p(query.rundownId)}`);
       if (query.status !== undefined) where.push(`status = ${p(query.status)}`);
+      if (query.assignee !== undefined) where.push(`assignee = ${p(query.assignee)}`);
       if (query.q !== undefined) where.push(`strpos(search, ${p(query.q.toLowerCase())}) > 0`);
       if (query.after !== undefined) where.push(`id < ${p(query.after)}`);
       const { rows } = await pool.query<{ data: Story }>(

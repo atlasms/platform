@@ -17,6 +17,7 @@ export interface StoryQuery {
   /** `null` for the stories in no rundown. */
   rundownId?: string | null;
   status?: StoryStatus;
+  assignee?: string;
   /** Text in the slug or the title, in any case. */
   q?: string;
   after?: string;

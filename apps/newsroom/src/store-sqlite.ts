@@ -44,6 +44,11 @@ export const sqliteMigrations: Migration[] = [
          CREATE INDEX IF NOT EXISTS stories_channel_idx ON stories (channel_id, id DESC);
          CREATE INDEX IF NOT EXISTS stories_rundown_idx ON stories (channel_id, rundown_id);`,
   },
+  {
+    id: 'newsroom_story_assignee',
+    up: `ALTER TABLE stories ADD COLUMN assignee TEXT;
+         CREATE INDEX IF NOT EXISTS stories_assignee_idx ON stories (channel_id, assignee);`,
+  },
 ];
 
 type Row = { data: string };
@@ -91,6 +96,7 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
         s.channelId,
         s.rundownId ?? null,
         s.status,
+        s.assignee ?? null,
         searchText(s),
         s.version,
         JSON.stringify(s),
@@ -98,13 +104,14 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
       ];
       return ifVersion === undefined
         ? wrote(
-            `INSERT INTO stories (channel_id, rundown_id, status, search, version, data, id)
-             VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+            `INSERT INTO stories
+               (channel_id, rundown_id, status, assignee, search, version, data, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
             params,
           )
         : wrote(
-            `UPDATE stories SET channel_id = ?, rundown_id = ?, status = ?, search = ?, version = ?,
-               data = ? WHERE id = ? AND version = ?`,
+            `UPDATE stories SET channel_id = ?, rundown_id = ?, status = ?, assignee = ?, search = ?,
+               version = ?, data = ? WHERE id = ? AND version = ?`,
             [...params, ifVersion],
           );
     },
@@ -159,6 +166,7 @@ export function sqliteNewsroomStore(path = ':memory:'): NewsroomStore & { db: Db
       if (query.rundownId === null) and('rundown_id IS NULL');
       else if (query.rundownId !== undefined) and('rundown_id = ?', query.rundownId);
       if (query.status !== undefined) and('status = ?', query.status);
+      if (query.assignee !== undefined) and('assignee = ?', query.assignee);
       if (query.q !== undefined) and('instr(search, ?) > 0', query.q.toLowerCase());
       if (query.after !== undefined) and('id < ?', query.after);
       return all<Story>(

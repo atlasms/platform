@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLocalJWKSet, jwtVerify } from 'jose';
-import { can } from '@atlas/policy';
+import { can, canEnforce, compile } from '@atlas/policy';
 import {
   IamService,
   KeyRing,
@@ -218,6 +218,27 @@ test('bumping permVersion is what makes revocation land within a token TTL', asy
 });
 
 // --- EP-10.7 starter roles ------------------------------------------------
+test('EP-38.2: a journalist writes the news; only a news producer approves it or hands it over', () => {
+  const holds = (roleId: string, permission: string) => {
+    const role = STARTER_ROLES.find((r) => r.id === roleId);
+    assert.ok(role, roleId);
+    const policy = compile({ subjectId: 'u', permVersion: 1, rules: role.rules });
+    return canEnforce(policy, permission, { channelId: 'ch12' }).allowed;
+  };
+  for (const permission of ['news:read', 'news:write'])
+    for (const role of ['editor', 'news-producer', 'administrator'])
+      assert.equal(holds(role, permission), true, `${role} ${permission}`);
+  for (const permission of ['news:approve', 'news:send'])
+    assert.deepEqual(
+      STARTER_ROLES.filter((r) => holds(r.id, permission)).map((r) => r.id),
+      ['news-producer', 'administrator'],
+      permission,
+    );
+  // No other role changed (decided 2026-12-31).
+  for (const role of ['viewer', 'approver', 'scheduler', 'send-to-air', 'librarian', 'ops'])
+    assert.equal(holds(role, 'news:read'), false, role);
+});
+
 test('starter roles seed idempotently and keep send-to-air separate', async () => {
   const { service } = await iam();
   const added = await seedStarterRoles(service.store); // already seeded in the fixture

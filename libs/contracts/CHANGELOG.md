@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **Whose a story is, and why it came back** (EP-38.2; newsroom.md §13b): `story.updated` carries
+  `slug`, `assignee` and, on the change that sent it back to Writing, `reason`. Notifications tells
+  the assignee from it. All optional, all additive.
 - **What Newsroom says of a rundown and a story** (EP-38.1; newsroom.md §5): `rundown.updated` and
   `story.updated` carry `version` and, when it is gone, `deleted`. `rundown.updated`'s `state` is the
   closed set `draft`, `ready`, `onair`, `done`. Nothing emitted either event before this story.

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildEnvelope, subjectFor, ulid, type Envelope } from '@atlas/contracts';
 import { SqliteOutboxStore } from '@atlas/data';
+import { InMemoryBroker } from '@atlas/messaging';
 import { compile, type EffectivePolicy, type Rule } from '@atlas/policy';
 import {
   buildNotificationsApp,
@@ -15,6 +16,7 @@ import {
   NotificationPipeline,
   NotificationsService,
   sqliteInboxStore,
+  startConsumers,
   type Notification,
   type ResolvedType,
   BUILT_IN_TYPES,
@@ -29,7 +31,7 @@ async function harness() {
   const store = sqliteInboxStore();
   const principals = fakePrincipals({ dan: [{ kind: 'group', id: 'g-desk' }] });
   const rules: Record<string, Rule[]> = {
-    ana: [{ id: 'r', permissions: ['asset:read'] }],
+    ana: [{ id: 'r', permissions: ['asset:read', 'news:read'] }],
     ben: [{ id: 'r', permissions: ['asset:read'], scope: { categoryPaths: ['/sports/'] } }],
     cat: [{ id: 'r', permissions: ['asset:read', 'config:admin'] }],
     dan: [],
@@ -134,6 +136,85 @@ test('a recipient is re-checked: one who cannot read the asset, or has no policy
   );
 });
 
+test('EP-38.2: a story given or sent back tells who has it, and not who did it', async () => {
+  const h = await harness();
+  const storyId = ulid();
+  const said = (payload: Record<string, unknown>) =>
+    event('story.updated', {
+      storyId,
+      slug: 'PORT-STRIKE',
+      status: 'assigned',
+      assignee: 'ana',
+      by: 'cat',
+      at: '2027-01-15T10:00:00.000Z',
+      ...payload,
+    });
+  const given = said({ changed: ['slug', 'assignee'] });
+  assert.equal(await h.pipeline.consumeStoryUpdated(given), 'applied');
+  assert.equal(await h.pipeline.consumeStoryUpdated(given), 'duplicate');
+  const [first] = await h.inbox('ana');
+  assert.deepEqual(
+    [first?.type, first?.title, first?.subjectRef],
+    [
+      'story.assigned',
+      'A story was assigned to you: PORT-STRIKE',
+      { entityType: 'story', entityId: storyId },
+    ],
+  );
+  const back = {
+    status: 'writing',
+    changed: ['status', 'statusReason'],
+    reason: 'No second source',
+  };
+  assert.equal(await h.pipeline.consumeStoryUpdated(said(back)), 'applied');
+  assert.equal(
+    (await h.inbox('ana'))[0]?.title,
+    'A story was sent back to you: PORT-STRIKE. No second source',
+  );
+
+  for (const [why, payload] of [
+    ['they took it themselves', { changed: ['assignee'], by: 'ana' }],
+    ['they sent it back themselves', { ...back, by: 'ana' }],
+    ['another change', { changed: ['title'] }],
+    ['it is gone', { deleted: true, changed: ['assignee'] }],
+    ['nobody has it', { changed: ['assignee'], assignee: undefined }],
+    ['they do not read the news', { changed: ['assignee'], assignee: 'ben' }],
+    ['they read assets, not the news', { changed: ['assignee'], assignee: 'cat', by: 'dan' }],
+    ['no such person', { changed: ['assignee'], assignee: 'zed' }],
+  ] as const) {
+    const message = said(JSON.parse(JSON.stringify(payload)) as Record<string, unknown>);
+    if ('assignee' in payload && payload.assignee === undefined)
+      delete (message.body as { payload: Record<string, unknown> }).payload['assignee'];
+    assert.equal(await h.pipeline.consumeStoryUpdated(message), 'skipped', why);
+  }
+  assert.equal((await h.inbox('ana')).length, 2);
+});
+
+test('EP-38.2: story.updated reaches the pipeline from the broker', async () => {
+  const h = await harness();
+  const broker = new InMemoryBroker();
+  const outcomes: string[] = [];
+  startConsumers({
+    broker,
+    service: h.service,
+    pipeline: h.pipeline,
+    onOutcome: (subject, outcome) => outcomes.push(`${subject} ${outcome}`),
+  });
+  await broker.publish(
+    event('story.updated', {
+      storyId: ulid(),
+      slug: 'PORT-STRIKE',
+      status: 'assigned',
+      assignee: 'ana',
+      by: 'cat',
+      at: '2027-01-15T10:00:00.000Z',
+      changed: ['slug', 'assignee'],
+    }),
+  );
+  assert.deepEqual(outcomes, [`${subjectFor(CH, 'story.updated')} applied`]);
+  assert.equal((await h.inbox('ana')).length, 1);
+});
+
 test('a failed transcode tells the person who asked for it — a service is told nothing', async () => {
   const h = await harness();
   const failed = (requestedBy: string) =>
@@ -200,6 +281,8 @@ test('the registry: every user reads the types; config:admin changes one — com
     'asset.re-review-due',
     'asset.rejected',
     'message.mention',
+    'story.assigned',
+    'story.returned',
     'task.escalated',
     'transcode.failed',
   ]);

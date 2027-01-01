@@ -298,6 +298,8 @@ every caller's: it is what their preferences are about.
 | `asset.expired` | `asset.re-review-due` (mandatory) | whoever approved it last |
 | `transcode.failed` | `transcode.failed` | whoever asked for the transcode |
 | `message.sent` with `@<userId>` | `message.mention` | that person, if the message is theirs to read |
+| `story.updated` that gave it to someone (EP-38.2) | `story.assigned` | that person, if they read the news and did not take it themselves |
+| `story.updated` that sent it back to Writing (EP-38.2) | `story.returned` | whoever has it, with the reason |
 | `alert.raised` | `alert` (mandatory; the alert's own severity) | everyone holding `ops:read` in the channel |
 
 **An alert is ONE shared notification** for its audience, `ops:read` — resolved when an inbox is

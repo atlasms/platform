@@ -24,14 +24,15 @@ async function harness(
 ) {
   const logs: AccessRecord[] = [];
   const errors: { correlationId: string; url: string }[] = [];
-  const service = new NewsroomService({ store: sqliteNewsroomStore() });
   const permissions = options.permissions ?? ['news:read', 'news:write'];
+  const policyFor = (userId: string) =>
+    options.noPolicy
+      ? undefined
+      : compile({ subjectId: userId, permVersion: 1, rules: [{ id: 'r', permissions }] });
+  const service = new NewsroomService({ store: sqliteNewsroomStore(), policyFor });
   const app = await buildNewsroomApp({
     service,
-    policyFor: (userId) =>
-      options.noPolicy
-        ? undefined
-        : compile({ subjectId: userId, permVersion: 1, rules: [{ id: 'r', permissions }] }),
+    policyFor,
     health: options.health ?? new HealthRegistry(),
     onAccessLog: (r) => logs.push(r),
     onError: (_err, ctx) => errors.push(ctx),
@@ -234,17 +235,70 @@ test('reading takes news:read and changing news:write; no policy is a 401', asyn
   });
 });
 
-test('a grant for another channel is no grant in this one', async () => {
-  const service = new NewsroomService({ store: sqliteNewsroomStore() });
-  const app = await buildNewsroomApp({
-    service,
-    policyFor: (userId) =>
-      compile({
-        subjectId: userId,
-        permVersion: 1,
-        rules: [{ id: 'r', permissions: ['news:*'], scope: { channelIds: ['ch99'] } }],
-      }),
+test('a story is assigned, moved and approved, over HTTP', async () => {
+  const { app, call } = await harness({ permissions: ['news:read', 'news:write', 'news:approve'] });
+  const reporter = ulid();
+  const made = await call('POST', URL_STORIES, {
+    slug: 'STRIKE',
+    assignee: reporter,
+    assignedRole: 'reporter',
+    dueAt: '2027-01-15T18:00:00+01:00',
   });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.dueAt, '2027-01-15T17:00:00.000Z');
+  const url = `${URL_STORIES}/${made.body.id}`;
+  const held = await call('GET', `${URL_STORIES}?assignee=${reporter}`);
+  assert.equal(held.body.items.length, 1);
+  assert.deepEqual((await call('GET', `${URL_STORIES}?assignee=me`)).body.items, []);
+
+  let version = 1;
+  for (const [to, reason] of [
+    ['writing'],
+    ['review'],
+    ['writing', 'No second source'],
+    ['review'],
+    ['ready'],
+  ]) {
+    const moved = await call('POST', `${url}/status`, { version, to, reason });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal(moved.body.status, to);
+    version = moved.body.version;
+  }
+  const back = await call('POST', `${url}/status`, { version, to: 'writing' });
+  assert.equal(back.status, 422);
+  const skipped = await call('POST', `${url}/status`, { version, to: 'review' });
+  assert.equal(skipped.status, 409);
+  const air = await call('POST', `${url}/status`, { version, to: 'onair', reason: 'x' });
+  assert.equal(air.status, 422, 'nobody puts a story on air by hand');
+  const free = await call('PATCH', url, { version, assignee: null });
+  assert.deepEqual([free.status, 'assignee' in free.body], [200, false]);
+  await app.close();
+});
+
+test('approving takes news:approve, and that alone', async () => {
+  const id = ulid();
+  const attempt = async (permissions: string[], to: string) => {
+    const { app, call } = await harness({ permissions });
+    const { status } = await call('POST', `${URL_STORIES}/${id}/status`, { version: 1, to });
+    await app.close();
+    return status;
+  };
+  // 404: allowed to ask, and there is no such story.
+  assert.equal(await attempt(['news:read', 'news:write'], 'ready'), 403);
+  assert.equal(await attempt(['news:approve'], 'ready'), 404);
+  assert.equal(await attempt(['news:approve'], 'review'), 403);
+  assert.equal(await attempt(['news:write'], 'review'), 404);
+});
+
+test('a grant for another channel is no grant in this one', async () => {
+  const policyFor = (userId: string) =>
+    compile({
+      subjectId: userId,
+      permVersion: 1,
+      rules: [{ id: 'r', permissions: ['news:*'], scope: { channelIds: ['ch99'] } }],
+    });
+  const service = new NewsroomService({ store: sqliteNewsroomStore(), policyFor });
+  const app = await buildNewsroomApp({ service, policyFor });
   const headers = { [INTERNAL_HEADERS.user]: 'user-1', [INTERNAL_HEADERS.channel]: CH };
   assert.equal((await app.inject({ method: 'GET', url: URL_RUNDOWNS, headers })).statusCode, 403);
   await app.close();
@@ -282,6 +336,11 @@ test('what a request may not say is a 422 that names it', async () => {
     ['PATCH', `${URL_STORIES}/${ulid()}`, { version: 1, slug: null }, /slug must be text/],
     ['PATCH', `${URL_STORIES}/${ulid()}`, { version: 1, rundownId: ulid() }, /unknown field/],
     ['GET', `${URL_STORIES}?rundownId=x`, undefined, /rundownId is not an id/],
+    ['GET', `${URL_STORIES}?assignee=ana`, undefined, /assignee is not an id/],
+    ['POST', URL_STORIES, { slug: 'x', assignee: 'ana' }, /assignee is not an id/],
+    ['POST', URL_STORIES, { slug: 'x', dueAt: 'tomorrow' }, /dueAt must be a date and time/],
+    ['POST', `${URL_STORIES}/x/status`, { version: 1, to: 'gone' }, /to must be one of/],
+    ['POST', `${URL_STORIES}/x/status`, { to: 'review' }, /version .*is required/],
   ];
   const twice = ulid();
   refused.push([

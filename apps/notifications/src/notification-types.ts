@@ -129,6 +129,37 @@ export const BUILT_IN_TYPES: Readonly<Record<string, BuiltInType>> = {
       fa: 'وظیفه‌ای دیر شده و ارجاع داده شد: {{task}}',
     },
   },
+  // EP-38.2: a story is somebody's, and comes back to them with a reason (newsroom.md §3.1).
+  'story.assigned': {
+    key: 'story.assigned',
+    event: 'story.updated',
+    recipients: 'the person a story was given to, unless they took it themselves',
+    vars: ['story'],
+    severity: 'info',
+    enabled: true,
+    defaultOn: true,
+    mandatory: false,
+    title: {
+      en: 'A story was assigned to you: {{story}}',
+      ar: 'أُسند إليك خبر: {{story}}',
+      fa: 'خبری به شما سپرده شد: {{story}}',
+    },
+  },
+  'story.returned': {
+    key: 'story.returned',
+    event: 'story.updated',
+    recipients: 'the person who has a story that was sent back to Writing, unless they did it',
+    vars: ['story', 'reason'],
+    severity: 'warning',
+    enabled: true,
+    defaultOn: true,
+    mandatory: false,
+    title: {
+      en: 'A story was sent back to you: {{story}}. {{reason}}',
+      ar: 'أُعيد إليك خبر: {{story}}. {{reason}}',
+      fa: 'خبری به شما برگردانده شد: {{story}}. {{reason}}',
+    },
+  },
   'message.mention': {
     key: 'message.mention',
     event: 'message.sent',

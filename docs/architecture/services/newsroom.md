@@ -235,6 +235,27 @@ assignment/status vocabularies; script formatting/prompter options.
 - **Text is found without SQL's case rules.** The lowered slug and title are a column of their own,
   because the two databases lower letters past ASCII differently.
 
+### 13b. As built — EP-38.2: status and assignment
+
+- **The moves are a table** (`MOVES` in [`story.ts`](../../../apps/newsroom/src/story.ts)): what §3.1
+  draws and nothing else. A move that is not in it is a `409`. `onair` cannot be asked for: a story goes
+  on air with its rundown.
+- **`news:approve` passes a story to Ready, and only that.** It does not include writing, and writing
+  does not include it.
+- **Going back takes a reason**, kept on the story as `statusReason` while it is Writing and dropped when
+  it is reviewed again. The history has them all.
+- **A story is given to someone who may write it.** Newsroom reads the person's policy from IAM, as it
+  does a caller's. An id nobody has, a person of another channel and one without `news:write` get one
+  answer, a `422` that does not say which.
+- **The role goes with the person**: `assignedRole` without an `assignee` is a `422`, and taking the
+  person off takes the role off. When it is due stays.
+- **They are told in their inbox** ([notifications §13e](notifications.md)): `story.assigned` when it is
+  given to them, `story.returned` with the reason when it comes back. Nobody is told what they did
+  themselves. Both can be turned off by the person and reworded by the channel.
+- **Roles.** Journalist / Editor holds `news:read` and `news:write`; the new News producer holds all
+  four. Seeding never changes a role that is there, so an install made before this gives journalists
+  their two permissions in Admin › Roles ([deployment guide §12](../../operations/deployment-guide.md)).
+
 ## 14. Open questions / future
 
 - Depth of MOS integration (which devices/objects) — currently Could/Post
