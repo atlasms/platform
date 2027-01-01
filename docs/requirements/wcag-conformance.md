@@ -5,8 +5,8 @@
 | **Product** | Atlas Studio, the browser workbench ([studio-frontend.md](../architecture/studio-frontend.md)) |
 | **Standard** | [WCAG 2.1](https://www.w3.org/TR/WCAG21/), Level A and AA — the target set by [NFR-USE-3](06-non-functional-requirements.md#usability) |
 | **Scope** | The core flows (§1), in English (en-US), Arabic (ar-AE) and Persian (fa-IR), in all four palettes |
-| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781); reflow, live updates and language of parts again on 2027-01-01, after EP-45.9 (#847), EP-45.10 (#848) and EP-45.11 (#849) |
-| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 42 are supported, 2 partially supported, none is unsupported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
+| **Evaluated** | 2026-12-26, against `main` after EP-45.8 (#781); reflow, live updates and language of parts again on 2027-01-01, after EP-45.9 (#847), EP-45.10 (#848), EP-45.11 (#849) and EP-45.12 (#864) |
+| **Claim** | **Partially conforms.** Of the 50 criteria at A and AA, 43 are supported, 1 partially supported, none is unsupported and 6 do not apply. §4 lists every one; §5 lists what does not conform |
 | **Screen-reader pass** | **Not yet done.** It needs people, and §6 is its script. Until it is run, no claim here covers what a screen reader actually says |
 
 This report is the EP-45 deliverable ([doc 21](../roadmap/21-epic-breakdown.md#ep-45--accessibility--i18nrtl-qa-refined-2026-12-26)). Its WCAG table follows the usual layout of an accessibility conformance report: each criterion, how far it is met, and why. Update this report whenever a criterion's status moves (§7).
@@ -75,12 +75,15 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 - **2.2.2 Pause, stop, hide:** live updates can be paused from the status bar (§5.5).
 
 **Fixed after the report (EP-45.11, 2027-01-01):**
-- **3.1.2 Language of parts:** the customer's own text — titles, descriptions, scripts, comments — carries its language, once the channel has said which one it writes in (§5.6). One part of the criterion remains, below.
+- **3.1.2 Language of parts:** the customer's own text — titles, descriptions, scripts, comments — carries its language, once the channel has said which one it writes in (§5.6).
 - **Found on the way:** eight of the asset editor's messages, and one each in search and sign-in, were written in English in the code, and the dashboard showed an asset's state as MAM's code. All are translated now. The report had called "Studio's own words" supported, and that was not quite true.
+
+**Fixed after the report (EP-45.12, 2027-01-01):**
+- **3.1.2 Language of parts:** in an Arabic or Persian Studio, a service's refusal and the failures it records are translated. What has no translation is shown as English and marked so (§5.6).
+- **Found on the way:** a failed upload showed the browser's own English ("502 Bad Gateway"). It is translated now.
 
 **Known not to conform** (details in §5):
 - **1.4.12 Text spacing** — some truncated text remains.
-- **3.1.2 Language of parts** — in an Arabic or Persian Studio, a refusal in a service's own words is in English and is not marked so.
 
 ## 4. Criterion by criterion
 
@@ -142,7 +145,7 @@ The workbench that holds them (activity bar, side bar, editor tabs, status bar) 
 | Criterion | Level | Conformance | Remarks |
 |---|:---:|---|---|
 | 3.1.1 Language of Page | A | Supports | `<html lang>` and `dir` follow the chosen locale (en-US, ar-AE, fa-IR). |
-| 3.1.2 Language of Parts | AA | Partially supports | Supported: the language pickers' options, every field that holds a name in a given language (EP-45.8), what a service says of its settings, and the customer's own text (EP-45.11), **provided the channel has set `content.language`** or its assets and categories say their language. Not supported: in an Arabic or Persian Studio, a service's refusal is shown as it comes, in English, without a language. §5.6 |
+| 3.1.2 Language of Parts | AA | Supports | The language pickers' options, every field that holds a name in a given language (EP-45.8), what a service says of its settings, a service's refusals and recorded failures (EP-45.12), and the customer's own text (EP-45.11). **Two things are the customer's to provide:** the channel's `content.language` (or the language of its assets and categories), and the names of categories and terms in each language Studio is used in. §5.6 |
 | 3.2.1 On Focus | A | Supports | Focus alone changes nothing, with two expected exceptions. The grid's arrow keys choose a row, and the pane follows as a preview while focus stays on the row. Tab lists select on arrow, as the ARIA pattern does. Neither is a change of context. |
 | 3.2.2 On Input | A | Supports | The status bar's language, channel and palette pickers apply at once, as their names say they will. No other control changes the context when its value changes. Reviewers may want to confirm that the language picker is expected to re-render Studio at once. |
 | 3.2.3 Consistent Navigation | AA | Supports | The workbench's regions and order never change. |
@@ -210,7 +213,7 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 
 **Fixed (EP-45.10, decided 2026-12-31):** a button in the status bar pauses live updates and resumes them. While it is on, nothing on screen changes by itself. Because a screen held still could mislead an operator, it always says so: the status bar's live item turns to a warning that reads "Paused since 14:03", in a narrow window too. Resuming reads everything on screen again. The pause is not remembered: a reload or a new sign-in is live. How it works is in [studio-frontend.md §1.4](../architecture/studio-frontend.md#14-pausing-live-updates-ep-4510).
 
-### 5.6 Text in another language than Studio's (3.1.2) — partly fixed
+### 5.6 Text in another language than Studio's (3.1.2) — fixed, with limits
 
 **What failed:** an asset's title or description was shown without a language, so a screen reader read it with the interface's language rules.
 
@@ -222,9 +225,14 @@ In every case the full text is in a tooltip or in the pane, but a tooltip is not
 - A wire whose feed states no language is not marked.
 - A category's or a term's name that has no translation is shown in another language, unmarked.
 
-**What still fails (decision):** a refusal in a service's own words, such as "title must be at most 200 characters", is English in every Studio. About 80 places show one. In an Arabic or Persian Studio it is neither translated nor marked.
+**What failed next:** a refusal in a service's own words, such as "title must be at most 200 characters", was English in every Studio. About 80 places show one. In an Arabic or Persian Studio it was neither translated nor marked.
 
-**What would fix it:** translating refusals in Studio by the code the service sends with them, which also helps everyone who reads no English. Marking them as English would meet the criterion, but not the reader.
+**Fixed (EP-45.12, decided 2027-01-01):** Studio translates them, and the failures a service records: why a job, a feed or a sending failed. Every one that a screen can show has its Arabic and Persian, and CI fails when a service adds or rewords one without them. A sentence Studio does not know is shown in the status bar, marked as English. How it works is in [studio-frontend.md §5.5](../architecture/studio-frontend.md#55-as-built--a-services-refusal-in-the-readers-language-ep-4512).
+
+**Its limits:**
+- The output of another system — ffmpeg, a customer's web server, DNS — is quoted in the translated sentence as it came, and the quote is not marked.
+- The reason an operator typed is not marked where Studio shows it in English.
+- The translations were written with the change and have not been reviewed by a native speaker of either language.
 
 ### 5.7 Required fields in the quick-add forms (3.3.2) — fixed
 

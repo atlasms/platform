@@ -20,6 +20,7 @@ import type { ExportProfile, ExportRecord, Schedule } from '../core/generated/sc
 import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { SchedulesService } from '../core/schedules.service.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { openExportProfiles } from '../panels/collection-leaf.ts';
@@ -60,7 +61,7 @@ const BLOCKED_LABEL: Readonly<Record<string, string>> = {
 @Component({
   selector: 'atlas-schedule-send',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, When],
+  imports: [Num, When, ServiceWords],
   template: `
     @if (maySend() || sendings().length > 0 || sendingsFailed()) {
       <section class="air" [attr.aria-label]="locale.t('sendToAir.title')">
@@ -206,7 +207,11 @@ const BLOCKED_LABEL: Readonly<Record<string, string>> = {
                 }
                 @if (s.state === 'failed') {
                   <p class="why error">
-                    <bdi>{{ s.error ? named(s.error) : locale.t('sendToAir.noReason') }}</bdi>
+                    @if (s.error) {
+                      <bdi [atlasWords]="s.error" [naming]="naming"></bdi>
+                    } @else {
+                      {{ locale.t('sendToAir.noReason') }}
+                    }
                   </p>
                 }
               </li>
@@ -499,6 +504,8 @@ export class ScheduleSend {
       return title === id ? id : `“${title}”`;
     });
   }
+
+  protected readonly naming = (text: string): string => this.named(text);
 
   private blockedText(blocked: Blocked): string {
     const key = BLOCKED_LABEL[blocked.reason] ?? 'sendToAir.blocked.other';

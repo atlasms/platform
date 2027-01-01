@@ -11,6 +11,7 @@ import type {
   MappingRow,
   MappingTransform,
 } from '../core/generated/integration.types.ts';
+import type { Rule } from '../core/refusals.model.ts';
 
 export type TransformKind = MappingTransform['kind'];
 
@@ -263,22 +264,18 @@ const FIELD_PATHS = new Set([
 /**
  * Integration names each problem's path before a colon — `name: is required`,
  * `mapping.fields[2].transform.format: …`. A row's goes under the row; a path the form has a control
- * for, under it; anything else (`mapping.fields: …`, a combination) above the form. The text is
- * Integration's, unchanged.
+ * for, under it; anything else (`mapping.fields: …`, a combination) above the form.
  */
-export function placeFeedProblems(message: string): FeedProblems {
+export function placeFeedProblems(reasons: readonly Rule[]): FeedProblems {
   const fields: Record<string, string[]> = {};
   const rows: Record<number, string[]> = {};
   const general: string[] = [];
-  for (const rule of message
-    .split('; ')
-    .map((r) => r.trim())
-    .filter(Boolean)) {
-    const path = /^([^\s:]+):\s/.exec(rule)?.[1];
+  for (const { words, text } of reasons) {
+    const path = /^([^\s:]+):\s/.exec(words)?.[1];
     const row = path !== undefined ? /^mapping\.fields\[(\d+)\]/.exec(path) : null;
-    if (row) (rows[Number(row[1])] ??= []).push(rule);
-    else if (path !== undefined && FIELD_PATHS.has(path)) (fields[path] ??= []).push(rule);
-    else general.push(rule);
+    if (row) (rows[Number(row[1])] ??= []).push(text);
+    else if (path !== undefined && FIELD_PATHS.has(path)) (fields[path] ??= []).push(text);
+    else general.push(text);
   }
   return { fields, rows, general };
 }

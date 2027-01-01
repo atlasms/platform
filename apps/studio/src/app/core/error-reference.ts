@@ -18,6 +18,8 @@ export interface ErrorReference {
   readonly method: string;
   readonly path: string;
   readonly at: string;
+  /** What the service said, in English, where Studio could not put it into the reader's language. */
+  readonly words?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -27,6 +29,14 @@ export class ErrorReferenceStore {
 
   record(reference: ErrorReference): void {
     this.current.set(reference);
+  }
+
+  /** Keep what the service said with that request's reference. False when it is not on show. */
+  said(correlationId: string | null | undefined, words: string): boolean {
+    const shown = this.current();
+    if (!shown || shown.correlationId !== correlationId) return false;
+    this.current.set({ ...shown, words });
+    return true;
   }
 
   clear(): void {

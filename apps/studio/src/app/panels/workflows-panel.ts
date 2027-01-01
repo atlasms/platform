@@ -22,6 +22,7 @@ import { PermissionService } from '../core/permission.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 import { newDraft } from '../editors/workflow-graph.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 
@@ -64,7 +65,7 @@ export function fileNameOf(name: string): string {
 @Component({
   selector: 'atlas-workflows-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContentText],
+  imports: [ContentText, ServiceWords],
   template: `
     <h2 class="panel-title">{{ locale.t('workbench.panels.workflows') }}</h2>
 
@@ -108,7 +109,7 @@ export function fileNameOf(name: string): string {
                   “{{ r.elementId }}”
                 }
                 @if (r.reason) {
-                  — {{ r.reason }}
+                  — <span [atlasWords]="r.reason"></span>
                 }
               </li>
             }

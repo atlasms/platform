@@ -10,6 +10,7 @@ import {
   type ElementRef,
 } from '@angular/core';
 import { LocaleService } from '../core/locale.service.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 import { insertAt, judge, snippets, type Snippet } from './feel.model.ts';
 
 let feelCount = 0;
@@ -23,6 +24,7 @@ let feelCount = 0;
 @Component({
   selector: 'atlas-feel-input',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ServiceWords],
   template: `
     <div class="feel-input" [attr.data-state]="state()">
       <input
@@ -42,7 +44,7 @@ let feelCount = 0;
       <span class="verdict" [id]="verdictId" aria-live="polite">
         @switch (state()) {
           @case ('error') {
-            {{ verdict()!.problem!.message }}
+            <span [atlasWords]="verdict()!.problem!.message"></span>
           }
           @case ('warning') {
             {{ locale.t('feel.undeclared') }} {{ undeclaredText() }}

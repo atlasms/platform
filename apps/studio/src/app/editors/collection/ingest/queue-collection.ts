@@ -16,6 +16,7 @@ import { PermissionService } from '../../../core/permission.service.ts';
 import { RecordersService } from '../../../core/recorders.service.ts';
 import { TransferStore } from '../../../core/transfer.store.ts';
 import { WatchersService } from '../../../core/watchers.service.ts';
+import { ServiceWords } from '../../../core/service-words.component.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn, type Tone } from '../data-grid.ts';
@@ -49,7 +50,7 @@ const TONE: Partial<Record<IngestJob['state'], Tone>> = {
 @Component({
   selector: 'atlas-queue-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CollectionLayout, DataGrid, IfCanDirective],
+  imports: [FormsModule, CollectionLayout, DataGrid, IfCanDirective, ServiceWords],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('ingest.view.queue')"
@@ -98,7 +99,7 @@ const TONE: Partial<Record<IngestJob['state'], Tone>> = {
             <dd>{{ when(job.updatedAt) }}</dd>
           </dl>
           @if (job.reason) {
-            <p class="job-reason" role="note">{{ job.reason }}</p>
+            <p class="job-reason" role="note" [atlasWords]="job.reason" orPerson></p>
           }
           @if (actionError()) {
             <p class="error" role="alert">{{ actionError() }}</p>

@@ -42,6 +42,7 @@ import {
 } from './feed.model.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { Num } from '../core/format.pipes.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /** The schedule presets a person picks from; any whole number from 5 to 10080 is accepted. */
 const EVERY = [5, 15, 30, 60, 360, 1440];
@@ -656,7 +657,7 @@ export class FeedEditor implements OnInit {
         this.busy.set(false);
         const message = err.error?.message;
         if (err.status === 422 && message) {
-          this.problems.set(placeFeedProblems(message));
+          this.problems.set(placeFeedProblems(rulesOf(err, message)));
         } else if (err.status === 409) {
           this.error.set(this.locale.t('feeds.stale'));
         } else {
@@ -682,9 +683,8 @@ export class FeedEditor implements OnInit {
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.previewing.set(false);
-        const message = err.error?.message ?? this.locale.t('feeds.previewError');
         // A mapping problem is the mapping's: placed on the form, as a save would place it.
-        const placed = placeFeedProblems(message);
+        const placed = placeFeedProblems(rulesOf(err, this.locale.t('feeds.previewError')));
         this.previewProblems.set({ ...placed, fields: { sample: placed.fields['sample'] ?? [] } });
         this.problems.set({ ...placed, general: [] });
       },

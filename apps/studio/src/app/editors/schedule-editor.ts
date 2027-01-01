@@ -50,6 +50,7 @@ import {
 import { Num, When } from '../core/format.pipes.ts';
 import { fill, formatWhen } from '../core/format.ts';
 import { instantAt } from '../core/zoned.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 /**
  * Every item type, with its label key. A `Record<ItemType, …>` rather than a list: add a type to
@@ -120,7 +121,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContentText, Num, When, EditorHeader, ScheduleSend],
+  imports: [ContentText, Num, When, EditorHeader, ScheduleSend, ServiceWords],
   template: `
     @if (loading()) {
       <div class="state">
@@ -214,7 +215,7 @@ const EMPTY_FORM: NewItemForm = {
               @for (issue of r.issues; track $index) {
                 <li [attr.data-severity]="issue.severity">
                   <span class="kind">{{ locale.t(issueLabel(issue.kind)) }}</span>
-                  {{ issue.message }}
+                  <span [atlasWords]="issue.message"></span>
                 </li>
               }
             </ul>

@@ -3,6 +3,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { TransferStore, type Transfer } from '../core/transfer.store.ts';
 import { UploadService } from '../core/upload.service.ts';
 import { Num } from '../core/format.pipes.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 /**
  * The transfer tray (EP-20.8; FR-UI-9; studio-frontend.md §1.1 "grouped transfer tray"):
@@ -13,7 +14,7 @@ import { Num } from '../core/format.pipes.ts';
 @Component({
   selector: 'atlas-transfer-tray',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [Num, ServiceWords],
   template: `
     @if (transfers.transfers().length > 0) {
       <section class="tray" [class.minimized]="transfers.minimized()" aria-live="polite">
@@ -87,7 +88,7 @@ import { Num } from '../core/format.pipes.ts';
                   <p class="error">{{ t.error }}</p>
                 }
                 @if (t.state === 'done' && t.job?.reason; as reason) {
-                  <p class="muted">{{ reason }}</p>
+                  <p class="muted" [atlasWords]="reason" orPerson></p>
                 }
               </li>
             }

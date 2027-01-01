@@ -18,6 +18,7 @@ import { AuthService } from '../core/auth.service.ts';
 import { switchableChannels } from '../core/channels.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { ErrorReferenceStore } from '../core/error-reference.ts';
+import { Refusals } from '../core/refusals.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { LivePause } from '../core/live-pause.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
@@ -227,6 +228,10 @@ import { Num, When } from '../core/format.pipes.ts';
             }}
             <span class="ltr">{{ ref.status }} · {{ ref.correlationId }}</span>
           </button>
+          <!-- What the service said, where Studio has no translation of it (EP-45.12). -->
+          @if (ref.words) {
+            <span class="status-item error said" lang="en" dir="ltr">{{ ref.words }}</span>
+          }
           <button
             type="button"
             class="status-item error link"
@@ -310,9 +315,12 @@ export class Workbench {
   );
   protected readonly liveTitle = computed(() => {
     if (this.pause.on()) return this.locale.t('workbench.statusBar.pausedHint');
-    return (
-      this.ws.lastError() ?? (this.ws.degraded() ? '' : this.locale.t('workbench.statusBar.live'))
-    );
+    const error = this.ws.lastError();
+    // The socket's own words are for whoever reads them: English, and about patterns and frames.
+    if (error) {
+      return this.refusals.spoken() ? error : this.locale.t('workbench.statusBar.liveRefused');
+    }
+    return this.ws.degraded() ? '' : this.locale.t('workbench.statusBar.live');
   });
 
   protected togglePause(): void {
@@ -336,6 +344,7 @@ export class Workbench {
   private readonly startTheme = this.theme.start();
   protected readonly themeModes = THEME_MODES;
   protected readonly errors = inject(ErrorReferenceStore);
+  private readonly refusals = inject(Refusals);
   protected readonly copied = signal(false);
   private readonly router = inject(Router);
 

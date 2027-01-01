@@ -1,5 +1,6 @@
 import type { Profile, ProfileInput } from '../core/generated/mts.types.ts';
 import { placeProblems, type Problems } from '../core/problems.ts';
+import type { Rule } from '../core/refusals.model.ts';
 
 /**
  * The transcode profile form's model (EP-16.6), pure so it is tested without a DOM.
@@ -258,6 +259,6 @@ export { NO_PROBLEMS, type Problems } from '../core/problems.ts';
 const TOP_LEVEL = new Set(['id', 'name', 'kind', 'container', 'enabled']);
 
 /** MTS's refusal, placed: `video.*`/`audio.*` and the top-level fields; combinations above. */
-export function splitProblems(message: string): Problems {
-  return placeProblems(message, (path) => TOP_LEVEL.has(path) || /^(video|audio)\./.test(path));
+export function splitProblems(rules: readonly Rule[]): Problems {
+  return placeProblems(rules, (path) => TOP_LEVEL.has(path) || /^(video|audio)\./.test(path));
 }

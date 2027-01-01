@@ -27,6 +27,10 @@ An edit to a `styleUrl` file several components share (`admin-editor.scss`) was 
 
 Grid and flex tracks run along the INLINE axis, so RTL moves Studio's activity bar and side bar to the right of the screen. Anything measured in physical pixels must flip with it — the side-bar drag delta and its arrow keys multiply by `direction() === 'rtl' ? -1 : 1`, or the side bar shrinks when you drag it open. Prefer logical properties; `box-shadow` has no logical form and needs a `[dir='rtl']` rule.
 
+## A service's wording is a translation key
+
+Studio says a refusal in Arabic and Persian by recognising its English sentence (EP-45.12, [studio-frontend §5.5](../architecture/studio-frontend.md#55-as-built--a-services-refusal-in-the-readers-language-ep-4512)). So a new `throw new Conflict('…')`, or a better word in an old one, needs both languages in `apps/studio/src/locales/refusals/`, in the same pull request. `npm run refusals:check` names the sentence and its line. In Studio, `err.error.message` is for showing only: a test such as `/reload it/.test(err.error.message)` passes every spec and never matches for a Persian reader. Use `wordsOf(err)` to recognise a refusal and `rulesOf(err, …)` to place one.
+
 ## Studio's i18n is RUNTIME, not `$localize`
 
 `LocaleService` fetches `/locales/<l>.json` and switches on a signal. Angular's `i18n` block in `angular.json` is the opposite — BUILD-time, one bundle per locale from XLIFF/ARB — so do not add one: a stale `i18n.locales.ar` pointing at the runtime map was dead config that `ng build --localize` would reject. The **assets** entry copying `src/locales` is what makes translations work, and every locale is laid over `en.json`, so a missing key reads in English — `locales.spec.ts` fails on one missing from `ar` or `fa` (a new key goes into `en-US`, `ar-AE` and `fa-IR` together; `en-GB` holds only British wordings). A code is a language-REGION tag and names its file; the region sets `Intl`'s calendar and digits.          |

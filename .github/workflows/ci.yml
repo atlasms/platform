@@ -234,6 +234,11 @@ jobs:
       - name: Tables are owned, doubled, and channel-scoped (or say why not)
         run: npm run schema:check
 
+      # EP-45.12: Studio recognises a service's refusal by its wording, to say it in Arabic and
+      # Persian. A new or reworded one is not an error anywhere else; it is English on those screens.
+      - name: Every refusal a person can meet is translated
+        run: npm run refusals:check
+
       # #382: the frozen prototype reads the LIVE schemas, and nothing ran it — a schema
       # consolidation broke it and the README kept saying every test passed. Its own dependency
       # root, so its own install; ~84 tests, seconds.

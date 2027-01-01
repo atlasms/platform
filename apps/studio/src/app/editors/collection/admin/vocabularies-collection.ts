@@ -8,6 +8,7 @@ import {
   VOCABULARY_NAMES,
   VocabulariesService,
 } from '../../../core/vocabularies.service.ts';
+import { wordsOf } from '../../../core/refusals.ts';
 import { CollectionBase } from '../collection-base.ts';
 import { CollectionLayout } from '../collection-layout.ts';
 import { DataGrid, type GridColumn } from '../data-grid.ts';
@@ -348,7 +349,7 @@ export class VocabulariesCollection extends CollectionBase<VocabularyTerm> {
       },
       error: (err: { status?: number; error?: { message?: string } }) => {
         this.busy.set(false);
-        if (err.status === 409 && /changed since version/.test(err.error?.message ?? '')) {
+        if (err.status === 409 && /changed since version/.test(wordsOf(err))) {
           this.formConflict(this.locale.t('vocab.conflict'));
         } else this.writeError.set(err.error?.message ?? this.locale.t('admin.writeError'));
       },

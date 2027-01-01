@@ -59,7 +59,7 @@ interface Internal {
   channelError(): string | null;
 }
 
-function setup(channelIds: string[] | undefined) {
+function setup(channelIds: string[] | undefined, locale = 'en-US') {
   localStorage.clear();
   const session = new SessionStore();
   const auth = new FakeAuth(session);
@@ -78,7 +78,7 @@ function setup(channelIds: string[] | undefined) {
         provide: LocaleService,
         useValue: {
           t: (k: string) => k,
-          locale: () => 'en-US',
+          locale: () => locale,
           direction: () => 'ltr',
           loading: () => false,
         },
@@ -120,6 +120,20 @@ describe('Workbench — the current channel', () => {
   it('offers a picker only where IAM would grant another channel', () => {
     expect(setup(['ch12', 'ch99']).wb.channels()).toEqual(['ch12', 'ch99']);
     expect(setup(undefined).wb.channels(), 'an unscoped grant pins the session home').toBeNull();
+  });
+
+  it('the socket’s own words are shown to who reads English, and said plainly to who does not', () => {
+    for (const [locale, title] of [
+      ['en-US', 'message belongs to another channel'],
+      ['fa-IR', 'workbench.statusBar.liveRefused'],
+    ] as const) {
+      const t = setup(['ch12'], locale);
+      const live = t.fixture.nativeElement.querySelector('.status-bar .live') as HTMLElement;
+      expect(live.title).toBe('workbench.statusBar.live');
+      t.socket.lastError.set('message belongs to another channel');
+      t.fixture.detectChanges();
+      expect(live.title).toBe(title);
+    }
   });
 
   it('refuses while a tab is unsaved; otherwise switches, closes the tabs, re-opens the socket', async () => {

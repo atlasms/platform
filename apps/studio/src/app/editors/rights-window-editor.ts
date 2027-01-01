@@ -19,6 +19,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
 import { FIELD_CONTROL, draftOf, inputOf, type RightsDraft } from './rights-window.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /**
  * A rights window, as an editor tab (EP-31). What the licence covers — one asset or one category —
@@ -269,7 +270,7 @@ export class RightsWindowEditor implements OnInit {
     const message = err.error?.message;
     if (err.status === 409) this.conflict.set(true);
     else if (err.status === 422 && message) {
-      this.problems.set(placeProblems(message, (path) => path in FIELD_CONTROL));
+      this.problems.set(placeProblems(rulesOf(err, message), (path) => path in FIELD_CONTROL));
     } else this.error.set(message ?? this.locale.t('admin.writeError'));
   }
 

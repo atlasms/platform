@@ -26,7 +26,7 @@ import { debounceTime, Subject } from 'rxjs';
 import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { Num, When } from '../core/format.pipes.ts';
-import { fill, formatWhen } from '../core/format.ts';
+import { fill, formatWhen, joinReasons } from '../core/format.ts';
 import type { Rundown, RundownDetail, Story } from '../core/generated/newsroom.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { newsroomRefusal } from '../core/newsroom-refusal.ts';
@@ -34,6 +34,7 @@ import { NewsroomService } from '../core/newsroom.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { Problem } from '../core/problem.directive.ts';
 import { NO_PROBLEMS, placeProblems, type Problems } from '../core/problems.ts';
+import { rulesOf } from '../core/refusals.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { WebSocketService } from '../core/websocket.service.ts';
 import { browserZone } from '../core/zoned.ts';
@@ -789,7 +790,7 @@ export class RundownEditor implements OnInit {
                 this.sendDetails(changes, now.version, attempt + 1);
               } else this.saving.set(false);
             },
-            error: () => this.saveFailed(this.locale.t('rundown.saveError')),
+            error: () => this.saveFailed(null),
           });
           return;
         }
@@ -797,19 +798,17 @@ export class RundownEditor implements OnInit {
           this.saving.set(false);
           return this.disappear();
         }
-        this.saveFailed(
-          refusal.kind === 'message' && refusal.message
-            ? refusal.message
-            : this.locale.t('rundown.saveError'),
-        );
+        this.saveFailed(refusal.kind === 'message' ? err : null);
       },
     });
   }
 
   /** A reason about one field goes under it, and any other above the form. */
-  private saveFailed(message: string): void {
+  private saveFailed(err: unknown): void {
     this.saving.set(false);
-    const placed = placeProblems(message, (path) => Object.hasOwn(FIELD_OF, path));
+    const placed = placeProblems(rulesOf(err, this.locale.t('rundown.saveError')), (path) =>
+      Object.hasOwn(FIELD_OF, path),
+    );
     const fields: Record<string, readonly string[]> = {};
     for (const [name, reasons] of Object.entries(placed.fields)) {
       const control = FIELD_OF[name];
@@ -817,7 +816,9 @@ export class RundownEditor implements OnInit {
     }
     this.problems.set({ fields, general: [] });
     if (Object.keys(fields).length > 0) this.detailsOpen.set(true);
-    if (placed.general.length > 0) this.error.set(placed.general.join('; '));
+    if (placed.general.length > 0) {
+      this.error.set(joinReasons(this.locale.locale(), placed.general));
+    }
     this.refresh(); // it may have gone on air meanwhile
   }
 

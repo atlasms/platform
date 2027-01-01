@@ -36,6 +36,7 @@ import {
   type Problems,
 } from './profile.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
 
 /**
  * A transcode profile, as an editor tab (EP-16.6): the structured target MTS compiles to FFmpeg
@@ -541,7 +542,7 @@ export class ProfileEditor implements OnInit {
         this.busy.set(false);
         if (err.status === 409) this.conflict.set(true);
         else if (err.status === 422 && err.error?.message) {
-          this.problems.set(splitProblems(err.error.message));
+          this.problems.set(splitProblems(rulesOf(err, err.error.message)));
         } else this.error.set(err.error?.message ?? this.locale.t('admin.writeError'));
       },
     });

@@ -31,6 +31,8 @@ import {
   type WindowDraft,
 } from './recorder.model.ts';
 import { Problem } from '../core/problem.directive.ts';
+import { rulesOf } from '../core/refusals.ts';
+import { ServiceWords } from '../core/service-words.component.ts';
 
 const FIELDS = new Set([
   'name',
@@ -56,7 +58,7 @@ const FIELDS = new Set([
 @Component({
   selector: 'atlas-recorder-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem, FormsModule, EditorHeader],
+  imports: [Problem, FormsModule, EditorHeader, ServiceWords],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -300,7 +302,7 @@ const FIELDS = new Set([
                       }}</span>
                     </td>
                     <td>{{ c.holder ?? '—' }}</td>
-                    <td>{{ c.reason ?? '' }}</td>
+                    <td><span [atlasWords]="c.reason"></span></td>
                   </tr>
                 }
               </tbody>
@@ -490,7 +492,7 @@ export class RecorderEditor implements OnInit {
         this.busy.set(false);
         const message = err.error?.message;
         if (err.status === 422 && message) {
-          this.problems.set(placeProblems(message, (path) => FIELDS.has(path)));
+          this.problems.set(placeProblems(rulesOf(err, message), (path) => FIELDS.has(path)));
         } else {
           this.error.set(message ?? this.locale.t('admin.writeError'));
         }

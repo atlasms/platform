@@ -45,6 +45,10 @@ export function formatNumber(
   return new Intl.NumberFormat(locale, options).format(value);
 }
 
+/** Several reasons in one line, parted as the reader's script parts them. */
+export const joinReasons = (locale: string, reasons: readonly string[]): string =>
+  reasons.join(/^(ar|fa)\b/.test(locale) ? '؛ ' : '; ');
+
 /**
  * A translated text's `{name}` placeholders filled — a number in the locale's digits, anything
  * else as it is. A placeholder with no value is left showing, so a missing one is seen, not hidden.

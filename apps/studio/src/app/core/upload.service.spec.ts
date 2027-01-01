@@ -9,6 +9,7 @@ import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { API_BASE_URL } from './api.ts';
 import type { IngestJob, Upload } from './generated/rim.types.ts';
+import { LocaleService } from './locale.service.ts';
 import { TransferStore } from './transfer.store.ts';
 import { UploadService } from './upload.service.ts';
 
@@ -21,6 +22,13 @@ function setup() {
       provideHttpClient(),
       provideHttpClientTesting(),
       { provide: API_BASE_URL, useValue: '/gateway' },
+      {
+        provide: LocaleService,
+        useValue: {
+          t: (k: string) => (k === 'transfers.refused' ? 'answered {status}' : k),
+          locale: () => 'en-US',
+        },
+      },
     ],
   });
   const uploads = TestBed.inject(UploadService);
@@ -147,7 +155,7 @@ describe('UploadService', () => {
     }
     const failed = await done;
     expect(failed.state).toBe('failed');
-    expect(failed.error).toMatch(/502/);
+    expect(failed.error).toBe('answered 502');
     // Kept, so a retry resumes.
     expect(failed.uploadId).toBe('01H00000000000000000000000');
 

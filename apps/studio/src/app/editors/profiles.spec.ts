@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Profile, ProfileInput } from '../core/generated/mts.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { ProfilesService, type ProfileScope } from '../core/profiles.service.ts';
+import { rulesIn } from '../core/refusals.model.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ProfilesCollection } from './collection/admin/profiles-collection.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
@@ -104,7 +105,9 @@ describe('profile.model', () => {
   it("places MTS's rules: a field's under the field, a combination above the form, text unchanged", () => {
     expect(
       splitProblems(
-        'name is required; video.width must be an even whole number from 16 to 7680; mp4 carries h264 video; video: give bitrateMbps or quality, not both; video.gpu applies to h264 only',
+        rulesIn(
+          'name is required; video.width must be an even whole number from 16 to 7680; mp4 carries h264 video; video: give bitrateMbps or quality, not both; video.gpu applies to h264 only',
+        ),
       ),
     ).toEqual({
       fields: {

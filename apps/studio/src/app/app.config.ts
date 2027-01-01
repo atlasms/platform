@@ -4,14 +4,18 @@ import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes.ts';
 import { authInterceptor } from './core/auth.interceptor.ts';
 import { errorReferenceInterceptor } from './core/error-reference.ts';
+import { refusalInterceptor } from './core/refusals.ts';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
-    // Outermost first: the error reference sees each request's FINAL outcome, after auth has
-    // refreshed and retried an expired token (EP-21.5).
-    provideHttpClient(withInterceptors([errorReferenceInterceptor, authInterceptor])),
+    // Outermost first: a refusal is put into the reader's language last (EP-45.12), and the error
+    // reference sees each request's FINAL outcome, after auth has refreshed and retried an expired
+    // token (EP-21.5).
+    provideHttpClient(
+      withInterceptors([refusalInterceptor, errorReferenceInterceptor, authInterceptor]),
+    ),
   ],
 };
 

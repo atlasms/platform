@@ -18,6 +18,7 @@ import type { SettingLevel, SettingView } from '../../core/generated/mam.types.t
 import { LocaleService } from '../../core/locale.service.ts';
 import { SETTINGS_AREAS, SettingsService, type SettingsArea } from '../../core/settings.service.ts';
 import { ThemeStore } from '../../core/theme.store.ts';
+import { Refusals } from '../../core/refusals.ts';
 
 /** One setting as the view holds it: what the owner said, and a draft per writable level. */
 interface Row {
@@ -214,6 +215,7 @@ export class SettingsView {
   private readonly api = inject(SettingsService);
   private readonly theme = inject(ThemeStore);
   protected readonly locale = inject(LocaleService);
+  private readonly refusals = inject(Refusals);
 
   protected readonly rows = signal<Row[]>([]);
   /** One setting only (`area.key`) — the view as a collection tab's pane (#768); null is all. */
@@ -350,7 +352,9 @@ export class SettingsView {
       parsed.value,
       level as ScopeLevel,
     );
-    return check.valid ? null : (check.problems[0]?.message ?? this.locale.t('admin.writeError'));
+    if (check.valid) return null;
+    const words = check.problems[0]?.message;
+    return words ? (this.refusals.say(words) ?? words) : this.locale.t('admin.writeError');
   }
 
   protected save(r: Row, level: SettingLevel): void {

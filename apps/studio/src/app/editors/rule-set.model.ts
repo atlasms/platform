@@ -4,6 +4,7 @@ import type {
   AcceptanceRuleSetInput,
 } from '../core/generated/rim.types.ts';
 import type { Problems } from '../core/problems.ts';
+import type { Rule } from '../core/refusals.model.ts';
 import { ulid } from '../core/ulid.ts';
 
 /**
@@ -163,11 +164,16 @@ function ruleInput(r: RuleDraft): AcceptanceRuleInput {
  * `rules.N` — one about the name under the name, and the rest above the form. RIM stops at the
  * first problem, so there is one; the next save shows the next.
  */
-export function placeRuleSetProblems(message: string): Problems {
-  const rule = /^rules\[(\d+)\]/.exec(message);
-  if (rule) return { fields: { [`rules.${rule[1]}`]: [message] }, general: [] };
-  if (/^name\b/.test(message)) return { fields: { name: [message] }, general: [] };
-  return { fields: {}, general: [message] };
+export function placeRuleSetProblems(reasons: readonly Rule[]): Problems {
+  const fields: Record<string, string[]> = {};
+  const general: string[] = [];
+  for (const { words, text } of reasons) {
+    const rule = /^rules\[(\d+)\]/.exec(words)?.[1];
+    if (rule !== undefined) (fields[`rules.${rule}`] ??= []).push(text);
+    else if (/^name\b/.test(words)) (fields['name'] ??= []).push(text);
+    else general.push(text);
+  }
+  return { fields, general };
 }
 
 /** What a set's scope says, in the words the list shows. */

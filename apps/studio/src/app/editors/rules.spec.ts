@@ -14,6 +14,7 @@ import type {
 } from '../core/generated/rim.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { RecordersService } from '../core/recorders.service.ts';
+import { rulesIn } from '../core/refusals.model.ts';
 import { RulesService } from '../core/rules.service.ts';
 import { SessionStore } from '../core/session.store.ts';
 import { ULID_RE } from '../core/ulid.ts';
@@ -118,12 +119,14 @@ describe('rule-set model', () => {
   });
 
   it("places RIM's refusal under the rule or the field it names", () => {
-    expect(placeRuleSetProblems('rules[1].bytes must be a non-negative integer')).toEqual({
+    expect(placeRuleSetProblems(rulesIn('rules[1].bytes must be a non-negative integer'))).toEqual({
       fields: { 'rules.1': ['rules[1].bytes must be a non-negative integer'] },
       general: [],
     });
-    expect(placeRuleSetProblems('name must be 1..200 characters').fields['name']).toHaveLength(1);
-    expect(placeRuleSetProblems('rules: ids must be distinct').general).toHaveLength(1);
+    expect(
+      placeRuleSetProblems(rulesIn('name must be 1..200 characters')).fields['name'],
+    ).toHaveLength(1);
+    expect(placeRuleSetProblems(rulesIn('rules: ids must be distinct')).general).toHaveLength(1);
   });
 });
 

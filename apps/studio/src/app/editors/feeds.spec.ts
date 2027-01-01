@@ -19,6 +19,7 @@ import type {
 } from '../core/generated/integration.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { SessionStore } from '../core/session.store.ts';
+import { rulesIn } from '../core/refusals.model.ts';
 import { FeedsPanel } from '../panels/feeds-panel.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { FeedActivity } from './feed-activity.ts';
@@ -298,15 +299,17 @@ describe('feed form model', () => {
 
   it("places Integration's problems by row, by control, or above the form — its text unchanged", () => {
     const placed = placeFeedProblems(
-      [
-        'name: must not be blank',
-        'source.url: must be http or https',
-        'targetType: must be one of asset, wire',
-        'mapping.items: is required — the path to the items',
-        'mapping.fields[2].transform.format: is required — a date is parsed with a STATED format',
-        'mapping.fields[2].source: is not a path',
-        'mapping.fields: title, mediaType and fileType must be mapped',
-      ].join('; '),
+      rulesIn(
+        [
+          'name: must not be blank',
+          'source.url: must be http or https',
+          'targetType: must be one of asset, wire',
+          'mapping.items: is required — the path to the items',
+          'mapping.fields[2].transform.format: is required — a date is parsed with a STATED format',
+          'mapping.fields[2].source: is not a path',
+          'mapping.fields: title, mediaType and fileType must be mapped',
+        ].join('; '),
+      ),
     );
     expect(placed.fields['name']).toEqual(['name: must not be blank']);
     expect(placed.fields['source.url']).toEqual(['source.url: must be http or https']);
