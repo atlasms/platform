@@ -22,6 +22,7 @@ import {
 } from '../testing/newsroom.ts';
 import { ScriptStore } from './script.store.ts';
 import { StoryScript } from './story-script.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const SID = '01MB-PORT';
 const A = paragraph('a', 'one two three', { presenterId: 'mina' });
@@ -124,6 +125,18 @@ describe('a script on screen (EP-38.9)', () => {
     expect(t.row('a').querySelector<HTMLSelectElement>('[name=kind]')!.value).toBe('read');
     expect(textOf(t.row('b'), 'atlas-media-title')).toBe('Harbour at dawn');
     await expectAccessible(t.root);
+  });
+
+  it('a paragraph is in the channel’s language, written or read (EP-45.11)', () => {
+    const write = setup();
+    channelWritesIn('fa');
+    write.draw();
+    expect(langsOf(write.row('a'), 'textarea', '[name=kind]')).toEqual(['fa', null]);
+    TestBed.resetTestingModule();
+    const read = setup({ mayWrite: false });
+    channelWritesIn('fa');
+    read.draw();
+    expect(langsOf(read.row('a'), 'p.text')).toEqual(['fa']);
   });
 
   it('what is typed is not saved yet, and leaving the paragraph saves it', () => {

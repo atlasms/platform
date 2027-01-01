@@ -46,7 +46,7 @@ export interface FeedMapping {
 export interface MappingRow {
   /** A path, relative to one item. Omitted only with a default transform - the row is then a constant (mediaType document for a wire feed). */
   source?: string;
-  /** For an asset - title (required in every mapping), description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM takes when it creates an asset — or extended.<key> for a category's extra field. For a wire - headline (required), body (plain text, a blank line between paragraphs), itemId (the agency's own id), publishedAt, embargoUntil, urgency (1 to 9), language (BCP 47). */
+  /** For an asset - title (required in every mapping), description, mediaType, fileType, categoryId, episodeNo, allowedBroadcastCount, durationSec, productionDate, textLanguage (BCP 47), expiresAt, genre, supplyType, productionGroup, structureId, subjectIds, classificationIds, tags — what MAM takes when it creates an asset — or extended.<key> for a category's extra field. For a wire - headline (required), body (plain text, a blank line between paragraphs), itemId (the agency's own id), publishedAt, embargoUntil, urgency (1 to 9), language (BCP 47). */
   target: string;
   transform?: MappingTransform;
 }

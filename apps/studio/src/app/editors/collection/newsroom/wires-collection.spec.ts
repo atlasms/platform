@@ -21,6 +21,7 @@ import {
 } from '../../../testing/newsroom.ts';
 import { EditorStore } from '../../../workbench/editor.store.ts';
 import { WiresCollection } from './wires-collection.ts';
+import { channelWritesIn, langsOf } from '../../../testing/language.ts';
 
 const QUAKE = wire('QUAKE', { headline: 'Quake off the coast', urgency: 1, body: 'At dawn.' });
 const CUP = wire('CUP', {
@@ -123,6 +124,14 @@ describe('the Wires view (EP-38.10)', () => {
     expect(textOf(t.root, 'atlas-wire-text .text')).toBe('At dawn.');
     expect(t.root.querySelector('atlas-wire-text .text')!.getAttribute('lang')).toBe('en-GB');
     await expectAccessible(t.root);
+  });
+
+  it('a wire is in the language its feed says; where it says none, nobody can tell (EP-45.11)', () => {
+    const t = setup({ items: [{ ...QUAKE, language: 'en-GB' }, CUP] });
+    channelWritesIn('fa');
+    t.draw();
+    const headline = (w: WireItem) => `tr[data-row="${w.id}"] td:nth-child(3)`;
+    expect(langsOf(t.root, headline(QUAKE), headline(CUP))).toEqual(['en-GB', null]);
   });
 
   it('one with a headline only says so, and one that is held back says until when', () => {

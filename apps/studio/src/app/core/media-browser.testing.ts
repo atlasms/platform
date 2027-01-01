@@ -99,8 +99,11 @@ export class FakeAssets {
 export class FakeCategories {
   list$ = new Subject<Category[]>();
   calls = 0;
-  list() {
+  /** Whether the last reading asked for the deprecated too. */
+  deprecated = false;
+  list(deprecated = false) {
     this.calls++;
+    this.deprecated = deprecated;
     return this.list$;
   }
 }

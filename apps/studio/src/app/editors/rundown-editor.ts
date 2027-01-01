@@ -23,6 +23,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, Subject } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { Num, When } from '../core/format.pipes.ts';
 import { fill, formatWhen } from '../core/format.ts';
@@ -86,6 +87,7 @@ const MEDIA_SETTLE_MS = 1500;
   selector: 'atlas-rundown-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    ContentText,
     CdkDrag,
     CdkDragHandle,
     CdkDragPreview,
@@ -107,7 +109,7 @@ const MEDIA_SETTLE_MS = 1500;
         <button type="button" (click)="refresh()">{{ locale.t('common.retry') }}</button>
       </div>
     } @else if (rundown(); as r) {
-      <atlas-editor-header [heading]="r.title" [version]="r.version">
+      <atlas-editor-header [heading]="r.title" headingText="" [version]="r.version">
         <span
           class="tag"
           [class.success]="r.state === 'ready'"
@@ -182,6 +184,7 @@ const MEDIA_SETTLE_MS = 1500;
                 <span>{{ locale.t('rundown.title') }}</span>
                 <input
                   name="title"
+                  atlasText
                   required
                   maxlength="200"
                   autocomplete="off"
@@ -341,13 +344,14 @@ const MEDIA_SETTLE_MS = 1500;
                     <button
                       type="button"
                       class="link slug"
+                      atlasText
                       [title]="named('rundown.openStory', s)"
                       (click)="open(s)"
                     >
                       {{ s.slug }}
                     </button>
                     @if (s.title) {
-                      <span class="muted story-title">{{ s.title }}</span>
+                      <span class="muted story-title" atlasText>{{ s.title }}</span>
                     }
                     @if (s.embargoUntil; as until) {
                       <span class="flag warning-text embargo"
@@ -419,7 +423,7 @@ const MEDIA_SETTLE_MS = 1500;
                         <span class="codicon codicon-close" aria-hidden="true"></span>
                       </button>
                     }
-                    <span *cdkDragPreview class="drag-preview">{{ s.slug }}</span>
+                    <span *cdkDragPreview class="drag-preview" atlasText>{{ s.slug }}</span>
                   </td>
                 </tr>
               } @empty {
@@ -437,6 +441,7 @@ const MEDIA_SETTLE_MS = 1500;
               <span>{{ locale.t('rundown.newStory') }}</span>
               <input
                 name="slug"
+                atlasText
                 maxlength="120"
                 autocomplete="off"
                 [placeholder]="locale.t('rundown.slugExample')"
@@ -473,7 +478,7 @@ const MEDIA_SETTLE_MS = 1500;
                 <ul class="list">
                   @for (s of list; track s.id) {
                     <li>
-                      <span class="slug">{{ s.slug }}</span>
+                      <span class="slug" atlasText>{{ s.slug }}</span>
                       <span class="muted">{{ locale.t('story.status.' + s.status) }}</span>
                       <button
                         type="button"

@@ -130,6 +130,33 @@ test('an illegible accent, a malformed one and a stale version are all refused',
   assert.equal(reset.resolved.origin, 'default');
 });
 
+test('EP-45.11 — the language of a channel’s own text: a tag, everyone’s to read, its administrator’s to set', async () => {
+  const { studio, admin, plain } = await iam();
+  const bo = { userId: plain.id, channelId: 'ch12' };
+  const ada = { userId: admin.id, channelId: 'ch12' };
+  const language = async (caller: { userId: string; channelId: string }) =>
+    (await studio.view(caller)).settings.find((s) => s.key === 'content.language')?.resolved.value;
+
+  assert.equal(await language(bo), null, 'unset: nothing is said of the text');
+  const set = (value: string) =>
+    studio.put(ada, 'content.language', { level: 'channel', value }, undefined);
+  // What a screen reader could not use is refused — a name, an underscore.
+  for (const bad of ['English', 'fa_IR', 'f', 'fa-', `en${'-abcdefgh'.repeat(4)}`]) {
+    await assert.rejects(set(bad), { status: 422 }, bad);
+  }
+  await assert.rejects(
+    studio.put(bo, 'content.language', { level: 'channel', value: 'fa' }, undefined),
+    { status: 403 },
+  );
+  await set('fa-IR');
+  assert.equal(await language(bo), 'fa-IR');
+  assert.equal(
+    await language({ userId: plain.id, channelId: 'ch99' }),
+    null,
+    'this channel’s only',
+  );
+});
+
 test('a session with no channel cannot write a channel value', async () => {
   const { studio, store, plain } = await iam();
   await store.transaction((tx) =>

@@ -125,7 +125,7 @@ export class SignIn {
       // ONE message for every failure, matching what IAM returns. Distinguishing "no such user"
       // from "wrong password" here would rebuild the account-enumeration oracle the server
       // deliberately refuses to be.
-      this.error.set('Invalid username or password.');
+      this.error.set(this.locale.t('auth.refused'));
     }
   }
 

@@ -25,6 +25,7 @@ import { EditorStore } from '../workbench/editor.store.ts';
 import type { ReelRow } from './reel.model.ts';
 import { ScheduleEditor } from './schedule-editor.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { channelWritesIn } from '../testing/language.ts';
 
 const SID = '01K0000000000000000000SCHD';
 const T0 = '2026-09-12T06:00:00.000Z';
@@ -235,6 +236,17 @@ describe('ScheduleEditor', () => {
   it('breaks no WCAG rule axe can check', async () => {
     const t = loaded(setup());
     await expectAccessible(t.fixture.nativeElement as HTMLElement);
+  });
+
+  it('a slot’s title is in the channel’s language; an id shown for want of one is in none (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    const { mediaTitle: _, ...untitled } = item('b', 1, 30, 10);
+    loaded(t, [item('a', 0, 0, 30), untitled]);
+    const titles = (t.fixture.nativeElement as HTMLElement).querySelectorAll(
+      'td.title > span:first-child',
+    );
+    expect([...titles].map((e) => e.getAttribute('lang'))).toEqual(['fa', null]);
   });
 
   it('adds an item at the end of the reel, re-timed, and marks the tab dirty', () => {

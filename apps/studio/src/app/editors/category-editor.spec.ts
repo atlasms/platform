@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { CategoriesService } from '../core/categories.service.ts';
 import type { Category } from '../core/generated/mam.types.ts';
-import { draftOf, patchOf } from './category-editor.ts';
+import { LocaleService } from '../core/locale.service.ts';
+import { PeopleService } from '../core/people.service.ts';
+import { SessionStore } from '../core/session.store.ts';
+import { VocabulariesService } from '../core/vocabularies.service.ts';
+import { WebSitesStore } from '../core/web-sites.store.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
+import { EnglishLocale } from '../testing/newsroom.ts';
+import { CategoryEditor, draftOf, patchOf } from './category-editor.ts';
 
 const at = '2026-10-09T00:00:00.000Z';
 const category = (over: Partial<Category> = {}): Category => ({
@@ -130,5 +140,91 @@ describe('the category editor’s web site (EP-37.10)', () => {
     expect(cleared.web.webTarget).toBe('main-site');
     cleared.web.webTarget = '';
     expect(patchOf(set, cleared)).toEqual({ inherit: ['webTarget'] });
+  });
+});
+
+describe('the language a category’s media are written in (EP-45.11)', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  function setup(node: Category, inherited?: string) {
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: LocaleService, useValue: new EnglishLocale() },
+        { provide: VocabulariesService, useValue: { list: () => of([]) } },
+        { provide: PeopleService, useValue: { list: () => of([]) } },
+        { provide: WebSitesStore, useValue: { sites: () => [], load: () => undefined } },
+        {
+          provide: CategoriesService,
+          useValue: {
+            get: () => of(node),
+            list: () => of([node]),
+            inherited: () =>
+              of({
+                categoryId: node.id,
+                defaults: inherited
+                  ? {
+                      textLanguage: {
+                        value: inherited,
+                        from: { categoryId: 'drama', path: '/drama/' },
+                      },
+                    }
+                  : {},
+                policies: {},
+              }),
+          },
+        },
+      ],
+    });
+    TestBed.inject(SessionStore).signIn({
+      userId: 'u1',
+      channelId: 'ch12',
+      policy: {
+        subjectId: 'u1',
+        permVersion: 1,
+        rules: [{ id: 'r', permissions: ['taxonomy:admin', 'taxonomy:read'] }],
+      },
+    });
+    channelWritesIn('ar');
+    const fixture = TestBed.createComponent(CategoryEditor);
+    fixture.componentRef.setInput('categoryId', node.id);
+    fixture.componentRef.setInput('tabId', `category:${node.id}`);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const select = root.querySelector<HTMLSelectElement>('[name="default-textLanguage"]')!;
+    const choose = (tag: string) => {
+      select.value = tag;
+      select.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const texts = ['description', 'epgTitle', 'epgDescription', 'webTitle', 'webDescription'];
+    const langs = () => [...new Set(langsOf(root, ...texts.map((name) => `[name=${name}]`)))];
+    return { select, choose, langs };
+  }
+
+  it('is set, or emptied to inherit, as the other defaults are', () => {
+    const before = category({ defaults: { textLanguage: 'fa' } });
+    const d = draftOf(before);
+    expect(d.defaults.textLanguage).toBe('fa');
+    d.defaults.textLanguage = 'ar';
+    expect(patchOf(before, d)).toEqual({ defaults: { textLanguage: 'ar' } });
+    d.defaults.textLanguage = '';
+    expect(patchOf(before, d)).toEqual({ inherit: ['textLanguage'] });
+  });
+
+  it('is offered by name; what applies while it is empty is said, and from where', () => {
+    const t = setup(category(), 'fa');
+    expect(t.select.value).toBe('');
+    expect(t.select.options[0]!.textContent).toContain('Persian');
+    expect(t.select.closest('label')!.textContent).toContain('/drama/');
+    expect([...t.select.options].map((o) => o.value)).toContain('en');
+  });
+
+  it('the node’s own texts are in it: chosen here, inherited, or the channel’s', () => {
+    const t = setup(category(), 'fa');
+    expect(t.langs()).toEqual(['fa']);
+    t.choose('de');
+    expect(t.langs()).toEqual(['de']);
+    TestBed.resetTestingModule();
+    expect(setup(category()).langs()).toEqual(['ar']);
   });
 });

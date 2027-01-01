@@ -16,6 +16,7 @@ import type { Asset } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { SearchPanel } from './search-panel.ts';
+import { channelWritesIn } from '../testing/language.ts';
 
 const asset = (id: string, title = id): Asset => ({
   id,
@@ -142,6 +143,16 @@ describe('SearchPanel', () => {
     expect(fake.searchCalls).toEqual(['foo']); // whitespace is not a query
   });
 
+  it('a title found is marked with its language (EP-45.11)', () => {
+    const { fixture, component, fake } = setup();
+    channelWritesIn('fa');
+    component.onQuery('foo');
+    fake.searches[0]?.next({ items: [asset('a1'), { ...asset('a2'), textLanguage: 'en' }] });
+    fixture.detectChanges();
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('.list-row .label');
+    expect([...rows].map((r) => r.getAttribute('lang'))).toEqual(['fa', 'en']);
+  });
+
   it('EP-28.6: a facet chip filters — AND across facets, OR within; with filters, no query is needed', () => {
     const { component, fake } = setup();
     component.onQuery('foo');
@@ -173,7 +184,7 @@ describe('SearchPanel', () => {
     component.onQuery('foo');
     fake.searches[0]?.error(new Error('ECONNREFUSED postgres://user:pw@host'));
 
-    expect(component.error()).toBe('Could not search.');
+    expect(component.error()).toBe('search.error');
     expect(component.loading()).toBe(false);
   });
 });

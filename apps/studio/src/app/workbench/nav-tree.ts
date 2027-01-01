@@ -7,6 +7,8 @@ import {
   output,
   signal,
 } from '@angular/core';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { Num } from '../core/format.pipes.ts';
 
@@ -15,6 +17,8 @@ export interface NavNode {
   readonly id: string;
   /** Already translated. */
   readonly label: string;
+  /** Whose text it is, when it is the customer's prose (EP-45.11) and not Studio's word. */
+  readonly text?: ContentSource;
   /** A whole Codicon class; a group shows its chevron instead. */
   readonly icon?: string;
   readonly children?: readonly NavNode[];
@@ -41,7 +45,7 @@ interface Row {
 @Component({
   selector: 'atlas-nav-tree',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [ContentText, Num],
   template: `
     <ul class="tree nav-tree" role="tree" [attr.aria-label]="label()">
       @for (row of rows(); track row.node.id) {
@@ -72,7 +76,7 @@ interface Row {
           } @else if (row.node.icon) {
             <span [class]="'codicon ' + row.node.icon" aria-hidden="true"></span>
           }
-          <span class="label">{{ row.node.label }}</span>
+          <span class="label" [atlasText]="row.node.text ?? false">{{ row.node.label }}</span>
           @if (row.node.decoration) {
             <span class="decoration">{{ row.node.decoration }}</span>
           }

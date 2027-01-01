@@ -13,6 +13,7 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { of, switchMap } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import type {
   IssueKind,
   ItemType,
@@ -119,7 +120,7 @@ const EMPTY_FORM: NewItemForm = {
 @Component({
   selector: 'atlas-schedule-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, When, EditorHeader, ScheduleSend],
+  imports: [ContentText, Num, When, EditorHeader, ScheduleSend],
   template: `
     @if (loading()) {
       <div class="state">
@@ -283,7 +284,9 @@ const EMPTY_FORM: NewItemForm = {
                 </td>
                 <td>{{ locale.t(typeLabel(row.itemType)) }}</td>
                 <td class="title">
-                  {{ row.mediaTitle || row.description || row.mediaId || '—' }}
+                  <span [atlasText]="row.mediaTitle || row.description ? '' : false">{{
+                    row.mediaTitle || row.description || row.mediaId || '—'
+                  }}</span>
                   @if (row.itemType === 'media' || row.itemType === 'live') {
                     <details class="web" [attr.data-row]="row.key">
                       <summary [class.set]="hasWeb(row)">
@@ -295,6 +298,7 @@ const EMPTY_FORM: NewItemForm = {
                           <label>
                             <span>{{ locale.t('scheduleEditor.' + field) }}</span>
                             <textarea
+                              atlasText
                               rows="2"
                               maxlength="5000"
                               [attr.data-field]="field"
@@ -306,6 +310,7 @@ const EMPTY_FORM: NewItemForm = {
                           <label>
                             <span>{{ locale.t('scheduleEditor.' + field) }}</span>
                             <input
+                              atlasText
                               [attr.maxlength]="field === 'webTitle' ? 200 : 500"
                               [attr.data-field]="field"
                               [value]="row[field] ?? ''"
@@ -315,7 +320,7 @@ const EMPTY_FORM: NewItemForm = {
                         } @else {
                           <div class="read">
                             <span class="muted">{{ locale.t('scheduleEditor.' + field) }}</span>
-                            <span>{{ row[field] ?? '—' }}</span>
+                            <span atlasText>{{ row[field] ?? '—' }}</span>
                           </div>
                         }
                       }
@@ -383,7 +388,9 @@ const EMPTY_FORM: NewItemForm = {
                   <td class="dur">{{ minutes(child.durationSec) }}</td>
                   <td>{{ locale.t(typeLabel(child.itemType)) }}</td>
                   <td class="title">
-                    {{ child.mediaTitle || child.description || child.mediaId || '—' }}
+                    <span [atlasText]="child.mediaTitle || child.description ? '' : false">{{
+                      child.mediaTitle || child.description || child.mediaId || '—'
+                    }}</span>
                     @for (issue of issuesOf(child.id); track $index) {
                       <span class="flag" [attr.data-severity]="issue.severity">{{
                         locale.t(issueLabel(issue.kind))
@@ -451,6 +458,7 @@ const EMPTY_FORM: NewItemForm = {
             {{ locale.t('scheduleEditor.title') }}
             <input
               name="title"
+              atlasText
               [value]="form().title"
               (input)="setForm('title', $any($event.target).value)"
             />

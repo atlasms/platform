@@ -4,6 +4,7 @@ import { map, type Observable } from 'rxjs';
 import { AssetsService } from './assets.service.ts';
 import { CategoriesService } from './categories.service.ts';
 import { categoryLabel } from './category-tree.ts';
+import { ContentLanguage } from './content-language.ts';
 import type {
   Asset,
   Category,
@@ -90,6 +91,7 @@ export class MediaBrowserStore {
   private readonly categoriesApi = inject(CategoriesService);
   private readonly vocabulariesApi = inject(VocabulariesService);
   private readonly peopleApi = inject(PeopleService);
+  private readonly content = inject(ContentLanguage);
   private readonly locale = inject(LocaleService);
   private readonly session = inject(SessionStore);
   private readonly ws = inject(WebSocketService);
@@ -301,8 +303,10 @@ export class MediaBrowserStore {
   }
 
   private loadCategories(): void {
-    this.categoriesApi.list().subscribe({
-      next: (all) => {
+    // The deprecated too: media stay in them, and their titles are in the language they say.
+    this.content.follow(this.categoriesApi.list(true)).subscribe({
+      next: (tree) => {
+        const all = tree.filter((c) => !c.deprecatedAt);
         this.categories.set(all);
         // A chosen category that has gone (deprecated, or moved out of reach) stops filtering.
         const chosen = this.filters().category ?? [];

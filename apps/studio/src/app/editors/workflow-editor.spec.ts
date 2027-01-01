@@ -24,6 +24,7 @@ import { formatWhen } from '../core/format.ts';
 import { OVERLAY_REFRESH_MS } from './instance-overlay.model.ts';
 import { parseObject, VALIDATE_DEBOUNCE_MS, WorkflowEditor } from './workflow-editor.ts';
 import { inOf, outOf } from './workflow-graph.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const definition = (): WorkflowDefinition => ({
   id: '01K00000000000000000000WF1',
@@ -323,6 +324,15 @@ describe('WorkflowEditor', () => {
     vi.advanceTimersByTime(0);
     expect(t.fake.validations.length).toBe(1);
     expect(t.component.dirty()).toBe(false);
+  });
+
+  it('its name and its steps’ names are in the channel’s language, a step’s kind in Studio’s (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.load();
+    expect(langsOf(t.root, 'h2', '.step .label', '.wf-name')).toEqual(['fa', 'fa', 'fa']);
+    expect(langsOf(t.root, '.exits [lang]', '.exits')).toEqual(['fa', null]);
+    expect(langsOf(t.root, 'atlas-editor-header .tag')).toEqual([null]);
   });
 
   it('with no open draft it shows the latest published version', () => {

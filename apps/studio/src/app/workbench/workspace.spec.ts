@@ -65,6 +65,14 @@ describe('the workspace document', () => {
     expect(fromDoc(doubled)!.editors.groups).toHaveLength(1);
   });
 
+  it('keeps the language of a tab’s title, so a restored one needs no read of its item (EP-45.11)', () => {
+    const doc = saved('خبر');
+    const tab = { ...doc.editors.groups[0]!.tabs[0]!, lang: 'fa' };
+    const editors = { ...doc.editors, groups: [{ ...doc.editors.groups[0]!, tabs: [tab] }] };
+    const back = fromDoc(JSON.parse(JSON.stringify(toDoc(editors, doc.sideBar))))!;
+    expect(back.editors.groups[0]!.tabs[0]!.lang).toBe('fa');
+  });
+
   it('never keeps `dirty`, and accepts back only a well-formed version-1 document', () => {
     const doc = saved('A');
     const dirty = toDoc(

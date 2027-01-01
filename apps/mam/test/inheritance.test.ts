@@ -10,6 +10,7 @@ import { validatePayload } from '@atlas/contracts';
 import {
   addDuration,
   expiryFrom,
+  isLanguageTag,
   MamService,
   parseDuration,
   sqliteAssetStore,
@@ -190,6 +191,67 @@ test('the asset’s own value overrides; `inherit` resets it to the category’s
   await assert.rejects(
     h.service.update(h.caller(), asset.id, { productionDate: '1 May' }),
     /productionDate must be a date/,
+  );
+});
+
+test('the language of the title and the description (EP-45.11): the category’s, until the asset says', async () => {
+  const h = harness();
+  const { drama, season } = await tree(h);
+  await h.service.updateCategory(h.caller(), drama.id, drama.version, {
+    defaults: { textLanguage: 'fa' },
+  });
+  const asset = await h.service.create(h.caller(), {
+    title: 'قسمت اول',
+    mediaType: 'video',
+    fileType: 'mxf',
+    categoryId: season.id,
+  });
+  assert.equal(asset.textLanguage, undefined, 'nothing is copied down');
+  const inherited = (await h.service.inherited(h.caller(), asset.id)).defaults.textLanguage;
+  assert.deepEqual([inherited?.value, inherited?.from.path], ['fa', '/drama/']);
+
+  // Whoever may write the title may say its language: both are `core`.
+  const own = await h.service.update(h.caller(), asset.id, {
+    title: 'Episode one',
+    textLanguage: 'en-GB',
+  });
+  assert.equal(own.textLanguage, 'en-GB');
+  assert.equal((await h.service.get(h.caller(), asset.id)).textLanguage, 'en-GB');
+  const reset = await h.service.update(h.caller(), asset.id, { inherit: ['textLanguage'] });
+  assert.equal(reset.textLanguage, undefined);
+
+  // At creation too.
+  const made = await h.service.create(h.caller(), {
+    title: 'Episode two',
+    mediaType: 'video',
+    fileType: 'mxf',
+    categoryId: season.id,
+    textLanguage: 'en',
+  });
+  assert.equal(made.textLanguage, 'en');
+});
+
+test('a language is a TAG: a name, or what no tag may be, is refused — on an asset and a category', async () => {
+  for (const ok of ['en', 'fa-IR', 'pt-BR', 'zh-Hant', 'ckb', 'EN-gb']) {
+    assert.equal(isLanguageTag(ok), true, ok);
+  }
+  // `English` is well-formed (5 to 8 letters may be a language one day); no screen reader knows it.
+  const long = `en-x${'-abcdefgh'.repeat(4)}`; // well-formed, and longer than a reader must hold
+  for (const bad of [long, 'English', 'e', 'fa_IR', 'fa-', '', ' fa', 'en-', '12', 'فارسی']) {
+    assert.equal(isLanguageTag(bad), false, bad);
+  }
+  const h = harness();
+  const { season } = await tree(h);
+  const input = { title: 'T', mediaType: 'video', fileType: 'mxf', categoryId: season.id };
+  await assert.rejects(
+    h.service.create(h.caller(), { ...input, textLanguage: 'English' }),
+    /textLanguage must be a language tag/,
+  );
+  await assert.rejects(
+    h.service.updateCategory(h.caller(), season.id, season.version, {
+      defaults: { textLanguage: 'fa_IR' },
+    }),
+    /defaults\.textLanguage must be a language tag/,
   );
 });
 

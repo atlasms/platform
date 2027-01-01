@@ -7,6 +7,7 @@ import { AssetsService } from '../core/assets.service.ts';
 import type { Asset, ShotList, ShotListItemInput } from '../core/generated/mam.types.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { AssetShotList } from './asset-shotlist.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const ASSET_ID = '01K00000000000000000000AST';
 const asset = (version = 4): Asset =>
@@ -101,6 +102,13 @@ describe('AssetShotList — the asset’s notable segments', () => {
     t.answer(LIST);
     expect(t.inputs().map((i) => i.value)).toEqual(['00:00:00.000', '00:00:04.000', 'Opening']);
     expect((t.root.querySelector('.save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('a shot is described in the asset’s language; its timecodes are in none (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.answer(LIST);
+    expect(langsOf(t.root, 'input.description', 'input:not(.description)')).toEqual(['fa', null]);
   });
 
   it('adds a shot after the last, saves the whole list with ids kept, and shows what MAM stored', () => {

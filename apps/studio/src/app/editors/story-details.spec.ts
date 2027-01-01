@@ -10,6 +10,7 @@ import { SessionStore } from '../core/session.store.ts';
 import { expectAccessible } from '../testing/accessible.ts';
 import { EnglishLocale, FakeNewsroom, story, textOf, type } from '../testing/newsroom.ts';
 import { StoryDetails } from './story-details.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const S = story('PORT', { title: 'Port strike', estDurationSec: 95, version: 3 });
 
@@ -90,6 +91,17 @@ describe('a story’s details (EP-38.9)', () => {
     expect(t.saved).toEqual([after]);
     expect(t.form.dirty()).toBe(false);
     await expectAccessible(t.root);
+  });
+
+  it('its slug and title are in the channel’s language, its length in none (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.draw();
+    expect(langsOf(t.root, '[name=slug]', '[name=title]', '[name=estimate]')).toEqual([
+      'fa',
+      'fa',
+      null,
+    ]);
   });
 
   it('a story taken by whoever presses for it is saved with the rest', () => {

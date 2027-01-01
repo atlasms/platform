@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import { effect, inject, Injectable, Injector, signal } from '@angular/core';
 import type { Subscription } from 'rxjs';
 import { brandCss, brandOf, type Brand } from './brand.ts';
+import { ContentLanguage } from './content-language.ts';
 import { SessionStore } from './session.store.ts';
 import { SettingsService } from './settings.service.ts';
 
@@ -27,12 +28,16 @@ const modeOf = (value: unknown): ThemeMode =>
  * when the session starts and again whenever the channel changes (EP-30.4), so a channel's brand
  * never shows in another's; both dropped on sign-out. Started once, by the workbench.
  *
+ * The same answer carries the language the channel writes in (EP-45.11); {@link ContentLanguage}
+ * keeps it.
+ *
  * A failed read keeps what is shown — a look is never a reason to fail.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeStore {
   private readonly settings = inject(SettingsService);
   private readonly session = inject(SessionStore);
+  private readonly content = inject(ContentLanguage);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
 
@@ -58,6 +63,7 @@ export class ThemeStore {
         if (channelId === this.channelId) return;
         this.channelId = channelId;
         this.apply({});
+        this.content.reset();
         if (channelId === null) {
           // Signed out: the next person starts from the system's palette, not this one's.
           this.applyMode('system');
@@ -85,6 +91,7 @@ export class ThemeStore {
             accentDark: setting('brand.accentDark')?.resolved.value,
           }),
         );
+        this.content.setChannel(setting('content.language')?.resolved.value);
         const mode = setting('theme.mode');
         this.applyMode(modeOf(mode?.resolved.value));
         this.userVersion = mode?.levels.user?.version;

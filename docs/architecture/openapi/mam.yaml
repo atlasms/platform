@@ -1020,6 +1020,7 @@ components:
         supplyType: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live supply-type term (EP-28.3).' }
         productionGroup: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live production-group term (EP-28.3).' }
         productionDate: { type: string, format: date, description: A media default (EP-28.2). }
+        textLanguage: { type: string, maxLength: 35, example: fa-IR, description: 'A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel''s content.language (IAM, /settings/studio).' }
         subjectIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Subject TERM ids (EP-28.4). Absent inherits the category chain''s list; present — even empty — replaces it.' }
         classificationIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Classification TERM ids (EP-28.4). Absent inherits; present replaces.' }
         cast: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/CastEntry' }, description: 'Cast & crew (EP-28.5), inherited PER ROLE: a role named here replaces the category''s people for it; every other role is inherited.' }
@@ -1061,6 +1062,7 @@ components:
         supplyType: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live supply-type term (EP-28.3).' }
         productionGroup: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live production-group term (EP-28.3).' }
         productionDate: { type: string, format: date, description: A media default (EP-28.2). }
+        textLanguage: { type: string, maxLength: 35, example: fa-IR, description: 'A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel''s content.language (IAM, /settings/studio).' }
         subjectIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Subject TERM ids (EP-28.4). Absent inherits the category chain''s list; present — even empty — replaces it.' }
         classificationIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Classification TERM ids (EP-28.4). Absent inherits; present replaces.' }
         cast: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/CastEntry' }, description: 'Cast & crew (EP-28.5), inherited PER ROLE: a role named here replaces the category''s people for it; every other role is inherited.' }
@@ -1080,6 +1082,7 @@ components:
         supplyType: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live supply-type term (EP-28.3).' }
         productionGroup: { type: string, maxLength: 128, description: 'A media default (EP-28.2): the id of a live production-group term (EP-28.3).' }
         productionDate: { type: string, format: date, description: A media default (EP-28.2). }
+        textLanguage: { type: string, maxLength: 35, example: fa-IR, description: 'A media default (EP-45.11): the language the title and the description are written in, as a BCP 47 tag — not the language spoken in the media. What a screen reader pronounces them in (WCAG 3.1.2). Absent, the category chain supplies it; absent there too, a reader falls back to the channel''s content.language (IAM, /settings/studio).' }
         subjectIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Subject TERM ids (EP-28.4). Absent inherits the category chain''s list; present — even empty — replaces it.' }
         classificationIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' }, description: 'Classification TERM ids (EP-28.4). Absent inherits; present replaces.' }
         cast: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/CastEntry' }, description: 'Cast & crew (EP-28.5), inherited PER ROLE: a role named here replaces the category''s people for it; every other role is inherited.' }
@@ -1089,7 +1092,7 @@ components:
         expiresAt: { type: string, format: date-time }
         inherit:
           type: array
-          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, cast] }
+          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, textLanguage, subjectIds, classificationIds, cast] }
           description: 'Media defaults the asset stops setting, so its category''s value shows through again — reset to inherited (EP-28.2/28.4). Not with a value for the same field.'
     Category:
       type: object
@@ -1189,11 +1192,11 @@ components:
         featured: { type: boolean, description: 'EP-37.3: the site features media here. Inherited when absent.' }
         inherit:
           type: array
-          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry, showInEpg, epgTitle, epgDescription, webState, sendTrigger, webKeepDuration, publishStart, publishEnd, webCategory, webTarget, webTitle, webSummary, webDescription, featured] }
+          items: { type: string, enum: [structureId, genre, supplyType, productionGroup, productionDate, textLanguage, subjectIds, classificationIds, tags, cast, reviewNeeded, keepDuration, defaultExpiry, showInEpg, epgTitle, epgDescription, webState, sendTrigger, webKeepDuration, publishStart, publishEnd, webCategory, webTarget, webTitle, webSummary, webDescription, featured] }
           description: 'Defaults or policies this node stops setting, so they are inherited again. Not with a value for the same field.'
     MediaDefaultField:
       type: string
-      enum: [structureId, genre, supplyType, productionGroup, productionDate]
+      enum: [structureId, genre, supplyType, productionGroup, productionDate, textLanguage]
       description: 'A media default (data-model §2.1): a field of the asset a category supplies when the asset sets none.'
     MediaDefaults:
       type: object
@@ -1205,6 +1208,7 @@ components:
         supplyType: { type: string, maxLength: 128 }
         productionGroup: { type: string, maxLength: 128 }
         productionDate: { type: string, format: date }
+        textLanguage: { type: string, maxLength: 35, example: fa-IR, description: 'The language media here have their titles and descriptions in, a BCP 47 tag (EP-45.11).' }
         subjectIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' } }
         classificationIds: { type: array, maxItems: 50, uniqueItems: true, items: { $ref: '#/components/schemas/Ulid' } }
         tags: { type: array, maxItems: 50, items: { type: string, maxLength: 64 }, description: 'Tag labels for media with no tags of their own (EP-28.4); stored cleaned and de-duplicated.' }
@@ -1247,6 +1251,7 @@ components:
             supplyType: { $ref: '#/components/schemas/InheritedString' }
             productionGroup: { $ref: '#/components/schemas/InheritedString' }
             productionDate: { $ref: '#/components/schemas/InheritedString' }
+            textLanguage: { $ref: '#/components/schemas/InheritedString' }
             subjectIds: { $ref: '#/components/schemas/InheritedStringList' }
             classificationIds: { $ref: '#/components/schemas/InheritedStringList' }
             tags: { $ref: '#/components/schemas/InheritedStringList', description: 'Only for an asset with no tags of its own.' }

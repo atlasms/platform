@@ -37,6 +37,7 @@ interface SettingRow {
       [error]="error()"
       [paneOpen]="paneOpen()"
       [paneTitle]="paneName()"
+      paneText="en"
       [(filter)]="filter"
       (refresh)="load()"
       (closePane)="closePane()"
@@ -74,6 +75,8 @@ export class SettingsCollection extends CollectionBase<SettingRow> {
       key: 'label',
       label: this.locale.t('grid.label'),
       value: (r) => r.view.descriptor.label ?? r.view.key,
+      // A service describes its settings in its code, and that is in English.
+      text: () => 'en',
     },
     { key: 'key', label: this.locale.t('grid.key'), value: (r) => this.rowId(r), mono: true },
     { key: 'value', label: this.locale.t('settings.current'), value: (r) => this.shown(r.view) },

@@ -111,6 +111,8 @@ const ASSET_TARGETS: Readonly<Record<string, Target>> = {
   allowedBroadcastCount: { kind: 'integer' },
   durationSec: { kind: 'number' },
   productionDate: { kind: 'date' },
+  // EP-45.11: the language the title and the description are written in.
+  textLanguage: { kind: 'language' },
   expiresAt: { kind: 'date-time' },
   genre: { kind: 'term', vocabulary: 'genre' },
   supplyType: { kind: 'term', vocabulary: 'supply-type' },

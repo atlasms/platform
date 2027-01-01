@@ -42,6 +42,7 @@ Solid lines = MAM-owned; dotted lines = **cross-service read views** (§1.9).
 | `channelId` | ChannelId | Tenant scope. |
 | `title` | string | |
 | `description` | text | Summary. |
+| `textLanguage` | BCP 47 tag? | The language the **title and description are written in** (`fa`, `pt-BR`) — not the one spoken in the media. A media default (§2.7); see §2.7c (EP-45.11). |
 | `mediaType` | ref → media-type vocab | The media **kind** — **video, photo, audio, live event, …**; one per asset. Drives the extensible field schema + the expected file set. |
 | `categoryId` | ULID → Category | Hierarchical taxonomy (§1.3). |
 | `structureId` | ULID → Structure? | Editorial format/genre — animation, drama, news, … (one per asset, §1.3). |
@@ -64,7 +65,7 @@ Solid lines = MAM-owned; dotted lines = **cross-service read views** (§1.9).
 
 Extensible, type/category-specific fields live in **AssetExtended** (document store) keyed by
 `assetId` — governed by **FieldSchema** per `mediaType`/category ([FR-MAM-2](../requirements/05-functional-requirements.md#mam)).
-Editorial/production fields (`genre`, `supplyType`, `productionGroup`, `productionDate`) and the
+Editorial/production fields (`genre`, `supplyType`, `productionGroup`, `productionDate`), `textLanguage` and the
 classification/subject/tag/cast defaults are **inherited from the asset's category** (§2.2),
 overridable per asset.
 
@@ -233,7 +234,7 @@ erDiagram
 |-------|--------|
 | **Identity / hierarchy** | `id`, `channelId`, `parentId?`, `path` (materialized), `title` |
 | **Organizational** | `kind` (**department → program → season → …**) — the node's role in the tree |
-| **Inheritable media defaults** | `structureId?`, `genre?`, `supplyType?`, `productionGroup?`, `productionDate?`, + xref defaults: **subjects**, **classifications**, **tags**, **cast & crew** (people + role) |
+| **Inheritable media defaults** | `structureId?`, `genre?`, `supplyType?`, `productionGroup?`, `productionDate?`, `textLanguage?`, + xref defaults: **subjects**, **classifications**, **tags**, **cast & crew** (people + role) |
 | **Inheritable policies** | `keepDuration?` (**online-retention after use** → HSM demotes to near-line/offline; null = keep online **indefinitely**, §2.5); `reviewNeeded` (bool — media here requires approval); `mediaAddable` (bool — may media be added **directly** here) |
 | **EPG** | `showInEpg` (bool), `epgTitle`, `epgDescription` |
 | **Web/platform profile** | see §2.4 (`CATEGORY_WEB`) |
@@ -373,7 +374,8 @@ profile follow in EP-28. Decided with the product owner:
 Decided with the product owner: inheritance is **live per field**, and when the lists arrive an
 asset's own list **replaces** the category's, the same rule as every scalar here.
 
-- **Media defaults** — `structureId`, `genre`, `supplyType`, `productionGroup`, `productionDate`.
+- **Media defaults** — `structureId`, `genre`, `supplyType`, `productionGroup`, `productionDate`,
+  `textLanguage` (EP-45.11).
   A category SETS any of them in `defaults`; an asset sets them as its own fields. For each, the
   NEAREST level that sets a value wins: the asset, then its category, then up the chain to the
   root. Nothing is copied down — the value is resolved when it is read — so editing a category's
@@ -459,6 +461,28 @@ category that names it; `inherit: ['cast']` gives every role back. The old `POST
 /assets/{id}/people` stub is gone — cast is written with the asset. Starter roles: Viewer and
 Editor read the register (`people:read`), the Librarian keeps it (`people:admin`). Not yet: search
 by person (EP-28.6), AI face-match suggestions (FR-PPL-5), image upload.
+
+### 2.7c As built — the language of a text (EP-45.11)
+
+A screen reader pronounces a text by the rules of the language it is told. Until a title could say
+which one it is in, a Persian title in an English Studio was read as if it were English (WCAG 3.1.2).
+
+**`textLanguage`** is the language the title and the description are **written in**, as a BCP 47 tag.
+It is not the language spoken in the media, which is a property of an audio track. The nearest level
+that says it wins:
+
+1. the asset's own `textLanguage`;
+2. its category's default, then the categories above it — live, like every media default (§2.7);
+3. the channel's `content.language` setting ([iam.md §13c](services/iam.md));
+4. otherwise nothing is claimed, as before.
+
+- MAM answers 1 and 2 (`GET /assets/{id}/inherited`). It does not know 3: the channel's language is
+  about everything its people write, not only media, so it is a setting, and the reader adds it.
+- MAM refuses what is not a language tag (422). `English` is not one; `en` is.
+- It is in the field group `core`, as the title is, and a new version of an asset keeps it.
+- An inbound feed can map it ([integration-feeds.md §6.2](services/integration-feeds.md)).
+- A story, a rundown, a comment and a schedule slot have no language of their own and take the
+  channel's. A wire item has one already (`language`), from its feed.
 
 ### 2.8 As built — controlled vocabularies (EP-28.3)
 

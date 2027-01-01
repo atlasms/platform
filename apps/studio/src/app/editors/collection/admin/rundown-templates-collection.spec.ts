@@ -10,6 +10,7 @@ import { expectAccessible } from '../../../testing/accessible.ts';
 import { EnglishLocale, FakeNewsroom, textOf } from '../../../testing/newsroom.ts';
 import { EditorStore } from '../../../workbench/editor.store.ts';
 import { RundownTemplatesCollection } from './rundown-templates-collection.ts';
+import { channelWritesIn, langsOf } from '../../../testing/language.ts';
 
 const SIX: RundownTemplate = {
   id: 't6',
@@ -123,6 +124,13 @@ describe('the rundown templates (EP-38.10)', () => {
     ]);
     await t.pick(SIX);
     await expectAccessible(t.root);
+  });
+
+  it('its stories’ names are in the channel’s language (EP-45.11)', async () => {
+    const t = await setup();
+    channelWritesIn('fa');
+    await t.pick(SIX);
+    expect(langsOf(t.root, '[name=slug]')).toEqual(['fa']);
   });
 
   it('is saved over the version it was read at', async () => {

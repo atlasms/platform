@@ -23,6 +23,7 @@ import {
 } from '../../../testing/newsroom.ts';
 import { EditorStore } from '../../../workbench/editor.store.ts';
 import { StoriesCollection } from './stories-collection.ts';
+import { channelWritesIn, langsOf } from '../../../testing/language.ts';
 
 const PORT = story('PORT', { title: 'Port strike', assignee: 'u1', status: 'review' });
 const { rundownId: _, ...LOOSE } = story('WEATHER', { assignee: 'u2' });
@@ -100,6 +101,17 @@ describe('the Stories view (EP-38.9)', () => {
     expect(textOf(t.root, '.story .text')).toBe('The port is shut.');
     t.press('button.open-story');
     expect(t.tab()).toMatchObject({ type: 'story', resourceId: PORT.id, title: 'PORT' });
+  });
+
+  it('a story’s name, title, rundown and script are in the channel’s language (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.press(`[data-row="${PORT.id}"]`);
+    t.answer('script', scriptOf([paragraph('a', 'The port is shut.')]));
+    const cell = (n: number) => `tr[data-row="${PORT.id}"] td:nth-child(${n})`;
+    expect(
+      langsOf(t.root, cell(1), cell(2), cell(3), cell(4), '.pane-title', '.story .text'),
+    ).toEqual(['fa', 'fa', null, 'fa', 'fa', 'fa']);
   });
 
   it('is narrowed by Newsroom, to a status or to those in no rundown', () => {

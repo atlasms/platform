@@ -25,6 +25,8 @@ export interface EditorTab {
   readonly pinned: boolean;
   /** Unsaved changes: shown as a dot, and confirmed before closing. */
   readonly dirty: boolean;
+  /** The language its title is in, where the item says so itself (EP-45.11); else the channel's. */
+  readonly lang?: string;
 }
 
 /** One tab strip plus its visible editor. Groups sit side by side when the area is split. */
@@ -77,6 +79,12 @@ export function titleKeyOf(tab: Pick<EditorTab, 'type' | 'resourceId'>): string 
   const match = COLLECTION_TITLES.find(([prefix]) => tab.resourceId.startsWith(prefix));
   return match ? match[1] + tab.resourceId.slice(match[0].length) : null;
 }
+
+/** What holds the customer's prose for a title: an asset's, a story's — not a name, nor Studio's words. */
+const TITLED: ReadonlySet<string> = new Set(['asset', 'story', 'rundown', 'workflow']);
+
+/** Whether a tab's title is the customer's text, which has a language of its own (EP-45.11). */
+export const hasContentTitle = (tab: Pick<EditorTab, 'type'>): boolean => TITLED.has(tab.type);
 
 /** A tab's title as shown: its key in the language chosen now, else the title it was opened with. */
 export function tabTitle(
@@ -294,6 +302,12 @@ export function setDirty(layout: EditorLayout, id: string, dirty: boolean): Edit
 /** A tab's title, as what it holds is now called — a workflow renamed in its designer. */
 export function setTitle(layout: EditorLayout, id: string, title: string): EditorLayout {
   return mapTab(layout, id, (tab) => (tab.title === title ? tab : { ...tab, title }));
+}
+
+/** The language that title is in; null where the item does not say, and it is the channel's. */
+export function setLanguage(layout: EditorLayout, id: string, lang: string | null): EditorLayout {
+  if ((findTab(layout, id)?.tab.lang ?? null) === lang) return layout;
+  return mapTab(layout, id, ({ lang: _, ...tab }) => (lang === null ? tab : { ...tab, lang }));
 }
 
 export function togglePin(layout: EditorLayout, id: string): EditorLayout {

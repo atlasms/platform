@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, Subject } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { When } from '../core/format.pipes.ts';
 import { fill } from '../core/format.ts';
@@ -45,7 +46,7 @@ const MEDIA_SETTLE_MS = 1500;
 @Component({
   selector: 'atlas-story-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditorHeader, PersonName, StoryDetails, StoryScript, StoryWire, When],
+  imports: [ContentText, EditorHeader, PersonName, StoryDetails, StoryScript, StoryWire, When],
   providers: [ScriptStore],
   template: `
     @if (gone()) {
@@ -54,7 +55,7 @@ const MEDIA_SETTLE_MS = 1500;
         <section class="lost">
           <h3>{{ locale.t('story.lost') }}</h3>
           @for (text of lost(); track $index) {
-            <blockquote dir="auto">{{ text }}</blockquote>
+            <blockquote dir="auto" atlasText>{{ text }}</blockquote>
           }
         </section>
       }
@@ -64,7 +65,7 @@ const MEDIA_SETTLE_MS = 1500;
         <button type="button" (click)="refresh()">{{ locale.t('common.retry') }}</button>
       </div>
     } @else if (story(); as s) {
-      <atlas-editor-header [heading]="s.slug" [version]="s.version">
+      <atlas-editor-header [heading]="s.slug" headingText="" [version]="s.version">
         <span
           class="tag"
           [class.info]="s.status === 'review' || s.status === 'onair'"
@@ -72,7 +73,7 @@ const MEDIA_SETTLE_MS = 1500;
           >{{ locale.t('story.status.' + s.status) }}</span
         >
         @if (rundown(); as r) {
-          <button type="button" class="link in-rundown" (click)="openIt(r)">
+          <button type="button" class="link in-rundown" atlasText (click)="openIt(r)">
             {{ titleOf(r) }}
           </button>
         } @else if (!s.rundownId) {
@@ -120,7 +121,7 @@ const MEDIA_SETTLE_MS = 1500;
           <p class="sent-back warning-text">
             <span class="codicon codicon-warning" aria-hidden="true"></span>
             <span
-              >{{ locale.t('story.sentBack') }} <bdi>{{ reason }}</bdi></span
+              >{{ locale.t('story.sentBack') }} <bdi atlasText>{{ reason }}</bdi></span
             >
           </p>
         }
@@ -184,6 +185,7 @@ const MEDIA_SETTLE_MS = 1500;
                 <span>{{ locale.t('story.reason') }}</span>
                 <textarea
                   name="reason"
+                  atlasText
                   rows="2"
                   dir="auto"
                   maxlength="1000"

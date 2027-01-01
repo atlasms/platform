@@ -20,6 +20,7 @@ import {
 } from '../testing/newsroom.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { NewsroomPanel } from './newsroom-panel.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const at = (date: string, time: string) => instantAt(date, time, browserZone())!;
 const rundown = (id: string, date: string, time: string, over: Partial<Rundown> = {}): Rundown =>
@@ -112,6 +113,15 @@ describe('the Newsroom panel (EP-38.8)', () => {
     expect(rows[2]).toMatch(/12:30 AM Late.*Draft/);
     expect(rows[3]).toBe('Dec 31, 2026');
     expect(rows[4]).toMatch(/Old/);
+  });
+
+  it('a bulletin’s title is in the channel’s language, a day and a view in Studio’s (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.draw();
+    expect(
+      langsOf(t.root, '[data-node="rundown:Six"] .label', '[data-node="view:stories"] .label'),
+    ).toEqual(['fa', null]);
   });
 
   it('opens one as a tab named by its day', () => {

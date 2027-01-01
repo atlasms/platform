@@ -11,6 +11,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { ContentText } from '../core/content-text.directive.ts';
 import { Announcer } from '../core/announcer.ts';
 import { Num, When } from '../core/format.pipes.ts';
 import { fill } from '../core/format.ts';
@@ -40,7 +41,7 @@ const KINDS: readonly ParagraphKind[] = ['read', 'clip', 'note'];
 @Component({
   selector: 'atlas-story-script',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MediaTitle, Num, PersonName, StoryClip, When],
+  imports: [ContentText, MediaTitle, Num, PersonName, StoryClip, When],
   host: {
     '(window:beforeunload)': 'onBeforeUnload($event)',
     '(document:visibilitychange)': 'store.saveTyped()',
@@ -212,6 +213,7 @@ const KINDS: readonly ParagraphKind[] = ['read', 'clip', 'note'];
             @if (open(r)) {
               <textarea
                 name="text"
+                atlasText
                 dir="auto"
                 rows="2"
                 maxlength="20000"
@@ -223,7 +225,7 @@ const KINDS: readonly ParagraphKind[] = ['read', 'clip', 'note'];
                 (keydown)="onKey($event, r.id)"
               ></textarea>
             } @else if (r.draft.text) {
-              <p class="text" dir="auto">{{ r.draft.text }}</p>
+              <p class="text" dir="auto" atlasText>{{ r.draft.text }}</p>
             }
 
             @switch (r.state) {
@@ -246,7 +248,7 @@ const KINDS: readonly ParagraphKind[] = ['read', 'clip', 'note'];
                           <span class="muted ltr">{{ span(ref.inSec, ref.outSec) }}</span>
                         </p>
                       }
-                      <p class="text" dir="auto">{{ theirs.text }}</p>
+                      <p class="text" dir="auto" atlasText>{{ theirs.text }}</p>
                     </blockquote>
                     <button type="button" class="mine" (click)="store.keepMine(r.id)">
                       {{ locale.t('script.keepMine') }}

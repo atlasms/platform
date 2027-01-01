@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import type { Observable } from 'rxjs';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import { Announcer } from '../../../core/announcer.ts';
 import { fill } from '../../../core/format.ts';
 import type {
@@ -44,7 +45,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
 @Component({
   selector: 'atlas-rundown-templates-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CollectionLayout, DataGrid, Problem],
+  imports: [ContentText, CollectionLayout, DataGrid, Problem],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('admin.rundownTemplates')"
@@ -170,6 +171,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
                     <span>{{ locale.t('story.slug') }}</span>
                     <input
                       name="slug"
+                      atlasText
                       required
                       maxlength="120"
                       autocomplete="off"
@@ -202,6 +204,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
                     <span>{{ locale.t('story.title') }}</span>
                     <input
                       name="title"
+                      atlasText
                       dir="auto"
                       maxlength="300"
                       autocomplete="off"

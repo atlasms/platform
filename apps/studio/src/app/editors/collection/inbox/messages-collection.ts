@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { map } from 'rxjs';
+import { ContentText } from '../../../core/content-text.directive.ts';
 import type { Message } from '../../../core/generated/notifications.types.ts';
 import { InboxService } from '../../../core/inbox.service.ts';
 import { InboxStore } from '../../../core/inbox.store.ts';
@@ -26,7 +27,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
 @Component({
   selector: 'atlas-messages-collection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CollectionLayout, DataGrid],
+  imports: [ContentText, FormsModule, CollectionLayout, DataGrid],
   template: `
     <atlas-collection-layout
       [heading]="locale.t('inboxPanel.view.messages')"
@@ -72,7 +73,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
           </label>
           <label>
             <span>{{ locale.t('inboxPanel.message') }}</span>
-            <textarea name="body" rows="6" maxlength="4000" [(ngModel)]="body"></textarea>
+            <textarea name="body" atlasText rows="6" maxlength="4000" [(ngModel)]="body"></textarea>
           </label>
           @if (createError()) {
             <p class="error" role="alert">{{ createError() }}</p>
@@ -91,7 +92,7 @@ import { DataGrid, type GridColumn } from '../data-grid.ts';
             <dt>{{ locale.t('grid.sent') }}</dt>
             <dd>{{ when(m.sentAt) }}</dd>
           </dl>
-          <p class="body">{{ m.body }}</p>
+          <p class="body" atlasText>{{ m.body }}</p>
         </div>
       }
     </atlas-collection-layout>
@@ -122,7 +123,12 @@ export class MessagesCollection extends CollectionBase<Message> implements OnIni
       value: (m) => recipientsOf(m),
       width: '12rem',
     },
-    { key: 'body', label: this.locale.t('inboxPanel.message'), value: (m) => m.body },
+    {
+      key: 'body',
+      label: this.locale.t('inboxPanel.message'),
+      value: (m) => m.body,
+      text: () => '',
+    },
     {
       key: 'sent',
       label: this.locale.t('grid.sent'),

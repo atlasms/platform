@@ -13,6 +13,7 @@ import { Viewport } from '../core/viewport.ts';
 import { EditorArea } from './editor-area.ts';
 import { EditorStore } from './editor.store.ts';
 import { expectAccessible } from '../testing/accessible.ts';
+import { channelWritesIn } from '../testing/language.ts';
 
 function setup() {
   TestBed.configureTestingModule({
@@ -59,6 +60,19 @@ describe('EditorArea tabs', () => {
     expect(close.tagName).not.toBe('BUTTON');
     expect(close.tabIndex).toBe(-1);
     expect(close.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('a title in the customer’s language says so; a view of Studio’s own does not (EP-45.11)', () => {
+    const { store, fixture, root } = setup();
+    channelWritesIn('fa');
+    store.open({ type: 'story', resourceId: 's1', title: 'PORT' });
+    store.open({ type: 'asset', resourceId: 'm1', title: 'Hafen' });
+    store.setLanguage('asset:m1', 'de');
+    store.open({ type: 'collection', resourceId: 'inbox/tasks', title: 'Tasks' });
+    store.open({ type: 'feed', resourceId: 'f1', title: 'Agency' });
+    fixture.detectChanges();
+    const labels = [...root.querySelectorAll('[role=tab] .label')];
+    expect(labels.map((l) => l.getAttribute('lang'))).toEqual([null, null, 'fa', 'de', null, null]);
   });
 
   it('move with the arrows, Home and End — selecting as they go, mirrored right to left', () => {

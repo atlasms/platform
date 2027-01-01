@@ -235,6 +235,11 @@ the row, its `audit.recorded` (entity `setting`, `studio.<key>@<level>[:<scopeId
   than **4.5:1** contrast against its palette's background (`#ffffff`, `#1f1f1f`) — the accent is
   link and label text, not only fill — a 422 whose `details.problems` names the key, which Studio's
   generated Settings view shows under the level.
+- **`content.language`** (EP-45.11, `channel` scope): the language the channel's people write in, a
+  BCP 47 tag (`fa`, `pt-BR`), unset by default. It is the last word on the language of a text, after
+  the asset and its categories ([data model §2.7c](../data-model.md#27c-as-built--the-language-of-a-text-ep-4511)).
+  It sits here, and not in MAM's settings, because everyone signed in needs it before the first title
+  is shown and this is the area all of them may read.
 - A session with no channel (a platform principal) reads the platform's values alone and cannot
   write a channel value.
 - **`theme.mode`** (EP-30.6, `user` scope): `system` (the default — the OS's light or dark),

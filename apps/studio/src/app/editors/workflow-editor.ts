@@ -24,6 +24,7 @@ import {
   type FMoveNodesEvent,
   type FSelectionChangeEvent,
 } from '@foblex/flow';
+import { ContentText } from '../core/content-text.directive.ts';
 import type {
   StepConfig,
   StepKind,
@@ -129,6 +130,7 @@ const graphOf = (d: WorkflowDefinition) =>
   // EP-45.5: Foblex's keyboard layer, its messages from the locales.
   providers: [provideFlowA11y()],
   imports: [
+    ContentText,
     When,
     Problem,
     FFlowModule,
@@ -141,7 +143,11 @@ const graphOf = (d: WorkflowDefinition) =>
   template: `
     <atlas-flow-theme />
     @if (workflow(); as w) {
-      <atlas-editor-header [heading]="def()?.name || w.name" [version]="headVersion(w)">
+      <atlas-editor-header
+        [heading]="def()?.name || w.name"
+        headingText=""
+        [version]="headVersion(w)"
+      >
         <span class="tag" [class.success]="w.state === 'active'">{{
           locale.t('workflowsPanel.state.' + w.state)
         }}</span>
@@ -314,7 +320,7 @@ const graphOf = (d: WorkflowDefinition) =>
                     ></div>
                   }
                   <span class="codicon glyph {{ glyph(n.kind) }}" aria-hidden="true"></span>
-                  <span class="label">{{ n.label }}</span>
+                  <span class="label" atlasText>{{ n.label }}</span>
                   @if (n.source) {
                     <div
                       fConnector
@@ -356,7 +362,7 @@ const graphOf = (d: WorkflowDefinition) =>
                   (keydown)="onOutlineKey($event)"
                 >
                   <span class="codicon {{ glyph(row.step.kind) }}" aria-hidden="true"></span>
-                  <span class="name">{{ row.step.name || row.step.id }}</span>
+                  <span class="name" atlasText>{{ row.step.name || row.step.id }}</span>
                   <span class="kind">{{ locale.t('workflowEditor.kind.' + row.step.kind) }}</span>
                   @if (markerOf(row.step.id); as m) {
                     <span class="marker">{{
@@ -373,7 +379,7 @@ const graphOf = (d: WorkflowDefinition) =>
                       @if (row.exits.length > 0) {
                         <span class="codicon codicon-arrow-right flip" aria-hidden="true"></span>
                         <span class="sr-only">{{ locale.t('workflowEditor.goesTo') }}</span>
-                        {{ exitNames(row) }}
+                        <span atlasText>{{ exitNames(row) }}</span>
                       } @else {
                         {{ locale.t('workflowEditor.noExits') }}
                       }
@@ -464,6 +470,7 @@ const graphOf = (d: WorkflowDefinition) =>
               {{ locale.t('workflowEditor.stepName') }}
               <input
                 class="step-name"
+                atlasText
                 [value]="s.name ?? ''"
                 [disabled]="!canEdit()"
                 (input)="rename(s.id, $any($event.target).value)"
@@ -476,7 +483,7 @@ const graphOf = (d: WorkflowDefinition) =>
                 @for (x of exitsOf(s.id); track x.transition.id) {
                   <button type="button" class="link exit" (click)="pickEdge(x.transition.id)">
                     <span class="codicon codicon-arrow-right flip" aria-hidden="true"></span>
-                    {{ x.to?.name || x.transition.to }}
+                    <span atlasText>{{ x.to?.name || x.transition.to }}</span>
                     @if (x.transition.name || x.transition.when) {
                       <span class="muted">({{ x.transition.name || x.transition.when }})</span>
                     }
@@ -492,7 +499,7 @@ const graphOf = (d: WorkflowDefinition) =>
                   >
                     <option value="" selected>{{ locale.t('workflowEditor.connectTo') }}</option>
                     @for (target of targetsOf(s.id); track target.id) {
-                      <option [value]="target.id">{{ target.name || target.id }}</option>
+                      <option atlasText [value]="target.id">{{ target.name || target.id }}</option>
                     }
                   </select>
                 }
@@ -597,11 +604,11 @@ const graphOf = (d: WorkflowDefinition) =>
             }
             <p class="ends">
               {{ locale.t('workflowEditor.edgeFrom') }}
-              <button type="button" class="link from" (click)="pickStep(e.from)">
+              <button type="button" class="link from" atlasText (click)="pickStep(e.from)">
                 {{ stepName(e.from) }}
               </button>
               {{ locale.t('workflowEditor.edgeTo') }}
-              <button type="button" class="link to" (click)="pickStep(e.to)">
+              <button type="button" class="link to" atlasText (click)="pickStep(e.to)">
                 {{ stepName(e.to) }}
               </button>
             </p>
@@ -614,6 +621,7 @@ const graphOf = (d: WorkflowDefinition) =>
                 {{ locale.t('workflowEditor.name') }}
                 <input
                   class="wf-name"
+                  atlasText
                   maxlength="200"
                   [value]="d.name ?? ''"
                   [disabled]="!canEdit()"
@@ -629,6 +637,7 @@ const graphOf = (d: WorkflowDefinition) =>
                 {{ locale.t('workflowEditor.description') }}
                 <textarea
                   class="wf-description"
+                  atlasText
                   rows="2"
                   [value]="d.description ?? ''"
                   [disabled]="!canEdit()"

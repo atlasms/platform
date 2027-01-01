@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Observable } from 'rxjs';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { Group, Role, RoleHolders, Rule, UserPage } from '../core/generated/iam.types.ts';
 import { GroupsService } from '../core/groups.service.ts';
 import { CategoryScope, describeScope } from '../core/category-scope.ts';
@@ -32,7 +33,7 @@ import { parsePermissions } from './user-editor.ts';
 @Component({
   selector: 'atlas-role-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, CategoryScope, EditorHeader],
+  imports: [ContentText, FormsModule, CategoryScope, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -72,6 +73,7 @@ import { parsePermissions } from './user-editor.ts';
               <span>{{ locale.t('admin.description') }}</span>
               <input
                 name="description"
+                atlasText
                 [ngModel]="description()"
                 (ngModelChange)="setDescription($event)"
               />

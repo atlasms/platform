@@ -24,6 +24,7 @@ import {
 } from '../testing/newsroom.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { RundownEditor } from './rundown-editor.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const [A, B, C] = [story('PORT'), story('BUDGET'), story('CUP')];
 const WRITER = ['news:read', 'news:write'];
@@ -131,6 +132,18 @@ describe('a rundown on screen (EP-38.8)', () => {
       'Stories: 3 · 2:35 of 30:00 · 27:25 short · 1 with no length yet, not counted',
     );
     expect(t.tab()?.title).toBe('\u2068News at six\u2069 · Jan 1');
+  });
+
+  it('its title, and its stories’ names and titles, are in the channel’s language (EP-45.11)', () => {
+    const t = setup({ rundown: rundownOf([story('PORT', { title: 'Port strike' })]) });
+    channelWritesIn('fa');
+    t.draw();
+    expect(langsOf(t.root, 'h2', 'button.slug', '.story-title', 'tbody .dur')).toEqual([
+      'fa',
+      'fa',
+      'fa',
+      null,
+    ]);
   });
 
   it('says when it is too long, and when it fits', () => {

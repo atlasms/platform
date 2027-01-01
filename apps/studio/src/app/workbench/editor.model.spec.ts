@@ -14,10 +14,12 @@ import {
   emptyLayout,
   findTab,
   focus,
+  hasContentTitle,
   isDirty,
   moveTab,
   open,
   setDirty,
+  setLanguage,
   splitTo,
   togglePin,
   type EditorLayout,
@@ -299,6 +301,25 @@ describe('group ids (EP-45.8)', () => {
     const split = splitTo(restored, 'g2', 'z');
     expect(new Set(split.groups.map((g) => g.id)).size).toBe(3);
     expect(split.groups.map((g) => g.tabs.map((t) => t.id))).toEqual([['x'], ['y'], ['z']]);
+  });
+});
+
+describe('the language of a tab’s title (EP-45.11)', () => {
+  it('is kept with the tab until the item no longer says one', () => {
+    const l = openMany(['a', 'b']);
+    const id = l.groups[0]!.tabs[0]!.id;
+    const says = setLanguage(l, id, 'fa');
+    expect(says.groups[0]!.tabs.map((t) => t.lang)).toEqual(['fa', undefined]);
+    expect(setLanguage(says, id, 'fa'), 'nothing changed, nothing to save').toBe(says);
+    expect(setLanguage(l, id, null)).toBe(l);
+    const quiet = setLanguage(says, id, null);
+    expect(Object.keys(quiet.groups[0]!.tabs[0]!)).not.toContain('lang');
+  });
+
+  it('belongs to what people title, not to what they name, nor to Studio’s own views', () => {
+    const titled = ['asset', 'story', 'rundown', 'workflow'];
+    const all = [...titled, 'collection', 'schedule', 'role', 'feed', 'history', 'category'];
+    expect(all.filter((type) => hasContentTitle({ type }))).toEqual(titled);
   });
 });
 

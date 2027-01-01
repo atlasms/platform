@@ -1,6 +1,7 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { EditorStore } from '../workbench/editor.store.ts';
 import type { WorkflowInstance } from '../core/generated/bms.types.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { LocaleService } from '../core/locale.service.ts';
 import { WorkflowCatalogStore } from '../core/workflow-catalog.store.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
@@ -13,6 +14,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
  */
 @Component({
   selector: 'atlas-asset-workflows',
+  imports: [ContentText],
   template: `
     @if (error()) {
       <p class="error" role="alert">{{ error() }}</p>
@@ -25,7 +27,7 @@ import { WorkflowsService } from '../core/workflows.service.ts';
         @for (run of runs(); track run.id) {
           <li>
             <div class="head">
-              <strong>{{ workflowName(run) }}</strong>
+              <strong atlasText>{{ workflowName(run) }}</strong>
               <span class="meta">
                 v{{ run.version }} · {{ locale.t('assetWorkflows.state.' + run.state) }}
               </span>
@@ -37,7 +39,9 @@ import { WorkflowsService } from '../core/workflows.service.ts';
               <p class="position">
                 {{ locale.t('assetWorkflows.at') }}
                 @for (step of run.currentSteps; track step; let last = $last) {
-                  <span class="step">{{ stepName(run, step) }}</span>{{ last ? '' : ', ' }}
+                  <span class="step" atlasText>{{ stepName(run, step) }}</span>{{
+                    last ? '' : ', '
+                  }}
                 }
               </p>
             } @else if (run.error) {

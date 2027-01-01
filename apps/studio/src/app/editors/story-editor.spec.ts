@@ -27,6 +27,7 @@ import {
 } from '../testing/newsroom.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { StoryEditor } from './story-editor.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const S = story('PORT', { status: 'review', version: 3 });
 const P = paragraph('a', 'The port is shut.');
@@ -136,6 +137,16 @@ describe('a story on screen (EP-38.9)', () => {
     await expectAccessible(t.root);
     t.press('.in-rundown');
     expect(t.tab()).toMatchObject({ type: 'rundown', resourceId: RID });
+  });
+
+  it('what people wrote is marked with their language, what Studio says is not (EP-45.11)', () => {
+    const t = setup({ story: { ...S, status: 'writing', statusReason: 'منبع دوم؟' } });
+    channelWritesIn('fa');
+    t.draw();
+    expect(
+      langsOf(t.root, 'h2', '.in-rundown', '.sent-back bdi', 'atlas-editor-header .tag'),
+    ).toEqual(['fa', 'fa', 'fa', null]);
+    expect(t.tab()).not.toHaveProperty('lang');
   });
 
   it('one in no rundown says so', () => {

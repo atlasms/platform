@@ -16,6 +16,8 @@ import {
   SkipSelf,
   viewChild,
 } from '@angular/core';
+import type { ContentSource } from '../../core/content-language.ts';
+import { ContentText } from '../../core/content-text.directive.ts';
 import { LocaleService } from '../../core/locale.service.ts';
 import { EditorStore } from '../../workbench/editor.store.ts';
 import { Num } from '../../core/format.pipes.ts';
@@ -49,7 +51,7 @@ const BESIDE_MIN = 560;
     '[class.browsing]': 'single() && browsing()',
   },
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num],
+  imports: [ContentText, Num],
   template: `
     <header class="bar">
       <h2 class="title">
@@ -119,7 +121,7 @@ const BESIDE_MIN = 560;
           (focusin)="browsing.set(false)"
         >
           <header class="pane-bar">
-            <span class="pane-title">{{ paneTitle() }}</span>
+            <span class="pane-title" [atlasText]="paneText()">{{ paneTitle() }}</span>
             <button
               type="button"
               class="action codicon codicon-close"
@@ -289,6 +291,8 @@ export class CollectionLayout {
   readonly createLabel = input<string>('');
   readonly paneOpen = input(false);
   readonly paneTitle = input<string>('');
+  /** Whose text that is, when it is the customer's prose (EP-45.11): a title, not a name. */
+  readonly paneText = input<ContentSource>(false);
   readonly filter = model<string>('');
   readonly create = output<void>();
   readonly refresh = output<void>();

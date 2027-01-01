@@ -38,6 +38,11 @@ export interface Asset {
   /** `YYYY-MM-DD`. */
   productionDate?: string;
   /**
+   * The language the title and the description are WRITTEN in, a BCP 47 tag (EP-45.11) — what a
+   * screen reader pronounces them in. Not the language spoken in the media.
+   */
+  textLanguage?: string;
+  /**
    * Subject and classification TERM ids (EP-28.4). Absent: the category chain's list is inherited;
    * present — even empty — the asset's own list replaces it whole.
    */
@@ -106,6 +111,7 @@ export interface CreateAssetInput {
   supplyType?: string;
   productionGroup?: string;
   productionDate?: string;
+  textLanguage?: string;
   subjectIds?: string[];
   classificationIds?: string[];
   cast?: CastEntry[];

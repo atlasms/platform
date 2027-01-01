@@ -8,6 +8,8 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import type { ContentSource } from '../core/content-language.ts';
+import { ContentText } from '../core/content-text.directive.ts';
 import { CategoriesService } from '../core/categories.service.ts';
 import { WebSitesStore } from '../core/web-sites.store.ts';
 import { categoryLabel, moveTargets } from '../core/category-tree.ts';
@@ -26,6 +28,7 @@ import { LocaleService } from '../core/locale.service.ts';
 import { PermissionService } from '../core/permission.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { EditorHeader, formId } from './editor-header.ts';
+import { LanguageOptions } from './language-options.ts';
 import {
   TERM_FIELD_VOCABULARY,
   termLabel,
@@ -40,6 +43,7 @@ const DEFAULT_FIELDS: readonly MediaDefaultField[] = [
   'supplyType',
   'productionGroup',
   'productionDate',
+  'textLanguage',
 ];
 type Policy =
   | 'reviewNeeded'
@@ -263,7 +267,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
 @Component({
   selector: 'atlas-category-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, EditorHeader],
+  imports: [ContentText, FormsModule, EditorHeader, LanguageOptions],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -360,6 +364,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.description') }}</span>
               <input
                 name="description"
+                [atlasText]="textOf()"
                 [ngModel]="d().description"
                 (ngModelChange)="set('description', $event)"
               />
@@ -479,6 +484,19 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
                 (ngModelChange)="setDefault('productionDate', $event)"
               />
               @if (origin('productionDate'); as from) {
+                <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
+              }
+            </label>
+            <label>
+              <span>{{ locale.t('categories.default.textLanguage') }}</span>
+              <select
+                name="default-textLanguage"
+                atlasLanguages
+                [chosen]="d().defaults.textLanguage"
+                [inherited]="inherited('textLanguage')"
+                (change)="setDefault('textLanguage', $any($event.target).value)"
+              ></select>
+              @if (origin('textLanguage'); as from) {
                 <small class="muted">{{ locale.t('categories.inheritedFrom') }} {{ from }}</small>
               }
             </label>
@@ -620,6 +638,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.epgTitle') }}</span>
               <input
                 name="epgTitle"
+                [atlasText]="textOf()"
                 maxlength="200"
                 [placeholder]="inherited('epgTitle')"
                 [ngModel]="d().epgTitle"
@@ -633,6 +652,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.epgDescription') }}</span>
               <textarea
                 name="epgDescription"
+                [atlasText]="textOf()"
                 rows="3"
                 maxlength="2000"
                 [placeholder]="inherited('epgDescription')"
@@ -752,6 +772,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.webTitle') }}</span>
               <input
                 name="webTitle"
+                [atlasText]="textOf()"
                 maxlength="200"
                 [placeholder]="inherited('webTitle')"
                 [ngModel]="d().web.webTitle"
@@ -765,6 +786,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.webSummary') }}</span>
               <textarea
                 name="webSummary"
+                [atlasText]="textOf()"
                 rows="3"
                 maxlength="500"
                 [placeholder]="inherited('webSummary')"
@@ -779,6 +801,7 @@ export function openCategory(editors: EditorStore, category: Category, locale: s
               <span>{{ locale.t('categories.webDescription') }}</span>
               <textarea
                 name="webDescription"
+                [atlasText]="textOf()"
                 rows="3"
                 maxlength="5000"
                 [placeholder]="inherited('webDescription')"
@@ -901,6 +924,10 @@ export class CategoryEditor implements OnInit {
   protected readonly busy = signal(false);
 
   protected readonly d = computed(() => this.draft()!);
+  /** What the node's own text is in (EP-45.11): the language its media get, chosen here or inherited. */
+  protected readonly textOf = computed<ContentSource>(
+    () => this.draft()?.defaults.textLanguage || this.inherited('textLanguage'),
+  );
   protected readonly title = computed(() => {
     const c = this.category();
     return c ? categoryLabel(c, this.locale.locale()) : '';

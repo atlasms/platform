@@ -26,6 +26,7 @@ import { FeedEditor } from './feed-editor.ts';
 import {
   draftOf,
   emptyRow,
+  KNOWN_TARGETS,
   inputOf,
   mappingOf,
   missingTargets,
@@ -250,6 +251,11 @@ describe('feed form model', () => {
       value: 3,
     });
     expect(transformOf({ ...t, kind: '' }, 'title')).toBeUndefined();
+  });
+
+  it('a feed can say which language its media’s titles are in (EP-45.11)', () => {
+    expect(KNOWN_TARGETS.asset).toContain('textLanguage');
+    expect(KNOWN_TARGETS.wire, 'a wire has one language, and names it so').toContain('language');
   });
 
   it('no mapping is sent until the form has one; a constant row has no source', () => {

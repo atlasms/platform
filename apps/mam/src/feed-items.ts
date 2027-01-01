@@ -24,6 +24,7 @@ const STRING_FIELDS = [
   'fileType',
   'categoryId',
   'productionDate',
+  'textLanguage',
   'expiresAt',
 ] as const;
 const INTEGER_FIELDS = ['episodeNo', 'allowedBroadcastCount'] as const;

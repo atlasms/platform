@@ -8,7 +8,8 @@
     "username": "Username",
     "password": "Password",
     "signingIn": "Signing in…",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "refused": "Wrong username or password."
   },
   "workbench": {
     "panels": {
@@ -97,7 +98,8 @@
       "state": "State",
       "person": "Person",
       "mediaType": "Media type"
-    }
+    },
+    "error": "Could not search."
   },
   "ingest": {
     "title": "Ingest",
@@ -279,7 +281,17 @@
     "storageForbidden": "Where the files are is not yours to see.",
     "storageError": "HSM could not be asked.",
     "workflows": "Workflows",
-    "sections": "Asset sections"
+    "sections": "Asset sections",
+    "textLanguage": "Language of the title and description",
+    "invalid": {
+      "title": "A title is required.",
+      "productionDate": "The production date must be a date.",
+      "episodeNo": "The episode number must be a whole number, 0 or more.",
+      "durationSec": "The duration must be a number, 0 or more.",
+      "allowedBroadcastCount": "Allowed broadcasts must be a whole number, 0 or more.",
+      "expiresAt": "The expiry must be an ISO-8601 date and time."
+    },
+    "loadError": "Could not load this asset."
   },
   "assetWorkflows": {
     "loading": "Loading…",
@@ -878,7 +890,8 @@
       "subjectIds": "Subjects",
       "classificationIds": "Classifications",
       "tags": "Tags (comma-separated)",
-      "cast": "Cast & crew"
+      "cast": "Cast & crew",
+      "textLanguage": "Language of titles and descriptions"
     },
     "policies": "Policies",
     "reviewNeeded": "Review needed",
@@ -2318,5 +2331,10 @@
       "nextDay": "Only a slot before noon can be on the next day.",
       "timezone": "Enter a time zone, such as Europe/London."
     }
+  },
+  "contentLanguage": {
+    "none": "Not set",
+    "inherits": "Inherited: {language}",
+    "channel": "The channel’s: {language}"
   }
 }

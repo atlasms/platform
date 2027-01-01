@@ -8,6 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ContentText } from '../core/content-text.directive.ts';
 import type { Profile } from '../core/generated/mts.types.ts';
 import { Announcer } from '../core/announcer.ts';
 import { LocaleService } from '../core/locale.service.ts';
@@ -57,7 +58,7 @@ import { Problem } from '../core/problem.directive.ts';
 @Component({
   selector: 'atlas-profile-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Problem, FormsModule, EditorHeader],
+  imports: [ContentText, Problem, FormsModule, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -135,6 +136,7 @@ import { Problem } from '../core/problem.directive.ts';
                 <span>{{ locale.t('admin.description') }}</span>
                 <input
                   name="description"
+                  atlasText
                   [ngModel]="d().description"
                   (ngModelChange)="set('description', $event)"
                 />

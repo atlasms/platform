@@ -8,6 +8,7 @@ import {
   type OnInit,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ContentText } from '../core/content-text.directive.ts';
 import { FeedsService } from '../core/feeds.service.ts';
 import type {
   FeedTemplate,
@@ -64,7 +65,7 @@ const SAMPLE_MAX = 524_288;
 @Component({
   selector: 'atlas-feed-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Num, Problem, FormsModule, FeedActivity, EditorHeader],
+  imports: [ContentText, Num, Problem, FormsModule, FeedActivity, EditorHeader],
   template: `
     @if (loadError()) {
       <p class="error" role="alert">{{ loadError() }}</p>
@@ -155,6 +156,7 @@ const SAMPLE_MAX = 524_288;
               <span>{{ locale.t('feeds.description') }}</span>
               <textarea
                 name="description"
+                atlasText
                 rows="2"
                 [ngModel]="d().description"
                 (ngModelChange)="set('description', $event)"

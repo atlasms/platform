@@ -15,6 +15,7 @@ import { WebSocketService } from '../core/websocket.service.ts';
 import { WorkflowsService } from '../core/workflows.service.ts';
 import { EditorStore } from '../workbench/editor.store.ts';
 import { WorkflowsPanel, fileNameOf } from './workflows-panel.ts';
+import { channelWritesIn, langsOf } from '../testing/language.ts';
 
 const summary = (overrides: Partial<WorkflowSummary> = {}): WorkflowSummary => ({
   id: '01K00000000000000000000WF1',
@@ -159,6 +160,13 @@ describe('WorkflowsPanel', () => {
     t.ws.events$.next({ subject: 'atlas.ch12.asset.updated' });
     t.ws.resync$.next('reconnected');
     expect(t.fake.lists.length).toBe(3);
+  });
+
+  it('a workflow’s name is in the channel’s language (EP-45.11)', () => {
+    const t = setup();
+    channelWritesIn('fa');
+    t.page([summary()]);
+    expect(langsOf(t.root, 'li.workflow .label')).toEqual(['fa']);
   });
 
   it('the next page is read from the cursor and appended', () => {
