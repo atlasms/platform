@@ -13,7 +13,11 @@ import {
   INTERNAL_HEADERS,
   NewsroomService,
   sqliteNewsroomStore,
+  type Rundown,
+  type StoryView,
 } from '../src/index.ts';
+import { timingOf } from '../src/rundown.ts';
+import { wordsIn } from '../src/script.ts';
 
 const CH = 'ch12';
 const URL_RUNDOWNS = '/api/v1/rundowns';
@@ -355,5 +359,143 @@ test('what a request may not say is a 422 that names it', async () => {
     assert.equal(res.body.code, 'VALIDATION');
     assert.match(res.body.message, message);
   }
+  await app.close();
+});
+
+// --- scripts (EP-38.3) -----------------------------------------------------------------------------
+
+test('a script over HTTP: added to, changed, moved, closed by approval', async () => {
+  const { app, call } = await harness({ permissions: ['news:read', 'news:write', 'news:approve'] });
+  const story = await call('POST', URL_STORIES, { slug: 'STRIKE' });
+  const url = `/api/v1/scripts/${story.body.id}`;
+  const added = await call('POST', `${url}/paragraphs`, { kind: 'read', text: 'One\r\ntwo ' });
+  assert.deepEqual([added.status, added.body.text, added.body.version], [201, 'One\ntwo ', 1]);
+  const one = `${url}/paragraphs/${added.body.id}`;
+  const first = await call('POST', `${url}/paragraphs`, { kind: 'note', afterId: null });
+  assert.deepEqual([first.status, first.body.text], [201, '']);
+  const moved = await call('PATCH', one, { version: 1, afterId: null });
+  assert.deepEqual([moved.status, moved.body.version], [200, 1]);
+  const changed = await call('PATCH', one, { version: 1, text: 'One two three' });
+  assert.deepEqual([changed.status, changed.body.durationSec], [200, 1]);
+
+  const stale = await call('PATCH', one, { version: 1, text: 'Mine' });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.details.current.text, 'One two three');
+  const script = await call('GET', url);
+  assert.deepEqual(
+    [script.status, script.body.version, script.body.paragraphs.map((p: { id: string }) => p.id)],
+    [200, 4, [added.body.id, first.body.id]],
+  );
+  assert.equal((await call('DELETE', one)).status, 422, 'the version is asked for');
+  assert.equal((await call('DELETE', `${one}?version=2`)).status, 204);
+  assert.equal((await call('PATCH', one, { version: 2, text: 'x' })).status, 404);
+
+  const status = (to: string, version: number, scriptVersion?: number) =>
+    call('POST', `${URL_STORIES}/${story.body.id}/status`, { to, version, scriptVersion });
+  assert.equal((await status('writing', 1, 5)).status, 422, 'only an approval names the script');
+  await status('writing', 1);
+  await status('review', 2);
+  assert.equal((await status('ready', 3)).status, 422);
+  assert.equal((await status('ready', 3, 4)).body.details.scriptVersion, 5);
+  assert.equal((await status('ready', 3, 5)).status, 200);
+  assert.equal((await call('POST', `${url}/paragraphs`, { kind: 'read' })).status, 409);
+  await app.close();
+});
+
+test('who is in a script, over HTTP', async () => {
+  const { app, call } = await harness({ permissions: ['news:read', 'news:write'] });
+  const story = await call('POST', URL_STORIES, { slug: 'STRIKE' });
+  const url = `/api/v1/scripts/${story.body.id}/presence`;
+  const here = await call('POST', url, { sessionId: 'window-1' });
+  assert.equal(here.status, 200);
+  assert.deepEqual([here.body.length, here.body[0].userId], [1, 'user-1']);
+  const gone = await call('POST', url, { sessionId: 'window-1', leaving: true });
+  assert.deepEqual([gone.status, gone.body], [200, []]);
+  for (const body of [
+    {},
+    { sessionId: 'short' },
+    { sessionId: 'x'.repeat(65) },
+    { sessionId: 'window 1' },
+    { sessionId: 'window-1', leaving: 'yes' },
+    { sessionId: 'window-1', paragraphId: 'p' },
+  ])
+    // prettier-ignore
+    assert.equal((await call('POST', url, body)).status, 422, JSON.stringify(body));
+  await app.close();
+});
+
+test('a paragraph that says something else is refused, naming the field', async () => {
+  const { app, call } = await harness();
+  const story = await call('POST', URL_STORIES, { slug: 'STRIKE' });
+  const url = `/api/v1/scripts/${story.body.id}/paragraphs`;
+  const assetId = ulid();
+  for (const [body, says] of [
+    [{}, /kind is required/],
+    [{ kind: 'speech' }, /kind must be one of/],
+    [{ kind: 'read', text: 7 }, /text must be text/],
+    [{ kind: 'read', text: 'x'.repeat(20_001) }, /longer than 20000/],
+    [{ kind: 'read', text: 'a\u0000b' }, /no text holds/],
+    [{ kind: 'read', text: 'a\ud83d' }, /no text holds/],
+    [{ kind: 'read', html: '<b>' }, /unknown field: html/],
+    [{ kind: 'note', presenterId: ulid() }, /only a read paragraph/],
+    [{ kind: 'read', mediaRef: { assetId, inSec: 0, outSec: 1 } }, /only a clip/],
+    [{ kind: 'clip', mediaRef: { assetId, inSec: 4, outSec: 4 } }, /outSec must be after/],
+    [{ kind: 'clip', mediaRef: { assetId, inSec: -1, outSec: 4 } }, /mediaRef.inSec/],
+    [{ kind: 'clip', mediaRef: { inSec: 0, outSec: 4 } }, /mediaRef.assetId is required/],
+    [{ kind: 'clip', mediaRef: 'x' }, /mediaRef must be an object/],
+    [{ kind: 'read', afterId: 'x' }, /afterId is not an id/],
+  ] as const) {
+    const res = await call('POST', url, body);
+    assert.equal(res.status, 422, JSON.stringify(body));
+    assert.match(res.body.detail ?? res.body.message, says);
+  }
+  // A slug is a line of text like any other.
+  const slug = await call('POST', URL_STORIES, { slug: 'A\u0000B' });
+  assert.equal(slug.status, 422);
+  const emoji = await call('POST', url, { kind: 'read', text: '👩‍🚀 up' });
+  assert.equal(emoji.status, 201);
+  await app.close();
+});
+
+test('words are what a presenter says, in any language', () => {
+  for (const [text, n] of [
+    ['', 0],
+    ['  \n ', 0],
+    ['The port is closed, for 3 days.', 7],
+    ['— “Don’t,” they said.', 3],
+    ['أُغلق الميناء أمس', 3],
+    // A joiner inside a word does not part it.
+    ['می‌خواهم بروم', 2],
+  ] as const)
+    assert.equal(wordsIn(text), n, text);
+});
+
+test('lengths to a tenth add up to a tenth', () => {
+  const of = (...lengths: number[]) =>
+    timingOf(
+      { plannedSec: 1 } as Rundown,
+      lengths.map((durationSec) => ({ durationSec }) as StoryView),
+    );
+  // 0.1 + 0.2 is 0.30000000000000004, and 0.3 - 1 is -0.7 only when rounded.
+  assert.deepEqual(of(0.1, 0.2), {
+    plannedSec: 1,
+    totalSec: 0.3,
+    differenceSec: -0.7,
+    untimedStories: 0,
+  });
+});
+
+test('the reading speed over HTTP', async () => {
+  const { app, call } = await harness({ permissions: ['config:admin'] });
+  const url = '/api/v1/settings/newsroom';
+  const set = await call('PUT', `${url}/readingSpeed`, { level: 'channel', value: 150 });
+  assert.deepEqual([set.status, set.body.resolved.value], [200, 150]);
+  const all = await call('GET', url);
+  assert.deepEqual([all.status, all.body.configVersion, all.body.settings.length], [200, 1, 1]);
+  assert.equal((await call('PUT', `${url}/nothing`, { level: 'channel', value: 1 })).status, 404);
+  assert.equal((await call('PUT', `${url}/readingSpeed`, { value: 150 })).status, 422);
+  assert.equal((await call('DELETE', `${url}/readingSpeed`)).status, 422);
+  const reset = await call('DELETE', `${url}/readingSpeed?level=channel&version=1`);
+  assert.deepEqual([reset.status, reset.body.resolved.value], [200, 180]);
   await app.close();
 });

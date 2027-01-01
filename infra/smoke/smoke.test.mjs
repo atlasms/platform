@@ -3584,6 +3584,113 @@ test('smoke: EP-38.2 — a journalist is given a story, writes it, cannot approv
   }
 });
 
+test('smoke: EP-38.3 — a script is written by paragraph: a stale save is shown the other text, who is there is live, and an approval closes it', async () => {
+  // What only the cluster has: presence over core NATS to a socket, the script's history in the log,
+  // and a reading speed written through the gateway that re-times what Newsroom answers.
+  const token = await seedToken();
+  if (!token) return;
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const ch = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).channelId;
+  const send = async (method, path, body) => {
+    const res = await get(path, {
+      method,
+      headers,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    return { status: res.status, text: res.text, body: res.text === '' ? undefined : json(res) };
+  };
+  const socket = new WebSocket(`${WS_BASE}/ws?token=${encodeURIComponent(token)}`);
+  const frames = [];
+  socket.addEventListener('message', (e) => frames.push(JSON.parse(String(e.data))));
+  const speed = '/api/v1/settings/newsroom/readingSpeed';
+  let speedSet;
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error('no socket')), { once: true });
+    });
+    for (const pattern of [`atlas.${ch}.story.>`, `live.${ch}.story.presence`]) {
+      socket.send(JSON.stringify({ type: 'subscribe', pattern }));
+      assert.ok(
+        await waitFor(() => frames.some((f) => f.type === 'subscribed' && f.subject === pattern)),
+        `not subscribed to ${pattern}`,
+      );
+    }
+    const live = (match) =>
+      waitFor(
+        () => frames.some((f) => f.type === 'event' && match(f.payload?.payload ?? {})),
+        30_000,
+      );
+
+    const made = await send('POST', '/api/v1/stories', { slug: 'SMOKE-SCRIPT' });
+    assert.equal(made.status, 201, made.text);
+    const storyId = made.body.id;
+    const script = `/api/v1/scripts/${storyId}`;
+    const text = Array.from({ length: 60 }, () => 'word').join(' ');
+    const added = await send('POST', `${script}/paragraphs`, { kind: 'read', text });
+    assert.equal(added.status, 201, added.text);
+    const paragraph = `${script}/paragraphs/${added.body.id}`;
+    assert.ok(
+      await live((p) => p.storyId === storyId && p.paragraphIds?.includes(added.body.id)),
+      'the paragraph was never announced',
+    );
+
+    const sessionId = randomUUID();
+    const here = { sessionId, paragraphId: added.body.id };
+    const present = await send('POST', `${script}/presence`, here);
+    assert.equal(present.status, 200, present.text);
+    assert.ok(
+      await live((p) => p.storyId === storyId && p.present?.[0]?.sessionId === sessionId),
+      'who is there was never announced',
+    );
+
+    const before = (await send('GET', '/api/v1/settings/newsroom')).body.settings.find(
+      (s) => s.key === 'readingSpeed',
+    );
+    const at = before.levels.channel?.version;
+    speedSet = await send('PUT', at ? `${speed}?version=${at}` : speed, {
+      level: 'channel',
+      value: 120,
+    });
+    assert.equal(speedSet.status, 200, speedSet.text);
+    assert.equal((await send('GET', script)).body.durationSec, 30);
+    assert.equal((await send('GET', `/api/v1/stories/${storyId}`)).body.durationSec, 30);
+
+    const saved = await send('PATCH', paragraph, { version: 1, text: 'The first of two.' });
+    assert.equal(saved.status, 200, saved.text);
+    const late = await send('PATCH', paragraph, { version: 1, text: 'The second of two.' });
+    assert.equal(late.status, 409, late.text);
+    assert.equal(late.body.details.current.text, 'The first of two.');
+
+    const status = (to, version, more) =>
+      send('POST', `/api/v1/stories/${storyId}/status`, { to, version, ...more });
+    assert.equal((await status('writing', 1)).status, 200);
+    assert.equal((await status('review', 2)).status, 200);
+    assert.equal((await status('ready', 3, { scriptVersion: 1 })).status, 409, 'not what was read');
+    const ready = await status('ready', 3, { scriptVersion: 2 });
+    assert.equal(ready.status, 200, ready.text);
+    const closed = await send('PATCH', paragraph, { version: 2, text: 'Too late.' });
+    assert.equal(closed.status, 409, closed.text);
+
+    const deadline = Date.now() + 20_000;
+    let revisions = [];
+    while (revisions.length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const res = await send('GET', `/api/v1/history/script/${storyId}`);
+      assert.equal(res.status, 200, res.text);
+      revisions = res.body.revisions;
+    }
+    assert.deepEqual(revisions.map((r) => r.action).sort(), ['script.created', 'script.updated']);
+    const gone = await send('DELETE', `/api/v1/stories/${storyId}?version=4`);
+    assert.equal(gone.status, 204, gone.text);
+    assert.equal((await send('GET', script)).status, 404, 'the script went with its story');
+  } finally {
+    socket.close();
+    const version = speedSet?.body?.levels?.channel?.version;
+    if (version) await send('DELETE', `${speed}?level=channel&version=${version}`);
+  }
+});
+
 test('smoke: EP-25.5 — an approval tells the asset’s creator, titled as the channel’s registry says', async () => {
   // The pipeline on a live cluster: the channel's `asset.approved` type is given a title (a CAS on
   // the version read), the smoke user creates and approves an asset, and their inbox — the

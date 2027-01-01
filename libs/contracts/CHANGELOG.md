@@ -23,6 +23,9 @@ release is a statement of what changed, not a deploy step.
 
 ### Added
 
+- **What was written in a script, and who is in it** (EP-38.3; newsroom.md §6.2): `story.updated`
+  carries `scriptVersion` and `paragraphIds` when a paragraph changed. New live event
+  `story.presence`. All additive.
 - **Whose a story is, and why it came back** (EP-38.2; newsroom.md §13b): `story.updated` carries
   `slug`, `assignee` and, on the change that sent it back to Writing, `reason`. Notifications tells
   the assignee from it. All optional, all additive.

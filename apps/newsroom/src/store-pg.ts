@@ -8,12 +8,22 @@ import {
   outboxHeadersMigration,
   outboxMigration,
   PgOutboxStore,
+  PgSettingsTable,
   settingsMigration,
   withTransaction,
   type PgPool,
 } from '@atlas/data-pg';
 import type { Rundown } from './rundown.ts';
-import { searchText, type NewsroomStore, type NewsroomTx } from './store.ts';
+import { sizeOf, type Paragraph } from './script.ts';
+import { NEWSROOM_SETTINGS_AREA } from './settings.ts';
+import {
+  presenceOf,
+  scriptFrom,
+  searchText,
+  type NewsroomStore,
+  type NewsroomTx,
+  type PresenceRow,
+} from './store.ts';
 import type { Story } from './story.ts';
 
 export const pgMigrations: Migration[] = [
@@ -52,10 +62,43 @@ export const pgMigrations: Migration[] = [
     up: `ALTER TABLE stories ADD COLUMN assignee text;
          CREATE INDEX IF NOT EXISTS stories_assignee_idx ON stories (channel_id, assignee);`,
   },
+  {
+    // `scripts` is the order, and the version one paragraph's change moves. Who is present is not
+    // part of it: those rows are said again every few seconds and go by their age.
+    id: 'newsroom_scripts',
+    up: `CREATE TABLE IF NOT EXISTS scripts (
+           story_id      text PRIMARY KEY,
+           channel_id    text NOT NULL,
+           version       integer NOT NULL,
+           paragraph_ids jsonb NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS paragraphs (
+           id         text PRIMARY KEY,
+           story_id   text NOT NULL,
+           channel_id text NOT NULL,
+           words      integer NOT NULL,
+           clip_sec   double precision NOT NULL,
+           version    integer NOT NULL,
+           data       jsonb NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS paragraphs_story_idx ON paragraphs (story_id);
+         CREATE TABLE IF NOT EXISTS script_presence (
+           story_id     text NOT NULL,
+           user_id      text NOT NULL,
+           session_id   text NOT NULL,
+           channel_id   text NOT NULL,
+           paragraph_id text,
+           at           text NOT NULL,
+           PRIMARY KEY (story_id, user_id, session_id)
+         );
+         CREATE INDEX IF NOT EXISTS script_presence_at_idx ON script_presence (at);`,
+  },
 ];
 
 export function pgNewsroomStore(pool: PgPool): NewsroomStore {
   const outbox = new PgOutboxStore(pool);
+  const settings = new PgSettingsTable();
+  const sumVersions = 'SELECT COALESCE(SUM(version), 0) AS v FROM settings WHERE area = $1';
 
   return {
     async transaction(fn) {
@@ -125,6 +168,98 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
             );
             return result.rowCount === 1;
           },
+          // A share lock: writers of two paragraphs hold the story together, and whoever moves the
+          // story waits for them, or they for it. Having waited, the version is looked at again.
+          async holdStory(id, version) {
+            const result = await client.query(
+              'SELECT 1 FROM stories WHERE id = $1 AND version = $2 FOR SHARE',
+              [id, version],
+            );
+            return result.rowCount === 1;
+          },
+          async putScript(s, ifVersion) {
+            const params = [
+              s.channelId,
+              s.version,
+              JSON.stringify(s.paragraphs.map((p) => p.id)),
+              s.storyId,
+            ];
+            const result =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO scripts (channel_id, version, paragraph_ids, story_id)
+                     VALUES ($1, $2, $3, $4) ON CONFLICT (story_id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE scripts SET channel_id = $1, version = $2, paragraph_ids = $3
+                     WHERE story_id = $4 AND version = $5`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
+          },
+          async holdScript(storyId, version) {
+            if (version === 0) {
+              const any = await client.query('SELECT 1 FROM scripts WHERE story_id = $1', [
+                storyId,
+              ]);
+              return any.rowCount === 0;
+            }
+            const result = await client.query(
+              'SELECT 1 FROM scripts WHERE story_id = $1 AND version = $2 FOR SHARE',
+              [storyId, version],
+            );
+            return result.rowCount === 1;
+          },
+          async deleteScript(storyId, ifVersion) {
+            const result = await client.query(
+              'DELETE FROM scripts WHERE story_id = $1 AND version = $2',
+              [storyId, ifVersion],
+            );
+            if (result.rowCount !== 1) return false;
+            await client.query('DELETE FROM paragraphs WHERE story_id = $1', [storyId]);
+            return true;
+          },
+          async putParagraph(p, ifVersion) {
+            const { words, clipSec } = sizeOf(p);
+            const params = [
+              p.storyId,
+              p.channelId,
+              words,
+              clipSec,
+              p.version,
+              JSON.stringify(p),
+              p.id,
+            ];
+            const result =
+              ifVersion === undefined
+                ? await client.query(
+                    `INSERT INTO paragraphs (story_id, channel_id, words, clip_sec, version, data, id)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
+                    params,
+                  )
+                : await client.query(
+                    `UPDATE paragraphs SET story_id = $1, channel_id = $2, words = $3, clip_sec = $4,
+                       version = $5, data = $6 WHERE id = $7 AND version = $8`,
+                    [...params, ifVersion],
+                  );
+            return result.rowCount === 1;
+          },
+          async deleteParagraph(id, ifVersion) {
+            const result = await client.query(
+              'DELETE FROM paragraphs WHERE id = $1 AND version = $2',
+              [id, ifVersion],
+            );
+            return result.rowCount === 1;
+          },
+          async putSetting(row, ifVersion) {
+            await settings.put(client, row, ifVersion);
+            // On this client: the sum includes the row just written.
+            const { rows } = await client.query<{ v: string }>(sumVersions, [
+              NEWSROOM_SETTINGS_AREA,
+            ]);
+            return Number(rows[0]?.v ?? 0);
+          },
           async enqueue(record) {
             await outbox.enqueue(client, record);
           },
@@ -190,6 +325,74 @@ export function pgNewsroomStore(pool: PgPool): NewsroomStore {
         params,
       );
       return rows.map((r) => r.data);
+    },
+
+    // One statement, so one moment: the order and the paragraphs are never of two versions.
+    async script(storyId) {
+      const { rows } = await pool.query<{
+        channel_id: string;
+        version: number;
+        paragraph_ids: string[];
+        paragraphs: Paragraph[];
+      }>(
+        `SELECT s.channel_id, s.version, s.paragraph_ids,
+                COALESCE((SELECT jsonb_agg(p.data) FROM paragraphs p WHERE p.story_id = s.story_id),
+                         '[]'::jsonb) AS paragraphs
+         FROM scripts s WHERE s.story_id = $1`,
+        [storyId],
+      );
+      const row = rows[0];
+      if (row === undefined) return undefined;
+      const { channel_id: channelId, version, paragraph_ids: paragraphIds, paragraphs } = row;
+      return scriptFrom({ storyId, channelId, version, paragraphIds }, paragraphs);
+    },
+
+    async scriptSizes(storyIds) {
+      const { rows } = await pool.query<{ story_id: string; words: number; clip_sec: number }>(
+        `SELECT story_id, SUM(words)::integer AS words, SUM(clip_sec) AS clip_sec FROM paragraphs
+         WHERE story_id = ANY($1::text[]) GROUP BY story_id`,
+        [[...storyIds]],
+      );
+      return new Map(rows.map((r) => [r.story_id, { words: r.words, clipSec: r.clip_sec }]));
+    },
+
+    async present(storyId, since) {
+      const { rows } = await pool.query<PresenceRow>(
+        `SELECT user_id, session_id, paragraph_id, at FROM script_presence
+         WHERE story_id = $1 AND at >= $2 ORDER BY user_id, session_id`,
+        [storyId, since],
+      );
+      return rows.map(presenceOf);
+    },
+
+    async announce(channelId, storyId, here, since) {
+      await pool.query('DELETE FROM script_presence WHERE at < $1', [since]);
+      await pool.query(
+        `INSERT INTO script_presence (story_id, user_id, session_id, channel_id, paragraph_id, at)
+         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (story_id, user_id, session_id)
+         DO UPDATE SET paragraph_id = excluded.paragraph_id, at = excluded.at`,
+        [storyId, here.userId, here.sessionId, channelId, here.paragraphId ?? null, here.at],
+      );
+    },
+
+    async leave(storyId, userId, sessionId) {
+      await pool.query(
+        'DELETE FROM script_presence WHERE story_id = $1 AND user_id = $2 AND session_id = $3',
+        [storyId, userId, sessionId],
+      );
+    },
+
+    async settings(filter) {
+      return await settings.list(pool, { area: NEWSROOM_SETTINGS_AREA, ...filter });
+    },
+
+    async setting(key, level, scopeId) {
+      return await settings.get(pool, NEWSROOM_SETTINGS_AREA, key, level, scopeId);
+    },
+
+    async configVersion() {
+      const { rows } = await pool.query<{ v: string }>(sumVersions, [NEWSROOM_SETTINGS_AREA]);
+      return Number(rows[0]?.v ?? 0);
     },
   };
 }

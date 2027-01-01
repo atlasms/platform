@@ -375,6 +375,11 @@ test('EP-38.1: rundowns and stories are the newsroom’s news, in its channel', 
       assert.equal(mayReceive(as(other), subject).allowed, false, `${subject} with ${other}`);
     assert.equal(mayReceive(as('news:read'), `atlas.ch99.${noun}.updated`).allowed, false);
   }
+  // EP-38.3: who is in a script is told to who may read it.
+  assert.equal(mayReceive(as('news:read'), 'live.ch12.story.presence').allowed, true);
+  assert.equal(maySubscribe(as('news:read'), 'live.ch12.story.presence').allowed, true);
+  assert.equal(mayReceive(as('asset:read'), 'live.ch12.story.presence').allowed, false);
+  assert.equal(mayReceive(as('news:read'), 'live.ch99.story.presence').allowed, false);
 });
 
 test('the bridge relays progress from live.> to an eligible socket — once, and it is kept by nothing', async () => {

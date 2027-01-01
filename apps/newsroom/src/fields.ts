@@ -7,10 +7,10 @@ import { ValidationError } from '@atlas/service-kit';
 
 export type Body = Record<string, unknown>;
 
-/** The body as an object holding only the fields this request takes. */
-export function bodyOf(value: unknown, allowed: readonly string[]): Body {
+/** An object (the body, unless `name` says otherwise) holding only the fields this request takes. */
+export function bodyOf(value: unknown, allowed: readonly string[], name = 'body'): Body {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new ValidationError('body must be an object');
+    throw new ValidationError(`${name} must be an object`);
   }
   const unknown = Object.keys(value).filter((k) => !allowed.includes(k));
   // Refused, not ignored: a client that sends `state` believes it changed it.
@@ -28,8 +28,27 @@ export function text(value: unknown, name: string, max: number): string | undefi
   if (typeof value !== 'string') throw new ValidationError(`${name} must be text`);
   const trimmed = value.trim();
   if (trimmed === '') throw new ValidationError(`${name} must not be empty`);
-  if (trimmed.length > max) throw new ValidationError(`${name} is longer than ${max} characters`);
-  return trimmed;
+  return checked(trimmed, name, max);
+}
+
+/**
+ * What no text holds: a control character other than a tab or a line's end, or half of a character.
+ * Postgres keeps neither in a document, and would answer with a 500.
+ */
+// eslint-disable-next-line no-control-regex -- refusing them is the point
+const UNWRITABLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]|\p{Surrogate}/u;
+
+function checked(value: string, name: string, max: number): string {
+  if (value.length > max) throw new ValidationError(`${name} is longer than ${max} characters`);
+  if (UNWRITABLE.test(value)) throw new ValidationError(`${name} has a character no text holds`);
+  return value;
+}
+
+/** Text as it was written: it may be empty, and its spaces and lines are its own. */
+export function prose(value: unknown, name: string, max: number): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') throw new ValidationError(`${name} must be text`);
+  return checked(value.replace(/\r\n?/g, '\n'), name, max);
 }
 
 export function integer(

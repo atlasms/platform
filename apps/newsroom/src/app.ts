@@ -24,6 +24,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   type DynamicModule,
 } from '@nestjs/common';
@@ -40,14 +41,16 @@ import {
   type Tracer,
 } from '@atlas/service-kit';
 import { callerOf, Correlation, createServiceApp } from '@atlas/service-nest';
-import { day, id as idField, text } from './fields.ts';
+import { bodyOf, day, id as idField, text } from './fields.ts';
 import {
   parseCreateRundown,
   parseOrderRundown,
   parseUpdateRundown,
   RUNDOWN_STATES,
 } from './rundown.ts';
-import type { Caller as ServiceCaller, NewsroomService } from './service.ts';
+import type { Caller as ServiceCaller } from './caller.ts';
+import { parseAddParagraph, parseAnnouncePresence, parseUpdateParagraph } from './script.ts';
+import type { NewsroomService } from './service.ts';
 import { parseCreateStory, parseMoveStory, parseUpdateStory, STORY_STATUSES } from './story.ts';
 
 // The caller, as the gateway established them: the shell's, re-exported so tests and the
@@ -281,12 +284,121 @@ export class StoriesController {
   }
 }
 
+@ApiTags('scripts')
+@Controller('api/v1/scripts/:storyId')
+export class ScriptsController {
+  constructor(private readonly api: NewsroomApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'getScript', summary: 'A script, its timing and who is in it' })
+  async get(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('storyId') storyId: string,
+  ) {
+    return await this.api.service.scripts.get(await this.api.caller(h, cid), storyId);
+  }
+
+  @Post('paragraphs')
+  @ApiOperation({ operationId: 'addParagraph', summary: 'Add a paragraph' })
+  async add(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('storyId') storyId: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const { input, afterId } = parseAddParagraph(body);
+    return await this.api.service.scripts.add(caller, storyId, input, afterId);
+  }
+
+  @Patch('paragraphs/:id')
+  @ApiOperation({ operationId: 'updateParagraph', summary: 'Change or move a paragraph' })
+  async update(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('storyId') storyId: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.scripts.update(caller, storyId, id, parseUpdateParagraph(body));
+  }
+
+  @Delete('paragraphs/:id')
+  @HttpCode(204)
+  @ApiOperation({ operationId: 'removeParagraph', summary: 'Remove a paragraph' })
+  async remove(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('storyId') storyId: string,
+    @Param('id') id: string,
+    @Query() query: Q,
+  ): Promise<void> {
+    const caller = await this.api.caller(h, cid);
+    await this.api.service.scripts.remove(caller, storyId, id, versionIn(query));
+  }
+
+  @Post('presence')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'announcePresence', summary: 'Say you are here; who else is' })
+  async presence(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('storyId') storyId: string,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    return await this.api.service.scripts.announce(caller, storyId, parseAnnouncePresence(body));
+  }
+}
+
+@ApiTags('settings')
+@Controller('api/v1/settings/newsroom')
+export class SettingsController {
+  constructor(private readonly api: NewsroomApi) {}
+
+  @Get()
+  @ApiOperation({ operationId: 'getNewsroomSettings', summary: "Newsroom's settings" })
+  async list(@Headers() h: HeaderMap, @Correlation() cid: string) {
+    return await this.api.service.settings.view(await this.api.caller(h, cid));
+  }
+
+  @Put(':key')
+  @ApiOperation({ operationId: 'putNewsroomSetting', summary: 'Set a setting at a level' })
+  async put(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+    @Body() body: unknown,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const input = bodyOf(body, ['level', 'scopeId', 'value']);
+    return await this.api.service.settings.put(caller, key, input, wholeNumber(query, 'version'));
+  }
+
+  @Delete(':key')
+  @ApiOperation({ operationId: 'resetNewsroomSetting', summary: 'Reset a setting at a level' })
+  async reset(
+    @Headers() h: HeaderMap,
+    @Correlation() cid: string,
+    @Param('key') key: string,
+    @Query() query: Q,
+  ) {
+    const caller = await this.api.caller(h, cid);
+    const level = query['level'];
+    if (level === undefined) throw new ValidationError('level is required');
+    return await this.api.service.settings.reset(caller, key, level, wholeNumber(query, 'version'));
+  }
+}
+
 @Module({})
 export class NewsroomModule {
   static forRoot(options: NewsroomAppOptions): DynamicModule {
     return {
       module: NewsroomModule,
-      controllers: [RundownsController, StoriesController],
+      controllers: [RundownsController, StoriesController, ScriptsController, SettingsController],
       providers: [{ provide: NEWSROOM_OPTIONS, useValue: options }, NewsroomApi],
     };
   }

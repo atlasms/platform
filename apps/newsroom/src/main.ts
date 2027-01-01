@@ -101,8 +101,11 @@ const health = new HealthRegistry()
   });
 
 const policies = new PolicyClient({ origin: config.iamOrigin, ttlMs: config.policyTtlMs });
+let broker: NatsBroker | undefined;
 const service = new NewsroomService({
   store: pgNewsroomStore(pool),
+  // Who is in a script: while the broker is away nobody is told, and each of them still asks.
+  publishLive: async (msg) => await broker?.publishLive(msg),
   policyFor: (userId) => policies.policyFor(userId),
   // The trace context is captured where the event is CREATED, inside the request (EP-13.3): the
   // relay publishes later on a timer with no ambient context at all.
@@ -134,7 +137,6 @@ const app = await buildNewsroomApp({
 // Failing readiness here would take the service out of service to protect a broadcast, which
 // inverts the priority.
 
-let broker: NatsBroker | undefined;
 let retryTimer: NodeJS.Timeout | undefined;
 const outbox = new PgOutboxStore(pool);
 

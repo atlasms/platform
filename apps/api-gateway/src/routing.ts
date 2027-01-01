@@ -244,6 +244,8 @@ export function productionRoutes(o: ProductionOrigins): RoutingTable {
       '/api/v1/stories',
       '/api/v1/scripts',
       '/api/v1/wires',
+      // EP-38.3: how fast the channel's presenters read.
+      '/api/v1/settings/newsroom',
     ]),
   ];
 }
